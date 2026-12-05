@@ -273,12 +273,20 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 					Position: core.Relative,
 				},
 				Children: []core.Node{
-					a.adwAvatar(
+					a.adwAvatarWithPresence(
 						cx,
+						func() id.UserID {
+							it := item()
+							if it.IsBridged {
+								return ""
+							}
+							return it.DMUserID
+						},
 						func() id.ContentURIString { return item().AvatarMXC },
 						func() string { return item().Abbr },
 						func() int { return item().ColorIndex },
-						28, 999, 12,
+						28, 12,
+						func() core.Color { return a.palette().SidebarBG },
 					),
 					core.Show{
 						When: func() bool { return item().IsBridged },

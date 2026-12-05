@@ -12,6 +12,16 @@ import (
 	"go.mau.fi/gomuks/pkg/hicli/database"
 )
 
+// PresenceState represents a Matrix user's reported presence.
+type PresenceState uint8
+
+const (
+	PresenceUnknown PresenceState = iota
+	PresenceOffline
+	PresenceUnavailable // idle / away
+	PresenceOnline
+)
+
 // SpaceKind distinguishes special virtual spaces on the left rail from Matrix spaces.
 type SpaceKind uint8
 

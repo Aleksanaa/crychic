@@ -9,6 +9,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/state"
 )
 
 // adwAvatar renders a circular or squircle avatar backed by NSGo's native
@@ -99,6 +101,87 @@ func (a *App) adwAvatar(
 								Color:      a.palette().Crust,
 								FontSize:   fontSize,
 								FontWeight: core.FontWeightBold,
+							}
+						},
+					}
+				},
+			},
+		},
+	}
+}
+
+// userPresence returns the latest Matrix presence reported for uid.
+func (a *App) userPresence(uid id.UserID) state.PresenceState {
+	if uid == "" {
+		return state.PresenceUnknown
+	}
+	if a.rev != nil {
+		_ = a.rev.Get()
+	}
+	var st state.PresenceState
+	a.store.WithRLock(func(s *state.Store) {
+		st = s.Presence[uid]
+	})
+	return st
+}
+
+// adwAvatarWithPresence renders a large circular user avatar with a Matrix
+// presence dot at the bottom-right edge when the user's homeserver reports
+// them as online (green) or unavailable/idle (yellow). Unsupported or offline
+// users render with no dot.
+func (a *App) adwAvatarWithPresence(
+	cx *core.Scope,
+	userID func() id.UserID,
+	mxc func() id.ContentURIString,
+	abbr func() string,
+	colorIdx func() int,
+	size core.Points,
+	fontSize core.Points,
+	ringColor func() core.Color,
+) core.Node {
+	dotSize := core.Points(10)
+	if size >= 34 {
+		dotSize = 11
+	}
+	presence := func() state.PresenceState {
+		if userID == nil {
+			return state.PresenceUnknown
+		}
+		return a.userPresence(userID())
+	}
+
+	return core.View{
+		Style: core.Style{
+			Width:      core.Pt(size),
+			Height:     core.Pt(size),
+			FlexShrink: core.NoShrink,
+			Position:   core.Relative,
+		},
+		Children: []core.Node{
+			a.adwAvatar(cx, mxc, abbr, colorIdx, size, 999, fontSize),
+			core.Show{
+				When: func() bool {
+					st := presence()
+					return st == state.PresenceOnline || st == state.PresenceUnavailable
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							bg := p.Green
+							if presence() == state.PresenceUnavailable {
+								bg = p.Yellow
+							}
+							return core.Style{
+								Position:     core.Absolute,
+								Right:        core.Pt(-1),
+								Bottom:       core.Pt(-1),
+								Width:        core.Pt(dotSize),
+								Height:       core.Pt(dotSize),
+								CornerRadius: 999,
+								Background:   bg,
+								BorderWidth:  2,
+								BorderColor:  ringColor(),
 							}
 						},
 					}

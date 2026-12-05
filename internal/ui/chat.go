@@ -200,8 +200,9 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 									})
 								},
 							},
-							a.adwAvatar(
+							a.adwAvatarWithPresence(
 								cx,
+								func() id.UserID { return currentRoom().DMUserID },
 								func() id.ContentURIString { return currentRoom().AvatarMXC },
 								func() string {
 									if r := currentRoom(); r.Abbr != "" {
@@ -210,7 +211,8 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 									return "#"
 								},
 								func() int { return currentRoom().ColorIndex },
-								32, 999, 13,
+								32, 13,
+								func() core.Color { return a.palette().ViewBG },
 							),
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},

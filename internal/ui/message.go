@@ -733,12 +733,18 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 					Gap:        12,
 				},
 				Children: []core.Node{
-					// Circular AdwAvatar (async MXC fetch + initials fallback)
+					// Circular AdwAvatar (async MXC fetch + initials fallback + presence dot)
 					core.View{
 						Style: core.Style{Margin: core.Edges{Top: 2}},
 						Children: []core.Node{
-							a.adwAvatar(
+							a.adwAvatarWithPresence(
 								cx,
+								func() id.UserID {
+									if m := msgAt(); m != nil {
+										return m.Sender
+									}
+									return ""
+								},
 								func() id.ContentURIString {
 									if m := msgAt(); m != nil {
 										return m.SenderAvatarMXC
@@ -757,7 +763,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 									}
 									return 0
 								},
-								36, 999, 14,
+								36, 14,
+								func() core.Color { return a.palette().ViewBG },
 							),
 						},
 					},

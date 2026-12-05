@@ -45,18 +45,21 @@ type Service struct {
 
 	onChange func()
 
-	mu             sync.Mutex
-	initialLoaded  bool
-	preferredSpace id.RoomID
-	preferredRoom  id.RoomID
-	loadedRooms    map[id.RoomID]bool
-	paginating     map[id.RoomID]bool
-	roomLRU        *roomLRU
-	memberNames    map[id.RoomID]map[id.UserID]memberMeta
-	powerLevels    map[id.RoomID]*event.PowerLevelsEventContent
-	eventCache     *eventLRU
-	replyFetching  map[id.EventID]bool
-	replyMisses    map[id.EventID]bool
+	mu                  sync.Mutex
+	initialLoaded       bool
+	preferredSpace      id.RoomID
+	preferredRoom       id.RoomID
+	loadedRooms         map[id.RoomID]bool
+	paginating          map[id.RoomID]bool
+	roomLRU             *roomLRU
+	memberNames         map[id.RoomID]map[id.UserID]memberMeta
+	powerLevels         map[id.RoomID]*event.PowerLevelsEventContent
+	eventCache          *eventLRU
+	replyFetching       map[id.EventID]bool
+	replyMisses         map[id.EventID]bool
+	presenceFetched     map[id.UserID]time.Time
+	presenceInflight    map[id.UserID]bool
+	presenceUnsupported bool
 }
 
 type memberMeta struct {
@@ -88,20 +91,22 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 	}
 
 	svc := &Service{
-		dirs:          dirs,
-		log:           log,
-		store:         store,
-		cache:         cacheStore,
-		sqlDB:         sqlDB,
-		onChange:      onChange,
-		loadedRooms:   make(map[id.RoomID]bool),
-		paginating:    make(map[id.RoomID]bool),
-		roomLRU:       newRoomLRU(maxLoadedRoomsInMemory),
-		memberNames:   make(map[id.RoomID]map[id.UserID]memberMeta),
-		powerLevels:   make(map[id.RoomID]*event.PowerLevelsEventContent),
-		eventCache:    newEventLRU(maxCachedEvents),
-		replyFetching: make(map[id.EventID]bool),
-		replyMisses:   make(map[id.EventID]bool),
+		dirs:             dirs,
+		log:              log,
+		store:            store,
+		cache:            cacheStore,
+		sqlDB:            sqlDB,
+		onChange:         onChange,
+		loadedRooms:      make(map[id.RoomID]bool),
+		paginating:       make(map[id.RoomID]bool),
+		roomLRU:          newRoomLRU(maxLoadedRoomsInMemory),
+		memberNames:      make(map[id.RoomID]map[id.UserID]memberMeta),
+		powerLevels:      make(map[id.RoomID]*event.PowerLevelsEventContent),
+		eventCache:       newEventLRU(maxCachedEvents),
+		replyFetching:    make(map[id.EventID]bool),
+		replyMisses:      make(map[id.EventID]bool),
+		presenceFetched:  make(map[id.UserID]time.Time),
+		presenceInflight: make(map[id.UserID]bool),
 	}
 
 	hicli.DefaultInitialDeviceDisplayName = "Crychic Desktop"
@@ -114,9 +119,261 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 	)
 	svc.client.InitialDeviceDisplayName = "Crychic Desktop"
 	svc.client.Client.UserAgent = "Crychic/0.1.0 " + mautrix.DefaultUserAgent
+	svc.client.Client.SyncPresence = event.PresenceOnline
+	svc.client.Client.Syncer = &presenceSyncer{
+		inner:      svc.client.Client.Syncer,
+		onPresence: svc.ingestPresence,
+	}
 	svc.media = NewMediaManager(svc.client, cacheStore)
 
 	return svc, nil
+}
+
+type presenceSyncer struct {
+	inner      mautrix.Syncer
+	onPresence func([]*event.Event)
+}
+
+func (p *presenceSyncer) ProcessResponse(ctx context.Context, resp *mautrix.RespSync, since string) error {
+	if err := p.inner.ProcessResponse(ctx, resp, since); err != nil {
+		return err
+	}
+	if resp != nil && len(resp.Presence.Events) > 0 && p.onPresence != nil {
+		p.onPresence(resp.Presence.Events)
+	}
+	return nil
+}
+
+func (p *presenceSyncer) OnFailedSync(res *mautrix.RespSync, err error) (time.Duration, error) {
+	return p.inner.OnFailedSync(res, err)
+}
+
+func (p *presenceSyncer) GetFilterJSON(userID id.UserID) *mautrix.Filter {
+	f := p.inner.GetFilterJSON(userID)
+	if f != nil && f.Room != nil && len(f.Room.NotRooms) == 0 {
+		// Allow m.presence events on homeservers that support Matrix presence.
+		f.Presence = nil
+	}
+	return f
+}
+
+func (s *Service) ingestPresence(evts []*event.Event) {
+	if len(evts) == 0 {
+		return
+	}
+	changed := false
+	s.store.WithLock(func(st *state.Store) {
+		for _, evt := range evts {
+			if evt == nil || evt.Sender == "" {
+				continue
+			}
+			if evt.Content.Parsed == nil {
+				_ = evt.Content.ParseRaw(event.EphemeralEventPresence)
+			}
+			pc := evt.Content.AsPresence()
+			if pc == nil {
+				continue
+			}
+			var next state.PresenceState
+			switch pc.Presence {
+			case event.PresenceOnline:
+				next = state.PresenceOnline
+			case event.PresenceUnavailable:
+				next = state.PresenceUnavailable
+			case event.PresenceOffline:
+				next = state.PresenceOffline
+			default:
+				continue
+			}
+			if st.Presence[evt.Sender] != next {
+				st.Presence[evt.Sender] = next
+				changed = true
+			}
+		}
+	})
+	if changed {
+		s.notify()
+	}
+}
+
+func mapMatrixPresence(p event.Presence) (state.PresenceState, bool) {
+	switch p {
+	case event.PresenceOnline:
+		return state.PresenceOnline, true
+	case event.PresenceUnavailable:
+		return state.PresenceUnavailable, true
+	case event.PresenceOffline:
+		return state.PresenceOffline, true
+	default:
+		return state.PresenceUnknown, false
+	}
+}
+
+func (s *Service) fetchInitialPresence(ctx context.Context) {
+	if !s.client.IsLoggedIn() {
+		return
+	}
+	var users []id.UserID
+	var selected id.RoomID
+	s.store.WithRLock(func(st *state.Store) {
+		if st.Account.UserID != "" {
+			users = append(users, st.Account.UserID)
+		}
+		selected = st.SelectedRoom
+		dmCount := 0
+		for _, r := range st.Rooms {
+			if r.DMUserID != "" && dmCount < 20 {
+				users = append(users, r.DMUserID)
+				dmCount++
+			}
+		}
+	})
+	s.fetchPresenceForUsers(ctx, users)
+	if selected != "" {
+		s.fetchRoomPresence(ctx, selected)
+	}
+}
+
+func (s *Service) fetchRoomPresence(ctx context.Context, roomID id.RoomID) {
+	if roomID == "" || !s.client.IsLoggedIn() {
+		return
+	}
+	const maxPerRoom = 24
+	seen := make(map[id.UserID]struct{}, maxPerRoom)
+	users := make([]id.UserID, 0, maxPerRoom)
+	add := func(uid id.UserID) {
+		if uid == "" || len(users) >= maxPerRoom {
+			return
+		}
+		if _, ok := seen[uid]; ok {
+			return
+		}
+		seen[uid] = struct{}{}
+		users = append(users, uid)
+	}
+	s.store.WithRLock(func(st *state.Store) {
+		if r, ok := st.Rooms[roomID]; ok && r.DMUserID != "" {
+			add(r.DMUserID)
+		}
+		tl := st.Timelines[roomID]
+		for i := len(tl) - 1; i >= 0 && len(users) < maxPerRoom; i-- {
+			add(tl[i].Sender)
+		}
+		for _, m := range st.Members[roomID] {
+			if len(users) >= maxPerRoom {
+				break
+			}
+			add(m.UserID)
+		}
+	})
+	s.fetchPresenceForUsers(ctx, users)
+}
+
+func (s *Service) fetchPresenceForUsers(ctx context.Context, users []id.UserID) {
+	if len(users) == 0 || s.client == nil || s.client.Client == nil || !s.client.IsLoggedIn() {
+		return
+	}
+	const presenceTTL = 5 * time.Minute
+	now := time.Now()
+	var todo []id.UserID
+
+	s.mu.Lock()
+	if s.presenceUnsupported {
+		s.mu.Unlock()
+		return
+	}
+	for _, uid := range users {
+		if uid == "" || s.presenceInflight[uid] {
+			continue
+		}
+		if ts, ok := s.presenceFetched[uid]; ok && now.Sub(ts) < presenceTTL {
+			continue
+		}
+		s.presenceInflight[uid] = true
+		todo = append(todo, uid)
+	}
+	s.mu.Unlock()
+
+	if len(todo) == 0 {
+		return
+	}
+
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	var resMu sync.Mutex
+	updates := make(map[id.UserID]state.PresenceState, len(todo))
+	unsupported := false
+
+	for _, uid := range todo {
+		wg.Add(1)
+		go func(u id.UserID) {
+			defer wg.Done()
+			defer func() {
+				s.mu.Lock()
+				delete(s.presenceInflight, u)
+				s.presenceFetched[u] = time.Now()
+				s.mu.Unlock()
+			}()
+
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+
+			s.mu.Lock()
+			skip := s.presenceUnsupported
+			s.mu.Unlock()
+			if skip {
+				return
+			}
+
+			reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			resp, err := s.client.Client.GetPresence(reqCtx, u)
+			cancel()
+			if err != nil {
+				var httpErr mautrix.HTTPError
+				if errors.As(err, &httpErr) && httpErr.RespError != nil {
+					if httpErr.RespError.ErrCode == mautrix.MUnrecognized.ErrCode ||
+						(httpErr.Response != nil && (httpErr.Response.StatusCode == 404 || httpErr.Response.StatusCode == 405 || httpErr.Response.StatusCode == 501)) {
+						resMu.Lock()
+						unsupported = true
+						resMu.Unlock()
+						s.mu.Lock()
+						s.presenceUnsupported = true
+						s.mu.Unlock()
+					}
+				}
+				return
+			}
+			if resp == nil {
+				return
+			}
+			if mapped, ok := mapMatrixPresence(resp.Presence); ok {
+				resMu.Lock()
+				updates[u] = mapped
+				resMu.Unlock()
+			}
+		}(uid)
+	}
+	wg.Wait()
+
+	if unsupported || len(updates) == 0 {
+		return
+	}
+	changed := false
+	s.store.WithLock(func(st *state.Store) {
+		for u, p := range updates {
+			if st.Presence[u] != p {
+				st.Presence[u] = p
+				changed = true
+			}
+		}
+	})
+	if changed {
+		s.notify()
+	}
 }
 
 func loadOrCreatePickleKey(path string) ([]byte, error) {
@@ -243,8 +500,11 @@ func (s *Service) Start(ctx context.Context) error {
 	s.mu.Lock()
 	loaded := s.initialLoaded
 	s.mu.Unlock()
-	if s.client.IsLoggedIn() && !loaded {
-		go s.loadInitialFromDB(ctx)
+	if s.client.IsLoggedIn() {
+		if !loaded {
+			go s.loadInitialFromDB(ctx)
+		}
+		go s.fetchInitialPresence(ctx)
 	}
 	return nil
 }
@@ -394,6 +654,9 @@ func (s *Service) clearMemoryCaches() {
 	s.eventCache.Clear()
 	clear(s.replyFetching)
 	clear(s.replyMisses)
+	clear(s.presenceFetched)
+	clear(s.presenceInflight)
+	s.presenceUnsupported = false
 	s.mu.Unlock()
 }
 
@@ -448,6 +711,7 @@ func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 		s.evictInactiveRooms(evicted)
 	}
 	if already {
+		go s.fetchRoomPresence(context.Background(), roomID)
 		return
 	}
 
@@ -489,6 +753,7 @@ func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 	}
 
 	wg.Wait()
+	go s.fetchRoomPresence(context.Background(), roomID)
 }
 
 // PaginateOlder loads older messages above the current earliest timeline entry.

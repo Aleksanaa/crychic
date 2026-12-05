@@ -34,6 +34,7 @@ type Store struct {
 	Members     map[id.RoomID][]Member
 	MembersRev  map[id.RoomID]uint64
 	Typing      map[id.RoomID][]string
+	Presence    map[id.UserID]PresenceState
 
 	// Active UI navigation state
 	SelectedSpace id.RoomID
@@ -53,6 +54,7 @@ func NewStore() *Store {
 		Members:       make(map[id.RoomID][]Member),
 		MembersRev:    make(map[id.RoomID]uint64),
 		Typing:        make(map[id.RoomID][]string),
+		Presence:      make(map[id.UserID]PresenceState),
 		Drafts:        make(map[id.RoomID]string),
 		SelectedSpace: SpaceIDHome,
 	}
@@ -105,6 +107,7 @@ func (s *Store) Clear() {
 	s.Members = make(map[id.RoomID][]Member)
 	s.MembersRev = make(map[id.RoomID]uint64)
 	s.Typing = make(map[id.RoomID][]string)
+	s.Presence = make(map[id.UserID]PresenceState)
 	s.SpaceEdges = make(map[id.RoomID][]id.RoomID)
 	s.SelectedRoom = ""
 	s.SelectedSpace = SpaceIDHome

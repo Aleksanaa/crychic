@@ -255,8 +255,12 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 							}
 						},
 						Children: []core.Node{
-							a.adwAvatar(
+							a.adwAvatarWithPresence(
 								cx,
+								func() id.UserID {
+									it, _ := itemAt()
+									return it.member.UserID
+								},
 								func() id.ContentURIString {
 									it, _ := itemAt()
 									return it.member.AvatarMXC
@@ -269,7 +273,8 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 									it, _ := itemAt()
 									return it.member.ColorIndex
 								},
-								30, 999, 12,
+								30, 12,
+								func() core.Color { return a.palette().SidebarBG },
 							),
 							core.Text{
 								ContentFunc: func() string {
