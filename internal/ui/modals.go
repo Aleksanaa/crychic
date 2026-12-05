@@ -18,6 +18,117 @@ import (
 	"crychic/internal/state"
 )
 
+type adwPopupSpec struct {
+	Open         func() bool
+	OnOpenChange func(open bool, reason base.Reason)
+	Title        string
+	TitleFunc    func() string
+	Label        string
+	Width        core.Points
+	Height       core.Points
+	HeaderExtra  []core.Node
+	Body         []core.Node
+	Footer       []core.Node
+}
+
+// adwPopup renders a unified modal popup following the Downloads dialog chrome:
+// Bare nsui.Dialog, SidebarBG matte surface, 48pt header bar with bold title and
+// flat Close (X) button, and an optional bottom action bar.
+func (a *App) adwPopup(cx *core.Scope, spec adwPopupSpec) core.Node {
+	label := spec.Label
+	if label == "" {
+		label = spec.Title
+	}
+	closeDialog := func() {
+		if spec.OnOpenChange != nil {
+			spec.OnOpenChange(false, 0)
+		}
+	}
+
+	headerRight := make([]core.Node, 0, len(spec.HeaderExtra)+1)
+	headerRight = append(headerRight, spec.HeaderExtra...)
+	headerRight = append(headerRight, a.adwIconButton(cx, lucide.X, "Close", nil, closeDialog))
+
+	children := make([]core.Node, 0, 1+len(spec.Body)+1)
+	children = append(children,
+		core.View{
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				return core.Style{
+					Height:         core.Pt(48),
+					FlexShrink:     core.NoShrink,
+					Direction:      core.Row,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifySpaceBetween,
+					Padding:        core.Edges{Left: 16, Right: 8},
+					Gap:            8,
+					Borders:        core.Edges{Bottom: 1},
+					BorderColor:    p.Hairline,
+				}
+			},
+			Children: []core.Node{
+				core.Text{
+					Content:     spec.Title,
+					ContentFunc: spec.TitleFunc,
+					MaxLines:    1,
+					StyleFunc: func() core.Style {
+						return core.Style{
+							FlexGrow:   1,
+							MinWidth:   core.Pt(0),
+							FontSize:   14.5,
+							FontWeight: core.FontWeightBold,
+							Color:      a.palette().Text,
+						}
+					},
+				},
+				core.View{
+					Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+					Children: headerRight,
+				},
+			},
+		},
+	)
+	children = append(children, spec.Body...)
+	if len(spec.Footer) > 0 {
+		children = append(children, core.View{
+			StyleFunc: func() core.Style {
+				return core.Style{
+					FlexShrink:     core.NoShrink,
+					Direction:      core.Row,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyEnd,
+					Gap:            8,
+					Padding:        core.Edges{Left: 16, Top: 10, Right: 16, Bottom: 12},
+					Borders:        core.Edges{Top: 1},
+					BorderColor:    a.palette().Hairline,
+				}
+			},
+			Children: spec.Footer,
+		})
+	}
+
+	return nsui.Dialog{
+		Open:         spec.Open,
+		OnOpenChange: spec.OnOpenChange,
+		Label:        label,
+		Bare:         true,
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			st := core.Style{
+				Width:       core.Pt(spec.Width),
+				Direction:   core.Column,
+				Background:  p.SidebarBG,
+				BorderColor: p.CardBorder,
+			}
+			if spec.Height > 0 {
+				st.Height = core.Pt(spec.Height)
+			}
+			return st
+		},
+		Children: children,
+	}
+}
+
 func (a *App) joinRoomDialog(cx *core.Scope) core.Node {
 	alias := core.NewSignal(cx, "")
 	busy := core.NewSignal(cx, false)
@@ -49,24 +160,35 @@ func (a *App) joinRoomDialog(cx *core.Scope) core.Node {
 		}()
 	}
 
-	return nsui.Dialog{
+	return a.adwPopup(cx, adwPopupSpec{
 		Open: a.joinOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) {
 			a.joinOpen.Set(open)
 		},
-		Title:       "Join Room",
-		Description: "Enter a room address or ID.",
-		Children: []core.Node{
-			a.adwBoxedList(cx,
-				a.adwEntryRow(cx, "Address", "#nixos:nixos.org", alias, false, submit),
-			),
-			core.Show{
-				When: func() bool { return errText.Get() != "" },
-				Then: func(cx *core.Scope) core.Node {
-					return core.Text{
-						ContentFunc: errText.Get,
-						StyleFunc:   func() core.Style { return core.Style{Color: a.palette().Red, FontSize: 12.5} },
-					}
+		Title: "Join Room",
+		Width: 420,
+		Body: []core.Node{
+			core.View{
+				Style: core.Style{Padding: core.All(16), Gap: 12},
+				Children: []core.Node{
+					core.Text{
+						Content: "Enter a room address or ID.",
+						StyleFunc: func() core.Style {
+							return core.Style{FontSize: 13, Color: a.palette().Subtext0}
+						},
+					},
+					a.adwBoxedList(cx,
+						a.adwEntryRow(cx, "Address", "#nixos:nixos.org", alias, false, submit),
+					),
+					core.Show{
+						When: func() bool { return errText.Get() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{
+								ContentFunc: errText.Get,
+								StyleFunc:   func() core.Style { return core.Style{Color: a.palette().Red, FontSize: 12.5} },
+							}
+						},
+					},
 				},
 			},
 		},
@@ -79,7 +201,7 @@ func (a *App) joinRoomDialog(cx *core.Scope) core.Node {
 				return "Join"
 			}, adwButtonSuggested, submit),
 		},
-	}
+	})
 }
 
 func (a *App) searchDialog(cx *core.Scope) core.Node {
@@ -107,21 +229,31 @@ func (a *App) searchDialog(cx *core.Scope) core.Node {
 		}()
 	}
 
-	return nsui.Dialog{
+	return a.adwPopup(cx, adwPopupSpec{
 		Open: a.searchOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) {
 			a.searchOpen.Set(open)
 		},
-		Title: "Search Messages",
-		Children: []core.Node{
-			a.adwBoxedList(cx,
-				a.adwEntryRow(cx, "Query", "Search synced messages...", query, false, runSearch),
-			),
+		Title:  "Search Messages",
+		Width:  460,
+		Height: 460,
+		Body: []core.Node{
+			core.View{
+				Style: core.Style{
+					FlexShrink: core.NoShrink,
+					Padding:    core.Edges{Left: 16, Top: 12, Right: 16, Bottom: 8},
+				},
+				Children: []core.Node{
+					a.adwBoxedList(cx,
+						a.adwEntryRow(cx, "Query", "Search synced messages...", query, false, runSearch),
+					),
+				},
+			},
 			core.Scroll{
-				Style: core.Style{Height: core.Pt(260), Margin: core.Edges{Top: 10}},
+				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Gap: 6},
+						Style: core.Style{Padding: core.Edges{Left: 16, Top: 4, Right: 16, Bottom: 12}, Gap: 6},
 						Children: []core.Node{
 							core.Each(getHits, func(h state.SearchHit) string { return string(h.EventID) }, func(cx *core.Scope, item func() state.SearchHit, _ func() int) core.Node {
 								return core.View{
@@ -171,10 +303,9 @@ func (a *App) searchDialog(cx *core.Scope) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			a.adwCompactButton(cx, func() string { return "Close" }, adwButtonRegular, func() { a.searchOpen.Set(false) }),
 			a.adwCompactButton(cx, func() string { return "Search" }, adwButtonSuggested, runSearch),
 		},
-	}
+	})
 }
 
 func (a *App) settingsDialog(cx *core.Scope) core.Node {
@@ -226,7 +357,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		refreshStats()
 	}
 
-	return nsui.Dialog{
+	return a.adwPopup(cx, adwPopupSpec{
 		Open: a.settingsOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) {
 			a.settingsOpen.Set(open)
@@ -235,9 +366,10 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			}
 		},
 		Title: "Preferences",
-		Children: []core.Node{
+		Width: 460,
+		Body: []core.Node{
 			core.View{
-				Style: core.Style{Gap: 18},
+				Style: core.Style{Padding: core.All(16), Gap: 18},
 				Children: []core.Node{
 					a.adwPreferencesGroup(cx, "Appearance", "",
 						a.adwActionRow(
@@ -348,9 +480,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 					}()
 				}
 			}),
-			a.adwCompactButton(cx, func() string { return "Close" }, adwButtonSuggested, func() { a.settingsOpen.Set(false) }),
 		},
-	}
+	})
 }
 
 func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
@@ -387,7 +518,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		return a.matrix.Media().PeekImage(t.MXC, 720)
 	}
 
-	return nsui.Dialog{
+	return a.adwPopup(cx, adwPopupSpec{
 		Open: func() bool { return a.lightbox.Get() != nil },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
@@ -395,65 +526,26 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			}
 		},
 		Label: "Image Preview",
-		Bare:  true,
-		StyleFunc: func() core.Style {
-			p := a.palette()
-			return core.Style{
-				Width:       core.Pt(780),
-				Height:      core.Pt(580),
-				Direction:   core.Column,
-				Background:  p.RailBG,
-				BorderColor: p.CardBorder,
+		TitleFunc: func() string {
+			if t := a.lightbox.Get(); t != nil && t.Caption != "" {
+				return formatRoomSubtitle(t.Caption)
 			}
+			return "Image"
 		},
-		Children: []core.Node{
-			// Top bar with caption + Close button
-			core.View{
-				StyleFunc: func() core.Style {
-					p := a.palette()
-					return core.Style{
-						Height:         core.Pt(44),
-						Direction:      core.Row,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifySpaceBetween,
-						Padding:        core.Edges{Left: 16, Right: 8},
-						Gap:            8,
-						Borders:        core.Edges{Bottom: 1},
-						BorderColor:    p.Hairline,
-					}
-				},
-				Children: []core.Node{
-					core.Text{
-						ContentFunc: func() string {
-							if t := a.lightbox.Get(); t != nil && t.Caption != "" {
-								return formatRoomSubtitle(t.Caption)
-							}
-							return "Image"
-						},
-						MaxLines: 1,
-						StyleFunc: func() core.Style {
-							return core.Style{
-								FlexGrow:   1,
-								MinWidth:   core.Pt(0),
-								FontSize:   13.5,
-								FontWeight: core.FontWeightSemibold,
-								Color:      a.palette().Text,
-							}
-						},
-					},
-					a.adwIconButton(cx, lucide.X, "Close", nil, func() {
-						a.lightbox.Set(nil)
-					}),
-				},
-			},
+		Width:  780,
+		Height: 580,
+		Body: []core.Node{
 			// Full-size image stage
 			core.View{
-				Style: core.Style{
-					FlexGrow:       1,
-					MinHeight:      core.Pt(0),
-					Padding:        core.All(12),
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyCenter,
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FlexGrow:       1,
+						MinHeight:      core.Pt(0),
+						Padding:        core.All(12),
+						Background:     a.palette().RailBG,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+					}
 				},
 				Children: []core.Node{
 					core.Show{
@@ -485,5 +577,5 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 				},
 			},
 		},
-	}
+	})
 }

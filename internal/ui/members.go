@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
@@ -42,25 +41,16 @@ func (a *App) memberSidebar(cx *core.Scope) core.Node {
 // membersDialog presents the room member list in a popup dialog when the
 // window is too narrow to show the member sidebar inline.
 func (a *App) membersDialog(cx *core.Scope) core.Node {
-	return nsui.Dialog{
+	return a.adwPopup(cx, adwPopupSpec{
 		Open: func() bool { return a.membersPopupOpen.Get() && !a.isWide() },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			a.membersPopupOpen.Set(open)
 		},
-		Label: "Members",
-		Bare:  true,
-		StyleFunc: func() core.Style {
-			p := a.palette()
-			return core.Style{
-				Width:       core.Pt(340),
-				Height:      core.Pt(520),
-				Direction:   core.Column,
-				Background:  p.SidebarBG,
-				BorderColor: p.CardBorder,
-			}
-		},
-		Children: a.memberListChildren(cx, true),
-	}
+		Title:  "Members",
+		Width:  340,
+		Height: 520,
+		Body:   a.memberListChildren(cx, true),
+	})
 }
 
 func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
@@ -162,41 +152,12 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 	var topNodes []core.Node
 	if inPopup {
 		topNodes = append(topNodes,
-			// Popup header bar with title + close button
-			core.View{
-				StyleFunc: func() core.Style {
-					p := a.palette()
-					return core.Style{
-						Height:         core.Pt(46),
-						Direction:      core.Row,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifySpaceBetween,
-						Padding:        core.Edges{Left: 16, Right: 8},
-						Borders:        core.Edges{Bottom: 1},
-						BorderColor:    p.Hairline,
-					}
-				},
-				Children: []core.Node{
-					core.Text{
-						Content: "Members",
-						StyleFunc: func() core.Style {
-							return core.Style{
-								FontSize:   14.5,
-								FontWeight: core.FontWeightBold,
-								Color:      a.palette().Text,
-							}
-						},
-					},
-					a.adwIconButton(cx, lucide.X, "Close", nil, func() {
-						a.membersPopupOpen.Set(false)
-					}),
-				},
-			},
 			// Search strip inside popup
 			core.View{
 				Style: core.Style{
-					Direction: core.Row,
-					Padding:   core.Edges{Left: 12, Top: 10, Right: 12, Bottom: 4},
+					FlexShrink: core.NoShrink,
+					Direction:  core.Row,
+					Padding:    core.Edges{Left: 12, Top: 10, Right: 12, Bottom: 4},
 				},
 				Children: []core.Node{searchBox},
 			},

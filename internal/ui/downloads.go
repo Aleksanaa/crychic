@@ -283,68 +283,25 @@ func (a *App) downloadsDialog(cx *core.Scope) core.Node {
 		return false
 	}
 
-	return nsui.Dialog{
+	return a.adwPopup(cx, adwPopupSpec{
 		Open: a.downloadsOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) {
 			a.downloadsOpen.Set(open)
 		},
-		Label: "Downloads",
-		Bare:  true,
-		StyleFunc: func() core.Style {
-			p := a.palette()
-			return core.Style{
-				Width:       core.Pt(420),
-				Height:      core.Pt(460),
-				Direction:   core.Column,
-				Background:  p.SidebarBG,
-				BorderColor: p.CardBorder,
-			}
-		},
-		Children: []core.Node{
-			// Header bar: Title + Clear + Close
-			core.View{
-				StyleFunc: func() core.Style {
-					p := a.palette()
-					return core.Style{
-						Height:         core.Pt(48),
-						Direction:      core.Row,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifySpaceBetween,
-						Padding:        core.Edges{Left: 16, Right: 8},
-						Borders:        core.Edges{Bottom: 1},
-						BorderColor:    p.Hairline,
-					}
-				},
-				Children: []core.Node{
-					core.Text{
-						Content: "Downloads",
-						StyleFunc: func() core.Style {
-							return core.Style{
-								FontSize:   14.5,
-								FontWeight: core.FontWeightBold,
-								Color:      a.palette().Text,
-							}
-						},
-					},
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-						Children: []core.Node{
-							core.Show{
-								When: hasFinished,
-								Then: func(cx *core.Scope) core.Node {
-									return a.adwCompactButton(cx, func() string { return "Clear" }, adwButtonRegular, func() {
-										a.clearFinishedDownloads()
-									})
-								},
-							},
-							a.adwIconButton(cx, lucide.X, "Close", nil, func() {
-								a.downloadsOpen.Set(false)
-							}),
-						},
-					},
+		Title:  "Downloads",
+		Width:  420,
+		Height: 460,
+		HeaderExtra: []core.Node{
+			core.Show{
+				When: hasFinished,
+				Then: func(cx *core.Scope) core.Node {
+					return a.adwCompactButton(cx, func() string { return "Clear" }, adwButtonRegular, func() {
+						a.clearFinishedDownloads()
+					})
 				},
 			},
-
+		},
+		Body: []core.Node{
 			// Scrollable download list or empty state
 			core.Show{
 				When: func() bool { return len(a.listDownloads()) > 0 },
@@ -373,7 +330,7 @@ func (a *App) downloadsDialog(cx *core.Scope) core.Node {
 				},
 			},
 		},
-	}
+	})
 }
 
 func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
