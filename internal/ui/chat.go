@@ -297,17 +297,17 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 						Children: []core.Node{
 							a.adwIconButton(cx, lucide.Search, "Search messages", func() bool {
-								return a.rightPane.Get() == "search"
+								return a.isRightPaneActive("search")
 							}, func() {
 								a.toggleRightPane("search")
 							}),
 							a.adwIconButton(cx, lucide.Users, "Members", func() bool {
-								return a.rightPane.Get() == "members"
+								return a.isRightPaneActive("members")
 							}, func() {
 								a.toggleRightPane("members")
 							}),
 							a.adwIconButton(cx, lucide.Paperclip, "Attachments", func() bool {
-								return a.rightPane.Get() == "attachments"
+								return a.isRightPaneActive("attachments")
 							}, func() {
 								a.toggleRightPane("attachments")
 							}),

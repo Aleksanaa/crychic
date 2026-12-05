@@ -27,10 +27,10 @@ type imageGridRow struct {
 // too narrow to show the right sidebar inline.
 func (a *App) attachmentsDialog(cx *core.Scope) core.Node {
 	return a.adwPopup(cx, adwPopupSpec{
-		Open: func() bool { return a.rightPane.Get() == "attachments" && !a.isWide() },
+		Open: func() bool { return a.rightPopup.Get() == "attachments" && !a.isWide() },
 		OnOpenChange: func(open bool, _ base.Reason) {
-			if !open && a.rightPane.Get() == "attachments" {
-				a.rightPane.Set("")
+			if !open && a.rightPopup.Get() == "attachments" {
+				a.rightPopup.Set("")
 			}
 		},
 		Title:  "Attachments",
@@ -289,8 +289,8 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 				Label: "View image",
 				OnPress: func(core.PressEvent) {
 					if m := msgAt(); m != nil {
-						if !a.isWide() {
-							a.rightPane.Set("")
+						if a.rightPopup != nil && a.rightPopup.Get() != "" {
+							a.rightPopup.Set("")
 						}
 						a.lightbox.Set(lightboxTargetFromMessage(m))
 					}

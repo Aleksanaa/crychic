@@ -209,10 +209,10 @@ func (a *App) joinRoomDialog(cx *core.Scope) core.Node {
 
 func (a *App) searchDialog(cx *core.Scope) core.Node {
 	return a.adwPopup(cx, adwPopupSpec{
-		Open: func() bool { return a.rightPane.Get() == "search" && !a.isWide() },
+		Open: func() bool { return a.rightPopup.Get() == "search" && !a.isWide() },
 		OnOpenChange: func(open bool, _ base.Reason) {
-			if !open && a.rightPane.Get() == "search" {
-				a.rightPane.Set("")
+			if !open && a.rightPopup.Get() == "search" {
+				a.rightPopup.Set("")
 			}
 		},
 		Title:  "Search Messages",
@@ -310,8 +310,8 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 							return core.View{
 								OnPress: func(core.PressEvent) {
 									a.selectRoom(item().RoomID)
-									if !a.isWide() {
-										a.rightPane.Set("")
+									if a.rightPopup != nil && a.rightPopup.Get() != "" {
+										a.rightPopup.Set("")
 									}
 								},
 								StyleFunc: func() core.Style {

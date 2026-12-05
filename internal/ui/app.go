@@ -88,7 +88,8 @@ type App struct {
 	mobilePane        *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
 	selectedSpace     *core.Signal[id.RoomID]
 	selectedRoom      *core.Signal[id.RoomID]
-	rightPane         *core.Signal[string] // "", "search", "members", "attachments"
+	rightPane         *core.Signal[string] // inline right sidebar: "", "search", "members", "attachments"
+	rightPopup        *core.Signal[string] // explicit narrow-window popup: "", "search", "members", "attachments"
 	leftRoomWidth     *core.Signal[core.Points]
 	rightSidebarWidth *core.Signal[core.Points]
 	onlyUnread        *core.Signal[bool]
@@ -247,18 +248,46 @@ func (a *App) savePrefs() {
 }
 
 func (a *App) toggleRightPane(pane string) {
-	if a.rightPane == nil {
+	if a.isWide() {
+		if a.rightPane == nil {
+			return
+		}
+		next := pane
+		if a.rightPane.Get() == pane {
+			next = ""
+		}
+		a.rightPane.Set(next)
+		a.prefs.ShowMembers = next == "members"
+		a.savePrefs()
+		return
+	}
+	if a.rightPopup == nil {
 		return
 	}
 	next := pane
-	if a.rightPane.Get() == pane {
+	if a.rightPopup.Get() == pane {
 		next = ""
 	}
-	a.rightPane.Set(next)
+	a.rightPopup.Set(next)
+}
+
+func (a *App) openRightPane(pane string) {
 	if a.isWide() {
-		a.prefs.ShowMembers = next == "members"
-		a.savePrefs()
+		if a.rightPane != nil {
+			a.rightPane.Set(pane)
+		}
+		return
 	}
+	if a.rightPopup != nil {
+		a.rightPopup.Set(pane)
+	}
+}
+
+func (a *App) isRightPaneActive(pane string) bool {
+	if a.isWide() {
+		return a.rightPane != nil && a.rightPane.Get() == pane
+	}
+	return a.rightPopup != nil && a.rightPopup.Get() == pane
 }
 
 func (a *App) selectSpace(spaceID id.RoomID) {
@@ -346,8 +375,8 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	a.savePrefs()
 	a.composerText.Set(nextDraft)
 	a.replyTo.Set(nil)
-	if !a.isWide() && a.rightPane != nil && a.rightPane.Get() != "" {
-		a.rightPane.Set("")
+	if a.rightPopup != nil && a.rightPopup.Get() != "" {
+		a.rightPopup.Set("")
 	}
 	if a.isCompact() {
 		a.mobilePane.Set("chat")
@@ -417,12 +446,13 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.rawWidth = core.NewSignal(cx, float32(a.prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")
 	initialRightPane := ""
-	if a.prefs.ShowMembers && float32(a.prefs.WindowWidth)/initialScale >= 1080 {
+	if a.prefs.ShowMembers {
 		initialRightPane = "members"
 	}
 	a.selectedSpace = core.NewSignal(cx, initialSpace)
 	a.selectedRoom = core.NewSignal(cx, initialRoom)
 	a.rightPane = core.NewSignal(cx, initialRightPane)
+	a.rightPopup = core.NewSignal(cx, "")
 	a.leftRoomWidth = core.NewSignal(cx, core.Points(a.prefs.LeftSidebarWidth))
 	a.rightSidebarWidth = core.NewSignal(cx, core.Points(a.prefs.RightSidebarWidth))
 	a.onlyUnread = core.NewSignal(cx, false)
@@ -459,6 +489,9 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		OnLayout: func(b core.Bounds) {
 			if w := float32(b.Size.Width); w > 0 && w != a.rawWidth.Get() {
 				a.rawWidth.Set(w)
+				if a.isWide() && a.rightPopup != nil && a.rightPopup.Get() != "" {
+					a.rightPopup.Set("")
+				}
 			}
 		},
 		StyleFunc: func() core.Style {
