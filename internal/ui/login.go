@@ -460,13 +460,10 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 																	},
 																	core.View{
 																		StyleFunc: func() core.Style {
-																			p := a.palette()
 																			return core.Style{
 																				Padding:      edgesXY(9, 2),
 																				CornerRadius: 999,
-																				Background:   p.AccentSoft,
-																				BorderWidth:  1,
-																				BorderColor:  p.AccentBorder,
+																				Background:   a.palette().ActiveBG,
 																			}
 																		},
 																		Children: []core.Node{
@@ -482,7 +479,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 																						FontFamily: core.FontMonospace,
 																						FontSize:   13,
 																						FontWeight: core.FontWeightSemibold,
-																						Color:      a.palette().Blue,
+																						Color:      a.palette().Text,
 																					}
 																				},
 																			},

@@ -76,11 +76,11 @@ func (a *App) spaceRail(cx *core.Scope) core.Node {
 							return core.Style{
 								Width:          core.Pt(40),
 								Height:         core.Pt(40),
-								CornerRadius:   12,
-								Background:     p.SidebarBG,
+								CornerRadius:   10,
+								Background:     core.Transparent,
 								AlignItems:     core.AlignCenter,
 								JustifyContent: core.JustifyCenter,
-								Hover:          &core.Style{Background: p.Surface0, CornerRadius: 10},
+								Hover:          &core.Style{Background: p.HoverBG},
 							}
 						},
 						Children: []core.Node{
@@ -113,7 +113,7 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 				p := a.palette()
 				c := p.Subtext0
 				if isSelected() {
-					c = p.Blue
+					c = p.Text
 				}
 				return core.Style{FontSize: 19, Color: c}
 			},
@@ -125,7 +125,7 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 				p := a.palette()
 				c := p.Subtext0
 				if isSelected() {
-					c = p.Blue
+					c = p.Text
 				}
 				return core.Style{FontSize: 18, Color: c}
 			},
@@ -174,31 +174,26 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 					p := a.palette()
 					sp := item()
 					active := isSelected()
-					bg := p.SidebarBG
+					bg := core.Transparent
 					if sp.Kind == state.SpaceMatrix {
 						bg = p.UserColor(sp.ColorIndex)
 					} else if active {
-						bg = p.AccentSoft
+						bg = p.ActiveBG
 					}
 					st := core.Style{
 						Width:          core.Pt(40),
 						Height:         core.Pt(40),
-						CornerRadius:   12,
+						CornerRadius:   10,
 						Background:     bg,
 						AlignItems:     core.AlignCenter,
 						JustifyContent: core.JustifyCenter,
 						Position:       core.Relative,
 					}
-					if active {
-						st.CornerRadius = 10
-						if sp.Kind != state.SpaceMatrix {
-							st.BorderWidth = 1
-							st.BorderColor = p.AccentBorder
-						}
-					} else {
-						st.Hover = &core.Style{
-							CornerRadius: 10,
-							Opacity:      core.Alpha(0.9),
+					if !active {
+						if sp.Kind == state.SpaceMatrix {
+							st.Hover = &core.Style{Opacity: core.Alpha(0.9)}
+						} else {
+							st.Hover = &core.Style{Background: p.HoverBG}
 						}
 					}
 					return st

@@ -41,21 +41,19 @@ type Palette struct {
 	Lavender core.Color
 
 	// Libadwaita semantic surfaces
-	RailBG       core.Color
-	SidebarBG    core.Color
-	ViewBG       core.Color
-	CardBG       core.Color
-	PopoverBG    core.Color
-	EntryBG      core.Color
-	HoverBG      core.Color
-	ActiveBG     core.Color
-	AccentSoft   core.Color
-	AccentBorder core.Color
-	AccentFG     core.Color
-	Hairline     core.Color
-	CardBorder   core.Color
-	FocusRing    core.Color
-	ShadowColor  core.Color
+	RailBG      core.Color
+	SidebarBG   core.Color
+	ViewBG      core.Color
+	CardBG      core.Color
+	PopoverBG   core.Color
+	EntryBG     core.Color
+	HoverBG     core.Color
+	ActiveBG    core.Color
+	AccentFG    core.Color
+	Hairline    core.Color
+	CardBorder  core.Color
+	FocusRing   core.Color
+	ShadowColor core.Color
 
 	// Deterministic 10-color user/room palette
 	Users [10]core.Color
@@ -89,45 +87,43 @@ func MochaPalette() Palette {
 	lavender := core.RGB(0xb4befe)
 
 	return Palette{
-		Mode:         config.ThemeMocha,
-		Crust:        crust,
-		Mantle:       mantle,
-		Base:         base,
-		Surface0:     surface0,
-		Surface1:     surface1,
-		Surface2:     surface2,
-		Overlay0:     overlay0,
-		Overlay1:     overlay1,
-		Subtext0:     subtext0,
-		Subtext1:     subtext1,
-		Text:         text,
-		Blue:         blue,
-		Sapphire:     sapphire,
-		Sky:          sky,
-		Teal:         teal,
-		Green:        green,
-		Yellow:       yellow,
-		Peach:        peach,
-		Maroon:       maroon,
-		Red:          red,
-		Pink:         pink,
-		Mauve:        mauve,
-		Lavender:     lavender,
-		RailBG:       crust,
-		SidebarBG:    mantle,
-		ViewBG:       base,
-		CardBG:       core.RGB(0x242536),
-		PopoverBG:    core.RGB(0x27283b),
-		EntryBG:      core.RGB(0x161622),
-		HoverBG:      core.RGBA(0xcdd6f4, 0.065),
-		ActiveBG:     core.RGBA(0xcdd6f4, 0.115),
-		AccentSoft:   core.RGBA(0x89b4fa, 0.16),
-		AccentBorder: core.RGBA(0x89b4fa, 0.36),
-		AccentFG:     crust,
-		Hairline:     core.RGBA(0xcdd6f4, 0.07),
-		CardBorder:   core.RGBA(0xcdd6f4, 0.095),
-		FocusRing:    core.RGBA(0x89b4fa, 0.55),
-		ShadowColor:  core.RGBA(0x000000, 0.36),
+		Mode:        config.ThemeMocha,
+		Crust:       crust,
+		Mantle:      mantle,
+		Base:        base,
+		Surface0:    surface0,
+		Surface1:    surface1,
+		Surface2:    surface2,
+		Overlay0:    overlay0,
+		Overlay1:    overlay1,
+		Subtext0:    subtext0,
+		Subtext1:    subtext1,
+		Text:        text,
+		Blue:        blue,
+		Sapphire:    sapphire,
+		Sky:         sky,
+		Teal:        teal,
+		Green:       green,
+		Yellow:      yellow,
+		Peach:       peach,
+		Maroon:      maroon,
+		Red:         red,
+		Pink:        pink,
+		Mauve:       mauve,
+		Lavender:    lavender,
+		RailBG:      crust,
+		SidebarBG:   mantle,
+		ViewBG:      base,
+		CardBG:      core.RGB(0x242536),
+		PopoverBG:   core.RGB(0x27283b),
+		EntryBG:     core.RGB(0x161622),
+		HoverBG:     core.RGBA(0xcdd6f4, 0.065),
+		ActiveBG:    core.RGBA(0xcdd6f4, 0.115),
+		AccentFG:    crust,
+		Hairline:    core.RGBA(0xcdd6f4, 0.07),
+		CardBorder:  core.RGBA(0xcdd6f4, 0.095),
+		FocusRing:   core.RGBA(0x89b4fa, 0.55),
+		ShadowColor: core.RGBA(0x000000, 0.36),
 		Users: [10]core.Color{
 			blue, sapphire, teal, green, peach, maroon, pink, mauve, lavender, yellow,
 		},
@@ -162,45 +158,43 @@ func LattePalette() Palette {
 	lavender := core.RGB(0x7287fd)
 
 	return Palette{
-		Mode:         config.ThemeLatte,
-		Crust:        crust,
-		Mantle:       mantle,
-		Base:         base,
-		Surface0:     surface0,
-		Surface1:     surface1,
-		Surface2:     surface2,
-		Overlay0:     overlay0,
-		Overlay1:     overlay1,
-		Subtext0:     subtext0,
-		Subtext1:     subtext1,
-		Text:         text,
-		Blue:         blue,
-		Sapphire:     sapphire,
-		Sky:          sky,
-		Teal:         teal,
-		Green:        green,
-		Yellow:       yellow,
-		Peach:        peach,
-		Maroon:       maroon,
-		Red:          red,
-		Pink:         pink,
-		Mauve:        mauve,
-		Lavender:     lavender,
-		RailBG:       crust,
-		SidebarBG:    mantle,
-		ViewBG:       base,
-		CardBG:       core.RGB(0xffffff),
-		PopoverBG:    core.RGB(0xffffff),
-		EntryBG:      core.RGB(0xe1e5ed),
-		HoverBG:      core.RGBA(0x4c4f69, 0.06),
-		ActiveBG:     core.RGBA(0x4c4f69, 0.11),
-		AccentSoft:   core.RGBA(0x1e66f5, 0.12),
-		AccentBorder: core.RGBA(0x1e66f5, 0.32),
-		AccentFG:     core.RGB(0xffffff),
-		Hairline:     core.RGBA(0x4c4f69, 0.11),
-		CardBorder:   core.RGBA(0x4c4f69, 0.14),
-		FocusRing:    core.RGBA(0x1e66f5, 0.45),
-		ShadowColor:  core.RGBA(0x000000, 0.14),
+		Mode:        config.ThemeLatte,
+		Crust:       crust,
+		Mantle:      mantle,
+		Base:        base,
+		Surface0:    surface0,
+		Surface1:    surface1,
+		Surface2:    surface2,
+		Overlay0:    overlay0,
+		Overlay1:    overlay1,
+		Subtext0:    subtext0,
+		Subtext1:    subtext1,
+		Text:        text,
+		Blue:        blue,
+		Sapphire:    sapphire,
+		Sky:         sky,
+		Teal:        teal,
+		Green:       green,
+		Yellow:      yellow,
+		Peach:       peach,
+		Maroon:      maroon,
+		Red:         red,
+		Pink:        pink,
+		Mauve:       mauve,
+		Lavender:    lavender,
+		RailBG:      crust,
+		SidebarBG:   mantle,
+		ViewBG:      base,
+		CardBG:      core.RGB(0xffffff),
+		PopoverBG:   core.RGB(0xffffff),
+		EntryBG:     core.RGB(0xe1e5ed),
+		HoverBG:     core.RGBA(0x4c4f69, 0.06),
+		ActiveBG:    core.RGBA(0x4c4f69, 0.11),
+		AccentFG:    core.RGB(0xffffff),
+		Hairline:    core.RGBA(0x4c4f69, 0.11),
+		CardBorder:  core.RGBA(0x4c4f69, 0.14),
+		FocusRing:   core.RGBA(0x1e66f5, 0.45),
+		ShadowColor: core.RGBA(0x000000, 0.14),
 		Users: [10]core.Color{
 			blue, sapphire, teal, green, peach, maroon, pink, mauve, lavender, yellow,
 		},

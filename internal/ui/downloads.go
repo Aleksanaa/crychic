@@ -416,15 +416,14 @@ func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
 			}
 		},
 		Children: []core.Node{
-			// File icon badge
+			// File icon
 			core.View{
 				StyleFunc: func() core.Style {
-					p := a.palette()
 					return core.Style{
 						Width:          core.Pt(34),
 						Height:         core.Pt(34),
 						CornerRadius:   8,
-						Background:     p.AccentSoft,
+						Background:     a.palette().HoverBG,
 						AlignItems:     core.AlignCenter,
 						JustifyContent: core.JustifyCenter,
 					}
@@ -433,7 +432,7 @@ func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
 					core.Icon{
 						SVG: lucide.FileText(),
 						StyleFunc: func() core.Style {
-							return core.Style{FontSize: 16, Color: a.palette().Blue}
+							return core.Style{FontSize: 16, Color: a.palette().Subtext1}
 						},
 					},
 				},

@@ -382,8 +382,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 								bg := p.CardBG
 								bc := p.CardBorder
 								if r.Reacted {
-									bg = p.AccentSoft
-									bc = p.AccentBorder
+									bg = p.ActiveBG
+									bc = p.CardBorder
 								}
 								return core.Style{
 									Direction:    core.Row,
@@ -407,7 +407,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 										p := a.palette()
 										c := p.Subtext1
 										if item().Reacted {
-											c = p.Blue
+											c = p.Text
 										}
 										return core.Style{
 											FontSize:   12,
@@ -602,37 +602,35 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 					}
 				},
 				Children: []core.Node{
-					// Leading file-type icon badge
+					// Leading file-type icon
 					core.View{
 						StyleFunc: func() core.Style {
-							p := a.palette()
 							return core.Style{
 								Width:          core.Pt(36),
 								Height:         core.Pt(36),
 								CornerRadius:   8,
-								Background:     p.AccentSoft,
+								Background:     a.palette().HoverBG,
 								AlignItems:     core.AlignCenter,
 								JustifyContent: core.JustifyCenter,
 							}
 						},
 						Children: []core.Node{
-							core.Dynamic(func(cx *core.Scope) core.Node {
-								svg := lucide.FileText()
-								if m := msgAt(); m != nil {
-									switch m.MsgType {
-									case string(event.MsgAudio):
-										svg = lucide.Music()
-									case string(event.MsgVideo):
-										svg = lucide.Film()
+							core.Icon{
+								SVGFunc: func() *core.SVG {
+									if m := msgAt(); m != nil {
+										switch m.MsgType {
+										case string(event.MsgAudio):
+											return lucide.Music()
+										case string(event.MsgVideo):
+											return lucide.Film()
+										}
 									}
-								}
-								return core.Icon{
-									SVG: svg,
-									StyleFunc: func() core.Style {
-										return core.Style{FontSize: 17, Color: a.palette().Blue}
-									},
-								}
-							}),
+									return lucide.FileText()
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 17, Color: a.palette().Subtext1}
+								},
+							},
 						},
 					},
 					// Filename + size/MIME metadata
@@ -695,7 +693,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 											return core.Icon{
 												SVG: lucide.ExternalLink(),
 												StyleFunc: func() core.Style {
-													return core.Style{FontSize: 15, Color: a.palette().Blue}
+													return core.Style{FontSize: 15, Color: a.palette().Text}
 												},
 											}
 										},

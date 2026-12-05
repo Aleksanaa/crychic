@@ -427,18 +427,13 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 			// Leading 36x36 preview thumbnail or progress/status icon
 			core.View{
 				StyleFunc: func() core.Style {
-					p := a.palette()
-					bg := p.AccentSoft
-					if snap().Status == uploadFailed {
-						bg = p.HoverBG
-					}
 					return core.Style{
 						Width:          core.Pt(36),
 						Height:         core.Pt(36),
 						FlexShrink:     core.NoShrink,
 						CornerRadius:   7,
 						Overflow:       core.Hidden,
-						Background:     bg,
+						Background:     a.palette().HoverBG,
 						AlignItems:     core.AlignCenter,
 						JustifyContent: core.JustifyCenter,
 					}
@@ -539,7 +534,7 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 										},
 										StyleFunc: func() core.Style {
 											p := a.palette()
-											c := p.Blue
+											c := p.Subtext1
 											if snap().Status == uploadFailed {
 												c = p.Red
 											}
