@@ -253,13 +253,23 @@ func (s *Store) RoomsForSelectedSpace(onlyUnread bool) (favourites []*Room, room
 	return favourites, rooms
 }
 
-// UpsertMessage inserts or updates a message in a room's timeline, keeping chronological order.
+// UpsertMessageLocked inserts or updates a message in a room's timeline, keeping chronological order
+// and preserving already-resolved sender profiles, receipts, and reactions so refreshes never flash uncached state.
 func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {
 	list := s.Timelines[roomID]
 	for i, existing := range list {
 		if (msg.EventID != "" && existing.EventID == msg.EventID) ||
 			(msg.TransactionID != "" && existing.TransactionID == msg.TransactionID) {
-			// Preserve receipts if the incoming update doesn't carry them.
+			// Preserve already-resolved sender profile if incoming event doesn't have one yet.
+			if (msg.SenderName == "" || msg.SenderName == string(msg.Sender)) &&
+				existing.SenderName != "" && existing.SenderName != string(existing.Sender) {
+				msg.SenderName = existing.SenderName
+				msg.SenderAbbr = existing.SenderAbbr
+			}
+			if msg.SenderAvatarMXC == "" && existing.SenderAvatarMXC != "" {
+				msg.SenderAvatarMXC = existing.SenderAvatarMXC
+			}
+			// Preserve receipts and reactions if the incoming update doesn't carry them.
 			if len(msg.Receipts) == 0 && len(existing.Receipts) > 0 {
 				msg.Receipts = existing.Receipts
 			}

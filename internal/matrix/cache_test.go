@@ -1,0 +1,109 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package matrix
+
+import (
+	"image"
+	"net/http"
+	"testing"
+	"time"
+
+	"maunium.net/go/mautrix/id"
+
+	"go.mau.fi/gomuks/pkg/hicli/database"
+)
+
+func TestMediaManagerLRUAndByteBound(t *testing.T) {
+	mm := NewMediaManager(nil, nil)
+	mm.maxItems = 3
+	mm.maxBytes = 1024
+
+	img1 := image.NewRGBA(image.Rect(0, 0, 10, 10)) // 400 bytes
+	img2 := image.NewRGBA(image.Rect(0, 0, 10, 10)) // 400 bytes
+	img3 := image.NewRGBA(image.Rect(0, 0, 10, 10)) // 400 bytes
+
+	u1 := id.ContentURIString("mxc://example.org/1")
+	u2 := id.ContentURIString("mxc://example.org/2")
+	u3 := id.ContentURIString("mxc://example.org/3")
+
+	mm.storeMem(avatarCacheKey(u1, 96), img1)
+	mm.storeMem(avatarCacheKey(u2, 96), img2)
+	// Promote u1 so u2 becomes LRU.
+	if got := mm.PeekAvatar(u1, 96); got != img1 {
+		t.Fatalf("expected img1 hit")
+	}
+	// Adding u3 pushes total bytes to 1200 > 1024, so LRU (u2) must be evicted while u1 stays.
+	mm.storeMem(avatarCacheKey(u3, 96), img3)
+
+	if mm.PeekAvatar(u2, 96) != nil {
+		t.Fatal("expected LRU entry u2 to be evicted")
+	}
+	if mm.PeekAvatar(u1, 96) != img1 {
+		t.Fatal("expected recently accessed u1 to remain")
+	}
+	if mm.PeekAvatar(u3, 96) != img3 {
+		t.Fatal("expected newest u3 to remain")
+	}
+
+	mm.Clear()
+	if mm.PeekAvatar(u1, 96) != nil || mm.PeekAvatar(u3, 96) != nil {
+		t.Fatal("expected Clear() to empty L1 memory cache")
+	}
+}
+
+func TestBackoffForHTTPStatus(t *testing.T) {
+	if d := backoffForHTTPStatus(http.StatusNotFound, ""); d != permanentBackoff {
+		t.Fatalf("404 backoff = %v, want %v", d, permanentBackoff)
+	}
+	if d := backoffForHTTPStatus(http.StatusGone, ""); d != permanentBackoff {
+		t.Fatalf("410 backoff = %v, want %v", d, permanentBackoff)
+	}
+	if d := backoffForHTTPStatus(http.StatusTooManyRequests, "30"); d != 30*time.Second {
+		t.Fatalf("429 Retry-After=30 backoff = %v, want 30s", d)
+	}
+	if d := backoffForHTTPStatus(http.StatusTooManyRequests, "9999"); d != 5*time.Minute {
+		t.Fatalf("429 clamped backoff = %v, want 5m", d)
+	}
+	if d := backoffForHTTPStatus(http.StatusBadGateway, ""); d != transientBackoff {
+		t.Fatalf("502 backoff = %v, want %v", d, transientBackoff)
+	}
+}
+
+func TestEventLRU(t *testing.T) {
+	c := newEventLRU(2)
+	e1 := &database.Event{RowID: 1}
+	e2 := &database.Event{RowID: 2}
+	e3 := &database.Event{RowID: 3}
+
+	c.Put(1, e1)
+	c.Put(2, e2)
+	_ = c.Get(1) // promote 1
+	c.Put(3, e3) // should evict 2
+
+	if c.Get(2) != nil {
+		t.Fatal("expected row 2 to be evicted")
+	}
+	if c.Get(1) != e1 || c.Get(3) != e3 {
+		t.Fatal("expected rows 1 and 3 to remain")
+	}
+}
+
+func TestRoomLRUPinnedProtection(t *testing.T) {
+	r := newRoomLRU(2)
+	r1 := id.RoomID("!r1:example.org")
+	r2 := id.RoomID("!r2:example.org")
+	r3 := id.RoomID("!r3:example.org")
+
+	if ev := r.Touch(r1, r1); len(ev) != 0 {
+		t.Fatalf("unexpected eviction: %v", ev)
+	}
+	if ev := r.Touch(r2, r1); len(ev) != 0 {
+		t.Fatalf("unexpected eviction: %v", ev)
+	}
+	// Touch r3 while r1 (oldest) is pinned: r2 must be evicted instead of r1.
+	ev := r.Touch(r3, r1)
+	if len(ev) != 1 || ev[0] != r2 {
+		t.Fatalf("evicted = %v, want [%s]", ev, r2)
+	}
+}

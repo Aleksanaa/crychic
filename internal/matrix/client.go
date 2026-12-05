@@ -45,17 +45,20 @@ type Service struct {
 
 	onChange func()
 
-	mu           sync.Mutex
-	loadedRooms  map[id.RoomID]bool
-	paginating   map[id.RoomID]bool
-	memberNames  map[id.RoomID]map[id.UserID]memberMeta
-	powerLevels  map[id.RoomID]*event.PowerLevelsEventContent
-	eventByRowID map[database.EventRowID]*database.Event
+	mu            sync.Mutex
+	initialLoaded bool
+	loadedRooms   map[id.RoomID]bool
+	paginating    map[id.RoomID]bool
+	roomLRU       *roomLRU
+	memberNames   map[id.RoomID]map[id.UserID]memberMeta
+	powerLevels   map[id.RoomID]*event.PowerLevelsEventContent
+	eventCache    *eventLRU
 }
 
 type memberMeta struct {
 	DisplayName string
 	AvatarMXC   id.ContentURIString
+	Membership  string
 }
 
 // NewService opens the local database and initializes the Matrix client.
@@ -81,17 +84,18 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 	}
 
 	svc := &Service{
-		dirs:         dirs,
-		log:          log,
-		store:        store,
-		cache:        cacheStore,
-		sqlDB:        sqlDB,
-		onChange:     onChange,
-		loadedRooms:  make(map[id.RoomID]bool),
-		paginating:   make(map[id.RoomID]bool),
-		memberNames:  make(map[id.RoomID]map[id.UserID]memberMeta),
-		powerLevels:  make(map[id.RoomID]*event.PowerLevelsEventContent),
-		eventByRowID: make(map[database.EventRowID]*database.Event),
+		dirs:        dirs,
+		log:         log,
+		store:       store,
+		cache:       cacheStore,
+		sqlDB:       sqlDB,
+		onChange:    onChange,
+		loadedRooms: make(map[id.RoomID]bool),
+		paginating:  make(map[id.RoomID]bool),
+		roomLRU:     newRoomLRU(maxLoadedRoomsInMemory),
+		memberNames: make(map[id.RoomID]map[id.UserID]memberMeta),
+		powerLevels: make(map[id.RoomID]*event.PowerLevelsEventContent),
+		eventCache:  newEventLRU(maxCachedEvents),
 	}
 
 	hicli.DefaultInitialDeviceDisplayName = "Crychic Desktop"
@@ -176,8 +180,39 @@ func (s *Service) LoadLocal(ctx context.Context) error {
 			st.Account.Verified = s.client.VerificationState.IsVerified || acc.NextBatch != ""
 		})
 		s.loadInitialFromDB(ctx)
+		s.prewarmVisibleAvatars(ctx)
 	}
 	return nil
+}
+
+// prewarmVisibleAvatars decodes already-cached account, space, and visible room
+// avatars from local cache.db into L1 RAM before frame 0 (zero network I/O).
+func (s *Service) prewarmVisibleAvatars(ctx context.Context) {
+	var mxcs []id.ContentURIString
+	s.store.WithRLock(func(st *state.Store) {
+		if st.Account.AvatarMXC != "" {
+			mxcs = append(mxcs, st.Account.AvatarMXC)
+		}
+		for _, sp := range st.Spaces {
+			if sp.AvatarMXC != "" {
+				mxcs = append(mxcs, sp.AvatarMXC)
+			}
+		}
+	})
+	favs, rooms := s.store.RoomsForSelectedSpace(false)
+	for _, r := range favs {
+		if r.AvatarMXC != "" {
+			mxcs = append(mxcs, r.AvatarMXC)
+		}
+	}
+	for _, r := range rooms {
+		if r.AvatarMXC != "" {
+			mxcs = append(mxcs, r.AvatarMXC)
+		}
+	}
+	prewarmCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	s.media.PrewarmFromDisk(prewarmCtx, mxcs, 96)
 }
 
 // Start begins network operations (server version check, verification check, live sync).
@@ -185,7 +220,10 @@ func (s *Service) Start(ctx context.Context) error {
 	if err := s.client.Start(ctx); err != nil {
 		s.log.Warn().Err(err).Msg("client start returned error (will retry when online)")
 	}
-	if s.client.IsLoggedIn() {
+	s.mu.Lock()
+	loaded := s.initialLoaded
+	s.mu.Unlock()
+	if s.client.IsLoggedIn() && !loaded {
 		go s.loadInitialFromDB(ctx)
 	}
 	return nil
@@ -195,6 +233,9 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 	for batch := range s.client.GetInitialSync(ctx, 64, 0) {
 		s.applySyncComplete(batch)
 	}
+	s.mu.Lock()
+	s.initialLoaded = true
+	s.mu.Unlock()
 	// Select first room automatically if none selected.
 	var firstRoom id.RoomID
 	s.store.WithLock(func(st *state.Store) {
@@ -271,11 +312,21 @@ func (s *Service) SkipVerification() {
 	s.notify()
 }
 
-// Logout clears the session and returns to the login screen.
+// Logout clears the session, wipes all in-memory and disk caches, and returns to the login screen.
 func (s *Service) Logout(ctx context.Context) error {
 	s.client.Stop()
 	if s.client.Client != nil && s.client.Client.AccessToken != "" {
 		_, _ = s.client.Client.Logout(ctx)
+	}
+	s.mu.Lock()
+	s.initialLoaded = false
+	s.mu.Unlock()
+	s.clearMemoryCaches()
+	if s.media != nil {
+		s.media.Clear()
+	}
+	if s.cache != nil {
+		_ = s.cache.ClearAll(ctx)
 	}
 	s.store.Clear()
 	s.store.WithLock(func(st *state.Store) {
@@ -285,17 +336,94 @@ func (s *Service) Logout(ctx context.Context) error {
 	return nil
 }
 
-// EnsureRoomLoaded fetches initial timeline messages and room member state for roomID.
+func (s *Service) clearMemoryCaches() {
+	s.mu.Lock()
+	clear(s.loadedRooms)
+	clear(s.paginating)
+	s.roomLRU.Clear()
+	clear(s.memberNames)
+	clear(s.powerLevels)
+	s.eventCache.Clear()
+	s.mu.Unlock()
+}
+
+func (s *Service) evictInactiveRooms(roomIDs []id.RoomID) {
+	if len(roomIDs) == 0 {
+		return
+	}
+	s.mu.Lock()
+	for _, rid := range roomIDs {
+		delete(s.loadedRooms, rid)
+		delete(s.memberNames, rid)
+		delete(s.powerLevels, rid)
+	}
+	s.mu.Unlock()
+
+	s.store.WithLock(func(st *state.Store) {
+		for _, rid := range roomIDs {
+			if rid == st.SelectedRoom {
+				continue
+			}
+			delete(st.Members, rid)
+			st.MembersRev[rid]++
+			if tl := st.Timelines[rid]; len(tl) > maxInactiveTimelineMsgs {
+				trimmed := make([]*state.Message, maxInactiveTimelineMsgs)
+				copy(trimmed, tl[len(tl)-maxInactiveTimelineMsgs:])
+				st.Timelines[rid] = trimmed
+				st.TimelineRev[rid]++
+			}
+		}
+	})
+}
+
+// EnsureRoomLoaded fetches initial timeline messages and room member state for roomID,
+// warming profiles from the local disk cache first and evicting least-recently-used
+// inactive rooms to keep memory strictly bounded.
 func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 	if roomID == "" || !s.client.IsLoggedIn() {
 		return
 	}
+	var pinned id.RoomID
+	s.store.WithRLock(func(st *state.Store) {
+		pinned = st.SelectedRoom
+	})
+
 	s.mu.Lock()
+	evicted := s.roomLRU.Touch(roomID, pinned)
 	already := s.loadedRooms[roomID]
 	s.loadedRooms[roomID] = true
 	s.mu.Unlock()
+
+	if len(evicted) > 0 {
+		s.evictInactiveRooms(evicted)
+	}
 	if already {
 		return
+	}
+
+	// Warm per-room member profiles from local disk cache for instant display names & avatars.
+	if s.cache != nil {
+		if profiles, err := s.cache.GetRoomProfiles(ctx, string(roomID)); err == nil && len(profiles) > 0 {
+			s.mu.Lock()
+			if s.memberNames[roomID] == nil {
+				s.memberNames[roomID] = make(map[id.UserID]memberMeta, len(profiles))
+			}
+			for _, p := range profiles {
+				uid := id.UserID(p.UserID)
+				if _, exists := s.memberNames[roomID][uid]; !exists {
+					s.memberNames[roomID][uid] = memberMeta{
+						DisplayName: p.DisplayName,
+						AvatarMXC:   id.ContentURIString(p.AvatarMXC),
+						Membership:  p.Membership,
+					}
+				}
+			}
+			s.mu.Unlock()
+			s.store.WithLock(func(st *state.Store) {
+				s.backfillTimelineProfilesLocked(st, roomID)
+			})
+			s.notify()
+		}
 	}
 
 	// Fetch room state (members + power levels) and initial timeline in parallel.

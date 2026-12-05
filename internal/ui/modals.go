@@ -260,6 +260,9 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							"Media Cache",
 							cacheInfo.Get,
 							a.adwCompactButton(cx, func() string { return "Clear" }, adwButtonDestructive, func() {
+								if a.matrix != nil && a.matrix.Media() != nil {
+									a.matrix.Media().Clear()
+								}
 								if a.cache != nil {
 									go func() {
 										_ = a.cache.ClearMedia(context.Background())

@@ -5,6 +5,7 @@ package matrix
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
 
+	"crychic/internal/cache"
 	"crychic/internal/state"
 )
 
@@ -27,7 +29,12 @@ func (s *Service) handleEvent(raw any) {
 		s.store.WithLock(func(st *state.Store) {
 			st.Account.Initialized = evt.Initialized
 			st.Account.LoggedIn = evt.IsLoggedIn
-			st.Account.Verified = evt.IsVerified
+			verified := evt.IsVerified
+			if !verified && evt.IsLoggedIn && s.client.Account != nil && s.client.Account.NextBatch != "" {
+				// Already-synced session: keep workspace mounted while startup verification check runs.
+				verified = true
+			}
+			st.Account.Verified = verified
 			st.Account.HasCrossSigning = evt.VerificationState.HasCrossSigning
 			st.Account.HasSSSS = evt.VerificationState.HasSSSS
 			st.Account.UserID = evt.UserID
@@ -94,8 +101,15 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 		return
 	}
 	if syncEvt.ClearState {
+		s.clearMemoryCaches()
+		if s.media != nil {
+			s.media.Clear()
+		}
 		s.store.Clear()
 	}
+
+	var profileBatch []cache.ProfileEntry
+	var leftRooms []id.RoomID
 
 	s.store.WithLock(func(st *state.Store) {
 		// 1. Update space edges
@@ -109,14 +123,25 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			st.SpaceEdges[spaceID] = children
 		}
 
-		// 2. Remove left rooms
-		for _, rid := range syncEvt.LeftRooms {
-			delete(st.Rooms, rid)
-			delete(st.Timelines, rid)
-			delete(st.TimelineRev, rid)
-			delete(st.Members, rid)
-			delete(st.MembersRev, rid)
-			delete(st.Typing, rid)
+		// 2. Remove left rooms from state and in-memory caches
+		if len(syncEvt.LeftRooms) > 0 {
+			leftRooms = append(leftRooms, syncEvt.LeftRooms...)
+			s.mu.Lock()
+			for _, rid := range syncEvt.LeftRooms {
+				delete(s.loadedRooms, rid)
+				s.roomLRU.Remove(rid)
+				delete(s.memberNames, rid)
+				delete(s.powerLevels, rid)
+			}
+			s.mu.Unlock()
+			for _, rid := range syncEvt.LeftRooms {
+				delete(st.Rooms, rid)
+				delete(st.Timelines, rid)
+				delete(st.TimelineRev, rid)
+				delete(st.Members, rid)
+				delete(st.MembersRev, rid)
+				delete(st.Typing, rid)
+			}
 		}
 
 		// 3. Apply room updates
@@ -135,9 +160,17 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 					continue
 				}
 				localEvents[ev.RowID] = ev
-				s.eventByRowID[ev.RowID] = ev
-				s.cacheStateEventLocked(roomID, ev)
+				s.eventCache.Put(ev.RowID, ev)
+				if entry, ok := s.cacheStateEventLocked(roomID, ev); ok {
+					profileBatch = append(profileBatch, entry)
+				}
 			}
+			if sr.Reset {
+				// Gappy / limited Matrix sync: invalidate cached loaded marker so
+				// older history can be re-paginated cleanly from the new sync gap.
+				delete(s.loadedRooms, roomID)
+			}
+			isLoaded := s.loadedRooms[roomID]
 			s.mu.Unlock()
 
 			// Apply account data (tags -> favourites / lowpriority)
@@ -161,7 +194,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 				ev := localEvents[tuple.Event]
 				if ev == nil {
 					s.mu.Lock()
-					ev = s.eventByRowID[tuple.Event]
+					ev = s.eventCache.Get(tuple.Event)
 					s.mu.Unlock()
 				}
 				if ev == nil {
@@ -172,6 +205,18 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 				if msg := s.convertEvent(&evCopy); msg != nil {
 					st.UpsertMessageLocked(roomID, msg)
 				}
+			}
+
+			// Keep in-memory timelines strictly bounded during long-running sync sessions.
+			limit := maxInactiveTimelineMsgs
+			if roomID == st.SelectedRoom || isLoaded {
+				limit = maxActiveTimelineMsgs
+			}
+			if tl := st.Timelines[roomID]; len(tl) > limit {
+				trimmed := make([]*state.Message, limit)
+				copy(trimmed, tl[len(tl)-limit:])
+				st.Timelines[roomID] = trimmed
+				st.TimelineRev[roomID]++
 			}
 
 			// Apply read receipts
@@ -186,22 +231,47 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 
 		st.RebuildSpacesLocked()
 	})
+
+	if s.cache != nil && len(leftRooms) > 0 {
+		go func(rooms []id.RoomID) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			for _, rid := range rooms {
+				_ = s.cache.DeleteRoomProfiles(ctx, string(rid))
+			}
+		}(leftRooms)
+	}
+	s.persistProfilesAsync(profileBatch)
+}
+
+func (s *Service) persistProfilesAsync(entries []cache.ProfileEntry) {
+	if s.cache == nil || len(entries) == 0 {
+		return
+	}
+	go func(batch []cache.ProfileEntry) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = s.cache.PutProfiles(ctx, batch)
+	}(entries)
 }
 
 func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationResponse) bool {
 	if resp == nil {
 		return false
 	}
+	var profileBatch []cache.ProfileEntry
 	s.mu.Lock()
 	for _, ev := range resp.RelatedEvents {
 		if ev != nil {
-			s.eventByRowID[ev.RowID] = ev
+			s.eventCache.Put(ev.RowID, ev)
 		}
 	}
 	for _, ev := range resp.Events {
 		if ev != nil {
-			s.eventByRowID[ev.RowID] = ev
-			s.cacheStateEventLocked(roomID, ev)
+			s.eventCache.Put(ev.RowID, ev)
+			if entry, ok := s.cacheStateEventLocked(roomID, ev); ok {
+				profileBatch = append(profileBatch, entry)
+			}
 		}
 	}
 	s.mu.Unlock()
@@ -222,21 +292,29 @@ func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationRes
 		}
 		changed = st.TimelineRev[roomID] != beforeRev
 	})
+
+	s.persistProfilesAsync(profileBatch)
 	return changed
 }
 
 func (s *Service) ingestRoomState(roomID id.RoomID, evts []*database.Event) {
 	var members []state.Member
+	var profileBatch []cache.ProfileEntry
 	s.mu.Lock()
 	for _, ev := range evts {
 		if ev == nil {
 			continue
 		}
-		s.cacheStateEventLocked(roomID, ev)
+		if entry, ok := s.cacheStateEventLocked(roomID, ev); ok {
+			profileBatch = append(profileBatch, entry)
+		}
 	}
 	pl := s.powerLevels[roomID]
 	metaMap := s.memberNames[roomID]
 	for uid, meta := range metaMap {
+		if meta.Membership == "leave" || meta.Membership == "ban" {
+			continue
+		}
 		name := meta.DisplayName
 		if name == "" {
 			name = string(uid)
@@ -273,6 +351,8 @@ func (s *Service) ingestRoomState(roomID id.RoomID, evts []*database.Event) {
 		// Backfill sender display names and avatars on already-loaded timeline messages.
 		s.backfillTimelineProfilesLocked(st, roomID)
 	})
+
+	s.persistProfilesAsync(profileBatch)
 }
 
 func (s *Service) backfillTimelineProfilesLocked(st *state.Store, roomID id.RoomID) {
@@ -336,9 +416,9 @@ func roleForPowerLevel(level int) string {
 	}
 }
 
-func (s *Service) cacheStateEventLocked(roomID id.RoomID, ev *database.Event) {
+func (s *Service) cacheStateEventLocked(roomID id.RoomID, ev *database.Event) (cache.ProfileEntry, bool) {
 	if ev == nil || ev.StateKey == nil {
-		return
+		return cache.ProfileEntry{}, false
 	}
 	switch ev.Type {
 	case event.StateMember.Type:
@@ -347,20 +427,35 @@ func (s *Service) cacheStateEventLocked(roomID id.RoomID, ev *database.Event) {
 		if s.memberNames[roomID] == nil {
 			s.memberNames[roomID] = make(map[id.UserID]memberMeta)
 		}
-		if membership == "leave" || membership == "ban" {
-			delete(s.memberNames[roomID], uid)
-			return
-		}
-		s.memberNames[roomID][uid] = memberMeta{
+		prev := s.memberNames[roomID][uid]
+		meta := memberMeta{
 			DisplayName: gjson.GetBytes(ev.Content, "displayname").Str,
 			AvatarMXC:   id.ContentURIString(gjson.GetBytes(ev.Content, "avatar_url").Str),
+			Membership:  membership,
 		}
+		// On leave/ban, preserve previous display name and avatar for rendering
+		// historical messages while excluding the user from active room members.
+		if meta.DisplayName == "" {
+			meta.DisplayName = prev.DisplayName
+		}
+		if meta.AvatarMXC == "" {
+			meta.AvatarMXC = prev.AvatarMXC
+		}
+		s.memberNames[roomID][uid] = meta
+		return cache.ProfileEntry{
+			RoomID:      string(roomID),
+			UserID:      string(uid),
+			DisplayName: meta.DisplayName,
+			AvatarMXC:   string(meta.AvatarMXC),
+			Membership:  meta.Membership,
+		}, true
 	case event.StatePowerLevels.Type:
 		var pl event.PowerLevelsEventContent
 		if err := json.Unmarshal(ev.Content, &pl); err == nil {
 			s.powerLevels[roomID] = &pl
 		}
 	}
+	return cache.ProfileEntry{}, false
 }
 
 func (s *Service) resolveMemberName(roomID id.RoomID, uid id.UserID) string {
