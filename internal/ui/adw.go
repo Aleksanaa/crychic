@@ -4,11 +4,16 @@
 package ui
 
 import (
+	"time"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
 )
+
+// snappyCurve is a fast-out exponential cubic Bézier (snappy launch, crisp settle).
+var snappyCurve = core.Curve{X1: 0.16, Y1: 1, X2: 0.3, Y2: 1}
 
 // adwButtonKind selects a Libadwaita button style class.
 type adwButtonKind uint8
@@ -385,10 +390,12 @@ func (a *App) adwStatusPage(cx *core.Scope, icon func() *core.SVG, title, descri
 // adwContextMenu renders a Libadwaita-styled right-click popover menu.
 func (a *App) adwContextMenu(style core.Style, onOpenChange func(bool, base.Reason), trigger core.Node, items ...core.Node) core.Node {
 	return base.ContextMenu{
-		Style:        style,
-		Offset:       4,
-		Margin:       8,
-		OnOpenChange: onOpenChange,
+		Style:         style,
+		Offset:        4,
+		Margin:        8,
+		OnOpenChange:  onOpenChange,
+		StartingStyle: core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.94, TranslateY: -4}},
+		EndingStyle:   core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.97}},
 		PopupStyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
@@ -401,6 +408,11 @@ func (a *App) adwContextMenu(style core.Style, onOpenChange func(bool, base.Reas
 				Color:        p.Text,
 				Gap:          2,
 				Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
+				Transition: core.Transition{
+					Duration:   140 * time.Millisecond,
+					Easing:     snappyCurve,
+					Properties: core.TransitionOpacity | core.TransitionTransform,
+				},
 			}
 		},
 		Trigger:  trigger,

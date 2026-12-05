@@ -678,11 +678,20 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 		},
 	)
 
+	rightResizing := core.NewSignal(cx, false)
+	lastRightPane := core.NewSignal(cx, "members")
+	cx.Effect(func() {
+		if p := a.rightPane.Get(); p != "" {
+			lastRightPane.Set(p)
+		}
+	})
+
 	rightHandle := a.sidebarResizeHandle(
 		cx,
 		"Resize right sidebar",
 		func() core.Points { return a.clampedRightSidebarWidth() },
 		func(start, delta core.Points, commit bool) {
+			rightResizing.Set(!commit)
 			next := start - delta
 			if next < minRightSidebarW {
 				next = minRightSidebarW
@@ -697,6 +706,7 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 			}
 		},
 		func() {
+			rightResizing.Set(false)
 			a.rightSidebarWidth.Set(defaultRightSidebarW)
 			a.prefs.RightSidebarWidth = int(defaultRightSidebarW)
 			a.savePrefs()
@@ -705,19 +715,89 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 
 	return core.Show{
 		When: a.isCompact,
-		// Compact (phone / narrow window): single-pane navigation (no resize handles)
+		// Compact (phone / narrow window): animated push/pop navigation (no resize handles)
 		Then: func(cx *core.Scope) core.Node {
-			return core.Dynamic(func(cx *core.Scope) core.Node {
-				switch a.mobilePane.Get() {
-				case "chat":
-					return a.chatPane(cx)
-				default:
-					return leftShell(cx, true)
-				}
-			})
+			navTransition := core.Transition{
+				Duration:   240 * time.Millisecond,
+				Easing:     snappyCurve,
+				Properties: core.TransitionTransform | core.TransitionOpacity,
+			}
+			return core.View{
+				Style: core.Style{
+					FlexGrow: 1,
+					Width:    core.Pct(100),
+					Height:   core.Pct(100),
+					Position: core.Relative,
+					Overflow: core.Hidden,
+				},
+				Children: []core.Node{
+					// Room list layer (subtle parallax shift when conversation pushes over it)
+					core.View{
+						StyleFunc: func() core.Style {
+							inChat := a.mobilePane.Get() == "chat"
+							tx := core.Points(0)
+							op := core.Alpha(1)
+							pe := core.PointerEventsAuto
+							if inChat {
+								w := cx.Env().Window().Width
+								if w <= 0 {
+									w = 480
+								}
+								tx = -w * 0.28
+								op = core.Alpha(0.6)
+								pe = core.PointerEventsNone
+							}
+							return core.Style{
+								Position:      core.Absolute,
+								Left:          core.Pt(0),
+								Top:           core.Pt(0),
+								Width:         core.Pct(100),
+								Height:        core.Pct(100),
+								Opacity:       op,
+								PointerEvents: pe,
+								Transform:     core.Transform{TranslateX: tx},
+								Transition:    navTransition,
+							}
+						},
+						Children: []core.Node{leftShell(cx, true)},
+					},
+					// Conversation layer (slides in from the right edge)
+					core.View{
+						StyleFunc: func() core.Style {
+							inChat := a.mobilePane.Get() == "chat"
+							tx := core.Points(0)
+							op := core.Alpha(1)
+							pe := core.PointerEventsAuto
+							if !inChat {
+								w := cx.Env().Window().Width
+								if w <= 0 {
+									w = 480
+								}
+								tx = w
+								op = core.Alpha(0.95)
+								pe = core.PointerEventsNone
+							}
+							return core.Style{
+								Position:      core.Absolute,
+								Left:          core.Pt(0),
+								Top:           core.Pt(0),
+								Width:         core.Pct(100),
+								Height:        core.Pct(100),
+								Opacity:       op,
+								PointerEvents: pe,
+								Background:    a.palette().ViewBG,
+								Transform:     core.Transform{TranslateX: tx},
+								Transition:    navTransition,
+							}
+						},
+						Children: []core.Node{a.chatPane(cx)},
+					},
+				},
+			}
 		},
 		// Medium & Wide desktop: adaptive resizable split panes
 		Else: func(cx *core.Scope) core.Node {
+			rightOpen := func() bool { return a.rightPane.Get() != "" && a.isWide() }
 			return core.View{
 				Style: core.Style{
 					FlexGrow:  1,
@@ -730,19 +810,45 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 					leftHandle,
 					a.chatPane(cx),
 					core.Show{
-						When: func() bool { return a.rightPane.Get() != "" && a.isWide() },
+						When: rightOpen,
 						Then: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{
-									Direction:  core.Row,
-									FlexShrink: core.NoShrink,
-									Height:     core.Pct(100),
-								},
-								Children: []core.Node{
-									rightHandle,
-									a.rightSidebar(cx),
-								},
+							return rightHandle
+						},
+					},
+					core.View{
+						StyleFunc: func() core.Style {
+							open := rightOpen()
+							w := core.Points(0)
+							tx := core.Points(24)
+							op := core.Alpha(0)
+							pe := core.PointerEventsNone
+							if open {
+								w = a.clampedRightSidebarWidth()
+								tx = 0
+								op = core.Alpha(1)
+								pe = core.PointerEventsAuto
 							}
+							var tr core.Transition
+							if !rightResizing.Get() {
+								tr = core.Transition{
+									Duration:   220 * time.Millisecond,
+									Easing:     snappyCurve,
+									Properties: core.TransitionLayout | core.TransitionOpacity | core.TransitionTransform,
+								}
+							}
+							return core.Style{
+								Width:         core.Pt(w),
+								FlexShrink:    core.NoShrink,
+								Height:        core.Pct(100),
+								Overflow:      core.Hidden,
+								Opacity:       op,
+								PointerEvents: pe,
+								Transform:     core.Transform{TranslateX: tx},
+								Transition:    tr,
+							}
+						},
+						Children: []core.Node{
+							a.rightSidebar(cx, lastRightPane),
 						},
 					},
 				},
@@ -752,13 +858,20 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 }
 
 // rightSidebar renders Search, Members, or Attachments inline on wide windows.
-func (a *App) rightSidebar(cx *core.Scope) core.Node {
+func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core.Node {
+	paneKind := func() string {
+		if p := a.rightPane.Get(); p != "" {
+			return p
+		}
+		return activePane.Get()
+	}
 	return core.View{
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
 				Width:      core.Pt(a.clampedRightSidebarWidth()),
 				FlexShrink: core.NoShrink,
+				Height:     core.Pct(100),
 				Direction:  core.Column,
 				Background: p.SidebarBG,
 			}
@@ -782,7 +895,7 @@ func (a *App) rightSidebar(cx *core.Scope) core.Node {
 				Children: []core.Node{
 					core.Text{
 						ContentFunc: func() string {
-							switch a.rightPane.Get() {
+							switch paneKind() {
 							case "search":
 								return "Search Messages"
 							case "attachments":
@@ -811,7 +924,7 @@ func (a *App) rightSidebar(cx *core.Scope) core.Node {
 			},
 			// Active pane content
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				switch a.rightPane.Get() {
+				switch paneKind() {
 				case "search":
 					return core.View{
 						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},

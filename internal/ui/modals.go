@@ -110,18 +110,60 @@ func (a *App) adwPopup(cx *core.Scope, spec adwPopupSpec) core.Node {
 		})
 	}
 
-	return nsui.Dialog{
+	return base.Dialog{
 		Open:         spec.Open,
 		OnOpenChange: spec.OnOpenChange,
+		Animation:    core.ModalNone,
 		Label:        label,
-		Bare:         true,
-		StyleFunc: func() core.Style {
+		BackdropStyle: core.Style{
+			Background: core.RGBA(0x000000, 0.28),
+			Transition: core.Transition{
+				Duration:   170 * time.Millisecond,
+				Easing:     snappyCurve,
+				Properties: core.TransitionOpacity,
+			},
+		},
+		BackdropStartingStyle: core.Style{Opacity: core.Alpha(0)},
+		BackdropEndingStyle:   core.Style{Opacity: core.Alpha(0)},
+		LayerStyle: core.Style{
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			Padding:        core.All(24),
+		},
+		PopupStyle: core.Style{
+			Overflow: core.Hidden,
+			Transition: core.Transition{
+				Duration:   200 * time.Millisecond,
+				Easing:     snappyCurve,
+				Properties: core.TransitionOpacity | core.TransitionTransform,
+			},
+		},
+		StartingStyle: core.Style{
+			Opacity:   core.Alpha(0),
+			Transform: core.Transform{Scale: 0.92, TranslateY: 14},
+		},
+		EndingStyle: core.Style{
+			Opacity:   core.Alpha(0),
+			Transform: core.Transform{Scale: 0.96, TranslateY: 6},
+		},
+		PopupStyleFunc: func() core.Style {
 			p := a.palette()
+			win := cx.Env().Window()
+			maxW := max(core.Points(240), win.Width-48)
+			maxH := max(core.Points(200), win.Height-48)
 			st := core.Style{
-				Width:       core.Pt(spec.Width),
-				Direction:   core.Column,
-				Background:  p.SidebarBG,
-				BorderColor: p.CardBorder,
+				Width:        core.Pt(spec.Width),
+				MaxWidth:     core.Pt(maxW),
+				MaxHeight:    core.Pt(maxH),
+				FlexShrink:   core.NoShrink,
+				Direction:    core.Column,
+				CornerRadius: 16,
+				BorderCurve:  core.BorderCurveContinuous,
+				BorderWidth:  1,
+				Background:   p.SidebarBG,
+				BorderColor:  p.CardBorder,
+				Color:        p.Text,
+				Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 12}, Blur: 32, Color: p.ShadowColor}},
 			}
 			if spec.Height > 0 {
 				st.Height = core.Pt(spec.Height)
