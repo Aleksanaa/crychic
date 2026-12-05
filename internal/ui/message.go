@@ -233,14 +233,14 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 						Children: []core.Node{
-							a.msgHoverAction(cx, lucide.ThumbsUp, func() {
+							a.msgHoverAction(cx, lucide.ThumbsUp, "React", func() {
 								if a.matrix != nil {
 									go func() {
 										_ = a.matrix.ToggleReaction(context.Background(), msg.RoomID, msg.EventID, "👍")
 									}()
 								}
 							}),
-							a.msgHoverAction(cx, lucide.Reply, func() {
+							a.msgHoverAction(cx, lucide.Reply, "Reply", func() {
 								snippet := msg.Body
 								if len(snippet) > 80 {
 									snippet = snippet[:80] + "…"
@@ -367,8 +367,10 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 	})
 }
 
-func (a *App) msgHoverAction(cx *core.Scope, svg func() *core.SVG, onPress func()) core.Node {
+func (a *App) msgHoverAction(cx *core.Scope, svg func() *core.SVG, tip string, onPress func()) core.Node {
 	return core.View{
+		Label:   tip,
+		Tooltip: core.Text{Content: tip},
 		OnPress: func(core.PressEvent) { onPress() },
 		StyleFunc: func() core.Style {
 			return core.Style{

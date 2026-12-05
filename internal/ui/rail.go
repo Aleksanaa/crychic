@@ -68,6 +68,8 @@ func (a *App) spaceRail(cx *core.Scope) core.Node {
 					}),
 					// Add / Join space button
 					core.View{
+						Label:   "Join room or space",
+						Tooltip: core.Text{Content: "Join room or space"},
 						OnPress: func(core.PressEvent) { a.joinOpen.Set(true) },
 						StyleFunc: func() core.Style {
 							p := a.palette()
@@ -126,7 +128,9 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 				},
 			},
 			core.View{
-				OnPress: func(core.PressEvent) { a.selectSpace(item().ID) },
+				LabelFunc: func() string { return item().Name },
+				Tooltip:   core.Text{ContentFunc: func() string { return item().Name }},
+				OnPress:   func(core.PressEvent) { a.selectSpace(item().ID) },
 				StyleFunc: func() core.Style {
 					p := a.palette()
 					sp := item()
