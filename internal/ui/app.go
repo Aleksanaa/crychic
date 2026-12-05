@@ -23,11 +23,46 @@ import (
 
 // lightboxTarget holds the image currently open in the full-size preview dialog.
 type lightboxTarget struct {
-	MXC     id.ContentURIString
-	EncFile *event.EncryptedFileInfo
-	Caption string
-	Width   int
-	Height  int
+	EventID         id.EventID
+	RoomID          id.RoomID
+	MXC             id.ContentURIString
+	EncFile         *event.EncryptedFileInfo
+	Caption         string
+	Filename        string
+	MIME            string
+	Size            int64
+	Width           int
+	Height          int
+	Sender          id.UserID
+	SenderName      string
+	SenderAbbr      string
+	SenderAvatarMXC id.ContentURIString
+	SenderColorIdx  int
+	Timestamp       time.Time
+}
+
+func lightboxTargetFromMessage(m *state.Message) *lightboxTarget {
+	if m == nil {
+		return nil
+	}
+	return &lightboxTarget{
+		EventID:         m.EventID,
+		RoomID:          m.RoomID,
+		MXC:             m.MediaMXC,
+		EncFile:         m.MediaFile,
+		Caption:         m.Body,
+		Filename:        m.MediaFilename,
+		MIME:            m.MediaMime,
+		Size:            m.MediaSize,
+		Width:           m.MediaWidth,
+		Height:          m.MediaHeight,
+		Sender:          m.Sender,
+		SenderName:      m.SenderName,
+		SenderAbbr:      m.SenderAbbr,
+		SenderAvatarMXC: m.SenderAvatarMXC,
+		SenderColorIdx:  m.SenderColorIdx,
+		Timestamp:       m.Timestamp,
+	}
 }
 
 // App coordinates Crychic's UI with the Matrix backend.
@@ -68,6 +103,7 @@ type App struct {
 	settingsOpen     *core.Signal[bool]
 	membersPopupOpen *core.Signal[bool]
 	downloadsOpen    *core.Signal[bool]
+	attachmentsOpen  *core.Signal[bool]
 	lightbox         *core.Signal[*lightboxTarget]
 	detailsRoom      *core.Signal[id.RoomID]
 	detailsData      *core.Signal[*matrix.RoomDetails]
@@ -387,6 +423,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.membersPopupOpen = core.NewSignal(cx, false)
 	a.downloadsOpen = core.NewSignal(cx, false)
+	a.attachmentsOpen = core.NewSignal(cx, false)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
 	a.detailsRoom = core.NewSignal[id.RoomID](cx, "")
 	a.detailsData = core.NewSignal[*matrix.RoomDetails](cx, nil)
@@ -469,6 +506,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.settingsDialog(cx),
 					a.membersDialog(cx),
 					a.downloadsDialog(cx),
+					a.attachmentsDialog(cx),
 					a.detailsDialog(cx),
 					a.userDetailsDialog(cx),
 					a.imageLightboxDialog(cx),

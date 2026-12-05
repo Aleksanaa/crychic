@@ -176,7 +176,7 @@ func (a *App) openSavedFile(cx *core.Scope, path, mime string) {
 }
 
 func (a *App) startOrOpenAttachment(cx *core.Scope, m *state.Message) {
-	if !isAttachmentMessage(m) || a.matrix == nil {
+	if m == nil || m.MediaMXC == "" || a.matrix == nil {
 		return
 	}
 	mxc := m.MediaMXC

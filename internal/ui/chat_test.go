@@ -80,6 +80,42 @@ func TestComposerLayout(t *testing.T) {
 	}
 }
 
+func TestLightboxPrevNextButtons(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!test:example.org")
+	m1 := &state.Message{EventID: "$1", RoomID: rid, MsgType: "m.image", MediaMXC: "mxc://ex/1", Body: "first.png", SenderName: "Alice"}
+	m2 := &state.Message{EventID: "$2", RoomID: rid, MsgType: "m.image", MediaMXC: "mxc://ex/2", Body: "second.png", SenderName: "Bob"}
+	m3 := &state.Message{EventID: "$3", RoomID: rid, MsgType: "m.image", MediaMXC: "mxc://ex/3", Body: "third.png", SenderName: "Carol"}
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@test:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
+		s.SelectedRoom = rid
+		s.Timelines[rid] = []*state.Message{m1, m2, m3}
+	})
+	prefs := config.DefaultPreferences()
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1100, 760))
+	a.lightbox.Set(lightboxTargetFromMessage(m2))
+	app.Advance(0)
+
+	prevBtn := app.Find("label:Previous image")
+	nextBtn := app.Find("label:Next image")
+	if prevBtn.Frame.Size.Width != 36 || nextBtn.Frame.Size.Width != 36 {
+		t.Fatalf("unexpected nav button sizes: prev=%+v next=%+v", prevBtn.Frame, nextBtn.Frame)
+	}
+	app.Press("label:Previous image")
+	if cur := a.lightbox.Get(); cur == nil || cur.EventID != "$1" {
+		t.Fatalf("after prev: got %+v, want $1", cur)
+	}
+	app.Press("label:Next image")
+	if cur := a.lightbox.Get(); cur == nil || cur.EventID != "$2" {
+		t.Fatalf("after next: got %+v, want $2", cur)
+	}
+}
+
 func TestFormatRoomSubtitle(t *testing.T) {
 	tests := []struct {
 		name string

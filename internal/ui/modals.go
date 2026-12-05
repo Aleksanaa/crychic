@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
+	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
 	"crychic/internal/state"
@@ -486,7 +489,25 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 
 func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 	const lightboxMaxEdge = 1600
-	res := core.NewResource(
+	showOriginal := core.NewSignal(cx, false)
+	zoomScale := core.NewSignal[float32](cx, 1.0)
+	panX := core.NewSignal[core.Points](cx, 0)
+	panY := core.NewSignal[core.Points](cx, 0)
+	stageSize := core.NewSignal(cx, core.Size{Width: 840, Height: 520})
+
+	animScale := core.NewAnimatedValue(cx, 1.0)
+	animPanX := core.NewAnimatedValue(cx, 0)
+	animPanY := core.NewAnimatedValue(cx, 0)
+
+	var (
+		panStartX       core.Points
+		panStartY       core.Points
+		pinchStartScale float32 = 1.0
+		pinchStartX     core.Points
+		pinchStartY     core.Points
+	)
+
+	previewRes := core.NewResource(
 		cx,
 		func() (imageResourceKey, bool) {
 			t := a.lightbox.Get()
@@ -503,26 +524,217 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		},
 	)
 
-	currentPixels := func() *image.RGBA {
+	origRes := core.NewResource(
+		cx,
+		func() (imageResourceKey, bool) {
+			t := a.lightbox.Get()
+			if !showOriginal.Get() || t == nil || t.MXC == "" || a.matrix == nil {
+				return imageResourceKey{}, false
+			}
+			if a.matrix.Media().PeekOriginalImage(t.MXC) != nil {
+				return imageResourceKey{}, false
+			}
+			return imageResourceKey{mxc: t.MXC, encFile: t.EncFile}, true
+		},
+		func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (*image.RGBA, error) {
+			return a.matrix.Media().FetchOriginalImage(ctx, key.mxc, key.encFile)
+		},
+	)
+
+	currentPixels := func() (*image.RGBA, uint64) {
 		t := a.lightbox.Get()
 		if t == nil || t.MXC == "" || a.matrix == nil {
-			return nil
+			return nil, 0
+		}
+		if showOriginal.Get() {
+			if rgba := a.matrix.Media().PeekOriginalImage(t.MXC); rgba != nil {
+				return rgba, 2
+			}
+			if rgba, ok := origRes.Get(); ok && rgba != nil {
+				return rgba, 2
+			}
 		}
 		if rgba := a.matrix.Media().PeekImage(t.MXC, lightboxMaxEdge); rgba != nil {
-			return rgba
+			return rgba, 1
 		}
-		if rgba, ok := res.Get(); ok && rgba != nil {
-			return rgba
+		if rgba, ok := previewRes.Get(); ok && rgba != nil {
+			return rgba, 1
 		}
-		// Fallback to already-decoded inline preview while full-res loads.
-		return a.matrix.Media().PeekImage(t.MXC, 720)
+		// Fallback to already-decoded inline preview while high-res loads.
+		if rgba := a.matrix.Media().PeekImage(t.MXC, 720); rgba != nil {
+			return rgba, 1
+		}
+		return nil, 0
+	}
+
+	dlState := func() (downloadItem, bool) {
+		t := a.lightbox.Get()
+		if t == nil || t.MXC == "" {
+			return downloadItem{}, false
+		}
+		return a.downloadForMXC(t.MXC)
+	}
+
+	saveOrOpen := func() {
+		t := a.lightbox.Get()
+		if t == nil || t.MXC == "" {
+			return
+		}
+		name := t.Filename
+		if name == "" {
+			name = t.Caption
+		}
+		if name == "" {
+			name = "image.png"
+		}
+		a.startOrOpenAttachment(cx, &state.Message{
+			RoomID:        t.RoomID,
+			MediaMXC:      t.MXC,
+			MediaFile:     t.EncFile,
+			MediaFilename: name,
+			Body:          name,
+			MediaMime:     t.MIME,
+			MediaSize:     t.Size,
+		})
+	}
+
+	clampScale := func(s float32) float32 {
+		if s < 1.0 {
+			return 1.0
+		}
+		if s > 8.0 {
+			return 8.0
+		}
+		return s
+	}
+
+	clampPan := func(scale float32, x, y core.Points) (core.Points, core.Points) {
+		if scale <= 1.0 {
+			return 0, 0
+		}
+		sz := stageSize.Get()
+		maxX := sz.Width * core.Points(scale-1) / 2
+		maxY := sz.Height * core.Points(scale-1) / 2
+		if x < -maxX {
+			x = -maxX
+		} else if x > maxX {
+			x = maxX
+		}
+		if y < -maxY {
+			y = -maxY
+		} else if y > maxY {
+			y = maxY
+		}
+		return x, y
+	}
+
+	applyTransform := func(scale float32, x, y core.Points, animated bool) {
+		zoomScale.Set(scale)
+		panX.Set(x)
+		panY.Set(y)
+		if animated {
+			cfg := core.TimingConfig{
+				Duration: 220 * time.Millisecond,
+				Easing:   core.BezierEasing(core.EaseOut),
+			}
+			cx.StartAnimation(core.Parallel(
+				core.Timing(animScale, float64(scale), cfg),
+				core.Timing(animPanX, float64(x), cfg),
+				core.Timing(animPanY, float64(y), cfg),
+			), nil)
+		} else {
+			animScale.Set(float64(scale))
+			animPanX.Set(float64(x))
+			animPanY.Set(float64(y))
+		}
+	}
+
+	zoomAround := func(fromScale float32, fromX, fromY core.Points, nextScale float32, anchor core.Point, animated bool) {
+		nextScale = clampScale(nextScale)
+		if fromScale <= 0 {
+			fromScale = 1.0
+		}
+		sz := stageSize.Get()
+		dx := anchor.X - sz.Width/2
+		dy := anchor.Y - sz.Height/2
+		ratio := core.Points(nextScale / fromScale)
+		nx := dx - (dx-fromX)*ratio
+		ny := dy - (dy-fromY)*ratio
+		nx, ny = clampPan(nextScale, nx, ny)
+		applyTransform(nextScale, nx, ny, animated)
+	}
+
+	setZoom := func(next float32, center *core.Point, animated bool) {
+		sz := stageSize.Get()
+		anchor := core.Point{X: sz.Width / 2, Y: sz.Height / 2}
+		if center != nil {
+			anchor = *center
+		}
+		zoomAround(zoomScale.Get(), panX.Get(), panY.Get(), next, anchor, animated)
+	}
+
+	// Collect all non-sticker images in the current image's room for Left/Right navigation.
+	roomImageNav := func() (prev, next *state.Message) {
+		t := a.lightbox.Get()
+		if t == nil || t.RoomID == "" {
+			return nil, nil
+		}
+		_ = a.rev.Get()
+		var imgs []*state.Message
+		a.store.WithRLock(func(st *state.Store) {
+			for _, m := range st.Timelines[t.RoomID] {
+				if isImageMessage(m) && !m.IsSticker {
+					imgs = append(imgs, m)
+				}
+			}
+		})
+		idx := -1
+		for i, m := range imgs {
+			if t.EventID != "" && m.EventID == t.EventID {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			for i, m := range imgs {
+				if m.MediaMXC == t.MXC {
+					idx = i
+					break
+				}
+			}
+		}
+		if idx < 0 {
+			return nil, nil
+		}
+		if idx > 0 {
+			prev = imgs[idx-1]
+		}
+		if idx+1 < len(imgs) {
+			next = imgs[idx+1]
+		}
+		return prev, next
+	}
+
+	jumpToImage := func(m *state.Message) {
+		if m == nil {
+			return
+		}
+		showOriginal.Set(false)
+		applyTransform(1.0, 0, 0, false)
+		a.lightbox.Set(lightboxTargetFromMessage(m))
+	}
+
+	closeLightbox := func() {
+		showOriginal.Set(false)
+		applyTransform(1.0, 0, 0, false)
+		a.lightbox.Set(nil)
 	}
 
 	return a.adwPopup(cx, adwPopupSpec{
 		Open: func() bool { return a.lightbox.Get() != nil },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
-				a.lightbox.Set(nil)
+				closeLightbox()
 			}
 		},
 		Label: "Image Preview",
@@ -532,48 +744,546 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			}
 			return "Image"
 		},
-		Width:  780,
-		Height: 580,
-		Body: []core.Node{
-			// Full-size image stage
+		Width:  840,
+		Height: 620,
+		HeaderExtra: []core.Node{
+			// Zoom out
+			a.adwIconButton(cx, lucide.ZoomOut, "Zoom out", nil, func() {
+				setZoom(zoomScale.Get()/1.35, nil, true)
+			}),
+			// Live zoom readout (click to reset to 100%)
 			core.View{
+				Label:   "Reset zoom",
+				Tooltip: a.tooltip("Reset zoom"),
+				OnPress: func(core.PressEvent) { setZoom(1.0, nil, true) },
 				StyleFunc: func() core.Style {
+					p := a.palette()
 					return core.Style{
-						FlexGrow:       1,
-						MinHeight:      core.Pt(0),
-						Padding:        core.All(12),
-						Background:     a.palette().RailBG,
+						Height:         core.Pt(28),
+						Padding:        edgesXY(8, 0),
+						CornerRadius:   7,
 						AlignItems:     core.AlignCenter,
 						JustifyContent: core.JustifyCenter,
+						Hover:          &core.Style{Background: p.HoverBG},
+					}
+				},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string {
+							pct := int(math.Round(float64(zoomScale.Get()) * 100))
+							if pct < 100 {
+								pct = 100
+							}
+							return fmt.Sprintf("%d%%", pct)
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:   12,
+								FontWeight: core.FontWeightMedium,
+								Color:      a.palette().Subtext1,
+							}
+						},
+					},
+				},
+			},
+			// Zoom in
+			a.adwIconButton(cx, lucide.ZoomIn, "Zoom in", nil, func() {
+				setZoom(zoomScale.Get()*1.35, nil, true)
+			}),
+			// Original resolution toggle (loads full unscaled image on demand)
+			core.View{
+				Label:   "Original resolution",
+				Tooltip: a.tooltip("Load full original resolution"),
+				OnPress: func(core.PressEvent) {
+					showOriginal.Set(true)
+				},
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					bg := core.Transparent
+					if showOriginal.Get() {
+						bg = p.ActiveBG
+					}
+					return core.Style{
+						Height:       core.Pt(28),
+						Padding:      edgesXY(9, 0),
+						CornerRadius: 7,
+						Direction:    core.Row,
+						AlignItems:   core.AlignCenter,
+						Gap:          5,
+						Background:   bg,
+						Hover:        &core.Style{Background: p.HoverBG},
 					}
 				},
 				Children: []core.Node{
 					core.Show{
-						When: func() bool { return currentPixels() != nil },
+						When: func() bool { return showOriginal.Get() && origRes.Loading() },
 						Then: func(cx *core.Scope) core.Node {
-							return core.Image{
-								SourceFunc: func() core.ImageSource {
-									rgba := currentPixels()
-									if rgba == nil {
-										return core.ImageSource{}
-									}
-									return core.ImageSource{Pixels: rgba, Version: 1}
-								},
-								ResizeMode: core.Contain,
-								Style: core.Style{
-									Width:  core.Pct(100),
-									Height: core.Pct(100),
-								},
-							}
-						},
-						Else: func(cx *core.Scope) core.Node {
 							return nsui.Spinner{
-								Size:      28,
-								LineWidth: 2.5,
+								Size:      13,
+								LineWidth: 1.8,
 								Tint:      func() core.Color { return a.palette().Blue },
 							}
 						},
 					},
+					core.Text{
+						ContentFunc: func() string {
+							if showOriginal.Get() {
+								if rgba, ver := currentPixels(); rgba != nil && ver == 2 {
+									b := rgba.Bounds()
+									return fmt.Sprintf("Original (%dx%d)", b.Dx(), b.Dy())
+								}
+								if origRes.Loading() {
+									return "Loading..."
+								}
+							}
+							return "Original"
+						},
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							c := p.Subtext1
+							if showOriginal.Get() {
+								c = p.Text
+							}
+							return core.Style{
+								FontSize:   12,
+								FontWeight: core.FontWeightMedium,
+								Color:      c,
+							}
+						},
+					},
+				},
+			},
+			// Save / Open in another app button (with live ProgressRing while saving)
+			core.View{
+				LabelFunc: func() string {
+					if dl, ok := dlState(); ok {
+						if dl.Status == downloadDone && dl.Path != "" {
+							return "Open in another app"
+						}
+						if dl.Status == downloadActive {
+							return "Saving image"
+						}
+					}
+					return "Save image"
+				},
+				Tooltip: a.tooltipFunc(func() string {
+					if dl, ok := dlState(); ok {
+						if dl.Status == downloadDone && dl.Path != "" {
+							return "Saved · Open in another app"
+						}
+						if dl.Status == downloadActive {
+							return "Downloading..."
+						}
+					}
+					return "Save image"
+				}),
+				OnPress: func(core.PressEvent) { saveOrOpen() },
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Width:          core.Pt(32),
+						Height:         core.Pt(32),
+						CornerRadius:   7,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+						Hover:          &core.Style{Background: a.palette().HoverBG},
+					}
+				},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool {
+							dl, ok := dlState()
+							return ok && dl.Status == downloadActive
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return nsui.ProgressRing{
+								Value: func() float32 {
+									dl, _ := dlState()
+									return dl.progressPct()
+								},
+								Indeterminate: func() bool {
+									dl, _ := dlState()
+									return dl.Total <= 0
+								},
+								Size:      17,
+								LineWidth: 2.2,
+								Tint:      func() core.Color { return a.palette().Blue },
+							}
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return core.Icon{
+								SVGFunc: func() *core.SVG {
+									if dl, ok := dlState(); ok && dl.Status == downloadDone && dl.Path != "" {
+										return lucide.Check()
+									}
+									return lucide.Download()
+								},
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									c := p.Subtext1
+									if dl, ok := dlState(); ok && dl.Status == downloadDone && dl.Path != "" {
+										c = p.Green
+									}
+									return core.Style{FontSize: 16, Color: c}
+								},
+							}
+						},
+					},
+				},
+			},
+		},
+		Body: []core.Node{
+			// Interactive GPU-transformed image stage with Left/Right edge navigation:
+			// - Two-finger touchpad & touchscreen pinch zoom (OnPinch)
+			// - Mouse drag & touch drag panning when zoomed (OnPan)
+			// - Mouse wheel / Ctrl+wheel zoom & two-finger touchpad pan (OnWheel)
+			// - Animated double-click to zoom in (2.5x at pointer) / zoom out (1x fit)
+			core.View{
+				Style: core.Style{
+					FlexGrow:  1,
+					MinHeight: core.Pt(0),
+					Position:  core.Relative,
+				},
+				Children: []core.Node{
+					core.View{
+						OnLayout: func(b core.Bounds) {
+							if b.Size.Width > 0 && b.Size.Height > 0 {
+								cur := stageSize.Get()
+								if cur.Width != b.Size.Width || cur.Height != b.Size.Height {
+									stageSize.Set(b.Size)
+								}
+							}
+						},
+						OnPress: func(ev core.PressEvent) {
+							if ev.Clicks == 2 {
+								if zoomScale.Get() > 1.05 {
+									setZoom(1.0, nil, true)
+								} else {
+									pos := ev.Position
+									setZoom(2.5, &pos, true)
+								}
+							}
+						},
+						OnPan: func(ev core.PanEvent) {
+							switch ev.Phase {
+							case core.GestureBegan:
+								panStartX = panX.Get()
+								panStartY = panY.Get()
+							case core.GestureChanged, core.GestureEnded:
+								s := zoomScale.Get()
+								if s > 1.0 {
+									nx, ny := clampPan(s, panStartX+ev.Translation.X, panStartY+ev.Translation.Y)
+									applyTransform(s, nx, ny, false)
+								}
+							}
+						},
+						OnPinch: func(ev core.GestureEvent) {
+							switch ev.Phase {
+							case core.GestureBegan:
+								pinchStartScale = zoomScale.Get()
+								pinchStartX = panX.Get()
+								pinchStartY = panY.Get()
+							case core.GestureChanged, core.GestureEnded:
+								if ev.Value > 0 {
+									zoomAround(pinchStartScale, pinchStartX, pinchStartY, pinchStartScale*ev.Value, ev.Position, false)
+								}
+							}
+						},
+						OnWheel: func(ev core.WheelEvent) {
+							if ev.Modifiers.Control || !ev.Touchpad {
+								factor := float32(math.Exp(float64(-ev.Delta.Y) * 0.004))
+								zoomAround(zoomScale.Get(), panX.Get(), panY.Get(), zoomScale.Get()*factor, ev.Position, false)
+								return
+							}
+							if s := zoomScale.Get(); s > 1.0 {
+								nx, ny := clampPan(s, panX.Get()-ev.Delta.X, panY.Get()-ev.Delta.Y)
+								applyTransform(s, nx, ny, false)
+							}
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Width:          core.Pct(100),
+								Height:         core.Pct(100),
+								Overflow:       core.Hidden,
+								Background:     a.palette().RailBG,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+							}
+						},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{
+									Width:          core.Pct(100),
+									Height:         core.Pct(100),
+									Padding:        core.All(12),
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+									Animated: &core.AnimatedStyle{
+										TranslateX: animPanX,
+										TranslateY: animPanY,
+										Scale:      animScale,
+									},
+								},
+								Children: []core.Node{
+									core.Show{
+										When: func() bool {
+											px, _ := currentPixels()
+											return px != nil
+										},
+										Then: func(cx *core.Scope) core.Node {
+											return core.Image{
+												SourceFunc: func() core.ImageSource {
+													rgba, ver := currentPixels()
+													if rgba == nil {
+														return core.ImageSource{}
+													}
+													return core.ImageSource{Pixels: rgba, Version: ver}
+												},
+												ResizeMode: core.Contain,
+												Style: core.Style{
+													Width:  core.Pct(100),
+													Height: core.Pct(100),
+												},
+											}
+										},
+										Else: func(cx *core.Scope) core.Node {
+											return nsui.Spinner{
+												Size:      28,
+												LineWidth: 2.5,
+												Tint:      func() core.Color { return a.palette().Blue },
+											}
+										},
+									},
+								},
+							},
+						},
+					},
+					// Left middle edge navigation button (Previous image)
+					core.Show{
+						When: func() bool {
+							prev, _ := roomImageNav()
+							return prev != nil
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Label:   "Previous image",
+								Tooltip: a.tooltip("Previous image"),
+								OnPress: func(core.PressEvent) {
+									if prev, _ := roomImageNav(); prev != nil {
+										jumpToImage(prev)
+									}
+								},
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									top := stageSize.Get().Height/2 - 18
+									if top < 8 {
+										top = 8
+									}
+									return core.Style{
+										Position:       core.Absolute,
+										Left:           core.Pt(12),
+										Top:            core.Pt(top),
+										ZIndex:         10,
+										Width:          core.Pt(36),
+										Height:         core.Pt(36),
+										CornerRadius:   999,
+										Background:     p.PopoverBG,
+										BorderWidth:    1,
+										BorderColor:    p.CardBorder,
+										Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 2}, Blur: 8, Color: p.ShadowColor}},
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+										Hover:          &core.Style{Background: p.Surface0},
+									}
+								},
+								Children: []core.Node{
+									core.Icon{
+										SVG: lucide.ChevronLeft(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 18, Color: a.palette().Text}
+										},
+									},
+								},
+							}
+						},
+					},
+					// Right middle edge navigation button (Next image)
+					core.Show{
+						When: func() bool {
+							_, next := roomImageNav()
+							return next != nil
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Label:   "Next image",
+								Tooltip: a.tooltip("Next image"),
+								OnPress: func(core.PressEvent) {
+									if _, next := roomImageNav(); next != nil {
+										jumpToImage(next)
+									}
+								},
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									top := stageSize.Get().Height/2 - 18
+									if top < 8 {
+										top = 8
+									}
+									return core.Style{
+										Position:       core.Absolute,
+										Right:          core.Pt(12),
+										Top:            core.Pt(top),
+										ZIndex:         10,
+										Width:          core.Pt(36),
+										Height:         core.Pt(36),
+										CornerRadius:   999,
+										Background:     p.PopoverBG,
+										BorderWidth:    1,
+										BorderColor:    p.CardBorder,
+										Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 2}, Blur: 8, Color: p.ShadowColor}},
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+										Hover:          &core.Style{Background: p.Surface0},
+									}
+								},
+								Children: []core.Node{
+									core.Icon{
+										SVG: lucide.ChevronRight(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 18, Color: a.palette().Text}
+										},
+									},
+								},
+							}
+						},
+					},
+				},
+			},
+			// Original message bar (without the image) at the bottom of the popup
+			core.Show{
+				When: func() bool {
+					t := a.lightbox.Get()
+					return t != nil && (t.SenderName != "" || strings.TrimSpace(t.Caption) != "")
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							return core.Style{
+								FlexShrink:  core.NoShrink,
+								Direction:   core.Row,
+								AlignItems:  core.AlignStart,
+								Gap:         10,
+								Padding:     edgesXY(16, 10),
+								Background:  p.SidebarBG,
+								Borders:     core.Edges{Top: 1},
+								BorderColor: p.Hairline,
+							}
+						},
+						Children: []core.Node{
+							core.View{
+								OnPress: func(core.PressEvent) {
+									if t := a.lightbox.Get(); t != nil && t.Sender != "" {
+										closeLightbox()
+										a.openUserDetails(cx, t.Sender, t.RoomID)
+									}
+								},
+								Style: core.Style{CornerRadius: 999, Hover: &core.Style{Opacity: core.Alpha(0.88)}},
+								Children: []core.Node{
+									a.adwAvatar(
+										cx,
+										func() id.ContentURIString {
+											if t := a.lightbox.Get(); t != nil {
+												return t.SenderAvatarMXC
+											}
+											return ""
+										},
+										func() string {
+											if t := a.lightbox.Get(); t != nil && t.SenderAbbr != "" {
+												return t.SenderAbbr
+											}
+											return "?"
+										},
+										func() int {
+											if t := a.lightbox.Get(); t != nil {
+												return t.SenderColorIdx
+											}
+											return 0
+										},
+										28, 999, 11.5,
+									),
+								},
+							},
+							core.View{
+								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string {
+													if t := a.lightbox.Get(); t != nil {
+														return t.SenderName
+													}
+													return ""
+												},
+												MaxLines: 1,
+												StyleFunc: func() core.Style {
+													idx := 0
+													if t := a.lightbox.Get(); t != nil {
+														idx = t.SenderColorIdx
+													}
+													return core.Style{
+														FontSize:   13,
+														FontWeight: core.FontWeightBold,
+														Color:      a.palette().UserColor(idx),
+													}
+												},
+											},
+											core.Text{
+												ContentFunc: func() string {
+													if t := a.lightbox.Get(); t != nil && !t.Timestamp.IsZero() {
+														return t.Timestamp.Local().Format("Jan 2, 3:04 PM")
+													}
+													return ""
+												},
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 11.5, Color: a.palette().Overlay1}
+												},
+											},
+										},
+									},
+									core.Show{
+										When: func() bool {
+											t := a.lightbox.Get()
+											if t == nil {
+												return false
+											}
+											body := strings.TrimSpace(t.Caption)
+											return body != "" && body != strings.TrimSpace(t.Filename)
+										},
+										Then: func(cx *core.Scope) core.Node {
+											return core.Text{
+												ContentFunc: func() string {
+													if t := a.lightbox.Get(); t != nil {
+														return strings.TrimSpace(t.Caption)
+													}
+													return ""
+												},
+												Selectable: core.SelectableOn,
+												MaxLines:   3,
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FontSize:   13,
+														LineHeight: 19,
+														Color:      a.palette().Text,
+													}
+												},
+											}
+										},
+									},
+								},
+							},
+						},
+					}
 				},
 			},
 		},

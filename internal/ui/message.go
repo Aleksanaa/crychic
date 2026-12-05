@@ -464,13 +464,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 				Label: "View image",
 				OnPress: func(core.PressEvent) {
 					if m := msgAt(); isImageMessage(m) {
-						a.lightbox.Set(&lightboxTarget{
-							MXC:     m.MediaMXC,
-							EncFile: m.MediaFile,
-							Caption: m.Body,
-							Width:   m.MediaWidth,
-							Height:  m.MediaHeight,
-						})
+						a.lightbox.Set(lightboxTargetFromMessage(m))
 					}
 				},
 				StyleFunc: func() core.Style {

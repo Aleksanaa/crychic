@@ -312,8 +312,8 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 								a.prefs.ShowMembers = next
 								a.savePrefs()
 							}),
-							a.adwIconButton(cx, lucide.EllipsisVertical, "Room details", nil, func() {
-								a.openDetails(cx, a.selectedRoom.Get())
+							a.adwIconButton(cx, lucide.Paperclip, "Attachments", a.attachmentsOpen.Get, func() {
+								a.attachmentsOpen.Set(!a.attachmentsOpen.Get())
 							}),
 						},
 					},
