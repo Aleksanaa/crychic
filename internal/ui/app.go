@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	"math"
 	"sync"
 	"time"
 
@@ -32,9 +33,10 @@ type App struct {
 
 	// Reactive signals driving fine-grained UI updates
 	themeMode     *core.Signal[config.ThemeMode]
+	uiScale       *core.Signal[float32]
 	rev           *core.Signal[uint64]
-	viewportW     *core.Signal[float32]
-	mobilePane    *core.Signal[string] // "rooms", "chat", "members" (used when viewportW < 720)
+	rawWidth      *core.Signal[float32]
+	mobilePane    *core.Signal[string] // "rooms", "chat", "members" (used when logical width < 720)
 	selectedSpace *core.Signal[id.RoomID]
 	selectedRoom  *core.Signal[id.RoomID]
 	showMembers   *core.Signal[bool]
@@ -90,12 +92,46 @@ func (a *App) NotifyStateChanged() {
 	})
 }
 
+func (a *App) logicalWidth() float32 {
+	if a.rawWidth == nil {
+		return 0
+	}
+	w := a.rawWidth.Get()
+	if w <= 0 {
+		return 0
+	}
+	scale := float32(1.0)
+	if a.uiScale != nil && a.uiScale.Get() > 0 {
+		scale = a.uiScale.Get()
+	}
+	return w / scale
+}
+
 func (a *App) isCompact() bool {
-	return a.viewportW != nil && a.viewportW.Get() > 0 && a.viewportW.Get() < 720
+	w := a.logicalWidth()
+	return w > 0 && w < 720
 }
 
 func (a *App) isWide() bool {
-	return a.viewportW == nil || a.viewportW.Get() == 0 || a.viewportW.Get() >= 1080
+	w := a.logicalWidth()
+	return w == 0 || w >= 1080
+}
+
+func (a *App) setUIScale(next float32) {
+	// Snap to 5% steps and clamp to [75%, 200%].
+	snapped := float32(math.Round(float64(next)*20) / 20)
+	if snapped < 0.75 {
+		snapped = 0.75
+	}
+	if snapped > 2.0 {
+		snapped = 2.0
+	}
+	if a.uiScale.Get() == snapped {
+		return
+	}
+	a.uiScale.Set(snapped)
+	a.prefs.Scale = snapped
+	go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
 }
 
 func (a *App) palette() Palette {
@@ -214,9 +250,15 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		initialRoom = st.SelectedRoom
 	})
 
+	initialScale := a.prefs.Scale
+	if initialScale < 0.75 || initialScale > 2.0 {
+		initialScale = 1.0
+	}
+
 	a.themeMode = core.NewSignal(cx, a.prefs.Theme)
+	a.uiScale = core.NewSignal(cx, initialScale)
 	a.rev = core.NewSignal(cx, uint64(1))
-	a.viewportW = core.NewSignal(cx, float32(a.prefs.WindowWidth))
+	a.rawWidth = core.NewSignal(cx, float32(a.prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")
 	a.selectedSpace = core.NewSignal(cx, state.SpaceIDHome)
 	a.selectedRoom = core.NewSignal(cx, initialRoom)
@@ -242,10 +284,12 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		a.startOnce.Do(a.onMount)
 	}
 
+	topLeft, _ := core.ParseObjectPosition("left top")
+
 	return core.View{
 		OnLayout: func(b core.Bounds) {
-			if w := float32(b.Size.Width); w > 0 && w != a.viewportW.Get() {
-				a.viewportW.Set(w)
+			if w := float32(b.Size.Width); w > 0 && w != a.rawWidth.Get() {
+				a.rawWidth.Set(w)
 			}
 		},
 		StyleFunc: func() core.Style {
@@ -254,33 +298,58 @@ func (a *App) Root(cx *core.Scope) core.Node {
 				FlexGrow:   1,
 				Width:      core.Pct(100),
 				Height:     core.Pct(100),
+				Overflow:   core.Hidden,
 				Background: p.ViewBG,
-				Color:      p.Text,
-				FontSize:   14,
 			}
 		},
 		Children: []core.Node{
-			core.Show{
-				When: func() bool {
-					_ = a.rev.Get()
-					var loggedIn, verified bool
-					a.store.WithRLock(func(st *state.Store) {
-						loggedIn = st.Account.LoggedIn
-						verified = st.Account.Verified
-					})
-					return loggedIn && verified
+			// Scaled application surface: scales the entire UI uniformly while
+			// keeping logical breakpoints aligned to windowWidth / scale.
+			core.View{
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					scale := a.uiScale.Get()
+					if scale <= 0 {
+						scale = 1.0
+					}
+					invPct := 100.0 / scale
+					st := core.Style{
+						Width:           core.Pct(invPct),
+						Height:          core.Pct(invPct),
+						Background:      p.ViewBG,
+						Color:           p.Text,
+						FontSize:        14,
+						TransformOrigin: topLeft,
+					}
+					if scale != 1.0 {
+						st.Transform = core.Transform{Scale: scale}
+					}
+					return st
 				},
-				Then: func(cx *core.Scope) core.Node {
-					return a.workspaceView(cx)
-				},
-				Else: func(cx *core.Scope) core.Node {
-					return a.loginView(cx)
+				Children: []core.Node{
+					core.Show{
+						When: func() bool {
+							_ = a.rev.Get()
+							var loggedIn, verified bool
+							a.store.WithRLock(func(st *state.Store) {
+								loggedIn = st.Account.LoggedIn
+								verified = st.Account.Verified
+							})
+							return loggedIn && verified
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return a.workspaceView(cx)
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return a.loginView(cx)
+						},
+					},
+					a.joinRoomDialog(cx),
+					a.searchDialog(cx),
+					a.settingsDialog(cx),
+					a.toastOverlay(cx),
 				},
 			},
-			a.joinRoomDialog(cx),
-			a.searchDialog(cx),
-			a.settingsDialog(cx),
-			a.toastOverlay(cx),
 		},
 	}
 }

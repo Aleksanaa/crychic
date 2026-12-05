@@ -6,9 +6,11 @@ package ui
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 
 	"crychic/internal/config"
@@ -218,6 +220,37 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							a.adwCompactButton(cx, func() string { return "Toggle" }, adwButtonRegular, func() {
 								a.toggleTheme(cx)
 							}),
+							nil,
+						),
+						a.adwActionRow(
+							cx,
+							"Interface Scale",
+							func() string {
+								s := a.uiScale.Get()
+								pct := int(math.Round(float64(s) * 100))
+								dpi := int(math.Round(float64(s) * 96))
+								return fmt.Sprintf("%d%% (%d DPI)", pct, dpi)
+							},
+							core.View{
+								Style: core.Style{
+									Direction:  core.Row,
+									AlignItems: core.AlignCenter,
+									Gap:        4,
+								},
+								Children: []core.Node{
+									a.adwIconButton(cx, lucide.Minus, "Decrease scale", nil, func() {
+										a.setUIScale(a.uiScale.Get() - 0.05)
+									}),
+									a.adwCompactButton(cx, func() string {
+										return fmt.Sprintf("%d%%", int(math.Round(float64(a.uiScale.Get())*100)))
+									}, adwButtonRegular, func() {
+										a.setUIScale(1.0)
+									}),
+									a.adwIconButton(cx, lucide.Plus, "Increase scale", nil, func() {
+										a.setUIScale(a.uiScale.Get() + 0.05)
+									}),
+								},
+							},
 							nil,
 						),
 					),

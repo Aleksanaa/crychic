@@ -30,6 +30,7 @@ type Dirs struct {
 // Preferences holds user-configurable UI and client settings.
 type Preferences struct {
 	Theme          ThemeMode `json:"theme"`
+	Scale          float32   `json:"scale,omitempty"`
 	ShowMembers    bool      `json:"show_members"`
 	WindowWidth    int       `json:"window_width"`
 	WindowHeight   int       `json:"window_height"`
@@ -40,6 +41,7 @@ type Preferences struct {
 func DefaultPreferences() Preferences {
 	return Preferences{
 		Theme:          ThemeMocha,
+		Scale:          1.0,
 		ShowMembers:    true,
 		WindowWidth:    1340,
 		WindowHeight:   840,
@@ -123,6 +125,9 @@ func LoadPreferences(configDir string) Preferences {
 	_ = json.Unmarshal(raw, &prefs)
 	if prefs.Theme != ThemeMocha && prefs.Theme != ThemeLatte {
 		prefs.Theme = ThemeMocha
+	}
+	if prefs.Scale < 0.75 || prefs.Scale > 2.0 {
+		prefs.Scale = 1.0
 	}
 	if prefs.WindowWidth < 640 {
 		prefs.WindowWidth = 1340
