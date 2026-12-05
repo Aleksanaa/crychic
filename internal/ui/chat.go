@@ -519,6 +519,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 												LineHeight:        20,
 												TextAlignVertical: core.TextAlignVerticalTop,
 												Color:             p.Text,
+												SelectionColor:    p.SelectionBG,
 											}
 										},
 									},

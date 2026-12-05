@@ -53,6 +53,7 @@ type Palette struct {
 	Hairline    core.Color
 	CardBorder  core.Color
 	FocusRing   core.Color
+	SelectionBG core.Color
 	ShadowColor core.Color
 
 	// Deterministic 10-color user/room palette
@@ -123,6 +124,7 @@ func MochaPalette() Palette {
 		Hairline:    core.RGBA(0xcdd6f4, 0.07),
 		CardBorder:  core.RGBA(0xcdd6f4, 0.095),
 		FocusRing:   core.RGBA(0x89b4fa, 0.55),
+		SelectionBG: core.RGBA(0x89b4fa, 0.34),
 		ShadowColor: core.RGBA(0x000000, 0.36),
 		Users: [10]core.Color{
 			blue, sapphire, teal, green, peach, maroon, pink, mauve, lavender, yellow,
@@ -194,6 +196,7 @@ func LattePalette() Palette {
 		Hairline:    core.RGBA(0x4c4f69, 0.11),
 		CardBorder:  core.RGBA(0x4c4f69, 0.14),
 		FocusRing:   core.RGBA(0x1e66f5, 0.45),
+		SelectionBG: core.RGBA(0x1e66f5, 0.24),
 		ShadowColor: core.RGBA(0x000000, 0.14),
 		Users: [10]core.Color{
 			blue, sapphire, teal, green, peach, maroon, pink, mauve, lavender, yellow,

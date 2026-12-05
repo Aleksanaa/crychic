@@ -81,7 +81,6 @@ type App struct {
 
 	// Reactive signals driving fine-grained UI updates
 	themeMode         *core.Signal[config.ThemeMode]
-	uiScale           *core.Signal[float32]
 	mediaCacheMB      *core.Signal[int]
 	rev               *core.Signal[uint64]
 	rawWidth          *core.Signal[float32]
@@ -169,11 +168,7 @@ func (a *App) logicalWidth() float32 {
 	if w <= 0 {
 		return 0
 	}
-	scale := float32(1.0)
-	if a.uiScale != nil && a.uiScale.Get() > 0 {
-		scale = a.uiScale.Get()
-	}
-	return w / scale
+	return w
 }
 
 func (a *App) isCompact() bool {
@@ -184,23 +179,6 @@ func (a *App) isCompact() bool {
 func (a *App) isWide() bool {
 	w := a.logicalWidth()
 	return w == 0 || w >= 1080
-}
-
-func (a *App) setUIScale(next float32) {
-	// Snap to 5% steps and clamp to [75%, 200%].
-	snapped := float32(math.Round(float64(next)*20) / 20)
-	if snapped < 0.75 {
-		snapped = 0.75
-	}
-	if snapped > 2.0 {
-		snapped = 2.0
-	}
-	if a.uiScale.Get() == snapped {
-		return
-	}
-	a.uiScale.Set(snapped)
-	a.prefs.Scale = snapped
-	a.savePrefs()
 }
 
 func (a *App) setMediaCacheMB(next int) {
@@ -434,13 +412,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		initialSpace = state.SpaceIDHome
 	}
 
-	initialScale := a.prefs.Scale
-	if initialScale < 0.75 || initialScale > 2.0 {
-		initialScale = 1.0
-	}
-
 	a.themeMode = core.NewSignal(cx, a.prefs.Theme)
-	a.uiScale = core.NewSignal(cx, initialScale)
 	a.mediaCacheMB = core.NewSignal(cx, a.prefs.MediaCacheMB)
 	a.rev = core.NewSignal(cx, uint64(1))
 	a.rawWidth = core.NewSignal(cx, float32(a.prefs.WindowWidth))
@@ -483,8 +455,6 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		a.startOnce.Do(a.onMount)
 	}
 
-	topLeft, _ := core.ParseObjectPosition("left top")
-
 	return core.View{
 		OnLayout: func(b core.Bounds) {
 			if w := float32(b.Size.Width); w > 0 && w != a.rawWidth.Get() {
@@ -505,28 +475,18 @@ func (a *App) Root(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			// Scaled application surface: scales the entire UI uniformly while
-			// keeping logical breakpoints aligned to windowWidth / scale.
+			// Root application surface (1:1 pixel coordinates for crisp Pango
+			// rendering and exact text-selection / context-menu hit testing).
 			core.View{
 				StyleFunc: func() core.Style {
 					p := a.palette()
-					scale := a.uiScale.Get()
-					if scale <= 0 {
-						scale = 1.0
+					return core.Style{
+						Width:      core.Pct(100),
+						Height:     core.Pct(100),
+						Background: p.ViewBG,
+						Color:      p.Text,
+						FontSize:   14,
 					}
-					invPct := 100.0 / scale
-					st := core.Style{
-						Width:           core.Pct(invPct),
-						Height:          core.Pct(invPct),
-						Background:      p.ViewBG,
-						Color:           p.Text,
-						FontSize:        14,
-						TransformOrigin: topLeft,
-					}
-					if scale != 1.0 {
-						st.Transform = core.Transform{Scale: scale}
-					}
-					return st
 				},
 				Children: []core.Node{
 					core.Show{

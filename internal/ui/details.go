@@ -285,10 +285,13 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 											Content:    topic,
 											Selectable: core.SelectableOn,
 											StyleFunc: func() core.Style {
+												p := a.palette()
 												return core.Style{
-													FontSize:   13.5,
-													LineHeight: 20,
-													Color:      a.palette().Text,
+													FontSize:       13.5,
+													LineHeight:     20,
+													Color:          p.Text,
+													SelectionColor: p.SelectionBG,
+													Cursor:         core.CursorText,
 												}
 											},
 										},

@@ -34,7 +34,6 @@ type Dirs struct {
 // Preferences holds user-configurable UI and client settings.
 type Preferences struct {
 	Theme             ThemeMode         `json:"theme"`
-	Scale             float32           `json:"scale,omitempty"`
 	MediaCacheMB      int               `json:"media_cache_mb,omitempty"`
 	ShowMembers       bool              `json:"show_members"`
 	WindowWidth       int               `json:"window_width"`
@@ -59,7 +58,6 @@ func (p Preferences) Clone() Preferences {
 func DefaultPreferences() Preferences {
 	return Preferences{
 		Theme:             ThemeMocha,
-		Scale:             1.0,
 		MediaCacheMB:      1024, // 1 GB global media cache limit
 		ShowMembers:       true,
 		WindowWidth:       1340,
@@ -146,9 +144,6 @@ func LoadPreferences(configDir string) Preferences {
 	_ = json.Unmarshal(raw, &prefs)
 	if prefs.Theme != ThemeMocha && prefs.Theme != ThemeLatte {
 		prefs.Theme = ThemeMocha
-	}
-	if prefs.Scale < 0.75 || prefs.Scale > 2.0 {
-		prefs.Scale = 1.0
 	}
 	if prefs.MediaCacheMB < 128 || prefs.MediaCacheMB > 8192 {
 		prefs.MediaCacheMB = 1024

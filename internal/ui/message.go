@@ -883,30 +883,103 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 									core.Show{
 										When: func() bool { return showMessageBodyText(msgAt()) },
 										Then: func(cx *core.Scope) core.Node {
-											return core.Text{
-												ContentFunc: func() string {
-													if m := msgAt(); m != nil {
-														return m.Body
-													}
-													return ""
+											selectedText := core.NewSignal(cx, "")
+											replyAction := func() {
+												m := msgAt()
+												if m == nil {
+													return
+												}
+												snippet := formatRoomSubtitle(m.Body)
+												if runes := []rune(snippet); len(runes) > 80 {
+													snippet = string(runes[:80]) + "…"
+												}
+												a.replyTo.Set(&state.ReplyRef{
+													EventID:         m.EventID,
+													Sender:          m.Sender,
+													SenderName:      m.SenderName,
+													SenderAbbr:      m.SenderAbbr,
+													SenderAvatarMXC: m.SenderAvatarMXC,
+													Snippet:         snippet,
+													ColorIndex:      m.SenderColorIdx,
+													Resolved:        true,
+												})
+											}
+											reactAction := func() {
+												m := msgAt()
+												if m != nil && a.matrix != nil {
+													roomID, evtID := m.RoomID, m.EventID
+													go func() {
+														_ = a.matrix.ToggleReaction(context.Background(), roomID, evtID, "👍")
+													}()
+												}
+											}
+
+											return nsui.ContextMenu{
+												Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+												Trigger: core.View{
+													Selectable: true,
+													OnTextSelection: func(sel core.TextSelection) {
+														selectedText.Set(sel.Text)
+													},
+													Style: core.Style{
+														FlexGrow: 1,
+														MinWidth: core.Pt(0),
+														Cursor:   core.CursorText,
+													},
+													Children: []core.Node{
+														core.Text{
+															ContentFunc: func() string {
+																if m := msgAt(); m != nil {
+																	return m.Body
+																}
+																return ""
+															},
+															Selectable: core.SelectableOn,
+															StyleFunc: func() core.Style {
+																p := a.palette()
+																c := p.Text
+																if m := msgAt(); m != nil {
+																	if m.IsRedacted || m.DecryptionError != "" {
+																		c = p.Overlay1
+																	} else if m.IsPending {
+																		c = p.Subtext0
+																	}
+																}
+																return core.Style{
+																	FlexGrow:       1,
+																	FontSize:       14,
+																	LineHeight:     21,
+																	Color:          c,
+																	SelectionColor: p.SelectionBG,
+																	Cursor:         core.CursorText,
+																}
+															},
+														},
+													},
 												},
-												Selectable: core.SelectableOn,
-												StyleFunc: func() core.Style {
-													p := a.palette()
-													c := p.Text
-													if m := msgAt(); m != nil {
-														if m.IsRedacted || m.DecryptionError != "" {
-															c = p.Overlay1
-														} else if m.IsPending {
-															c = p.Subtext0
-														}
-													}
-													return core.Style{
-														FlexGrow:   1,
-														FontSize:   14,
-														LineHeight: 21,
-														Color:      c,
-													}
+												Children: []core.Node{
+													nsui.MenuItem{
+														Text: "Copy",
+														OnSelect: func() {
+															if sel := selectedText.Get(); sel != "" {
+																cx.SetClipboard(sel)
+																a.showToast("Copied")
+																return
+															}
+															if m := msgAt(); m != nil && m.Body != "" {
+																cx.SetClipboard(m.Body)
+																a.showToast("Copied message")
+															}
+														},
+													},
+													nsui.MenuItem{
+														Text:     "Reply",
+														OnSelect: replyAction,
+													},
+													nsui.MenuItem{
+														Text:     "React 👍",
+														OnSelect: reactAction,
+													},
 												},
 											}
 										},
