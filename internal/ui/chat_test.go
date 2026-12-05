@@ -116,6 +116,34 @@ func TestLightboxPrevNextButtons(t *testing.T) {
 	}
 }
 
+func TestSidebarResizeHandles(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!test:example.org")
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@test:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
+		s.SelectedRoom = rid
+	})
+	prefs := config.DefaultPreferences()
+	prefs.WindowWidth = 1200
+	prefs.WindowHeight = 700
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1200, 700))
+	lh := app.Find("label:Resize room sidebar")
+	rh := app.Find("label:Resize right sidebar")
+	// Left handle straddles x = 60 + 256 = 316
+	if lh.Frame.Origin.X < 310 || lh.Frame.Origin.X > 320 || lh.Frame.Size.Width < 5 {
+		t.Fatalf("left resize handle misplaced: %+v", lh.Frame)
+	}
+	// Right handle sits at left edge of the 318pt right sidebar
+	if rh.Frame.Size.Width < 5 || rh.Frame.Size.Height < 600 {
+		t.Fatalf("right resize handle invalid size: %+v", rh.Frame)
+	}
+}
+
 func TestFormatRoomSubtitle(t *testing.T) {
 	tests := []struct {
 		name string

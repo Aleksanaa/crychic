@@ -36,13 +36,13 @@ func (a *App) attachmentsDialog(cx *core.Scope) core.Node {
 		Title:  "Attachments",
 		Width:  460,
 		Height: 540,
-		Body:   a.attachmentsPaneBody(cx, 138),
+		Body:   a.attachmentsPaneBody(cx, func() core.Points { return 138 }),
 	})
 }
 
 // attachmentsPaneBody builds the shared Images/Files content used in both the
 // right sidebar and the narrow-window popup.
-func (a *App) attachmentsPaneBody(cx *core.Scope, tileHeight core.Points) []core.Node {
+func (a *App) attachmentsPaneBody(cx *core.Scope, tileHeight func() core.Points) []core.Node {
 	activeTab := core.NewSignal(cx, "images") // "images" or "files"
 
 	type attachSnap struct {
@@ -246,7 +246,7 @@ func (a *App) attachmentsPaneBody(cx *core.Scope, tileHeight core.Points) []core
 	}
 }
 
-func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, tileHeight core.Points) core.Node {
+func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, tileHeight func() core.Points) core.Node {
 	const thumbEdge = 320
 	res := core.NewResource(
 		cx,
@@ -299,7 +299,7 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 					return core.Style{
 						FlexGrow:       1,
 						FlexBasis:      core.Pt(0),
-						Height:         core.Pt(tileHeight),
+						Height:         core.Pt(tileHeight()),
 						CornerRadius:   8,
 						Overflow:       core.Hidden,
 						Background:     a.palette().CardBG,
@@ -341,10 +341,12 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 		Else: func(cx *core.Scope) core.Node {
 			// Invisible spacer to keep the last partial row aligned to 3 columns.
 			return core.View{
-				Style: core.Style{
-					FlexGrow:  1,
-					FlexBasis: core.Pt(0),
-					Height:    core.Pt(tileHeight),
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FlexGrow:  1,
+						FlexBasis: core.Pt(0),
+						Height:    core.Pt(tileHeight()),
+					}
 				},
 			}
 		},

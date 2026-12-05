@@ -80,23 +80,25 @@ type App struct {
 	onMount   func()
 
 	// Reactive signals driving fine-grained UI updates
-	themeMode     *core.Signal[config.ThemeMode]
-	uiScale       *core.Signal[float32]
-	mediaCacheMB  *core.Signal[int]
-	rev           *core.Signal[uint64]
-	rawWidth      *core.Signal[float32]
-	mobilePane    *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
-	selectedSpace *core.Signal[id.RoomID]
-	selectedRoom  *core.Signal[id.RoomID]
-	rightPane     *core.Signal[string] // "", "search", "members", "attachments"
-	onlyUnread    *core.Signal[bool]
-	sortAlpha     *core.Signal[bool]
-	favCollapsed  *core.Signal[bool]
-	roomCollapsed *core.Signal[bool]
-	memberQuery   *core.Signal[string]
-	composerText  *core.Signal[string]
-	replyTo       *core.Signal[*state.ReplyRef]
-	toastText     *core.Signal[string]
+	themeMode         *core.Signal[config.ThemeMode]
+	uiScale           *core.Signal[float32]
+	mediaCacheMB      *core.Signal[int]
+	rev               *core.Signal[uint64]
+	rawWidth          *core.Signal[float32]
+	mobilePane        *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
+	selectedSpace     *core.Signal[id.RoomID]
+	selectedRoom      *core.Signal[id.RoomID]
+	rightPane         *core.Signal[string] // "", "search", "members", "attachments"
+	leftRoomWidth     *core.Signal[core.Points]
+	rightSidebarWidth *core.Signal[core.Points]
+	onlyUnread        *core.Signal[bool]
+	sortAlpha         *core.Signal[bool]
+	favCollapsed      *core.Signal[bool]
+	roomCollapsed     *core.Signal[bool]
+	memberQuery       *core.Signal[string]
+	composerText      *core.Signal[string]
+	replyTo           *core.Signal[*state.ReplyRef]
+	toastText         *core.Signal[string]
 
 	// Modals
 	joinOpen        *core.Signal[bool]
@@ -421,6 +423,8 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.selectedSpace = core.NewSignal(cx, initialSpace)
 	a.selectedRoom = core.NewSignal(cx, initialRoom)
 	a.rightPane = core.NewSignal(cx, initialRightPane)
+	a.leftRoomWidth = core.NewSignal(cx, core.Points(a.prefs.LeftSidebarWidth))
+	a.rightSidebarWidth = core.NewSignal(cx, core.Points(a.prefs.RightSidebarWidth))
 	a.onlyUnread = core.NewSignal(cx, false)
 	a.sortAlpha = core.NewSignal(cx, false)
 	a.favCollapsed = core.NewSignal(cx, false)
@@ -525,6 +529,102 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	}
 }
 
+const (
+	spaceRailWidth       core.Points = 60
+	defaultLeftRoomWidth core.Points = 256
+	minLeftRoomWidth     core.Points = 180
+	maxLeftRoomWidth     core.Points = 420
+	defaultRightSidebarW core.Points = 318
+	minRightSidebarW     core.Points = 240
+	maxRightSidebarW     core.Points = 520
+	minChatPaneWidth     core.Points = 320
+)
+
+func (a *App) clampedLeftRoomWidth() core.Points {
+	w := defaultLeftRoomWidth
+	if a.leftRoomWidth != nil {
+		w = a.leftRoomWidth.Get()
+	}
+	if w < minLeftRoomWidth {
+		w = minLeftRoomWidth
+	}
+	if w > maxLeftRoomWidth {
+		w = maxLeftRoomWidth
+	}
+	if avail := core.Points(a.logicalWidth()); avail > 0 {
+		reserve := spaceRailWidth + minChatPaneWidth
+		if a.rightPane != nil && a.rightPane.Get() != "" && a.isWide() {
+			rw := defaultRightSidebarW
+			if a.rightSidebarWidth != nil {
+				rw = a.rightSidebarWidth.Get()
+			}
+			reserve += rw
+		}
+		if maxFit := avail - reserve; maxFit >= minLeftRoomWidth && w > maxFit {
+			w = maxFit
+		}
+	}
+	return w
+}
+
+func (a *App) clampedRightSidebarWidth() core.Points {
+	w := defaultRightSidebarW
+	if a.rightSidebarWidth != nil {
+		w = a.rightSidebarWidth.Get()
+	}
+	if w < minRightSidebarW {
+		w = minRightSidebarW
+	}
+	if w > maxRightSidebarW {
+		w = maxRightSidebarW
+	}
+	if avail := core.Points(a.logicalWidth()); avail > 0 {
+		lw := defaultLeftRoomWidth
+		if a.leftRoomWidth != nil {
+			lw = a.leftRoomWidth.Get()
+		}
+		reserve := spaceRailWidth + lw + minChatPaneWidth
+		if maxFit := avail - reserve; maxFit >= minRightSidebarW && w > maxFit {
+			w = maxFit
+		}
+	}
+	return w
+}
+
+func (a *App) sidebarResizeHandle(
+	cx *core.Scope,
+	label string,
+	getStart func() core.Points,
+	onResize func(start, delta core.Points, commit bool),
+	onReset func(),
+) core.Node {
+	var start core.Points
+	hovered := core.NewSignal(cx, base.HandleIdle)
+	return base.ResizeHandle{
+		Label:         label,
+		Thickness:     6,
+		OnStateChange: hovered.Set,
+		OnDragStart:   func() { start = getStart() },
+		OnDragMove:    func(d core.Points) { onResize(start, d, false) },
+		OnDragEnd:     func(d core.Points) { onResize(start, d, true) },
+		OnDoublePress: onReset,
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			w := core.Points(1)
+			bg := p.Hairline
+			if st := hovered.Get(); st == base.HandleHovered || st == base.HandleDragging {
+				w = 2
+				bg = p.Surface2
+			}
+			return core.Style{
+				Width:      core.Pt(w),
+				Height:     core.Pct(100),
+				Background: bg,
+			}
+		},
+	}
+}
+
 func (a *App) workspaceView(cx *core.Scope) core.Node {
 	leftShell := func(cx *core.Scope, fullWidth bool) core.Node {
 		return core.View{
@@ -538,13 +638,8 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 					st.FlexGrow = 1
 					st.Width = core.Pct(100)
 				} else {
-					w := core.Points(316)
-					if !a.isWide() {
-						w = 276
-					}
-					st.Width = core.Pt(w)
-					st.Borders = core.Edges{Right: 1}
-					st.BorderColor = p.Hairline
+					st.Width = core.Pt(spaceRailWidth + a.clampedLeftRoomWidth())
+					st.FlexShrink = core.NoShrink
 				}
 				return st
 			},
@@ -565,9 +660,59 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 		}
 	}
 
+	leftHandle := a.sidebarResizeHandle(
+		cx,
+		"Resize room sidebar",
+		func() core.Points { return a.clampedLeftRoomWidth() },
+		func(start, delta core.Points, commit bool) {
+			next := start + delta
+			if next < minLeftRoomWidth {
+				next = minLeftRoomWidth
+			}
+			if next > maxLeftRoomWidth {
+				next = maxLeftRoomWidth
+			}
+			a.leftRoomWidth.Set(next)
+			if commit {
+				a.prefs.LeftSidebarWidth = int(math.Round(float64(next)))
+				a.savePrefs()
+			}
+		},
+		func() {
+			a.leftRoomWidth.Set(defaultLeftRoomWidth)
+			a.prefs.LeftSidebarWidth = int(defaultLeftRoomWidth)
+			a.savePrefs()
+		},
+	)
+
+	rightHandle := a.sidebarResizeHandle(
+		cx,
+		"Resize right sidebar",
+		func() core.Points { return a.clampedRightSidebarWidth() },
+		func(start, delta core.Points, commit bool) {
+			next := start - delta
+			if next < minRightSidebarW {
+				next = minRightSidebarW
+			}
+			if next > maxRightSidebarW {
+				next = maxRightSidebarW
+			}
+			a.rightSidebarWidth.Set(next)
+			if commit {
+				a.prefs.RightSidebarWidth = int(math.Round(float64(next)))
+				a.savePrefs()
+			}
+		},
+		func() {
+			a.rightSidebarWidth.Set(defaultRightSidebarW)
+			a.prefs.RightSidebarWidth = int(defaultRightSidebarW)
+			a.savePrefs()
+		},
+	)
+
 	return core.Show{
 		When: a.isCompact,
-		// Compact (phone / narrow window): single-pane navigation
+		// Compact (phone / narrow window): single-pane navigation (no resize handles)
 		Then: func(cx *core.Scope) core.Node {
 			return core.Dynamic(func(cx *core.Scope) core.Node {
 				switch a.mobilePane.Get() {
@@ -578,7 +723,7 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 				}
 			})
 		},
-		// Medium & Wide desktop: adaptive split panes
+		// Medium & Wide desktop: adaptive resizable split panes
 		Else: func(cx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{
@@ -589,11 +734,22 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 				},
 				Children: []core.Node{
 					leftShell(cx, false),
+					leftHandle,
 					a.chatPane(cx),
 					core.Show{
 						When: func() bool { return a.rightPane.Get() != "" && a.isWide() },
 						Then: func(cx *core.Scope) core.Node {
-							return a.rightSidebar(cx)
+							return core.View{
+								Style: core.Style{
+									Direction:  core.Row,
+									FlexShrink: core.NoShrink,
+									Height:     core.Pct(100),
+								},
+								Children: []core.Node{
+									rightHandle,
+									a.rightSidebar(cx),
+								},
+							}
 						},
 					},
 				},
@@ -608,12 +764,10 @@ func (a *App) rightSidebar(cx *core.Scope) core.Node {
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
-				Width:       core.Pt(318),
-				FlexShrink:  core.NoShrink,
-				Direction:   core.Column,
-				Background:  p.SidebarBG,
-				Borders:     core.Edges{Left: 1},
-				BorderColor: p.Hairline,
+				Width:      core.Pt(a.clampedRightSidebarWidth()),
+				FlexShrink: core.NoShrink,
+				Direction:  core.Column,
+				Background: p.SidebarBG,
 			}
 		},
 		Children: []core.Node{
@@ -672,8 +826,14 @@ func (a *App) rightSidebar(cx *core.Scope) core.Node {
 					}
 				case "attachments":
 					return core.View{
-						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
-						Children: a.attachmentsPaneBody(cx, 94),
+						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
+						Children: a.attachmentsPaneBody(cx, func() core.Points {
+							h := (a.clampedRightSidebarWidth() - 36) / 3
+							if h < 64 {
+								return 64
+							}
+							return h
+						}),
 					}
 				default:
 					return core.View{

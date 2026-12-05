@@ -33,16 +33,18 @@ type Dirs struct {
 
 // Preferences holds user-configurable UI and client settings.
 type Preferences struct {
-	Theme          ThemeMode         `json:"theme"`
-	Scale          float32           `json:"scale,omitempty"`
-	MediaCacheMB   int               `json:"media_cache_mb,omitempty"`
-	ShowMembers    bool              `json:"show_members"`
-	WindowWidth    int               `json:"window_width"`
-	WindowHeight   int               `json:"window_height"`
-	LastHomeserver string            `json:"last_homeserver,omitempty"`
-	LastSpace      string            `json:"last_space,omitempty"`
-	LastRoom       string            `json:"last_room,omitempty"`
-	LastSpaceRooms map[string]string `json:"last_space_rooms,omitempty"`
+	Theme             ThemeMode         `json:"theme"`
+	Scale             float32           `json:"scale,omitempty"`
+	MediaCacheMB      int               `json:"media_cache_mb,omitempty"`
+	ShowMembers       bool              `json:"show_members"`
+	WindowWidth       int               `json:"window_width"`
+	WindowHeight      int               `json:"window_height"`
+	LeftSidebarWidth  int               `json:"left_sidebar_width,omitempty"`
+	RightSidebarWidth int               `json:"right_sidebar_width,omitempty"`
+	LastHomeserver    string            `json:"last_homeserver,omitempty"`
+	LastSpace         string            `json:"last_space,omitempty"`
+	LastRoom          string            `json:"last_room,omitempty"`
+	LastSpaceRooms    map[string]string `json:"last_space_rooms,omitempty"`
 }
 
 // Clone returns a deep copy of p safe to pass to background goroutines.
@@ -56,13 +58,15 @@ func (p Preferences) Clone() Preferences {
 // DefaultPreferences returns sensible defaults matching Catppuccin Mocha + Libadwaita.
 func DefaultPreferences() Preferences {
 	return Preferences{
-		Theme:          ThemeMocha,
-		Scale:          1.0,
-		MediaCacheMB:   1024, // 1 GB global media cache limit
-		ShowMembers:    true,
-		WindowWidth:    1340,
-		WindowHeight:   840,
-		LastHomeserver: "https://matrix.org",
+		Theme:             ThemeMocha,
+		Scale:             1.0,
+		MediaCacheMB:      1024, // 1 GB global media cache limit
+		ShowMembers:       true,
+		WindowWidth:       1340,
+		WindowHeight:      840,
+		LeftSidebarWidth:  256,
+		RightSidebarWidth: 318,
+		LastHomeserver:    "https://matrix.org",
 	}
 }
 
@@ -154,6 +158,12 @@ func LoadPreferences(configDir string) Preferences {
 	}
 	if prefs.WindowHeight < 480 {
 		prefs.WindowHeight = 840
+	}
+	if prefs.LeftSidebarWidth < 180 || prefs.LeftSidebarWidth > 420 {
+		prefs.LeftSidebarWidth = 256
+	}
+	if prefs.RightSidebarWidth < 240 || prefs.RightSidebarWidth > 520 {
+		prefs.RightSidebarWidth = 318
 	}
 	return prefs
 }
