@@ -98,16 +98,24 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 					}
 				},
 				Children: []core.Node{
-					// Left: Room avatar + title + lock + topic
+					// Left: Back button (compact) + Room avatar + title + lock + topic
 					core.View{
 						Style: core.Style{
 							FlexGrow:   1,
 							MinWidth:   core.Pt(0),
 							Direction:  core.Row,
 							AlignItems: core.AlignCenter,
-							Gap:        11,
+							Gap:        10,
 						},
 						Children: []core.Node{
+							core.Show{
+								When: a.isCompact,
+								Then: func(cx *core.Scope) core.Node {
+									return a.adwIconButton(cx, lucide.ArrowLeft, "Back to rooms", nil, func() {
+										a.mobilePane.Set("rooms")
+									})
+								},
+							},
 							core.View{
 								StyleFunc: func() core.Style {
 									r := currentRoom()
@@ -193,20 +201,27 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 						},
 					},
 
-					// Right: Toolbar icons
+					// Right: Toolbar icons (only real working actions, with tooltips)
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 						Children: []core.Node{
-							a.adwIconButton(cx, lucide.Search, nil, func() { a.searchOpen.Set(true) }),
-							a.adwIconButton(cx, lucide.Pin, nil, func() { a.showToast("Pinned messages") }),
-							a.adwIconButton(cx, lucide.Image, nil, func() { a.showToast("Room media gallery") }),
-							a.adwIconButton(cx, lucide.Users, a.showMembers.Get, func() {
+							a.adwIconButton(cx, lucide.Search, "Search messages", nil, func() { a.searchOpen.Set(true) }),
+							a.adwIconButton(cx, lucide.Users, "Members", func() bool {
+								if a.isCompact() {
+									return a.mobilePane.Get() == "members"
+								}
+								return a.showMembers.Get() && a.isWide()
+							}, func() {
+								if a.isCompact() {
+									a.mobilePane.Set("members")
+									return
+								}
 								next := !a.showMembers.Get()
 								a.showMembers.Set(next)
 								a.prefs.ShowMembers = next
 								go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
 							}),
-							a.adwIconButton(cx, lucide.EllipsisVertical, nil, func() { a.settingsOpen.Set(true) }),
+							a.adwIconButton(cx, lucide.EllipsisVertical, "Preferences", nil, func() { a.settingsOpen.Set(true) }),
 						},
 					},
 				},
@@ -345,86 +360,72 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 							}
 						},
 						Children: []core.Node{
-							core.Input{
-								Value: a.composerText.Get,
-								PlaceholderFunc: func() string {
-									if r := currentRoom(); r.Name != "" {
-										return "Message " + r.Name + "..."
-									}
-									return "Write a message..."
-								},
-								OnChange: func(s string) {
-									a.composerText.Set(s)
-									if a.matrix != nil && a.selectedRoom.Get() != "" {
-										a.matrix.SetTyping(context.Background(), a.selectedRoom.Get(), len(s) > 0)
-									}
-								},
-								OnSubmit: func(string) { sendCurrent() },
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									return core.Style{
-										MinHeight: core.Pt(26),
-										FontSize:  14,
-										Color:     p.Text,
-									}
-								},
-							},
-							// Composer bottom toolbar
+							// Composer input + inline Send pill
 							core.View{
 								Style: core.Style{
-									Direction:      core.Row,
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifySpaceBetween,
+									Direction:  core.Row,
+									AlignItems: core.AlignCenter,
+									Gap:        8,
 								},
 								Children: []core.Node{
-									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
-										Children: []core.Node{
-											a.adwIconButton(cx, lucide.Plus, nil, func() {
-												a.showToast("Attach file / media")
-											}),
+									core.Input{
+										Value: a.composerText.Get,
+										PlaceholderFunc: func() string {
+											if r := currentRoom(); r.Name != "" {
+												return "Message " + r.Name
+											}
+											return "Write a message"
+										},
+										OnChange: func(s string) {
+											a.composerText.Set(s)
+											if a.matrix != nil && a.selectedRoom.Get() != "" {
+												a.matrix.SetTyping(context.Background(), a.selectedRoom.Get(), len(s) > 0)
+											}
+										},
+										OnSubmit: func(string) { sendCurrent() },
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											return core.Style{
+												FlexGrow:  1,
+												MinHeight: core.Pt(30),
+												FontSize:  14,
+												Color:     p.Text,
+											}
 										},
 									},
+									// Libadwaita .suggested-action pill Send button
 									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+										Label:   "Send message",
+										Tooltip: core.Text{Content: "Send message"},
+										OnPress: func(core.PressEvent) { sendCurrent() },
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											ready := strings.TrimSpace(a.composerText.Get()) != ""
+											bg := p.HoverBG
+											if ready {
+												bg = p.Blue
+											}
+											return core.Style{
+												Height:         core.Pt(32),
+												Padding:        edgesXY(14, 0),
+												CornerRadius:   999,
+												Background:     bg,
+												Direction:      core.Row,
+												AlignItems:     core.AlignCenter,
+												JustifyContent: core.JustifyCenter,
+												Hover:          &core.Style{Opacity: core.Alpha(0.92)},
+											}
+										},
 										Children: []core.Node{
-											a.adwIconButton(cx, lucide.Sparkles, nil, func() {
-												a.composerText.Update(func(s string) string { return s + " ✨" })
-											}),
-											// Libadwaita .suggested-action pill Send button
-											core.View{
-												OnPress: func(core.PressEvent) { sendCurrent() },
+											core.Icon{
+												SVG: lucide.SendHorizontal(),
 												StyleFunc: func() core.Style {
 													p := a.palette()
-													ready := strings.TrimSpace(a.composerText.Get()) != ""
-													bg := p.HoverBG
-													if ready {
-														bg = p.Blue
+													c := p.Overlay0
+													if strings.TrimSpace(a.composerText.Get()) != "" {
+														c = p.AccentFG
 													}
-													return core.Style{
-														Height:         core.Pt(30),
-														Padding:        edgesXY(13, 0),
-														CornerRadius:   999,
-														Background:     bg,
-														Direction:      core.Row,
-														AlignItems:     core.AlignCenter,
-														JustifyContent: core.JustifyCenter,
-														Gap:            5,
-														Hover:          &core.Style{Opacity: core.Alpha(0.92)},
-													}
-												},
-												Children: []core.Node{
-													core.Icon{
-														SVG: lucide.SendHorizontal(),
-														StyleFunc: func() core.Style {
-															p := a.palette()
-															c := p.Overlay0
-															if strings.TrimSpace(a.composerText.Get()) != "" {
-																c = p.AccentFG
-															}
-															return core.Style{FontSize: 14, Color: c}
-														},
-													},
+													return core.Style{FontSize: 14.5, Color: c}
 												},
 											},
 										},

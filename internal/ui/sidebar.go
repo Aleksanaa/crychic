@@ -4,7 +4,10 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -29,6 +32,15 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 		return name
 	}
 
+	sortRoomList := func(out []state.Room) []state.Room {
+		if a.sortAlpha.Get() {
+			slices.SortFunc(out, func(x, y state.Room) int {
+				return cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
+			})
+		}
+		return out
+	}
+
 	favsFn := func() []state.Room {
 		_ = a.rev.Get()
 		_ = a.selectedSpace.Get()
@@ -37,7 +49,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 		for i, r := range favs {
 			out[i] = *r
 		}
-		return out
+		return sortRoomList(out)
 	}
 
 	roomsFn := func() []state.Room {
@@ -48,7 +60,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 		for i, r := range rooms {
 			out[i] = *r
 		}
-		return out
+		return sortRoomList(out)
 	}
 
 	return core.View{
@@ -91,10 +103,16 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 2},
 						Children: []core.Node{
-							a.adwIconButton(cx, lucide.ArrowUpDown, nil, func() {
-								a.showToast("Sorted by latest activity")
+							a.adwIconButton(cx, lucide.ArrowUpDown, "Sort rooms (Activity / A-Z)", a.sortAlpha.Get, func() {
+								next := !a.sortAlpha.Get()
+								a.sortAlpha.Set(next)
+								if next {
+									a.showToast("Sorted alphabetically")
+								} else {
+									a.showToast("Sorted by recent activity")
+								}
 							}),
-							a.adwIconButton(cx, lucide.EllipsisVertical, nil, func() {
+							a.adwIconButton(cx, lucide.EllipsisVertical, "Preferences", nil, func() {
 								a.settingsOpen.Set(true)
 							}),
 						},
@@ -109,10 +127,8 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 					core.View{
 						Style: core.Style{Padding: core.Edges{Left: 10, Top: 6, Right: 10, Bottom: 12}, Gap: 2},
 						Children: []core.Node{
-							a.quickNavRow(cx, lucide.Plus, "New...", func() { a.joinOpen.Set(true) }),
-							a.quickNavRow(cx, lucide.Link, "Find or join", func() { a.joinOpen.Set(true) }),
-							a.quickNavRow(cx, lucide.Compass, "Explore rooms & spaces", func() { a.joinOpen.Set(true) }),
-							a.quickNavRow(cx, lucide.Search, "Message search", func() { a.searchOpen.Set(true) }),
+							a.quickNavRow(cx, lucide.Plus, "Join room", func() { a.joinOpen.Set(true) }),
+							a.quickNavRow(cx, lucide.Search, "Search messages", func() { a.searchOpen.Set(true) }),
 
 							// Favourites section
 							core.Show{
@@ -396,6 +412,20 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 		a.store.WithRLock(func(st *state.Store) { s = string(st.Account.UserID) })
 		return s
 	}
+	syncColor := func() core.Color {
+		_ = a.rev.Get()
+		p := a.palette()
+		var status string
+		a.store.WithRLock(func(st *state.Store) { status = st.Account.SyncStatus })
+		switch status {
+		case "erroring", "permanently-failed":
+			return p.Red
+		case "waiting":
+			return p.Yellow
+		default:
+			return p.Green
+		}
+	}
 
 	return core.View{
 		StyleFunc: func() core.Style {
@@ -461,7 +491,7 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 										Width:        core.Pt(10),
 										Height:       core.Pt(10),
 										CornerRadius: 999,
-										Background:   p.Green,
+										Background:   syncColor(),
 										BorderWidth:  2,
 										BorderColor:  p.RailBG,
 									}
@@ -501,7 +531,7 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 			core.View{
 				Style: core.Style{Direction: core.Row, Gap: 2},
 				Children: []core.Node{
-					a.adwIconButton(cx, lucide.ListFilter, a.onlyUnread.Get, func() {
+					a.adwIconButton(cx, lucide.ListFilter, "Unread rooms only", a.onlyUnread.Get, func() {
 						next := !a.onlyUnread.Get()
 						a.onlyUnread.Set(next)
 						if next {
@@ -510,10 +540,10 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 							a.showToast("Showing all rooms")
 						}
 					}),
-					a.adwIconButton(cx, lucide.SunMoon, nil, func() {
+					a.adwIconButton(cx, lucide.SunMoon, "Switch color scheme", nil, func() {
 						a.toggleTheme(cx)
 					}),
-					a.adwIconButton(cx, lucide.Settings, nil, func() {
+					a.adwIconButton(cx, lucide.Settings, "Preferences", nil, func() {
 						a.settingsOpen.Set(true)
 					}),
 				},
@@ -522,8 +552,14 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 	}
 }
 
-func (a *App) adwIconButton(cx *core.Scope, svg func() *core.SVG, active func() bool, onPress func()) core.Node {
+func (a *App) adwIconButton(cx *core.Scope, svg func() *core.SVG, tip string, active func() bool, onPress func()) core.Node {
+	var tooltipNode core.Node
+	if tip != "" {
+		tooltipNode = core.Text{Content: tip}
+	}
 	return core.View{
+		Label:   tip,
+		Tooltip: tooltipNode,
 		OnPress: func(core.PressEvent) { onPress() },
 		StyleFunc: func() core.Style {
 			p := a.palette()

@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 
-	"crychic/internal/config"
 	"crychic/internal/state"
 )
 
@@ -68,16 +67,22 @@ func (a *App) memberSidebar(cx *core.Scope) core.Node {
 	return core.View{
 		StyleFunc: func() core.Style {
 			p := a.palette()
-			return core.Style{
-				Width:       core.Pt(254),
-				Direction:   core.Column,
-				Background:  p.SidebarBG,
-				Borders:     core.Edges{Left: 1},
-				BorderColor: p.Hairline,
+			st := core.Style{
+				Direction:  core.Column,
+				Background: p.SidebarBG,
 			}
+			if a.isCompact() {
+				st.FlexGrow = 1
+				st.Width = core.Pct(100)
+			} else {
+				st.Width = core.Pt(254)
+				st.Borders = core.Edges{Left: 1}
+				st.BorderColor = p.Hairline
+			}
+			return st
 		},
 		Children: []core.Node{
-			// Top search bar (AdwSearchEntry)
+			// Top search bar (AdwSearchEntry) + Back button on compact
 			core.View{
 				StyleFunc: func() core.Style {
 					p := a.palette()
@@ -92,6 +97,14 @@ func (a *App) memberSidebar(cx *core.Scope) core.Node {
 					}
 				},
 				Children: []core.Node{
+					core.Show{
+						When: a.isCompact,
+						Then: func(cx *core.Scope) core.Node {
+							return a.adwIconButton(cx, lucide.ArrowLeft, "Back to chat", nil, func() {
+								a.mobilePane.Set("chat")
+							})
+						},
+					},
 					core.View{
 						StyleFunc: func() core.Style {
 							p := a.palette()
@@ -260,17 +273,6 @@ func (a *App) memberSidebar(cx *core.Scope) core.Node {
 						ContentFunc: memberCountLabel,
 						StyleFunc: func() core.Style {
 							return core.Style{FontSize: 12, Color: a.palette().Overlay1}
-						},
-					},
-					core.Text{
-						ContentFunc: func() string {
-							if a.themeMode.Get() == config.ThemeLatte {
-								return "Catppuccin Latte"
-							}
-							return "Catppuccin Mocha"
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{FontSize: 11, Color: a.palette().Overlay0}
 						},
 					},
 				},

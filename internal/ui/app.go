@@ -33,10 +33,13 @@ type App struct {
 	// Reactive signals driving fine-grained UI updates
 	themeMode     *core.Signal[config.ThemeMode]
 	rev           *core.Signal[uint64]
+	viewportW     *core.Signal[float32]
+	mobilePane    *core.Signal[string] // "rooms", "chat", "members" (used when viewportW < 720)
 	selectedSpace *core.Signal[id.RoomID]
 	selectedRoom  *core.Signal[id.RoomID]
 	showMembers   *core.Signal[bool]
 	onlyUnread    *core.Signal[bool]
+	sortAlpha     *core.Signal[bool]
 	favCollapsed  *core.Signal[bool]
 	roomCollapsed *core.Signal[bool]
 	memberQuery   *core.Signal[string]
@@ -85,6 +88,14 @@ func (a *App) NotifyStateChanged() {
 			}
 		})
 	})
+}
+
+func (a *App) isCompact() bool {
+	return a.viewportW != nil && a.viewportW.Get() > 0 && a.viewportW.Get() < 720
+}
+
+func (a *App) isWide() bool {
+	return a.viewportW == nil || a.viewportW.Get() == 0 || a.viewportW.Get() >= 1080
 }
 
 func (a *App) palette() Palette {
@@ -152,6 +163,9 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	a.selectedRoom.Set(roomID)
 	a.composerText.Set(nextDraft)
 	a.replyTo.Set(nil)
+	if a.isCompact() {
+		a.mobilePane.Set("chat")
+	}
 	a.rev.Update(func(n uint64) uint64 { return n + 1 })
 
 	if a.matrix != nil {
@@ -202,10 +216,13 @@ func (a *App) Root(cx *core.Scope) core.Node {
 
 	a.themeMode = core.NewSignal(cx, a.prefs.Theme)
 	a.rev = core.NewSignal(cx, uint64(1))
+	a.viewportW = core.NewSignal(cx, float32(a.prefs.WindowWidth))
+	a.mobilePane = core.NewSignal(cx, "rooms")
 	a.selectedSpace = core.NewSignal(cx, state.SpaceIDHome)
 	a.selectedRoom = core.NewSignal(cx, initialRoom)
 	a.showMembers = core.NewSignal(cx, a.prefs.ShowMembers)
 	a.onlyUnread = core.NewSignal(cx, false)
+	a.sortAlpha = core.NewSignal(cx, false)
 	a.favCollapsed = core.NewSignal(cx, false)
 	a.roomCollapsed = core.NewSignal(cx, false)
 	a.memberQuery = core.NewSignal(cx, "")
@@ -226,6 +243,11 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	}
 
 	return core.View{
+		OnLayout: func(b core.Bounds) {
+			if w := float32(b.Size.Width); w > 0 && w != a.viewportW.Get() {
+				a.viewportW.Set(w)
+			}
+		},
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
@@ -264,50 +286,80 @@ func (a *App) Root(cx *core.Scope) core.Node {
 }
 
 func (a *App) workspaceView(cx *core.Scope) core.Node {
-	return core.View{
-		Style: core.Style{
-			FlexGrow:  1,
-			Direction: core.Row,
-			Width:     core.Pct(100),
-			Height:    core.Pct(100),
-		},
-		Children: []core.Node{
-			// Left Shell: [Space Rail | Room Sidebar] above shared User Bar
-			core.View{
-				StyleFunc: func() core.Style {
-					p := a.palette()
-					return core.Style{
-						Width:       core.Pt(324),
-						Direction:   core.Column,
-						Background:  p.SidebarBG,
-						Borders:     core.Edges{Right: 1},
-						BorderColor: p.Hairline,
+	leftShell := func(cx *core.Scope, fullWidth bool) core.Node {
+		return core.View{
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				st := core.Style{
+					Direction:  core.Column,
+					Background: p.SidebarBG,
+				}
+				if fullWidth {
+					st.FlexGrow = 1
+					st.Width = core.Pct(100)
+				} else {
+					w := core.Points(316)
+					if !a.isWide() {
+						w = 276
 					}
+					st.Width = core.Pt(w)
+					st.Borders = core.Edges{Right: 1}
+					st.BorderColor = p.Hairline
+				}
+				return st
+			},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{
+						FlexGrow:  1,
+						Direction: core.Row,
+						MinHeight: core.Pt(0),
+					},
+					Children: []core.Node{
+						a.spaceRail(cx),
+						a.roomSidebar(cx),
+					},
+				},
+				a.userBar(cx),
+			},
+		}
+	}
+
+	return core.Show{
+		When: a.isCompact,
+		// Compact (phone / narrow window): single-pane navigation
+		Then: func(cx *core.Scope) core.Node {
+			return core.Dynamic(func(cx *core.Scope) core.Node {
+				switch a.mobilePane.Get() {
+				case "chat":
+					return a.chatPane(cx)
+				case "members":
+					return a.memberSidebar(cx)
+				default:
+					return leftShell(cx, true)
+				}
+			})
+		},
+		// Medium & Wide desktop: adaptive split panes
+		Else: func(cx *core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{
+					FlexGrow:  1,
+					Direction: core.Row,
+					Width:     core.Pct(100),
+					Height:    core.Pct(100),
 				},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{
-							FlexGrow:  1,
-							Direction: core.Row,
-							MinHeight: core.Pt(0),
-						},
-						Children: []core.Node{
-							a.spaceRail(cx),
-							a.roomSidebar(cx),
+					leftShell(cx, false),
+					a.chatPane(cx),
+					core.Show{
+						When: func() bool { return a.showMembers.Get() && a.isWide() },
+						Then: func(cx *core.Scope) core.Node {
+							return a.memberSidebar(cx)
 						},
 					},
-					a.userBar(cx),
 				},
-			},
-			// Center Chat Pane
-			a.chatPane(cx),
-			// Right Member Sidebar (toggleable)
-			core.Show{
-				When: func() bool { return a.showMembers.Get() },
-				Then: func(cx *core.Scope) core.Node {
-					return a.memberSidebar(cx)
-				},
-			},
+			}
 		},
 	}
 }

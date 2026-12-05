@@ -206,7 +206,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 							core.Show{
 								When: func() bool { return !isVerifying() && loginInfo.Get() != nil },
 								Then: func(cx *core.Scope) core.Node {
-									return a.adwIconButton(cx, lucide.ArrowLeft, nil, func() {
+									return a.adwIconButton(cx, lucide.ArrowLeft, "Back", nil, func() {
 										cancelBrowser()
 										waitingBrowser.Set(false)
 										loginInfo.Set(nil)
@@ -216,7 +216,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 							},
 						},
 					},
-					a.adwIconButton(cx, lucide.SunMoon, nil, func() {
+					a.adwIconButton(cx, lucide.SunMoon, "Switch color scheme", nil, func() {
 						a.toggleTheme(cx)
 					}),
 				},
@@ -233,8 +233,9 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{
-							Width: core.Pt(380),
-							Gap:   20,
+							Width:    core.Pct(100),
+							MaxWidth: core.Pt(380),
+							Gap:      20,
 						},
 						Children: []core.Node{
 							// Step 3: Verify device
@@ -394,7 +395,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 																	}
 																},
 																Else: func(cx *core.Scope) core.Node {
-																	return a.adwIconButton(cx, lucide.ArrowRight, nil, func() {
+																	return a.adwIconButton(cx, lucide.ArrowRight, "Continue", nil, func() {
 																		checkServer("__custom__", customServer.Get())
 																	})
 																},
@@ -470,7 +471,12 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 																		},
 																		Children: []core.Node{
 																			core.Text{
-																				Content: "example.org",
+																				ContentFunc: func() string {
+																					if s := customServer.Get(); s != "" {
+																						return s
+																					}
+																					return "example.org"
+																				},
 																				StyleFunc: func() core.Style {
 																					return core.Style{
 																						FontFamily: core.FontMonospace,
