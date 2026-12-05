@@ -6,6 +6,7 @@ package state
 import (
 	"time"
 
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
@@ -105,6 +106,12 @@ type Message struct {
 	MsgType         string
 	MediaMXC        id.ContentURIString
 	MediaMime       string
+	MediaFilename   string
+	MediaWidth      int
+	MediaHeight     int
+	MediaSize       int64
+	MediaFile       *event.EncryptedFileInfo
+	IsSticker       bool
 	ReplyTo         *ReplyRef
 	Reactions       []Reaction
 	Receipts        []Receipt

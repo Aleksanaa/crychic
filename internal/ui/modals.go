@@ -6,12 +6,14 @@ package ui
 import (
 	"context"
 	"fmt"
+	"image"
 	"math"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
+	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
 	"crychic/internal/state"
@@ -194,6 +196,37 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		}()
 	}
 
+	cachePresets := []int{256, 512, 1024, 2048, 4096}
+	formatCacheLimit := func(mb int) string {
+		if mb >= 1024 && mb%1024 == 0 {
+			return fmt.Sprintf("%d GB", mb/1024)
+		}
+		return fmt.Sprintf("%d MB", mb)
+	}
+	stepCacheLimit := func(delta int) {
+		cur := a.mediaCacheMB.Get()
+		idx := 2 // default 1024 MB
+		for i, v := range cachePresets {
+			if v == cur {
+				idx = i
+				break
+			}
+			if v > cur {
+				idx = i
+				break
+			}
+		}
+		nextIdx := idx + delta
+		if nextIdx < 0 {
+			nextIdx = 0
+		}
+		if nextIdx >= len(cachePresets) {
+			nextIdx = len(cachePresets) - 1
+		}
+		a.setMediaCacheMB(cachePresets[nextIdx])
+		refreshStats()
+	}
+
 	return nsui.Dialog{
 		Open: a.settingsOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -257,6 +290,35 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 					a.adwPreferencesGroup(cx, "Storage", "",
 						a.adwActionRow(
 							cx,
+							"Media Cache Limit",
+							func() string {
+								return fmt.Sprintf("Keep up to %s of images and avatars", formatCacheLimit(a.mediaCacheMB.Get()))
+							},
+							core.View{
+								Style: core.Style{
+									Direction:  core.Row,
+									AlignItems: core.AlignCenter,
+									Gap:        4,
+								},
+								Children: []core.Node{
+									a.adwIconButton(cx, lucide.Minus, "Decrease cache limit", nil, func() {
+										stepCacheLimit(-1)
+									}),
+									a.adwCompactButton(cx, func() string {
+										return formatCacheLimit(a.mediaCacheMB.Get())
+									}, adwButtonRegular, func() {
+										a.setMediaCacheMB(1024)
+										refreshStats()
+									}),
+									a.adwIconButton(cx, lucide.Plus, "Increase cache limit", nil, func() {
+										stepCacheLimit(1)
+									}),
+								},
+							},
+							nil,
+						),
+						a.adwActionRow(
+							cx,
 							"Media Cache",
 							cacheInfo.Get,
 							a.adwCompactButton(cx, func() string { return "Clear" }, adwButtonDestructive, func() {
@@ -288,6 +350,145 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 				}
 			}),
 			a.adwCompactButton(cx, func() string { return "Close" }, adwButtonSuggested, func() { a.settingsOpen.Set(false) }),
+		},
+	}
+}
+
+func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
+	const lightboxMaxEdge = 1600
+	res := core.NewResource(
+		cx,
+		func() (id.ContentURIString, bool) {
+			t := a.lightbox.Get()
+			if t == nil || t.MXC == "" || a.matrix == nil {
+				return "", false
+			}
+			if a.matrix.Media().PeekImage(t.MXC, lightboxMaxEdge) != nil {
+				return "", false
+			}
+			return t.MXC, true
+		},
+		func(ctx context.Context, uri id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
+			t := a.lightbox.Get()
+			if t == nil || t.MXC != uri {
+				return nil, nil
+			}
+			return a.matrix.Media().FetchImage(ctx, uri, t.EncFile, lightboxMaxEdge)
+		},
+	)
+
+	currentPixels := func() *image.RGBA {
+		t := a.lightbox.Get()
+		if t == nil || t.MXC == "" || a.matrix == nil {
+			return nil
+		}
+		if rgba := a.matrix.Media().PeekImage(t.MXC, lightboxMaxEdge); rgba != nil {
+			return rgba
+		}
+		if rgba, ok := res.Get(); ok && rgba != nil {
+			return rgba
+		}
+		// Fallback to already-decoded inline preview while full-res loads.
+		return a.matrix.Media().PeekImage(t.MXC, 720)
+	}
+
+	return nsui.Dialog{
+		Open: func() bool { return a.lightbox.Get() != nil },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				a.lightbox.Set(nil)
+			}
+		},
+		Label: "Image Preview",
+		Bare:  true,
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Width:       core.Pt(780),
+				Height:      core.Pt(580),
+				Direction:   core.Column,
+				Background:  p.RailBG,
+				BorderColor: p.CardBorder,
+			}
+		},
+		Children: []core.Node{
+			// Top bar with caption + Close button
+			core.View{
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						Height:         core.Pt(44),
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifySpaceBetween,
+						Padding:        core.Edges{Left: 16, Right: 8},
+						Gap:            8,
+						Borders:        core.Edges{Bottom: 1},
+						BorderColor:    p.Hairline,
+					}
+				},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string {
+							if t := a.lightbox.Get(); t != nil && t.Caption != "" {
+								return formatRoomSubtitle(t.Caption)
+							}
+							return "Image"
+						},
+						MaxLines: 1,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FlexGrow:   1,
+								MinWidth:   core.Pt(0),
+								FontSize:   13.5,
+								FontWeight: core.FontWeightSemibold,
+								Color:      a.palette().Text,
+							}
+						},
+					},
+					a.adwIconButton(cx, lucide.X, "Close", nil, func() {
+						a.lightbox.Set(nil)
+					}),
+				},
+			},
+			// Full-size image stage
+			core.View{
+				Style: core.Style{
+					FlexGrow:       1,
+					MinHeight:      core.Pt(0),
+					Padding:        core.All(12),
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+				},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return currentPixels() != nil },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Image{
+								SourceFunc: func() core.ImageSource {
+									rgba := currentPixels()
+									if rgba == nil {
+										return core.ImageSource{}
+									}
+									return core.ImageSource{Pixels: rgba, Version: 1}
+								},
+								ResizeMode: core.Contain,
+								Style: core.Style{
+									Width:  core.Pct(100),
+									Height: core.Pct(100),
+								},
+							}
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return nsui.Spinner{
+								Size:      28,
+								LineWidth: 2.5,
+								Tint:      func() core.Color { return a.palette().Blue },
+							}
+						},
+					},
+				},
+			},
 		},
 	}
 }

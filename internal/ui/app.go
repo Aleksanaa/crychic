@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	nsui "github.com/nsgo-dev/nsgo/ui"
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/cache"
@@ -19,6 +20,15 @@ import (
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
+
+// lightboxTarget holds the image currently open in the full-size preview dialog.
+type lightboxTarget struct {
+	MXC     id.ContentURIString
+	EncFile *event.EncryptedFileInfo
+	Caption string
+	Width   int
+	Height  int
+}
 
 // App coordinates Crychic's UI with the Matrix backend.
 type App struct {
@@ -36,6 +46,7 @@ type App struct {
 	// Reactive signals driving fine-grained UI updates
 	themeMode     *core.Signal[config.ThemeMode]
 	uiScale       *core.Signal[float32]
+	mediaCacheMB  *core.Signal[int]
 	rev           *core.Signal[uint64]
 	rawWidth      *core.Signal[float32]
 	mobilePane    *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
@@ -56,6 +67,7 @@ type App struct {
 	searchOpen       *core.Signal[bool]
 	settingsOpen     *core.Signal[bool]
 	membersPopupOpen *core.Signal[bool]
+	lightbox         *core.Signal[*lightboxTarget]
 
 	toastMu    sync.Mutex
 	toastTimer *time.Timer
@@ -137,6 +149,24 @@ func (a *App) setUIScale(next float32) {
 		a.membersPopupOpen.Set(false)
 	}
 	a.prefs.Scale = snapped
+	go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
+}
+
+func (a *App) setMediaCacheMB(next int) {
+	if next < 128 {
+		next = 128
+	}
+	if next > 8192 {
+		next = 8192
+	}
+	if a.mediaCacheMB.Get() == next {
+		return
+	}
+	a.mediaCacheMB.Set(next)
+	a.prefs.MediaCacheMB = next
+	if a.cache != nil {
+		a.cache.SetMaxBytes(int64(next) * 1024 * 1024)
+	}
 	go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
 }
 
@@ -267,6 +297,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 
 	a.themeMode = core.NewSignal(cx, a.prefs.Theme)
 	a.uiScale = core.NewSignal(cx, initialScale)
+	a.mediaCacheMB = core.NewSignal(cx, a.prefs.MediaCacheMB)
 	a.rev = core.NewSignal(cx, uint64(1))
 	a.rawWidth = core.NewSignal(cx, float32(a.prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")
@@ -286,6 +317,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.searchOpen = core.NewSignal(cx, false)
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.membersPopupOpen = core.NewSignal(cx, false)
+	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
 
 	a.scopeMu.Lock()
 	a.rootCx = cx
@@ -362,6 +394,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.searchDialog(cx),
 					a.settingsDialog(cx),
 					a.membersDialog(cx),
+					a.imageLightboxDialog(cx),
 					a.toastOverlay(cx),
 				},
 			},

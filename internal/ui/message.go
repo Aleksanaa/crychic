@@ -6,13 +6,62 @@ package ui
 import (
 	"context"
 	"fmt"
+	"image"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	nsui "github.com/nsgo-dev/nsgo/ui"
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
 )
+
+func isImageMessage(m *state.Message) bool {
+	return m != nil && !m.IsRedacted && m.MediaMXC != "" && (m.MsgType == string(event.MsgImage) || m.IsSticker)
+}
+
+func showMessageBodyText(m *state.Message) bool {
+	if m == nil {
+		return false
+	}
+	if !isImageMessage(m) {
+		return true
+	}
+	// For images/stickers, only show caption text if it differs from the raw filename.
+	return m.Body != "" && m.MediaFilename != "" && m.Body != m.MediaFilename
+}
+
+// inlineImageBoxSize computes a deterministic, aspect-ratio-preserving box size
+// so images reserve their exact space before decoding (zero layout shift).
+func inlineImageBoxSize(w, h int, isSticker bool) (core.Points, core.Points) {
+	maxW, maxH := float32(360), float32(300)
+	defW, defH := core.Points(240), core.Points(160)
+	if isSticker {
+		maxW, maxH = 180, 180
+		defW, defH = 160, 160
+	}
+	if w <= 0 || h <= 0 {
+		return defW, defH
+	}
+	fw, fh := float32(w), float32(h)
+	scale := float32(1.0)
+	if fw > maxW {
+		scale = maxW / fw
+	}
+	if fh*scale > maxH {
+		scale = maxH / fh
+	}
+	outW := fw * scale
+	outH := fh * scale
+	if outW < 80 {
+		outW = 80
+	}
+	if outH < 60 {
+		outH = 60
+	}
+	return core.Points(outW), core.Points(outH)
+}
 
 // messageRow builds a reusable virtualized list cell once and binds all fields
 // reactively so scrolling and history pagination never tear down rows or jump.
@@ -298,6 +347,130 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 		},
 	}
 
+	// Inline image / sticker block (zero layout shift via precomputed aspect-ratio box)
+	const inlineImageMaxEdge = 720
+	inlineImageNode := core.Show{
+		When: func() bool { return isImageMessage(msgAt()) },
+		Then: func(cx *core.Scope) core.Node {
+			res := core.NewResource(
+				cx,
+				func() (id.ContentURIString, bool) {
+					m := msgAt()
+					if !isImageMessage(m) || a.matrix == nil {
+						return "", false
+					}
+					if a.matrix.Media().PeekImage(m.MediaMXC, inlineImageMaxEdge) != nil {
+						return "", false
+					}
+					return m.MediaMXC, true
+				},
+				func(ctx context.Context, uri id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
+					var encFile *event.EncryptedFileInfo
+					if m := msgAt(); m != nil && m.MediaMXC == uri {
+						encFile = m.MediaFile
+					}
+					return a.matrix.Media().FetchImage(ctx, uri, encFile, inlineImageMaxEdge)
+				},
+			)
+
+			currentPixels := func() *image.RGBA {
+				m := msgAt()
+				if !isImageMessage(m) || a.matrix == nil {
+					return nil
+				}
+				if rgba := a.matrix.Media().PeekImage(m.MediaMXC, inlineImageMaxEdge); rgba != nil {
+					return rgba
+				}
+				if rgba, ok := res.Get(); ok && rgba != nil {
+					return rgba
+				}
+				return nil
+			}
+
+			return core.View{
+				Label: "View image",
+				OnPress: func(core.PressEvent) {
+					if m := msgAt(); isImageMessage(m) {
+						a.lightbox.Set(&lightboxTarget{
+							MXC:     m.MediaMXC,
+							EncFile: m.MediaFile,
+							Caption: m.Body,
+							Width:   m.MediaWidth,
+							Height:  m.MediaHeight,
+						})
+					}
+				},
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					m := msgAt()
+					w, h := core.Points(240), core.Points(160)
+					bg := p.CardBG
+					bw := core.Points(1)
+					if m != nil {
+						w, h = inlineImageBoxSize(m.MediaWidth, m.MediaHeight, m.IsSticker)
+						if m.IsSticker {
+							bg = core.Transparent
+							bw = 0
+						}
+					}
+					return core.Style{
+						Width:          core.Pt(w),
+						Height:         core.Pt(h),
+						Margin:         core.Edges{Top: 4, Bottom: 2},
+						CornerRadius:   10,
+						Overflow:       core.Hidden,
+						Background:     bg,
+						BorderWidth:    bw,
+						BorderColor:    p.CardBorder,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+					}
+				},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return currentPixels() != nil },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Image{
+								SourceFunc: func() core.ImageSource {
+									rgba := currentPixels()
+									if rgba == nil {
+										return core.ImageSource{}
+									}
+									return core.ImageSource{Pixels: rgba, Version: 1}
+								},
+								ResizeMode: core.Contain,
+								Style: core.Style{
+									Width:  core.Pct(100),
+									Height: core.Pct(100),
+								},
+							}
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return core.Show{
+								When: func() bool { return res.Loading() },
+								Then: func(cx *core.Scope) core.Node {
+									return nsui.Spinner{
+										Size:      20,
+										LineWidth: 2,
+										Tint:      func() core.Color { return a.palette().Overlay1 },
+									}
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return core.Icon{
+										SVG: lucide.Image(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 22, Color: a.palette().Overlay0}
+										},
+									}
+								},
+							}
+						},
+					},
+				},
+			}
+		},
+	}
+
 	return core.View{
 		StyleFunc: func() core.Style {
 			p := a.palette()
@@ -426,6 +599,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 									},
 								},
 							},
+							// Inline image / sticker (when applicable)
+							inlineImageNode,
 							// Body + Read Receipts
 							core.View{
 								Style: core.Style{
@@ -435,29 +610,34 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 									Gap:            12,
 								},
 								Children: []core.Node{
-									core.Text{
-										ContentFunc: func() string {
-											if m := msgAt(); m != nil {
-												return m.Body
-											}
-											return ""
-										},
-										Selectable: core.SelectableOn,
-										StyleFunc: func() core.Style {
-											p := a.palette()
-											c := p.Text
-											if m := msgAt(); m != nil {
-												if m.IsRedacted || m.DecryptionError != "" {
-													c = p.Overlay1
-												} else if m.IsPending {
-													c = p.Subtext0
-												}
-											}
-											return core.Style{
-												FlexGrow:   1,
-												FontSize:   14,
-												LineHeight: 21,
-												Color:      c,
+									core.Show{
+										When: func() bool { return showMessageBodyText(msgAt()) },
+										Then: func(cx *core.Scope) core.Node {
+											return core.Text{
+												ContentFunc: func() string {
+													if m := msgAt(); m != nil {
+														return m.Body
+													}
+													return ""
+												},
+												Selectable: core.SelectableOn,
+												StyleFunc: func() core.Style {
+													p := a.palette()
+													c := p.Text
+													if m := msgAt(); m != nil {
+														if m.IsRedacted || m.DecryptionError != "" {
+															c = p.Overlay1
+														} else if m.IsPending {
+															c = p.Subtext0
+														}
+													}
+													return core.Style{
+														FlexGrow:   1,
+														FontSize:   14,
+														LineHeight: 21,
+														Color:      c,
+													}
+												},
 											}
 										},
 									},

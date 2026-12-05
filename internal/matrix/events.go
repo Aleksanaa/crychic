@@ -563,13 +563,27 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	}
 
 	msg.MsgType = gjson.GetBytes(raw, "msgtype").Str
+	msg.IsSticker = evtType == event.EventSticker.Type
 	rawBody := gjson.GetBytes(raw, "body").Str
 	msg.Body = rawBody
 	msg.FormattedBody = gjson.GetBytes(raw, "formatted_body").Str
+	msg.MediaFilename = gjson.GetBytes(raw, "filename").Str
 	if urlStr := gjson.GetBytes(raw, "url").Str; urlStr != "" {
 		msg.MediaMXC = id.ContentURIString(urlStr)
 	}
+	if fileRes := gjson.GetBytes(raw, "file"); fileRes.Exists() && fileRes.IsObject() {
+		var encFile event.EncryptedFileInfo
+		if err := json.Unmarshal([]byte(fileRes.Raw), &encFile); err == nil && encFile.URL != "" {
+			msg.MediaFile = &encFile
+			if msg.MediaMXC == "" {
+				msg.MediaMXC = encFile.URL
+			}
+		}
+	}
 	msg.MediaMime = gjson.GetBytes(raw, "info.mimetype").Str
+	msg.MediaWidth = int(gjson.GetBytes(raw, "info.w").Int())
+	msg.MediaHeight = int(gjson.GetBytes(raw, "info.h").Int())
+	msg.MediaSize = gjson.GetBytes(raw, "info.size").Int()
 
 	// Reply reference + legacy reply fallback stripping (using hicli's GetReplyTo)
 	if replyID := ev.GetReplyTo(); replyID != "" {
