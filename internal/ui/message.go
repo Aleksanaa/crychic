@@ -17,6 +17,11 @@ import (
 	"crychic/internal/state"
 )
 
+type imageResourceKey struct {
+	mxc     id.ContentURIString
+	encFile *event.EncryptedFileInfo
+}
+
 func isImageMessage(m *state.Message) bool {
 	return m != nil && !m.IsRedacted && m.MediaMXC != "" && (m.MsgType == string(event.MsgImage) || m.IsSticker)
 }
@@ -426,22 +431,18 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 		Then: func(cx *core.Scope) core.Node {
 			res := core.NewResource(
 				cx,
-				func() (id.ContentURIString, bool) {
+				func() (imageResourceKey, bool) {
 					m := msgAt()
 					if !isImageMessage(m) || a.matrix == nil {
-						return "", false
+						return imageResourceKey{}, false
 					}
 					if a.matrix.Media().PeekImage(m.MediaMXC, inlineImageMaxEdge) != nil {
-						return "", false
+						return imageResourceKey{}, false
 					}
-					return m.MediaMXC, true
+					return imageResourceKey{mxc: m.MediaMXC, encFile: m.MediaFile}, true
 				},
-				func(ctx context.Context, uri id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
-					var encFile *event.EncryptedFileInfo
-					if m := msgAt(); m != nil && m.MediaMXC == uri {
-						encFile = m.MediaFile
-					}
-					return a.matrix.Media().FetchImage(ctx, uri, encFile, inlineImageMaxEdge)
+				func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (*image.RGBA, error) {
+					return a.matrix.Media().FetchImage(ctx, key.mxc, key.encFile, inlineImageMaxEdge)
 				},
 			)
 

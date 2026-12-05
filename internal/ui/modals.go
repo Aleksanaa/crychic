@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
-	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
 	"crychic/internal/state"
@@ -358,22 +357,18 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 	const lightboxMaxEdge = 1600
 	res := core.NewResource(
 		cx,
-		func() (id.ContentURIString, bool) {
+		func() (imageResourceKey, bool) {
 			t := a.lightbox.Get()
 			if t == nil || t.MXC == "" || a.matrix == nil {
-				return "", false
+				return imageResourceKey{}, false
 			}
 			if a.matrix.Media().PeekImage(t.MXC, lightboxMaxEdge) != nil {
-				return "", false
+				return imageResourceKey{}, false
 			}
-			return t.MXC, true
+			return imageResourceKey{mxc: t.MXC, encFile: t.EncFile}, true
 		},
-		func(ctx context.Context, uri id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
-			t := a.lightbox.Get()
-			if t == nil || t.MXC != uri {
-				return nil, nil
-			}
-			return a.matrix.Media().FetchImage(ctx, uri, t.EncFile, lightboxMaxEdge)
+		func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (*image.RGBA, error) {
+			return a.matrix.Media().FetchImage(ctx, key.mxc, key.encFile, lightboxMaxEdge)
 		},
 	)
 
