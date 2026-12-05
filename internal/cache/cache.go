@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	defaultMaxMediaBytes = 256 * 1024 * 1024 // 256 MiB disk cap for MXC media/avatars
+	defaultMaxMediaBytes = 1024 * 1024 * 1024 // 1 GiB default disk cap for MXC media/avatars
 	defaultMaxMediaAge   = 30 * 24 * time.Hour
 	defaultTouchInterval = time.Hour
 )
@@ -25,7 +25,7 @@ const (
 // strict LRU + TTL eviction (Crychic's native equivalent of a browser media cache).
 type Store struct {
 	db       *sql.DB
-	maxBytes int64
+	maxBytes atomic.Int64
 	maxAge   time.Duration
 
 	closed        atomic.Bool
@@ -51,15 +51,24 @@ func Open(path string, maxBytes int64) (*Store, error) {
 	}
 
 	s := &Store{
-		db:       db,
-		maxBytes: maxBytes,
-		maxAge:   defaultMaxMediaAge,
+		db:     db,
+		maxAge: defaultMaxMediaAge,
 	}
+	s.maxBytes.Store(maxBytes)
 	if err := s.migrate(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return s, nil
+}
+
+// SetMaxBytes updates the global media cache byte limit and schedules LRU eviction if over budget.
+func (s *Store) SetMaxBytes(maxBytes int64) {
+	if s == nil || maxBytes <= 0 {
+		return
+	}
+	s.maxBytes.Store(maxBytes)
+	s.scheduleMediaEviction()
 }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -127,7 +136,7 @@ func (s *Store) PutMedia(ctx context.Context, key, mimeType string, data []byte)
 	if s == nil || s.db == nil || len(data) == 0 || s.closed.Load() {
 		return nil
 	}
-	if int64(len(data)) > s.maxBytes {
+	if int64(len(data)) > s.maxBytes.Load() {
 		return nil
 	}
 	now := time.Now().UnixMilli()
@@ -172,10 +181,11 @@ func (s *Store) evictMediaIfNeeded() {
 	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(size_bytes), 0) FROM media_cache`).Scan(&total); err != nil {
 		return
 	}
-	if total <= s.maxBytes {
+	capBytes := s.maxBytes.Load()
+	if total <= capBytes {
 		return
 	}
-	target := s.maxBytes * 8 / 10
+	target := capBytes * 8 / 10
 	excess := total - target
 	_, _ = s.db.ExecContext(ctx, `
 		DELETE FROM media_cache

@@ -31,6 +31,7 @@ type Dirs struct {
 type Preferences struct {
 	Theme          ThemeMode `json:"theme"`
 	Scale          float32   `json:"scale,omitempty"`
+	MediaCacheMB   int       `json:"media_cache_mb,omitempty"`
 	ShowMembers    bool      `json:"show_members"`
 	WindowWidth    int       `json:"window_width"`
 	WindowHeight   int       `json:"window_height"`
@@ -42,6 +43,7 @@ func DefaultPreferences() Preferences {
 	return Preferences{
 		Theme:          ThemeMocha,
 		Scale:          1.0,
+		MediaCacheMB:   1024, // 1 GB global media cache limit
 		ShowMembers:    true,
 		WindowWidth:    1340,
 		WindowHeight:   840,
@@ -128,6 +130,9 @@ func LoadPreferences(configDir string) Preferences {
 	}
 	if prefs.Scale < 0.75 || prefs.Scale > 2.0 {
 		prefs.Scale = 1.0
+	}
+	if prefs.MediaCacheMB < 128 || prefs.MediaCacheMB > 8192 {
+		prefs.MediaCacheMB = 1024
 	}
 	if prefs.WindowWidth < 640 {
 		prefs.WindowWidth = 1340

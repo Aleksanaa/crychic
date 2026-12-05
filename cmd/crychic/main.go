@@ -35,7 +35,7 @@ func main() {
 
 	prefs := config.LoadPreferences(dirs.Config)
 
-	cacheStore, err := cache.Open(filepath.Join(dirs.Cache, "cache.db"), 256*1024*1024)
+	cacheStore, err := cache.Open(filepath.Join(dirs.Cache, "cache.db"), int64(prefs.MediaCacheMB)*1024*1024)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to open cache database")
 		os.Exit(1)
