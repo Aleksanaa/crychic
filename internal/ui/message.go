@@ -153,6 +153,48 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 		return list[idx]
 	}
 
+	replyAction := func() {
+		m := msgAt()
+		if m == nil {
+			return
+		}
+		snippet := formatRoomSubtitle(m.Body)
+		if runes := []rune(snippet); len(runes) > 80 {
+			snippet = string(runes[:80]) + "…"
+		}
+		a.replyTo.Set(&state.ReplyRef{
+			EventID:         m.EventID,
+			Sender:          m.Sender,
+			SenderName:      m.SenderName,
+			SenderAbbr:      m.SenderAbbr,
+			SenderAvatarMXC: m.SenderAvatarMXC,
+			Snippet:         snippet,
+			ColorIndex:      m.SenderColorIdx,
+			Resolved:        true,
+		})
+	}
+	reactAction := func() {
+		m := msgAt()
+		if m != nil && a.matrix != nil {
+			roomID, evtID := m.RoomID, m.EventID
+			go func() {
+				_ = a.matrix.ToggleReaction(context.Background(), roomID, evtID, "👍")
+			}()
+		}
+	}
+	senderIDFn := func() id.UserID {
+		if m := msgAt(); m != nil {
+			return m.Sender
+		}
+		return ""
+	}
+	msgRoomIDFn := func() id.RoomID {
+		if m := msgAt(); m != nil {
+			return m.RoomID
+		}
+		return ""
+	}
+
 	const maxReceipts = 3
 
 	visibleReceipts := func() []state.Receipt {
@@ -461,81 +503,110 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 				return nil
 			}
 
-			return core.View{
-				Label: "View image",
-				OnPress: func(core.PressEvent) {
-					if m := msgAt(); isImageMessage(m) {
-						a.lightbox.Set(lightboxTargetFromMessage(m))
-					}
-				},
-				StyleFunc: func() core.Style {
-					p := a.palette()
-					m := msgAt()
-					w, h := core.Points(240), core.Points(160)
-					bg := p.CardBG
-					bw := core.Points(1)
-					if m != nil {
-						w, h = inlineImageBoxSize(m.MediaWidth, m.MediaHeight, m.IsSticker)
-						if m.IsSticker {
-							bg = core.Transparent
-							bw = 0
+			isImageSaved := func() bool {
+				m := msgAt()
+				if m == nil || m.MediaMXC == "" {
+					return false
+				}
+				dl, ok := a.downloadForMXC(m.MediaMXC)
+				return ok && dl.Status == downloadDone && dl.Path != ""
+			}
+
+			return a.adwContextMenu(
+				core.Style{AlignSelf: core.AlignStart},
+				nil,
+				core.View{
+					Label: "View image",
+					OnPress: func(core.PressEvent) {
+						if m := msgAt(); isImageMessage(m) {
+							a.lightbox.Set(lightboxTargetFromMessage(m))
 						}
-					}
-					return core.Style{
-						Width:          core.Pt(w),
-						Height:         core.Pt(h),
-						Margin:         core.Edges{Top: 4, Bottom: 2},
-						CornerRadius:   10,
-						Overflow:       core.Hidden,
-						Background:     bg,
-						BorderWidth:    bw,
-						BorderColor:    p.CardBorder,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
-					}
-				},
-				Children: []core.Node{
-					core.Show{
-						When: func() bool { return currentPixels() != nil },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Image{
-								SourceFunc: func() core.ImageSource {
-									rgba := currentPixels()
-									if rgba == nil {
-										return core.ImageSource{}
-									}
-									return core.ImageSource{Pixels: rgba, Version: 1}
-								},
-								ResizeMode: core.Contain,
-								Style: core.Style{
-									Width:  core.Pct(100),
-									Height: core.Pct(100),
-								},
+					},
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						m := msgAt()
+						w, h := core.Points(240), core.Points(160)
+						bg := p.CardBG
+						bw := core.Points(1)
+						if m != nil {
+							w, h = inlineImageBoxSize(m.MediaWidth, m.MediaHeight, m.IsSticker)
+							if m.IsSticker {
+								bg = core.Transparent
+								bw = 0
 							}
-						},
-						Else: func(cx *core.Scope) core.Node {
-							return core.Show{
-								When: func() bool { return res.Loading() },
-								Then: func(cx *core.Scope) core.Node {
-									return nsui.Spinner{
-										Size:      20,
-										LineWidth: 2,
-										Tint:      func() core.Color { return a.palette().Overlay1 },
-									}
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return core.Icon{
-										SVG: lucide.Image(),
-										StyleFunc: func() core.Style {
-											return core.Style{FontSize: 22, Color: a.palette().Overlay0}
-										},
-									}
-								},
-							}
+						}
+						return core.Style{
+							Width:          core.Pt(w),
+							Height:         core.Pt(h),
+							Margin:         core.Edges{Top: 4, Bottom: 2},
+							CornerRadius:   10,
+							Overflow:       core.Hidden,
+							Background:     bg,
+							BorderWidth:    bw,
+							BorderColor:    p.CardBorder,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+						}
+					},
+					Children: []core.Node{
+						core.Show{
+							When: func() bool { return currentPixels() != nil },
+							Then: func(cx *core.Scope) core.Node {
+								return core.Image{
+									SourceFunc: func() core.ImageSource {
+										rgba := currentPixels()
+										if rgba == nil {
+											return core.ImageSource{}
+										}
+										return core.ImageSource{Pixels: rgba, Version: 1}
+									},
+									ResizeMode: core.Contain,
+									Style: core.Style{
+										Width:  core.Pct(100),
+										Height: core.Pct(100),
+									},
+								}
+							},
+							Else: func(cx *core.Scope) core.Node {
+								return core.Show{
+									When: func() bool { return res.Loading() },
+									Then: func(cx *core.Scope) core.Node {
+										return nsui.Spinner{
+											Size:      20,
+											LineWidth: 2,
+											Tint:      func() core.Color { return a.palette().Overlay1 },
+										}
+									},
+									Else: func(cx *core.Scope) core.Node {
+										return core.Icon{
+											SVG: lucide.Image(),
+											StyleFunc: func() core.Style {
+												return core.Style{FontSize: 22, Color: a.palette().Overlay0}
+											},
+										}
+									},
+								}
+							},
 						},
 					},
 				},
-			}
+				a.adwContextMenuItem(lucide.Maximize2, "View Image", func() {
+					if m := msgAt(); isImageMessage(m) {
+						a.lightbox.Set(lightboxTargetFromMessage(m))
+					}
+				}),
+				a.adwContextMenuItemFunc(lucide.Download, func() string {
+					if isImageSaved() {
+						return "Open in Another App"
+					}
+					return "Download"
+				}, func() {
+					a.startOrOpenAttachment(cx, msgAt())
+				}),
+				a.adwContextMenuSeparator(),
+				a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+				a.adwContextMenuItem(lucide.ThumbsUp, "React 👍", reactAction),
+			)
 		},
 	}
 
@@ -558,7 +629,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 				dl, ok := dlState()
 				return ok && dl.Status == downloadDone && dl.Path != ""
 			}
-			return core.View{
+			card := core.View{
 				LabelFunc: func() string {
 					if isSaved() {
 						return "Open in another app"
@@ -707,6 +778,28 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 					},
 				},
 			}
+			return a.adwContextMenu(
+				core.Style{AlignSelf: core.AlignStart},
+				nil,
+				card,
+				a.adwContextMenuItemFunc(lucide.Download, func() string {
+					if isSaved() {
+						return "Open in Another App"
+					}
+					return "Download"
+				}, func() {
+					a.startOrOpenAttachment(cx, msgAt())
+				}),
+				a.adwContextMenuItem(lucide.Copy, "Copy File Name", func() {
+					if m := msgAt(); m != nil && m.Body != "" {
+						cx.SetClipboard(m.Body)
+						a.showToast("Copied file name")
+					}
+				}),
+				a.adwContextMenuSeparator(),
+				a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+				a.adwContextMenuItem(lucide.ThumbsUp, "React 👍", reactAction),
+			)
 		},
 	}
 
@@ -728,51 +821,51 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 					Gap:        12,
 				},
 				Children: []core.Node{
-					// Circular AdwAvatar (click to open User Details)
-					core.View{
-						Label: "View user details",
-						OnPress: func(core.PressEvent) {
-							if m := msgAt(); m != nil && m.Sender != "" {
-								a.openUserDetails(cx, m.Sender, m.RoomID)
-							}
+					// Circular AdwAvatar (click to open User Details, right-click for user menu)
+					a.adwUserContextMenu(
+						cx,
+						core.Style{Margin: core.Edges{Top: 2}},
+						senderIDFn,
+						msgRoomIDFn,
+						core.View{
+							Label: "View user details",
+							OnPress: func(core.PressEvent) {
+								if m := msgAt(); m != nil && m.Sender != "" {
+									a.openUserDetails(cx, m.Sender, m.RoomID)
+								}
+							},
+							Style: core.Style{
+								CornerRadius: 999,
+								Hover:        &core.Style{Opacity: core.Alpha(0.88)},
+							},
+							Children: []core.Node{
+								a.adwAvatarWithPresence(
+									cx,
+									senderIDFn,
+									func() id.ContentURIString {
+										if m := msgAt(); m != nil {
+											return m.SenderAvatarMXC
+										}
+										return ""
+									},
+									func() string {
+										if m := msgAt(); m != nil {
+											return m.SenderAbbr
+										}
+										return "?"
+									},
+									func() int {
+										if m := msgAt(); m != nil {
+											return m.SenderColorIdx
+										}
+										return 0
+									},
+									36, 14,
+									func() core.Color { return a.palette().ViewBG },
+								),
+							},
 						},
-						Style: core.Style{
-							Margin:       core.Edges{Top: 2},
-							CornerRadius: 999,
-							Hover:        &core.Style{Opacity: core.Alpha(0.88)},
-						},
-						Children: []core.Node{
-							a.adwAvatarWithPresence(
-								cx,
-								func() id.UserID {
-									if m := msgAt(); m != nil {
-										return m.Sender
-									}
-									return ""
-								},
-								func() id.ContentURIString {
-									if m := msgAt(); m != nil {
-										return m.SenderAvatarMXC
-									}
-									return ""
-								},
-								func() string {
-									if m := msgAt(); m != nil {
-										return m.SenderAbbr
-									}
-									return "?"
-								},
-								func() int {
-									if m := msgAt(); m != nil {
-										return m.SenderColorIdx
-									}
-									return 0
-								},
-								36, 14,
-								func() core.Color { return a.palette().ViewBG },
-							),
-						},
-					},
+					),
 					core.View{
 						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
 						Children: []core.Node{
@@ -785,40 +878,46 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 									Gap:            8,
 								},
 								Children: []core.Node{
-									core.View{
-										Label: "View user details",
-										OnPress: func(core.PressEvent) {
-											if m := msgAt(); m != nil && m.Sender != "" {
-												a.openUserDetails(cx, m.Sender, m.RoomID)
-											}
-										},
-										Style: core.Style{
-											CornerRadius: 4,
-											Hover:        &core.Style{Opacity: core.Alpha(0.82)},
-										},
-										Children: []core.Node{
-											core.Text{
-												ContentFunc: func() string {
-													if m := msgAt(); m != nil {
-														return m.SenderName
-													}
-													return ""
-												},
-												MaxLines: 1,
-												StyleFunc: func() core.Style {
-													idx := 0
-													if m := msgAt(); m != nil {
-														idx = m.SenderColorIdx
-													}
-													return core.Style{
-														FontSize:   14,
-														FontWeight: core.FontWeightBold,
-														Color:      a.palette().UserColor(idx),
-													}
+									a.adwUserContextMenu(
+										cx,
+										core.Style{},
+										senderIDFn,
+										msgRoomIDFn,
+										core.View{
+											Label: "View user details",
+											OnPress: func(core.PressEvent) {
+												if m := msgAt(); m != nil && m.Sender != "" {
+													a.openUserDetails(cx, m.Sender, m.RoomID)
+												}
+											},
+											Style: core.Style{
+												CornerRadius: 4,
+												Hover:        &core.Style{Opacity: core.Alpha(0.82)},
+											},
+											Children: []core.Node{
+												core.Text{
+													ContentFunc: func() string {
+														if m := msgAt(); m != nil {
+															return m.SenderName
+														}
+														return ""
+													},
+													MaxLines: 1,
+													StyleFunc: func() core.Style {
+														idx := 0
+														if m := msgAt(); m != nil {
+															idx = m.SenderColorIdx
+														}
+														return core.Style{
+															FontSize:   14,
+															FontWeight: core.FontWeightBold,
+															Color:      a.palette().UserColor(idx),
+														}
+													},
 												},
 											},
 										},
-									},
+									),
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 										Children: []core.Node{
@@ -889,35 +988,6 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 											// left-clicking a MenuItem clears the active text selection
 											// on mouse-down before MenuItem.OnSelect runs on mouse-up.
 											menuSelection := core.NewSignal(cx, "")
-											replyAction := func() {
-												m := msgAt()
-												if m == nil {
-													return
-												}
-												snippet := formatRoomSubtitle(m.Body)
-												if runes := []rune(snippet); len(runes) > 80 {
-													snippet = string(runes[:80]) + "…"
-												}
-												a.replyTo.Set(&state.ReplyRef{
-													EventID:         m.EventID,
-													Sender:          m.Sender,
-													SenderName:      m.SenderName,
-													SenderAbbr:      m.SenderAbbr,
-													SenderAvatarMXC: m.SenderAvatarMXC,
-													Snippet:         snippet,
-													ColorIndex:      m.SenderColorIdx,
-													Resolved:        true,
-												})
-											}
-											reactAction := func() {
-												m := msgAt()
-												if m != nil && a.matrix != nil {
-													roomID, evtID := m.RoomID, m.EventID
-													go func() {
-														_ = a.matrix.ToggleReaction(context.Background(), roomID, evtID, "👍")
-													}()
-												}
-											}
 
 											return a.adwContextMenu(
 												core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},

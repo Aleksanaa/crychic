@@ -140,7 +140,7 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 		)
 	}
 
-	return core.View{
+	btn := core.View{
 		Style: core.Style{
 			Width:          core.Pt(60),
 			AlignItems:     core.AlignCenter,
@@ -226,4 +226,23 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 			},
 		},
 	}
+	if kind != state.SpaceMatrix {
+		return btn
+	}
+	return a.adwContextMenu(
+		core.Style{},
+		nil,
+		btn,
+		a.adwContextMenuItem(lucide.Info, "Space Details", func() {
+			if sid := item().ID; sid != "" {
+				a.openDetails(cx, sid)
+			}
+		}),
+		a.adwContextMenuItem(lucide.Copy, "Copy Space ID", func() {
+			if sid := item().ID; sid != "" {
+				cx.SetClipboard(string(sid))
+				a.showToast("Copied space ID")
+			}
+		}),
+	)
 }

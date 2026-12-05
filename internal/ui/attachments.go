@@ -285,20 +285,28 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 	return core.Show{
 		When: func() bool { return msgAt() != nil },
 		Then: func(cx *core.Scope) core.Node {
-			return core.View{
-				Label: "View image",
-				OnPress: func(core.PressEvent) {
-					if m := msgAt(); m != nil {
-						if a.rightPopup != nil && a.rightPopup.Get() != "" {
-							a.rightPopup.Set("")
-						}
-						a.lightbox.Set(lightboxTargetFromMessage(m))
+			openLightbox := func() {
+				if m := msgAt(); m != nil {
+					if a.rightPopup != nil && a.rightPopup.Get() != "" {
+						a.rightPopup.Set("")
 					}
-				},
+					a.lightbox.Set(lightboxTargetFromMessage(m))
+				}
+			}
+			isSaved := func() bool {
+				m := msgAt()
+				if m == nil || m.MediaMXC == "" {
+					return false
+				}
+				dl, ok := a.downloadForMXC(m.MediaMXC)
+				return ok && dl.Status == downloadDone && dl.Path != ""
+			}
+			tile := core.View{
+				Label:   "View image",
+				OnPress: func(core.PressEvent) { openLightbox() },
 				StyleFunc: func() core.Style {
 					return core.Style{
-						FlexGrow:       1,
-						FlexBasis:      core.Pt(0),
+						Width:          core.Pct(100),
 						Height:         core.Pt(tileHeight()),
 						CornerRadius:   8,
 						Overflow:       core.Hidden,
@@ -337,6 +345,26 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 					},
 				},
 			}
+			return a.adwContextMenu(
+				core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)},
+				nil,
+				tile,
+				a.adwContextMenuItem(lucide.Maximize2, "View Image", openLightbox),
+				a.adwContextMenuItemFunc(lucide.Download, func() string {
+					if isSaved() {
+						return "Open in Another App"
+					}
+					return "Download"
+				}, func() {
+					a.startOrOpenAttachment(cx, msgAt())
+				}),
+				a.adwContextMenuItem(lucide.Copy, "Copy File Name", func() {
+					if m := msgAt(); m != nil && m.Body != "" {
+						cx.SetClipboard(m.Body)
+						a.showToast("Copied file name")
+					}
+				}),
+			)
 		},
 		Else: func(cx *core.Scope) core.Node {
 			// Invisible spacer to keep the last partial row aligned to 3 columns.
@@ -372,7 +400,7 @@ func (a *App) attachmentFileRow(cx *core.Scope, msgAt func() *state.Message) cor
 		return ok && dl.Status == downloadDone && dl.Path != ""
 	}
 
-	return core.View{
+	row := core.View{
 		LabelFunc: func() string {
 			if isSaved() {
 				return "Open in another app"
@@ -536,4 +564,24 @@ func (a *App) attachmentFileRow(cx *core.Scope, msgAt func() *state.Message) cor
 			},
 		},
 	}
+
+	return a.adwContextMenu(
+		core.Style{},
+		nil,
+		row,
+		a.adwContextMenuItemFunc(lucide.Download, func() string {
+			if isSaved() {
+				return "Open in Another App"
+			}
+			return "Download"
+		}, func() {
+			a.startOrOpenAttachment(cx, msgAt())
+		}),
+		a.adwContextMenuItem(lucide.Copy, "Copy File Name", func() {
+			if m := msgAt(); m != nil && m.Body != "" {
+				cx.SetClipboard(m.Body)
+				a.showToast("Copied file name")
+			}
+		}),
+	)
 }

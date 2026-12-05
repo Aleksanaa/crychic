@@ -358,7 +358,7 @@ func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
 		}
 	}
 
-	return core.View{
+	row := core.View{
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
@@ -511,4 +511,42 @@ func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
 			},
 		},
 	}
+
+	return a.adwContextMenu(
+		core.Style{},
+		nil,
+		row,
+		core.Show{
+			When: func() bool { return item().Status == downloadDone && item().Path != "" },
+			Then: func(cx *core.Scope) core.Node {
+				return core.Group{
+					a.adwContextMenuItem(lucide.ExternalLink, "Open in Another App", func() {
+						it := item()
+						a.openSavedFile(cx, it.Path, it.MIME)
+					}),
+					a.adwContextMenuItem(lucide.FolderOpen, "Show in Folder", func() {
+						it := item()
+						if dir := filepath.Dir(it.Path); dir != "" {
+							a.openSavedFile(cx, dir, "")
+						}
+					}),
+					a.adwContextMenuSeparator(),
+				}
+			},
+		},
+		a.adwContextMenuItem(lucide.Copy, "Copy File Name", func() {
+			if name := item().Filename; name != "" {
+				cx.SetClipboard(name)
+				a.showToast("Copied file name")
+			}
+		}),
+		core.Show{
+			When: func() bool { return item().Status != downloadActive },
+			Then: func(cx *core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.X, "Remove from List", func() {
+					a.removeDownload(item().MXC)
+				})
+			},
+		},
+	)
 }

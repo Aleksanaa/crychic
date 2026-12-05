@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"maunium.net/go/mautrix/id"
 )
 
 // adwButtonKind selects a Libadwaita button style class.
@@ -451,4 +452,113 @@ func (a *App) adwContextMenuItem(icon func() *core.SVG, text string, onSelect fu
 		},
 		Children: children,
 	}
+}
+
+// adwContextMenuItemFunc renders a Libadwaita popover menu item with a reactive label.
+func (a *App) adwContextMenuItemFunc(icon func() *core.SVG, textFunc func() string, onSelect func()) core.Node {
+	var children []core.Node
+	if icon != nil {
+		children = append(children, core.Icon{
+			SVG: icon(),
+			StyleFunc: func() core.Style {
+				return core.Style{
+					FontSize: 14,
+					Color:    a.palette().Subtext1,
+				}
+			},
+		})
+	}
+	children = append(children, core.Text{
+		ContentFunc: textFunc,
+		MaxLines:    1,
+		StyleFunc: func() core.Style {
+			return core.Style{
+				FlexGrow:   1,
+				FlexShrink: core.Shrink(1),
+				FontSize:   13.5,
+				Color:      a.palette().Text,
+			}
+		},
+	})
+	return base.MenuItem{
+		LabelFunc: textFunc,
+		OnSelect:  onSelect,
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				MinHeight:    core.Pt(32),
+				Padding:      edgesXY(10, 4),
+				Gap:          9,
+				CornerRadius: 7,
+				Hover:        &core.Style{Background: p.HoverBG},
+				Active:       &core.Style{Background: p.ActiveBG},
+			}
+		},
+		Children: children,
+	}
+}
+
+// adwContextMenuSeparator renders a subtle 1px horizontal divider inside a context menu.
+func (a *App) adwContextMenuSeparator() core.Node {
+	return base.MenuSeparator{
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Height:     core.Pt(1),
+				Margin:     edgesXY(8, 3),
+				Background: a.palette().Hairline,
+			}
+		},
+	}
+}
+
+// adwUserContextMenu wraps any user avatar, name, or member row with a shared right-click menu.
+func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func() id.UserID, roomID func() id.RoomID, trigger core.Node) core.Node {
+	return a.adwContextMenu(
+		style,
+		nil,
+		trigger,
+		a.adwContextMenuItem(lucide.User, "User Details", func() {
+			if uid := userID(); uid != "" {
+				rid := id.RoomID("")
+				if roomID != nil {
+					rid = roomID()
+				}
+				a.openUserDetails(cx, uid, rid)
+			}
+		}),
+		core.Show{
+			When: func() bool {
+				uid := userID()
+				return uid != "" && !a.isSelfUser(uid)
+			},
+			Then: func(cx *core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.MessageCircle, "Direct Chat", func() {
+					if uid := userID(); uid != "" {
+						a.startDirectChat(cx, uid)
+					}
+				})
+			},
+		},
+		core.Show{
+			When: func() bool {
+				return userID() != "" && a.selectedRoom.Get() != ""
+			},
+			Then: func(cx *core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.AtSign, "Mention", func() {
+					if uid := userID(); uid != "" {
+						a.mentionUser(uid)
+					}
+				})
+			},
+		},
+		a.adwContextMenuSeparator(),
+		a.adwContextMenuItem(lucide.Copy, "Copy User ID", func() {
+			if uid := userID(); uid != "" {
+				cx.SetClipboard(string(uid))
+				a.showToast("Copied user ID")
+			}
+		}),
+	)
 }

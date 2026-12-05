@@ -224,66 +224,77 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 					}
 				},
 				Else: func(cx *core.Scope) core.Node {
-					return core.View{
-						OnPress: func(core.PressEvent) {
+					return a.adwUserContextMenu(
+						cx,
+						core.Style{},
+						func() id.UserID {
 							if it, ok := itemAt(); ok && !it.isHeader {
-								a.openUserDetails(cx, it.member.UserID, a.selectedRoom.Get())
+								return it.member.UserID
 							}
+							return ""
 						},
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Direction:    core.Row,
-								AlignItems:   core.AlignCenter,
-								Gap:          10,
-								Padding:      edgesXY(8, 5),
-								CornerRadius: 8,
-								Hover:        &core.Style{Background: a.palette().HoverBG},
-							}
-						},
-						Children: []core.Node{
-							a.adwAvatarWithPresence(
-								cx,
-								func() id.UserID {
-									it, _ := itemAt()
-									return it.member.UserID
-								},
-								func() id.ContentURIString {
-									it, _ := itemAt()
-									return it.member.AvatarMXC
-								},
-								func() string {
-									it, _ := itemAt()
-									return it.member.Abbr
-								},
-								func() int {
-									it, _ := itemAt()
-									return it.member.ColorIndex
-								},
-								30, 12,
-								func() core.Color { return a.palette().SidebarBG },
-							),
-							core.Text{
-								ContentFunc: func() string {
-									it, _ := itemAt()
-									return it.member.DisplayName
-								},
-								MaxLines: 1,
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									c := p.Subtext1
-									if it, ok := itemAt(); ok && it.member.PowerLevel >= 50 {
-										c = p.UserColor(it.member.ColorIndex)
-									}
-									return core.Style{
-										FlexGrow:   1,
-										FontSize:   13.5,
-										FontWeight: core.FontWeightMedium,
-										Color:      c,
-									}
+						a.selectedRoom.Get,
+						core.View{
+							OnPress: func(core.PressEvent) {
+								if it, ok := itemAt(); ok && !it.isHeader {
+									a.openUserDetails(cx, it.member.UserID, a.selectedRoom.Get())
+								}
+							},
+							StyleFunc: func() core.Style {
+								return core.Style{
+									Direction:    core.Row,
+									AlignItems:   core.AlignCenter,
+									Gap:          10,
+									Padding:      edgesXY(8, 5),
+									CornerRadius: 8,
+									Hover:        &core.Style{Background: a.palette().HoverBG},
+								}
+							},
+							Children: []core.Node{
+								a.adwAvatarWithPresence(
+									cx,
+									func() id.UserID {
+										it, _ := itemAt()
+										return it.member.UserID
+									},
+									func() id.ContentURIString {
+										it, _ := itemAt()
+										return it.member.AvatarMXC
+									},
+									func() string {
+										it, _ := itemAt()
+										return it.member.Abbr
+									},
+									func() int {
+										it, _ := itemAt()
+										return it.member.ColorIndex
+									},
+									30, 12,
+									func() core.Color { return a.palette().SidebarBG },
+								),
+								core.Text{
+									ContentFunc: func() string {
+										it, _ := itemAt()
+										return it.member.DisplayName
+									},
+									MaxLines: 1,
+									StyleFunc: func() core.Style {
+										p := a.palette()
+										c := p.Subtext1
+										if it, ok := itemAt(); ok && it.member.PowerLevel >= 50 {
+											c = p.UserColor(it.member.ColorIndex)
+										}
+										return core.Style{
+											FlexGrow:   1,
+											FontSize:   13.5,
+											FontWeight: core.FontWeightMedium,
+											Color:      c,
+										}
+									},
 								},
 							},
 						},
-					}
+					)
 				},
 			}
 		},

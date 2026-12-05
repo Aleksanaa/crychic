@@ -456,6 +456,63 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 	})
 }
 
+// isSelfUser reports whether uid matches the currently signed-in account.
+func (a *App) isSelfUser(uid id.UserID) bool {
+	if uid == "" || a.store == nil {
+		return false
+	}
+	var self id.UserID
+	a.store.WithRLock(func(st *state.Store) {
+		self = st.Account.UserID
+	})
+	return self != "" && self == uid
+}
+
+// mentionUser inserts a Matrix user ID mention into the active composer.
+func (a *App) mentionUser(uid id.UserID) {
+	if uid == "" {
+		return
+	}
+	cur := a.composerText.Get()
+	if cur != "" && !strings.HasSuffix(cur, " ") && !strings.HasSuffix(cur, "\n") {
+		cur += " "
+	}
+	a.composerText.Set(cur + string(uid) + " ")
+}
+
+// startDirectChat opens an existing DM with uid or creates a new one.
+func (a *App) startDirectChat(cx *core.Scope, uid id.UserID) {
+	if uid == "" || a.isSelfUser(uid) || a.matrix == nil {
+		return
+	}
+	var existing id.RoomID
+	if a.store != nil {
+		a.store.WithRLock(func(st *state.Store) {
+			for rid, r := range st.Rooms {
+				if r.DMUserID == uid {
+					existing = rid
+					break
+				}
+			}
+		})
+	}
+	if existing != "" {
+		a.selectRoom(existing)
+		return
+	}
+	a.showToast("Starting direct chat...")
+	go func() {
+		rid, err := a.matrix.OpenOrCreateDM(context.Background(), uid)
+		cx.Post(func() {
+			if err != nil {
+				a.showToast("Could not start chat: " + err.Error())
+				return
+			}
+			a.selectRoom(rid)
+		})
+	}()
+}
+
 func (a *App) openUserDetails(cx *core.Scope, userID id.UserID, roomID id.RoomID) {
 	if userID == "" || a.userDetailsID == nil {
 		return

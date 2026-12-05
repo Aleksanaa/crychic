@@ -254,7 +254,7 @@ func (a *App) sectionHeader(cx *core.Scope, title string, collapsed *core.Signal
 func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 	isSelected := func() bool { return a.selectedRoom.Get() == item().ID }
 
-	return core.View{
+	row := core.View{
 		OnPress: func(core.PressEvent) { a.selectRoom(item().ID) },
 		StyleFunc: func() core.Style {
 			p := a.palette()
@@ -401,6 +401,35 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 			}),
 		},
 	}
+
+	return a.adwContextMenu(
+		core.Style{},
+		nil,
+		row,
+		a.adwContextMenuItem(lucide.Info, "Room Details", func() {
+			if rid := item().ID; rid != "" {
+				a.openDetails(cx, rid)
+			}
+		}),
+		core.Show{
+			When: func() bool { return item().DMUserID != "" },
+			Then: func(cx *core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.User, "User Details", func() {
+					it := item()
+					if it.DMUserID != "" {
+						a.openUserDetails(cx, it.DMUserID, it.ID)
+					}
+				})
+			},
+		},
+		a.adwContextMenuSeparator(),
+		a.adwContextMenuItem(lucide.Copy, "Copy Room ID", func() {
+			if rid := item().ID; rid != "" {
+				cx.SetClipboard(string(rid))
+				a.showToast("Copied room ID")
+			}
+		}),
+	)
 }
 
 func (a *App) userBar(cx *core.Scope) core.Node {

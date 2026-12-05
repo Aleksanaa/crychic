@@ -961,226 +961,253 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			// - Mouse drag & touch drag panning when zoomed (OnPan)
 			// - Mouse wheel / Ctrl+wheel zoom & two-finger touchpad pan (OnWheel)
 			// - Animated double-click to zoom in (2.5x at pointer) / zoom out (1x fit)
-			core.View{
-				Style: core.Style{
+			a.adwContextMenu(
+				core.Style{
 					FlexGrow:  1,
 					MinHeight: core.Pt(0),
-					Position:  core.Relative,
 				},
-				Children: []core.Node{
-					core.View{
-						OnLayout: func(b core.Bounds) {
-							if b.Size.Width > 0 && b.Size.Height > 0 {
-								cur := stageSize.Get()
-								if cur.Width != b.Size.Width || cur.Height != b.Size.Height {
-									stageSize.Set(b.Size)
+				nil,
+				core.View{
+					Style: core.Style{
+						FlexGrow:  1,
+						MinHeight: core.Pt(0),
+						Position:  core.Relative,
+					},
+					Children: []core.Node{
+						core.View{
+							OnLayout: func(b core.Bounds) {
+								if b.Size.Width > 0 && b.Size.Height > 0 {
+									cur := stageSize.Get()
+									if cur.Width != b.Size.Width || cur.Height != b.Size.Height {
+										stageSize.Set(b.Size)
+									}
 								}
-							}
-						},
-						OnPress: func(ev core.PressEvent) {
-							if ev.Clicks == 2 {
-								if zoomScale.Get() > 1.05 {
-									setZoom(1.0, nil, true)
-								} else {
-									pos := ev.Position
-									setZoom(2.5, &pos, true)
+							},
+							OnPress: func(ev core.PressEvent) {
+								if ev.Clicks == 2 {
+									if zoomScale.Get() > 1.05 {
+										setZoom(1.0, nil, true)
+									} else {
+										pos := ev.Position
+										setZoom(2.5, &pos, true)
+									}
 								}
-							}
-						},
-						OnPan: func(ev core.PanEvent) {
-							switch ev.Phase {
-							case core.GestureBegan:
-								panStartX = panX.Get()
-								panStartY = panY.Get()
-							case core.GestureChanged, core.GestureEnded:
-								s := zoomScale.Get()
-								if s > 1.0 {
-									nx, ny := clampPan(s, panStartX+ev.Translation.X, panStartY+ev.Translation.Y)
+							},
+							OnPan: func(ev core.PanEvent) {
+								switch ev.Phase {
+								case core.GestureBegan:
+									panStartX = panX.Get()
+									panStartY = panY.Get()
+								case core.GestureChanged, core.GestureEnded:
+									s := zoomScale.Get()
+									if s > 1.0 {
+										nx, ny := clampPan(s, panStartX+ev.Translation.X, panStartY+ev.Translation.Y)
+										applyTransform(s, nx, ny, false)
+									}
+								}
+							},
+							OnPinch: func(ev core.GestureEvent) {
+								switch ev.Phase {
+								case core.GestureBegan:
+									pinchStartScale = zoomScale.Get()
+									pinchStartX = panX.Get()
+									pinchStartY = panY.Get()
+								case core.GestureChanged, core.GestureEnded:
+									if ev.Value > 0 {
+										zoomAround(pinchStartScale, pinchStartX, pinchStartY, pinchStartScale*ev.Value, ev.Position, false)
+									}
+								}
+							},
+							OnWheel: func(ev core.WheelEvent) {
+								if ev.Modifiers.Control || !ev.Touchpad {
+									factor := float32(math.Exp(float64(-ev.Delta.Y) * 0.004))
+									zoomAround(zoomScale.Get(), panX.Get(), panY.Get(), zoomScale.Get()*factor, ev.Position, false)
+									return
+								}
+								if s := zoomScale.Get(); s > 1.0 {
+									nx, ny := clampPan(s, panX.Get()-ev.Delta.X, panY.Get()-ev.Delta.Y)
 									applyTransform(s, nx, ny, false)
 								}
-							}
-						},
-						OnPinch: func(ev core.GestureEvent) {
-							switch ev.Phase {
-							case core.GestureBegan:
-								pinchStartScale = zoomScale.Get()
-								pinchStartX = panX.Get()
-								pinchStartY = panY.Get()
-							case core.GestureChanged, core.GestureEnded:
-								if ev.Value > 0 {
-									zoomAround(pinchStartScale, pinchStartX, pinchStartY, pinchStartScale*ev.Value, ev.Position, false)
-								}
-							}
-						},
-						OnWheel: func(ev core.WheelEvent) {
-							if ev.Modifiers.Control || !ev.Touchpad {
-								factor := float32(math.Exp(float64(-ev.Delta.Y) * 0.004))
-								zoomAround(zoomScale.Get(), panX.Get(), panY.Get(), zoomScale.Get()*factor, ev.Position, false)
-								return
-							}
-							if s := zoomScale.Get(); s > 1.0 {
-								nx, ny := clampPan(s, panX.Get()-ev.Delta.X, panY.Get()-ev.Delta.Y)
-								applyTransform(s, nx, ny, false)
-							}
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Width:          core.Pct(100),
-								Height:         core.Pct(100),
-								Overflow:       core.Hidden,
-								Background:     a.palette().RailBG,
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifyCenter,
-							}
-						},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{
+							},
+							StyleFunc: func() core.Style {
+								return core.Style{
 									Width:          core.Pct(100),
 									Height:         core.Pct(100),
-									Padding:        core.All(12),
+									Overflow:       core.Hidden,
+									Background:     a.palette().RailBG,
 									AlignItems:     core.AlignCenter,
 									JustifyContent: core.JustifyCenter,
-									Animated: &core.AnimatedStyle{
-										TranslateX: animPanX,
-										TranslateY: animPanY,
-										Scale:      animScale,
+								}
+							},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{
+										Width:          core.Pct(100),
+										Height:         core.Pct(100),
+										Padding:        core.All(12),
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+										Animated: &core.AnimatedStyle{
+											TranslateX: animPanX,
+											TranslateY: animPanY,
+											Scale:      animScale,
+										},
 									},
-								},
-								Children: []core.Node{
-									core.Show{
-										When: func() bool {
-											px, _ := currentPixels()
-											return px != nil
-										},
-										Then: func(cx *core.Scope) core.Node {
-											return core.Image{
-												SourceFunc: func() core.ImageSource {
-													rgba, ver := currentPixels()
-													if rgba == nil {
-														return core.ImageSource{}
-													}
-													return core.ImageSource{Pixels: rgba, Version: ver}
-												},
-												ResizeMode: core.Contain,
-												Style: core.Style{
-													Width:  core.Pct(100),
-													Height: core.Pct(100),
-												},
-											}
-										},
-										Else: func(cx *core.Scope) core.Node {
-											return nsui.Spinner{
-												Size:      28,
-												LineWidth: 2.5,
-												Tint:      func() core.Color { return a.palette().Blue },
-											}
+									Children: []core.Node{
+										core.Show{
+											When: func() bool {
+												px, _ := currentPixels()
+												return px != nil
+											},
+											Then: func(cx *core.Scope) core.Node {
+												return core.Image{
+													SourceFunc: func() core.ImageSource {
+														rgba, ver := currentPixels()
+														if rgba == nil {
+															return core.ImageSource{}
+														}
+														return core.ImageSource{Pixels: rgba, Version: ver}
+													},
+													ResizeMode: core.Contain,
+													Style: core.Style{
+														Width:  core.Pct(100),
+														Height: core.Pct(100),
+													},
+												}
+											},
+											Else: func(cx *core.Scope) core.Node {
+												return nsui.Spinner{
+													Size:      28,
+													LineWidth: 2.5,
+													Tint:      func() core.Color { return a.palette().Blue },
+												}
+											},
 										},
 									},
 								},
 							},
 						},
-					},
-					// Left middle edge navigation button (Previous image)
-					core.Show{
-						When: func() bool {
-							prev, _ := roomImageNav()
-							return prev != nil
-						},
-						Then: func(cx *core.Scope) core.Node {
-							return core.View{
-								Label:   "Previous image",
-								Tooltip: a.tooltip("Previous image"),
-								OnPress: func(core.PressEvent) {
-									if prev, _ := roomImageNav(); prev != nil {
-										jumpToImage(prev)
-									}
-								},
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									top := stageSize.Get().Height/2 - 18
-									if top < 8 {
-										top = 8
-									}
-									return core.Style{
-										Position:       core.Absolute,
-										Left:           core.Pt(12),
-										Top:            core.Pt(top),
-										ZIndex:         10,
-										Width:          core.Pt(36),
-										Height:         core.Pt(36),
-										CornerRadius:   999,
-										Background:     p.PopoverBG,
-										BorderWidth:    1,
-										BorderColor:    p.CardBorder,
-										Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 2}, Blur: 8, Color: p.ShadowColor}},
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
-										Hover:          &core.Style{Background: p.Surface0},
-									}
-								},
-								Children: []core.Node{
-									core.Icon{
-										SVG: lucide.ChevronLeft(),
-										StyleFunc: func() core.Style {
-											return core.Style{FontSize: 18, Color: a.palette().Text}
+						// Left middle edge navigation button (Previous image)
+						core.Show{
+							When: func() bool {
+								prev, _ := roomImageNav()
+								return prev != nil
+							},
+							Then: func(cx *core.Scope) core.Node {
+								return core.View{
+									Label:   "Previous image",
+									Tooltip: a.tooltip("Previous image"),
+									OnPress: func(core.PressEvent) {
+										if prev, _ := roomImageNav(); prev != nil {
+											jumpToImage(prev)
+										}
+									},
+									StyleFunc: func() core.Style {
+										p := a.palette()
+										top := stageSize.Get().Height/2 - 18
+										if top < 8 {
+											top = 8
+										}
+										return core.Style{
+											Position:       core.Absolute,
+											Left:           core.Pt(12),
+											Top:            core.Pt(top),
+											ZIndex:         10,
+											Width:          core.Pt(36),
+											Height:         core.Pt(36),
+											CornerRadius:   999,
+											Background:     p.PopoverBG,
+											BorderWidth:    1,
+											BorderColor:    p.CardBorder,
+											Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 2}, Blur: 8, Color: p.ShadowColor}},
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+											Hover:          &core.Style{Background: p.Surface0},
+										}
+									},
+									Children: []core.Node{
+										core.Icon{
+											SVG: lucide.ChevronLeft(),
+											StyleFunc: func() core.Style {
+												return core.Style{FontSize: 18, Color: a.palette().Text}
+											},
 										},
 									},
-								},
-							}
+								}
+							},
 						},
-					},
-					// Right middle edge navigation button (Next image)
-					core.Show{
-						When: func() bool {
-							_, next := roomImageNav()
-							return next != nil
-						},
-						Then: func(cx *core.Scope) core.Node {
-							return core.View{
-								Label:   "Next image",
-								Tooltip: a.tooltip("Next image"),
-								OnPress: func(core.PressEvent) {
-									if _, next := roomImageNav(); next != nil {
-										jumpToImage(next)
-									}
-								},
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									top := stageSize.Get().Height/2 - 18
-									if top < 8 {
-										top = 8
-									}
-									return core.Style{
-										Position:       core.Absolute,
-										Right:          core.Pt(12),
-										Top:            core.Pt(top),
-										ZIndex:         10,
-										Width:          core.Pt(36),
-										Height:         core.Pt(36),
-										CornerRadius:   999,
-										Background:     p.PopoverBG,
-										BorderWidth:    1,
-										BorderColor:    p.CardBorder,
-										Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 2}, Blur: 8, Color: p.ShadowColor}},
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
-										Hover:          &core.Style{Background: p.Surface0},
-									}
-								},
-								Children: []core.Node{
-									core.Icon{
-										SVG: lucide.ChevronRight(),
-										StyleFunc: func() core.Style {
-											return core.Style{FontSize: 18, Color: a.palette().Text}
+						// Right middle edge navigation button (Next image)
+						core.Show{
+							When: func() bool {
+								_, next := roomImageNav()
+								return next != nil
+							},
+							Then: func(cx *core.Scope) core.Node {
+								return core.View{
+									Label:   "Next image",
+									Tooltip: a.tooltip("Next image"),
+									OnPress: func(core.PressEvent) {
+										if _, next := roomImageNav(); next != nil {
+											jumpToImage(next)
+										}
+									},
+									StyleFunc: func() core.Style {
+										p := a.palette()
+										top := stageSize.Get().Height/2 - 18
+										if top < 8 {
+											top = 8
+										}
+										return core.Style{
+											Position:       core.Absolute,
+											Right:          core.Pt(12),
+											Top:            core.Pt(top),
+											ZIndex:         10,
+											Width:          core.Pt(36),
+											Height:         core.Pt(36),
+											CornerRadius:   999,
+											Background:     p.PopoverBG,
+											BorderWidth:    1,
+											BorderColor:    p.CardBorder,
+											Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 2}, Blur: 8, Color: p.ShadowColor}},
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+											Hover:          &core.Style{Background: p.Surface0},
+										}
+									},
+									Children: []core.Node{
+										core.Icon{
+											SVG: lucide.ChevronRight(),
+											StyleFunc: func() core.Style {
+												return core.Style{FontSize: 18, Color: a.palette().Text}
+											},
 										},
 									},
-								},
-							}
+								}
+							},
 						},
 					},
 				},
-			},
+				a.adwContextMenuItemFunc(lucide.Download, func() string {
+					if dl, ok := dlState(); ok && dl.Status == downloadDone && dl.Path != "" {
+						return "Open in Another App"
+					}
+					return "Download"
+				}, saveOrOpen),
+				core.Show{
+					When: func() bool { return zoomScale.Get() > 1.05 },
+					Then: func(cx *core.Scope) core.Node {
+						return a.adwContextMenuItem(lucide.RotateCcw, "Reset Zoom", func() {
+							setZoom(1.0, nil, true)
+						})
+					},
+				},
+				a.adwContextMenuItem(lucide.Copy, "Copy File Name", func() {
+					if t := a.lightbox.Get(); t != nil && t.Filename != "" {
+						cx.SetClipboard(t.Filename)
+						a.showToast("Copied file name")
+					}
+				}),
+			),
 			// Original message bar (without the image) at the bottom of the popup
 			core.Show{
 				When: func() bool {
