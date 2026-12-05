@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
 
-	"crychic/internal/config"
 	"crychic/internal/state"
 )
 
@@ -286,7 +285,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 								next := !a.showMembers.Get()
 								a.showMembers.Set(next)
 								a.prefs.ShowMembers = next
-								go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
+								a.savePrefs()
 							}),
 							a.adwIconButton(cx, lucide.EllipsisVertical, "Preferences", nil, func() { a.settingsOpen.Set(true) }),
 						},

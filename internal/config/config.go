@@ -6,6 +6,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -32,15 +33,24 @@ type Dirs struct {
 
 // Preferences holds user-configurable UI and client settings.
 type Preferences struct {
-	Theme          ThemeMode `json:"theme"`
-	Scale          float32   `json:"scale,omitempty"`
-	MediaCacheMB   int       `json:"media_cache_mb,omitempty"`
-	ShowMembers    bool      `json:"show_members"`
-	WindowWidth    int       `json:"window_width"`
-	WindowHeight   int       `json:"window_height"`
-	LastHomeserver string    `json:"last_homeserver,omitempty"`
-	LastSpace      string    `json:"last_space,omitempty"`
-	LastRoom       string    `json:"last_room,omitempty"`
+	Theme          ThemeMode         `json:"theme"`
+	Scale          float32           `json:"scale,omitempty"`
+	MediaCacheMB   int               `json:"media_cache_mb,omitempty"`
+	ShowMembers    bool              `json:"show_members"`
+	WindowWidth    int               `json:"window_width"`
+	WindowHeight   int               `json:"window_height"`
+	LastHomeserver string            `json:"last_homeserver,omitempty"`
+	LastSpace      string            `json:"last_space,omitempty"`
+	LastRoom       string            `json:"last_room,omitempty"`
+	LastSpaceRooms map[string]string `json:"last_space_rooms,omitempty"`
+}
+
+// Clone returns a deep copy of p safe to pass to background goroutines.
+func (p Preferences) Clone() Preferences {
+	if p.LastSpaceRooms != nil {
+		p.LastSpaceRooms = maps.Clone(p.LastSpaceRooms)
+	}
+	return p
 }
 
 // DefaultPreferences returns sensible defaults matching Catppuccin Mocha + Libadwaita.

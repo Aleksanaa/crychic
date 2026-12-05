@@ -52,7 +52,11 @@ func main() {
 		os.Exit(1)
 	}
 	defer svc.Stop()
-	svc.SetPreferredSelection(id.RoomID(prefs.LastSpace), id.RoomID(prefs.LastRoom))
+	lastRoom := prefs.LastRoom
+	if r := prefs.LastSpaceRooms[prefs.LastSpace]; r != "" {
+		lastRoom = r
+	}
+	svc.SetPreferredSelection(id.RoomID(prefs.LastSpace), id.RoomID(lastRoom))
 	if err := svc.LoadLocal(context.Background()); err != nil {
 		log.Warn().Err(err).Msg("Local session preload warning")
 	}

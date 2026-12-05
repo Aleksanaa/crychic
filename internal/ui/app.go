@@ -162,7 +162,7 @@ func (a *App) setUIScale(next float32) {
 		a.membersPopupOpen.Set(false)
 	}
 	a.prefs.Scale = snapped
-	go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
+	a.savePrefs()
 }
 
 func (a *App) setMediaCacheMB(next int) {
@@ -180,7 +180,7 @@ func (a *App) setMediaCacheMB(next int) {
 	if a.cache != nil {
 		a.cache.SetMaxBytes(int64(next) * 1024 * 1024)
 	}
-	go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
+	a.savePrefs()
 }
 
 func (a *App) palette() Palette {
@@ -201,22 +201,55 @@ func (a *App) toggleTheme(cx *core.Scope) {
 		a.showToast("Theme: Catppuccin Mocha")
 	}
 	a.prefs.Theme = next
-	go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
+	a.savePrefs()
+}
+
+func (a *App) savePrefs() {
+	snap := a.prefs.Clone()
+	go func() { _ = config.SavePreferences(a.dirs.Config, snap) }()
 }
 
 func (a *App) selectSpace(spaceID id.RoomID) {
 	a.selectedSpace.Set(spaceID)
 	a.prefs.LastSpace = string(spaceID)
-	go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
 	a.store.WithLock(func(st *state.Store) {
 		st.SelectedSpace = spaceID
 	})
+
+	// Restore the last opened room in this space if it still belongs to the space.
+	allFavs, allRooms := a.store.RoomsForSelectedSpace(false)
+	if remembered := id.RoomID(a.prefs.LastSpaceRooms[string(spaceID)]); remembered != "" {
+		found := false
+		for _, r := range allFavs {
+			if r.ID == remembered {
+				found = true
+				break
+			}
+		}
+		if !found {
+			for _, r := range allRooms {
+				if r.ID == remembered {
+					found = true
+					break
+				}
+			}
+		}
+		if found {
+			a.selectRoom(remembered)
+			return
+		}
+	}
+
 	favs, rooms := a.store.RoomsForSelectedSpace(a.onlyUnread.Get())
 	if len(rooms) > 0 {
 		a.selectRoom(rooms[0].ID)
-	} else if len(favs) > 0 {
-		a.selectRoom(favs[0].ID)
+		return
 	}
+	if len(favs) > 0 {
+		a.selectRoom(favs[0].ID)
+		return
+	}
+	a.savePrefs()
 }
 
 func (a *App) selectRoom(roomID id.RoomID) {
@@ -248,8 +281,17 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	})
 
 	a.selectedRoom.Set(roomID)
+	curSpace := a.selectedSpace.Get()
+	if curSpace == "" {
+		curSpace = state.SpaceIDHome
+	}
+	a.prefs.LastSpace = string(curSpace)
 	a.prefs.LastRoom = string(roomID)
-	go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
+	if a.prefs.LastSpaceRooms == nil {
+		a.prefs.LastSpaceRooms = make(map[string]string)
+	}
+	a.prefs.LastSpaceRooms[string(curSpace)] = string(roomID)
+	a.savePrefs()
 	a.composerText.Set(nextDraft)
 	a.replyTo.Set(nil)
 	if a.membersPopupOpen != nil && a.membersPopupOpen.Get() {
