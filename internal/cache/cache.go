@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/liustack/sqlite"
@@ -17,6 +19,8 @@ import (
 type Store struct {
 	db       *sql.DB
 	maxBytes int64
+	closed   atomic.Bool
+	wg       sync.WaitGroup
 }
 
 // Stats summarizes current cache usage.
@@ -65,17 +69,19 @@ func (s *Store) migrate(ctx context.Context) error {
 	return err
 }
 
-// Close closes the underlying cache database.
+// Close waits for background maintenance tasks and closes the underlying cache database.
 func (s *Store) Close() error {
 	if s == nil || s.db == nil {
 		return nil
 	}
+	s.closed.Store(true)
+	s.wg.Wait()
 	return s.db.Close()
 }
 
 // GetMedia retrieves a cached media blob and updates its LRU access timestamp asynchronously.
 func (s *Store) GetMedia(ctx context.Context, key string) (data []byte, mimeType string, ok bool, err error) {
-	if s == nil || s.db == nil {
+	if s == nil || s.db == nil || s.closed.Load() {
 		return nil, "", false, nil
 	}
 	err = s.db.QueryRowContext(
@@ -89,16 +95,23 @@ func (s *Store) GetMedia(ctx context.Context, key string) (data []byte, mimeType
 	if err != nil {
 		return nil, "", false, err
 	}
-	now := time.Now().UnixMilli()
-	go func() {
-		_, _ = s.db.ExecContext(context.Background(), `UPDATE media_cache SET accessed_at = ? WHERE key = ?`, now, key)
-	}()
+	if !s.closed.Load() {
+		now := time.Now().UnixMilli()
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			if s.closed.Load() {
+				return
+			}
+			_, _ = s.db.ExecContext(context.Background(), `UPDATE media_cache SET accessed_at = ? WHERE key = ?`, now, key)
+		}()
+	}
 	return data, mimeType, true, nil
 }
 
 // PutMedia inserts or updates a media blob and triggers LRU eviction when over budget.
 func (s *Store) PutMedia(ctx context.Context, key, mimeType string, data []byte) error {
-	if s == nil || s.db == nil || len(data) == 0 {
+	if s == nil || s.db == nil || len(data) == 0 || s.closed.Load() {
 		return nil
 	}
 	now := time.Now().UnixMilli()
@@ -116,7 +129,16 @@ func (s *Store) PutMedia(ctx context.Context, key, mimeType string, data []byte)
 	if err != nil {
 		return err
 	}
-	go s.evictIfNeeded()
+	if !s.closed.Load() {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			if s.closed.Load() {
+				return
+			}
+			s.evictIfNeeded()
+		}()
+	}
 	return nil
 }
 
