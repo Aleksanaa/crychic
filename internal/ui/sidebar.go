@@ -534,7 +534,7 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 					// Downloads manager button (shows live ProgressRing while downloading)
 					core.View{
 						Label:   "Downloads",
-						Tooltip: core.Text{Content: "Downloads"},
+						Tooltip: a.tooltip("Downloads"),
 						OnPress: func(core.PressEvent) {
 							a.downloadsOpen.Set(!a.downloadsOpen.Get())
 						},
@@ -598,13 +598,9 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 }
 
 func (a *App) adwIconButton(cx *core.Scope, svg func() *core.SVG, tip string, active func() bool, onPress func()) core.Node {
-	var tooltipNode core.Node
-	if tip != "" {
-		tooltipNode = core.Text{Content: tip}
-	}
 	return core.View{
 		Label:   tip,
-		Tooltip: tooltipNode,
+		Tooltip: a.tooltip(tip),
 		OnPress: func(core.PressEvent) { onPress() },
 		StyleFunc: func() core.Style {
 			p := a.palette()

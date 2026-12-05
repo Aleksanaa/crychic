@@ -533,3 +533,51 @@ func (a *App) toastOverlay(cx *core.Scope) core.Node {
 		},
 	}
 }
+
+func (a *App) tooltip(text string) core.Node {
+	if text == "" {
+		return nil
+	}
+	return a.tooltipBubble(text, nil)
+}
+
+func (a *App) tooltipFunc(text func() string) core.Node {
+	if text == nil {
+		return nil
+	}
+	return a.tooltipBubble("", text)
+}
+
+func (a *App) tooltipBubble(text string, textFunc func() string) core.Node {
+	return core.View{
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Background:   p.PopoverBG,
+				BorderWidth:  1,
+				BorderColor:  p.CardBorder,
+				CornerRadius: 6,
+				BorderCurve:  core.BorderCurveContinuous,
+				Padding:      core.Symmetric(4, 8),
+				MaxWidth:     core.Pt(280),
+				Shadows: []core.BoxShadow{
+					{Offset: core.Point{Y: 2}, Blur: 8, Color: p.ShadowColor},
+				},
+			}
+		},
+		Children: []core.Node{
+			core.Text{
+				Content:     text,
+				ContentFunc: textFunc,
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						Color:      p.Text,
+						FontSize:   12,
+						FontWeight: core.FontWeightMedium,
+					}
+				},
+			},
+		},
+	}
+}

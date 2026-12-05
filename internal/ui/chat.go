@@ -414,7 +414,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 									// Libadwaita .suggested-action pill Send button
 									core.View{
 										Label:   "Send message",
-										Tooltip: core.Text{Content: "Send message"},
+										Tooltip: a.tooltip("Send message"),
 										OnPress: func(core.PressEvent) { sendCurrent() },
 										StyleFunc: func() core.Style {
 											p := a.palette()

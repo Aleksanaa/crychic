@@ -573,17 +573,15 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 					}
 					return "Download attachment"
 				},
-				Tooltip: core.Text{
-					ContentFunc: func() string {
-						if isSaved() {
-							return "Open in another app"
-						}
-						if isDownloading() {
-							return "Downloading..."
-						}
-						return "Download"
-					},
-				},
+				Tooltip: a.tooltipFunc(func() string {
+					if isSaved() {
+						return "Open in another app"
+					}
+					if isDownloading() {
+						return "Downloading..."
+					}
+					return "Download"
+				}),
 				OnPress: func(core.PressEvent) {
 					a.startOrOpenAttachment(cx, msgAt())
 				},
@@ -905,7 +903,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 func (a *App) msgHoverAction(cx *core.Scope, svg func() *core.SVG, tip string, onPress func()) core.Node {
 	return core.View{
 		Label:   tip,
-		Tooltip: core.Text{Content: tip},
+		Tooltip: a.tooltip(tip),
 		OnPress: func(core.PressEvent) { onPress() },
 		StyleFunc: func() core.Style {
 			return core.Style{
