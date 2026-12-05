@@ -91,18 +91,68 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		}
 	}
 
+	canSend := func() bool {
+		rid := a.selectedRoom.Get()
+		if rid == "" {
+			return false
+		}
+		total, active, failed := a.roomUploadReadiness(rid)
+		if active > 0 || failed > 0 {
+			return false
+		}
+		return total > 0 || strings.TrimSpace(a.composerText.Get()) != ""
+	}
+
 	sendCurrent := func() {
 		rid := a.selectedRoom.Get()
 		text := strings.TrimSpace(a.composerText.Get())
-		if rid == "" || text == "" || a.matrix == nil {
+		if rid == "" || a.matrix == nil {
+			return
+		}
+		total, active, failed := a.roomUploadReadiness(rid)
+		if failed > 0 {
+			a.showToast("Remove or retry failed uploads first")
+			return
+		}
+		if active > 0 {
+			a.showToast("Wait for upload to finish")
+			return
+		}
+		if text == "" && total == 0 {
 			return
 		}
 		reply := a.replyTo.Get()
+		uploads := a.takeRoomReadyUploads(cx, rid)
 		a.composerText.Set("")
+		a.composerHeight.Set(20)
 		a.replyTo.Set(nil)
 		go func() {
-			if err := a.matrix.SendText(context.Background(), rid, text, reply); err != nil {
-				a.showToast("Failed to send: " + err.Error())
+			ctx := context.Background()
+			switch len(uploads) {
+			case 0:
+				if err := a.matrix.SendText(ctx, rid, text, reply); err != nil {
+					a.showToast("Failed to send: " + err.Error())
+				}
+			case 1:
+				if err := a.matrix.SendMedia(ctx, rid, uploads[0].Content, text, reply); err != nil {
+					a.showToast("Failed to send: " + err.Error())
+				}
+			default:
+				for i, u := range uploads {
+					var r *state.ReplyRef
+					if i == 0 {
+						r = reply
+					}
+					if err := a.matrix.SendMedia(ctx, rid, u.Content, "", r); err != nil {
+						a.showToast("Failed to send: " + err.Error())
+						return
+					}
+				}
+				if text != "" {
+					if err := a.matrix.SendText(ctx, rid, text, nil); err != nil {
+						a.showToast("Failed to send: " + err.Error())
+					}
+				}
 			}
 		}()
 	}
@@ -123,6 +173,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 					p := a.palette()
 					return core.Style{
 						Height:         core.Pt(48),
+						FlexShrink:     core.NoShrink,
 						Direction:      core.Row,
 						AlignItems:     core.AlignCenter,
 						JustifyContent: core.JustifySpaceBetween,
@@ -246,7 +297,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 
 			// Virtualized Message Timeline (bottom-aligned like Telegram / Discord)
 			core.List{
-				Style:         core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: edgesXY(0, 10)},
+				Style:         core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0), Padding: edgesXY(0, 10)},
 				Alignment:     core.ListAlignEnd,
 				EstimatedSize: 72,
 				Count:         func() int { return len(messagesFn()) },
@@ -278,7 +329,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 				When: func() bool { return typingText() != "" },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Style: core.Style{Padding: core.Edges{Left: 22, Top: 2, Right: 22, Bottom: 2}},
+						Style: core.Style{FlexShrink: core.NoShrink, Padding: core.Edges{Left: 22, Top: 2, Right: 22, Bottom: 2}},
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: typingText,
@@ -297,7 +348,8 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 			// Composer (AdwCard style)
 			core.View{
 				Style: core.Style{
-					Padding: core.Edges{Left: 18, Top: 6, Right: 18, Bottom: 16},
+					FlexShrink: core.NoShrink,
+					Padding:    core.Edges{Left: 18, Top: 6, Right: 18, Bottom: 16},
 				},
 				Children: []core.Node{
 					// Reply banner
@@ -369,25 +421,57 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 								radii.TopRight = 0
 							}
 							return core.Style{
+								FlexShrink:  core.NoShrink,
 								Background:  p.CardBG,
 								BorderWidth: 1,
 								BorderColor: p.CardBorder,
 								CornerRadii: radii,
-								Padding:     core.Edges{Left: 12, Top: 10, Right: 10, Bottom: 8},
-								Gap:         6,
+								Padding:     core.Edges{Left: 8, Top: 8, Right: 10, Bottom: 8},
+								Gap:         8,
 							}
 						},
 						Children: []core.Node{
-							// Composer input + inline Send pill
+							// Expanded upward area for active/pending file & image uploads
+							a.composerUploadsTray(cx),
+							// Upload button + Multiline input + bottom-anchored Send pill
 							core.View{
 								Style: core.Style{
 									Direction:  core.Row,
-									AlignItems: core.AlignCenter,
+									AlignItems: core.AlignEnd,
 									Gap:        8,
 								},
 								Children: []core.Node{
+									// Single Upload button (handles both images and files)
+									core.View{
+										Label:   "Upload",
+										Tooltip: a.tooltip("Upload"),
+										OnPress: func(core.PressEvent) { a.pickAndUploadFiles(cx) },
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											return core.Style{
+												Width:          core.Pt(32),
+												Height:         core.Pt(32),
+												FlexShrink:     core.NoShrink,
+												CornerRadius:   8,
+												AlignItems:     core.AlignCenter,
+												JustifyContent: core.JustifyCenter,
+												Hover:          &core.Style{Background: p.HoverBG},
+											}
+										},
+										Children: []core.Node{
+											core.Icon{
+												SVG: lucide.Upload(),
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 16, Color: a.palette().Subtext1}
+												},
+											},
+										},
+									},
 									core.Input{
-										Value: a.composerText.Get,
+										Value:          a.composerText.Get,
+										Multiline:      true,
+										SubmitBehavior: core.SubmitBehaviorSubmit,
+										ReturnKeyType:  core.ReturnKeySend,
 										PlaceholderFunc: func() string {
 											if r := currentRoom(); r.Name != "" {
 												return "Message " + r.Name
@@ -396,35 +480,47 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 										},
 										OnChange: func(s string) {
 											a.composerText.Set(s)
+											if s == "" {
+												a.composerHeight.Set(20)
+											}
 											if a.matrix != nil && a.selectedRoom.Get() != "" {
 												a.matrix.SetTyping(context.Background(), a.selectedRoom.Get(), len(s) > 0)
 											}
+										},
+										OnContentSizeChange: func(s core.Size) {
+											a.composerHeight.Set(min(core.Points(148), max(core.Points(20), s.Height)))
 										},
 										OnSubmit: func(string) { sendCurrent() },
 										StyleFunc: func() core.Style {
 											p := a.palette()
 											return core.Style{
-												FlexGrow:  1,
-												MinHeight: core.Pt(30),
-												FontSize:  14,
-												Color:     p.Text,
+												FlexGrow:          1,
+												FlexShrink:        core.Shrink(1),
+												MinWidth:          core.Pt(0),
+												Height:            core.Pt(a.composerHeight.Get() + 12),
+												MaxHeight:         core.Pt(160),
+												Padding:           core.Edges{Top: 6, Bottom: 6},
+												FontSize:          14,
+												LineHeight:        20,
+												TextAlignVertical: core.TextAlignVerticalTop,
+												Color:             p.Text,
 											}
 										},
 									},
-									// Libadwaita .suggested-action pill Send button
+									// Libadwaita .suggested-action pill Send button (anchored at bottom)
 									core.View{
 										Label:   "Send message",
 										Tooltip: a.tooltip("Send message"),
 										OnPress: func(core.PressEvent) { sendCurrent() },
 										StyleFunc: func() core.Style {
 											p := a.palette()
-											ready := strings.TrimSpace(a.composerText.Get()) != ""
 											bg := p.HoverBG
-											if ready {
+											if canSend() {
 												bg = p.Blue
 											}
 											return core.Style{
 												Height:         core.Pt(32),
+												FlexShrink:     core.NoShrink,
 												Padding:        edgesXY(14, 0),
 												CornerRadius:   999,
 												Background:     bg,
@@ -440,7 +536,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 												StyleFunc: func() core.Style {
 													p := a.palette()
 													c := p.Overlay0
-													if strings.TrimSpace(a.composerText.Get()) != "" {
+													if canSend() {
 														c = p.AccentFG
 													}
 													return core.Style{FontSize: 14.5, Color: c}

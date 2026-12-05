@@ -535,6 +535,71 @@ func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, r
 	return nil
 }
 
+// IsRoomEncrypted reports whether the room has encryption enabled according to
+// hicli's local database (falling back to in-memory store state).
+func (s *Service) IsRoomEncrypted(ctx context.Context, roomID id.RoomID) bool {
+	if s.client != nil && s.client.DB != nil {
+		if r, err := s.client.DB.Room.Get(ctx, roomID); err == nil && r != nil {
+			return r.EncryptionEvent != nil
+		}
+	}
+	var enc bool
+	s.store.WithRLock(func(st *state.Store) {
+		if r, ok := st.Rooms[roomID]; ok {
+			enc = r.IsEncrypted
+		}
+	})
+	return enc
+}
+
+// UploadMedia uploads a local file for the given room, encrypting it when the
+// room is encrypted, and reports progress through onProgress.
+func (s *Service) UploadMedia(
+	ctx context.Context,
+	roomID id.RoomID,
+	filePath string,
+	filename string,
+	mimeHint string,
+	onProgress func(sent, total int64),
+) (*UploadedMedia, error) {
+	if s.media == nil {
+		return nil, errors.New("media manager unavailable")
+	}
+	encrypt := s.IsRoomEncrypted(ctx, roomID)
+	return s.media.UploadMedia(ctx, filePath, filename, mimeHint, encrypt, onProgress)
+}
+
+// SendMedia sends a previously uploaded media message (with an optional
+// caption and reply target) and ingests the optimistic event.
+func (s *Service) SendMedia(
+	ctx context.Context,
+	roomID id.RoomID,
+	content *event.MessageEventContent,
+	caption string,
+	replyTo *state.ReplyRef,
+) error {
+	if content == nil || roomID == "" {
+		return nil
+	}
+	var relatesTo *event.RelatesTo
+	if replyTo != nil && replyTo.EventID != "" {
+		relatesTo = &event.RelatesTo{
+			InReplyTo: &event.InReplyTo{EventID: replyTo.EventID},
+		}
+	}
+	contentCopy := *content
+	caption = strings.TrimSpace(caption)
+	evt, err := s.client.SendMessage(ctx, roomID, &contentCopy, nil, caption, relatesTo, nil, nil)
+	if err != nil {
+		return err
+	}
+	if evt != nil {
+		s.ingestSingleEvent(roomID, evt)
+		s.notify()
+	}
+	return nil
+}
+
 // ToggleReaction sends or redacts an emoji reaction on an event.
 func (s *Service) ToggleReaction(ctx context.Context, roomID id.RoomID, eventID id.EventID, emoji string) error {
 	// Check if already reacted to redact instead.

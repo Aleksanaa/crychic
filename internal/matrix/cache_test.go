@@ -5,7 +5,11 @@ package matrix
 
 import (
 	"image"
+	"image/color"
+	"image/png"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -140,5 +144,41 @@ func TestSanitizeFilename(t *testing.T) {
 		if got := sanitizeFilename(tc.in); got != tc.want {
 			t.Fatalf("sanitizeFilename(%q) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestDecodeLocalThumbnailAndMIME(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "sample.png")
+	src := image.NewRGBA(image.Rect(0, 0, 200, 100))
+	src.SetRGBA(0, 0, color.RGBA{R: 120, G: 180, B: 240, A: 255})
+	f, err := os.Create(imgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(f, src); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+
+	thumb, w, h := DecodeLocalThumbnail(imgPath, 80)
+	if thumb == nil {
+		t.Fatal("DecodeLocalThumbnail returned nil")
+	}
+	if w != 200 || h != 100 {
+		t.Fatalf("original size = %dx%d, want 200x100", w, h)
+	}
+	if b := thumb.Bounds(); b.Dx() != 80 || b.Dy() != 40 {
+		t.Fatalf("thumb size = %dx%d, want 80x40", b.Dx(), b.Dy())
+	}
+
+	rf, err := os.Open(imgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rf.Close()
+	if got := detectUploadMIME(rf, "sample.bin", ""); got != "image/png" {
+		t.Fatalf("detectUploadMIME = %q, want image/png", got)
 	}
 }

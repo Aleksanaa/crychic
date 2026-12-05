@@ -15,6 +15,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,6 +28,8 @@ import (
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/crypto/attachment"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -878,4 +881,245 @@ func (m *MediaManager) markFailed(key string, backoff time.Duration) {
 	}
 	m.failed[key] = failedFetch{retryAfter: now.Add(backoff)}
 	m.mu.Unlock()
+}
+
+const maxUploadBytes = 100 * 1024 * 1024 // 100 MiB safety cap per upload
+
+// UploadedMedia holds the Matrix event content produced by uploading a local file.
+type UploadedMedia struct {
+	Content *event.MessageEventContent
+	MXC     id.ContentURIString
+}
+
+// DecodeLocalThumbnail decodes a local image file and downscales it to fit
+// within maxEdge for composer previews. Returns nil if the file is not a
+// decodable raster image.
+func DecodeLocalThumbnail(path string, maxEdge int) (*image.RGBA, int, int) {
+	if path == "" || maxEdge <= 0 {
+		return nil, 0, 0
+	}
+	st, err := os.Stat(path)
+	if err != nil || st.Size() <= 0 || st.Size() > maxImageDownloadBytes {
+		return nil, 0, 0
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, 0, 0
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, 0, 0
+	}
+	rgba, err := decodeAndScaleToRGBA(raw, maxEdge)
+	if err != nil {
+		return nil, 0, 0
+	}
+	return rgba, cfg.Width, cfg.Height
+}
+
+type progressReadSeekCloser struct {
+	r          io.ReadSeekCloser
+	read       int64
+	total      int64
+	lastReport time.Time
+	cb         func(sent, total int64)
+}
+
+func (p *progressReadSeekCloser) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.read += int64(n)
+		if p.cb != nil {
+			now := time.Now()
+			if err == io.EOF || p.read >= p.total || now.Sub(p.lastReport) >= 60*time.Millisecond {
+				p.lastReport = now
+				p.cb(p.read, p.total)
+			}
+		}
+	}
+	return n, err
+}
+
+func (p *progressReadSeekCloser) Seek(offset int64, whence int) (int64, error) {
+	pos, err := p.r.Seek(offset, whence)
+	if err == nil {
+		p.read = pos
+		if p.cb != nil {
+			p.cb(p.read, p.total)
+		}
+	}
+	return pos, err
+}
+
+func (p *progressReadSeekCloser) Close() error {
+	return p.r.Close()
+}
+
+// detectUploadMIME determines the best MIME type for a local file using
+// content sniffing with extension fallback.
+func detectUploadMIME(f *os.File, filename, hint string) string {
+	var sniff [512]byte
+	n, _ := f.ReadAt(sniff[:], 0)
+	detected := ""
+	if n > 0 {
+		detected = http.DetectContentType(sniff[:n])
+		if i := strings.IndexByte(detected, ';'); i >= 0 {
+			detected = strings.TrimSpace(detected[:i])
+		}
+	}
+	extType := ""
+	if ext := filepath.Ext(filename); ext != "" {
+		if t := mime.TypeByExtension(ext); t != "" {
+			if i := strings.IndexByte(t, ';'); i >= 0 {
+				t = strings.TrimSpace(t[:i])
+			}
+			extType = t
+		}
+	}
+	// Prefer sniffed image/video/audio types (accurate even if extension is wrong).
+	if strings.HasPrefix(detected, "image/") || strings.HasPrefix(detected, "video/") || strings.HasPrefix(detected, "audio/") {
+		return detected
+	}
+	if hint != "" && hint != "application/octet-stream" {
+		return hint
+	}
+	if extType != "" {
+		return extType
+	}
+	if detected != "" {
+		return detected
+	}
+	return "application/octet-stream"
+}
+
+// UploadMedia uploads a local file to the Matrix homeserver (encrypting it
+// when encrypt is true), reporting byte progress via onProgress, and returns
+// the ready-to-send MessageEventContent.
+func (m *MediaManager) UploadMedia(
+	ctx context.Context,
+	filePath string,
+	filename string,
+	mimeHint string,
+	encrypt bool,
+	onProgress func(sent, total int64),
+) (*UploadedMedia, error) {
+	if m == nil || m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
+		return nil, errors.New("client not logged in")
+	}
+	if filePath == "" {
+		return nil, errors.New("missing file path")
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("open file: %w", err)
+	}
+	defer f.Close()
+
+	st, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat file: %w", err)
+	}
+	if st.IsDir() {
+		return nil, errors.New("cannot upload a directory")
+	}
+	fileSize := st.Size()
+	if fileSize <= 0 {
+		return nil, errors.New("file is empty")
+	}
+	if fileSize > maxUploadBytes {
+		return nil, fmt.Errorf("file exceeds %d MB limit", maxUploadBytes/(1024*1024))
+	}
+
+	if filename == "" {
+		filename = filepath.Base(filePath)
+	}
+	mimeType := detectUploadMIME(f, filename, mimeHint)
+
+	msgType := event.MsgFile
+	info := &event.FileInfo{
+		MimeType: mimeType,
+		Size:     int(fileSize),
+	}
+	switch {
+	case strings.HasPrefix(mimeType, "image/"):
+		msgType = event.MsgImage
+		if cfg, _, err := image.DecodeConfig(f); err == nil {
+			info.Width = cfg.Width
+			info.Height = cfg.Height
+		}
+		_, _ = f.Seek(0, io.SeekStart)
+	case strings.HasPrefix(mimeType, "video/"):
+		msgType = event.MsgVideo
+	case strings.HasPrefix(mimeType, "audio/"):
+		msgType = event.MsgAudio
+	}
+
+	var reader io.ReadSeekCloser = f
+	var encFile *attachment.EncryptedFile
+	uploadMIME := mimeType
+	uploadName := filename
+	if encrypt {
+		encFile = attachment.NewEncryptedFile()
+		reader = encFile.EncryptStream(f)
+		uploadMIME = "application/octet-stream"
+		uploadName = ""
+	}
+	if onProgress != nil {
+		onProgress(0, fileSize)
+		reader = &progressReadSeekCloser{
+			r:     reader,
+			total: fileSize,
+			cb:    onProgress,
+		}
+	}
+
+	resp, err := m.client.Client.UploadMedia(ctx, mautrix.ReqUploadMedia{
+		Content:       reader,
+		ContentLength: fileSize,
+		ContentType:   uploadMIME,
+		FileName:      uploadName,
+	})
+	closeErr := reader.Close()
+	if err != nil {
+		return nil, err
+	}
+	if closeErr != nil {
+		return nil, fmt.Errorf("finalize upload: %w", closeErr)
+	}
+	if onProgress != nil {
+		onProgress(fileSize, fileSize)
+	}
+
+	mxc := resp.ContentURI.CUString()
+	content := &event.MessageEventContent{
+		MsgType:  msgType,
+		Body:     filename,
+		FileName: filename,
+		Info:     info,
+	}
+	if encFile != nil {
+		content.File = &event.EncryptedFileInfo{
+			EncryptedFile: *encFile,
+			URL:           mxc,
+		}
+	} else {
+		content.URL = mxc
+	}
+
+	// Pre-populate local image cache so the sent image renders immediately.
+	if msgType == event.MsgImage && fileSize <= maxImageDownloadBytes {
+		if raw, err := os.ReadFile(filePath); err == nil && len(raw) > 0 {
+			if m.cache != nil && int64(len(raw)) <= maxAttachmentCacheBytes {
+				_ = m.cache.PutMedia(context.Background(), imageDiskKey(mxc, encrypt, 720), mimeType, raw)
+			}
+			if rgba, err := decodeAndScaleToRGBA(raw, 720); err == nil {
+				m.storeMem(imageMemKey(mxc, 720), rgba)
+			}
+		}
+	}
+
+	return &UploadedMedia{
+		Content: content,
+		MXC:     mxc,
+	}, nil
 }

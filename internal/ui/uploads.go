@@ -1,0 +1,668 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package ui
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	nsui "github.com/nsgo-dev/nsgo/ui"
+	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/matrix"
+)
+
+type uploadStatus int
+
+const (
+	uploadActive uploadStatus = iota
+	uploadDone
+	uploadFailed
+)
+
+type pendingUpload struct {
+	ID        int
+	RoomID    id.RoomID
+	Path      string
+	Filename  string
+	MIME      string
+	Size      int64
+	Temporary bool
+	IsImage   bool
+	Thumb     *image.RGBA
+	Status    uploadStatus
+	Sent      int64
+	Total     int64
+	Uploaded  *matrix.UploadedMedia
+	Err       string
+	cancel    context.CancelFunc
+}
+
+func (a *App) bumpUploadRev(cx *core.Scope) {
+	if a.ulRev == nil {
+		return
+	}
+	if cx != nil {
+		cx.Post(func() {
+			a.ulRev.Update(func(n uint64) uint64 { return n + 1 })
+		})
+		return
+	}
+	a.scopeMu.RLock()
+	root := a.rootCx
+	a.scopeMu.RUnlock()
+	if root != nil {
+		root.Post(func() {
+			a.ulRev.Update(func(n uint64) uint64 { return n + 1 })
+		})
+	}
+}
+
+func (a *App) pickAndUploadFiles(cx *core.Scope) {
+	roomID := a.selectedRoom.Get()
+	if roomID == "" || a.matrix == nil {
+		return
+	}
+	cx.PickFiles(core.PickFilesOptions{
+		Multiple: true,
+		Title:    "Upload files",
+		Button:   "Upload",
+	}, func(files []core.File, err error) {
+		if err != nil {
+			a.showToast("Could not open file picker")
+			return
+		}
+		if len(files) == 0 {
+			return
+		}
+		a.enqueueUploads(cx, roomID, files)
+	})
+}
+
+func (a *App) enqueueUploads(cx *core.Scope, roomID id.RoomID, files []core.File) {
+	var ids []int
+	a.ulMu.Lock()
+	for _, f := range files {
+		if f.Path == "" {
+			continue
+		}
+		name := f.Name
+		if name == "" {
+			name = filepath.Base(f.Path)
+		}
+		size := f.Size
+		if size <= 0 {
+			if st, err := os.Stat(f.Path); err == nil {
+				size = st.Size()
+			}
+		}
+		a.ulNextID++
+		entry := &pendingUpload{
+			ID:        a.ulNextID,
+			RoomID:    roomID,
+			Path:      f.Path,
+			Filename:  name,
+			MIME:      f.MIME,
+			Size:      size,
+			Temporary: f.Temporary,
+			IsImage:   strings.HasPrefix(strings.ToLower(f.MIME), "image/"),
+			Status:    uploadActive,
+			Total:     size,
+		}
+		a.uploads = append(a.uploads, entry)
+		ids = append(ids, entry.ID)
+	}
+	a.ulMu.Unlock()
+
+	if len(ids) == 0 {
+		return
+	}
+	a.bumpUploadRev(cx)
+	for _, id := range ids {
+		a.startUpload(cx, id)
+	}
+}
+
+func (a *App) startUpload(cx *core.Scope, uploadID int) {
+	if a.matrix == nil {
+		return
+	}
+
+	var (
+		roomID    id.RoomID
+		filePath  string
+		filename  string
+		mimeHint  string
+		needThumb bool
+	)
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	a.ulMu.Lock()
+	var found bool
+	for _, u := range a.uploads {
+		if u.ID == uploadID {
+			if u.cancel != nil {
+				u.cancel()
+			}
+			u.cancel = cancel
+			u.Status = uploadActive
+			u.Sent = 0
+			u.Err = ""
+			u.Uploaded = nil
+			roomID = u.RoomID
+			filePath = u.Path
+			filename = u.Filename
+			mimeHint = u.MIME
+			needThumb = u.Thumb == nil
+			found = true
+			break
+		}
+	}
+	a.ulMu.Unlock()
+
+	if !found {
+		cancel()
+		return
+	}
+	a.bumpUploadRev(cx)
+
+	go func() {
+		defer cancel()
+
+		// Decode a lightweight preview thumbnail for image files right away.
+		if needThumb {
+			if thumb, _, _ := matrix.DecodeLocalThumbnail(filePath, 88); thumb != nil {
+				a.ulMu.Lock()
+				for _, u := range a.uploads {
+					if u.ID == uploadID {
+						u.Thumb = thumb
+						u.IsImage = true
+						break
+					}
+				}
+				a.ulMu.Unlock()
+				a.bumpUploadRev(cx)
+			}
+		}
+
+		uploaded, err := a.matrix.UploadMedia(ctx, roomID, filePath, filename, mimeHint, func(sent, total int64) {
+			a.ulMu.Lock()
+			for _, u := range a.uploads {
+				if u.ID == uploadID {
+					u.Sent = sent
+					if total > 0 {
+						u.Total = total
+					}
+					break
+				}
+			}
+			a.ulMu.Unlock()
+			a.bumpUploadRev(cx)
+		})
+
+		if ctx.Err() == context.Canceled {
+			return
+		}
+
+		a.ulMu.Lock()
+		for _, u := range a.uploads {
+			if u.ID == uploadID {
+				u.cancel = nil
+				if err != nil {
+					u.Status = uploadFailed
+					u.Err = err.Error()
+				} else {
+					u.Status = uploadDone
+					u.Uploaded = uploaded
+					if u.Total > 0 {
+						u.Sent = u.Total
+					}
+				}
+				break
+			}
+		}
+		a.ulMu.Unlock()
+		a.bumpUploadRev(cx)
+	}()
+}
+
+func (a *App) removeUpload(cx *core.Scope, uploadID int) {
+	var tempPath string
+	a.ulMu.Lock()
+	for i, u := range a.uploads {
+		if u.ID == uploadID {
+			if u.cancel != nil {
+				u.cancel()
+			}
+			if u.Temporary && u.Path != "" {
+				tempPath = u.Path
+			}
+			a.uploads = append(a.uploads[:i], a.uploads[i+1:]...)
+			break
+		}
+	}
+	a.ulMu.Unlock()
+	if tempPath != "" {
+		_ = os.Remove(tempPath)
+	}
+	a.bumpUploadRev(cx)
+}
+
+func (a *App) roomUploadIDs(roomID id.RoomID) []int {
+	if a.ulRev != nil {
+		_ = a.ulRev.Get()
+	}
+	if roomID == "" {
+		return nil
+	}
+	a.ulMu.RLock()
+	defer a.ulMu.RUnlock()
+	var ids []int
+	for _, u := range a.uploads {
+		if u.RoomID == roomID {
+			ids = append(ids, u.ID)
+		}
+	}
+	return ids
+}
+
+func (a *App) getUploadSnapshot(uploadID int) (pendingUpload, bool) {
+	if a.ulRev != nil {
+		_ = a.ulRev.Get()
+	}
+	a.ulMu.RLock()
+	defer a.ulMu.RUnlock()
+	for _, u := range a.uploads {
+		if u.ID == uploadID {
+			cp := *u
+			cp.cancel = nil
+			return cp, true
+		}
+	}
+	return pendingUpload{}, false
+}
+
+// roomUploadReadiness summarizes pending uploads for roomID.
+func (a *App) roomUploadReadiness(roomID id.RoomID) (total, active, failed int) {
+	if a.ulRev != nil {
+		_ = a.ulRev.Get()
+	}
+	if roomID == "" {
+		return 0, 0, 0
+	}
+	a.ulMu.RLock()
+	defer a.ulMu.RUnlock()
+	for _, u := range a.uploads {
+		if u.RoomID != roomID {
+			continue
+		}
+		total++
+		switch u.Status {
+		case uploadActive:
+			active++
+		case uploadFailed:
+			failed++
+		}
+	}
+	return total, active, failed
+}
+
+// takeRoomReadyUploads removes and returns all completed uploads for roomID.
+func (a *App) takeRoomReadyUploads(cx *core.Scope, roomID id.RoomID) []*matrix.UploadedMedia {
+	var ready []*matrix.UploadedMedia
+	var tempPaths []string
+
+	a.ulMu.Lock()
+	kept := a.uploads[:0]
+	for _, u := range a.uploads {
+		if u.RoomID == roomID && u.Status == uploadDone && u.Uploaded != nil {
+			ready = append(ready, u.Uploaded)
+			if u.Temporary && u.Path != "" {
+				tempPaths = append(tempPaths, u.Path)
+			}
+			continue
+		}
+		kept = append(kept, u)
+	}
+	a.uploads = kept
+	a.ulMu.Unlock()
+
+	for _, p := range tempPaths {
+		_ = os.Remove(p)
+	}
+	if len(ready) > 0 {
+		a.bumpUploadRev(cx)
+	}
+	return ready
+}
+
+// composerUploadsTray renders the upward-expanding upload area inside the
+// message composer card when the current room has pending/active uploads.
+func (a *App) composerUploadsTray(cx *core.Scope) core.Node {
+	idsMemo := core.NewMemoFunc(cx, func() []int {
+		return a.roomUploadIDs(a.selectedRoom.Get())
+	}, slices.Equal[[]int])
+
+	return core.Show{
+		When: func() bool { return len(idsMemo.Get()) > 0 },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{
+					FlexShrink: core.NoShrink,
+					Gap:        8,
+				},
+				Children: []core.Node{
+					core.Scroll{
+						Style: core.Style{
+							FlexShrink: core.NoShrink,
+							MaxHeight:  core.Pt(148),
+						},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{
+									Direction: core.Row,
+									Wrap:      core.Wrap,
+									Gap:       8,
+								},
+								Children: []core.Node{
+									core.Each(idsMemo.Get, func(uid int) int { return uid }, func(cx *core.Scope, item func() int, _ func() int) core.Node {
+										return a.uploadChip(cx, item)
+									}),
+								},
+							},
+						},
+					},
+					// Subtle hairline separator between uploads tray and text input
+					core.View{
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Height:     core.Pt(1),
+								Background: a.palette().Hairline,
+							}
+						},
+					},
+				},
+			}
+		},
+	}
+}
+
+func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
+	snap := func() pendingUpload {
+		u, _ := a.getUploadSnapshot(idAt())
+		return u
+	}
+
+	return core.View{
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			u := snap()
+			bc := p.CardBorder
+			if u.Status == uploadFailed {
+				bc = p.Red
+			}
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          8,
+				MinWidth:     core.Pt(172),
+				MaxWidth:     core.Pt(250),
+				Padding:      core.Edges{Left: 6, Top: 5, Right: 6, Bottom: 5},
+				CornerRadius: 9,
+				Background:   p.SidebarBG,
+				BorderWidth:  1,
+				BorderColor:  bc,
+			}
+		},
+		Children: []core.Node{
+			// Leading 36x36 preview thumbnail or progress/status icon
+			core.View{
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					bg := p.AccentSoft
+					if snap().Status == uploadFailed {
+						bg = p.HoverBG
+					}
+					return core.Style{
+						Width:          core.Pt(36),
+						Height:         core.Pt(36),
+						FlexShrink:     core.NoShrink,
+						CornerRadius:   7,
+						Overflow:       core.Hidden,
+						Background:     bg,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+					}
+				},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return snap().Thumb != nil },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Image{
+								SourceFunc: func() core.ImageSource {
+									t := snap().Thumb
+									if t == nil {
+										return core.ImageSource{}
+									}
+									return core.ImageSource{Pixels: t, Version: 1}
+								},
+								ResizeMode: core.Cover,
+								Style: core.Style{
+									Position: core.Absolute,
+									Top:      core.Pt(0),
+									Left:     core.Pt(0),
+									Right:    core.Pt(0),
+									Bottom:   core.Pt(0),
+								},
+							}
+						},
+					},
+					core.Show{
+						When: func() bool { return snap().Status == uploadActive },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								StyleFunc: func() core.Style {
+									bg := core.Transparent
+									if snap().Thumb != nil {
+										bg = core.RGBA(0x000000, 0.48)
+									}
+									return core.Style{
+										Position:       core.Absolute,
+										Top:            core.Pt(0),
+										Left:           core.Pt(0),
+										Right:          core.Pt(0),
+										Bottom:         core.Pt(0),
+										Background:     bg,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+									}
+								},
+								Children: []core.Node{
+									nsui.ProgressRing{
+										Value: func() float32 {
+											u := snap()
+											if u.Total > 0 {
+												return float32(u.Sent) / float32(u.Total)
+											}
+											return 0
+										},
+										Indeterminate: func() bool {
+											u := snap()
+											return u.Total <= 0 || u.Sent <= 0
+										},
+										Size:      20,
+										LineWidth: 2.3,
+										Tint: func() core.Color {
+											if snap().Thumb != nil {
+												return core.RGB(0xffffff)
+											}
+											return a.palette().Blue
+										},
+									},
+								},
+							}
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return core.Show{
+								When: func() bool { return snap().Thumb == nil || snap().Status == uploadFailed },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Icon{
+										SVGFunc: func() *core.SVG {
+											u := snap()
+											if u.Status == uploadFailed {
+												return lucide.CircleAlert()
+											}
+											mime := strings.ToLower(u.MIME)
+											switch {
+											case u.IsImage || strings.HasPrefix(mime, "image/"):
+												return lucide.Image()
+											case strings.HasPrefix(mime, "video/"):
+												return lucide.Film()
+											case strings.HasPrefix(mime, "audio/"):
+												return lucide.Music()
+											default:
+												return lucide.FileText()
+											}
+										},
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											c := p.Blue
+											if snap().Status == uploadFailed {
+												c = p.Red
+											}
+											return core.Style{FontSize: 16, Color: c}
+										},
+									}
+								},
+							}
+						},
+					},
+				},
+			},
+			// Filename + live progress / status
+			core.View{
+				Style: core.Style{
+					FlexGrow:   1,
+					FlexShrink: core.Shrink(1),
+					MinWidth:   core.Pt(0),
+					Gap:        1,
+				},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string { return snap().Filename },
+						MaxLines:    1,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:   12.5,
+								FontWeight: core.FontWeightSemibold,
+								Color:      a.palette().Text,
+							}
+						},
+					},
+					core.Text{
+						ContentFunc: func() string {
+							u := snap()
+							switch u.Status {
+							case uploadActive:
+								if u.Total > 0 && u.Sent > 0 {
+									pct := int(float64(u.Sent) * 100 / float64(u.Total))
+									if pct > 100 {
+										pct = 100
+									}
+									return fmt.Sprintf("Uploading %d%%", pct)
+								}
+								return "Uploading..."
+							case uploadFailed:
+								return "Upload failed"
+							default:
+								if u.Size > 0 {
+									return formatByteSize(u.Size) + " · Ready"
+								}
+								return "Ready"
+							}
+						},
+						MaxLines: 1,
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							c := p.Subtext0
+							switch snap().Status {
+							case uploadActive:
+								c = p.Blue
+							case uploadFailed:
+								c = p.Red
+							}
+							return core.Style{
+								FontSize: 11,
+								Color:    c,
+							}
+						},
+					},
+				},
+			},
+			// Retry button (only when failed)
+			core.Show{
+				When: func() bool { return snap().Status == uploadFailed },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Label:   "Retry upload",
+						Tooltip: a.tooltip("Retry upload"),
+						OnPress: func(core.PressEvent) { a.startUpload(cx, idAt()) },
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Width:          core.Pt(24),
+								Height:         core.Pt(24),
+								FlexShrink:     core.NoShrink,
+								CornerRadius:   6,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								Hover:          &core.Style{Background: a.palette().HoverBG},
+							}
+						},
+						Children: []core.Node{
+							core.Icon{
+								SVG: lucide.RotateCw(),
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 13, Color: a.palette().Blue}
+								},
+							},
+						},
+					}
+				},
+			},
+			// Cancel / Remove button
+			core.View{
+				Label:   "Remove",
+				Tooltip: a.tooltip("Remove"),
+				OnPress: func(core.PressEvent) { a.removeUpload(cx, idAt()) },
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Width:          core.Pt(24),
+						Height:         core.Pt(24),
+						FlexShrink:     core.NoShrink,
+						CornerRadius:   6,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+						Hover:          &core.Style{Background: a.palette().HoverBG},
+					}
+				},
+				Children: []core.Node{
+					core.Icon{
+						SVG: lucide.X(),
+						StyleFunc: func() core.Style {
+							return core.Style{FontSize: 13, Color: a.palette().Subtext0}
+						},
+					},
+				},
+			},
+		},
+	}
+}
