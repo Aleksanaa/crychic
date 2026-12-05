@@ -104,7 +104,7 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 	)
 	svc.client.InitialDeviceDisplayName = "Crychic Desktop"
 	svc.client.Client.UserAgent = "Crychic/0.1.0 " + mautrix.DefaultUserAgent
-	svc.media = NewMediaManager(svc.client, cacheStore, onChange)
+	svc.media = NewMediaManager(svc.client, cacheStore)
 
 	return svc, nil
 }
