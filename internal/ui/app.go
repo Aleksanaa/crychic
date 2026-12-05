@@ -44,24 +44,23 @@ type App struct {
 	onMount   func()
 
 	// Reactive signals driving fine-grained UI updates
-	themeMode      *core.Signal[config.ThemeMode]
-	uiScale        *core.Signal[float32]
-	mediaCacheMB   *core.Signal[int]
-	rev            *core.Signal[uint64]
-	rawWidth       *core.Signal[float32]
-	mobilePane     *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
-	selectedSpace  *core.Signal[id.RoomID]
-	selectedRoom   *core.Signal[id.RoomID]
-	showMembers    *core.Signal[bool]
-	onlyUnread     *core.Signal[bool]
-	sortAlpha      *core.Signal[bool]
-	favCollapsed   *core.Signal[bool]
-	roomCollapsed  *core.Signal[bool]
-	memberQuery    *core.Signal[string]
-	composerText   *core.Signal[string]
-	composerHeight *core.Signal[core.Points]
-	replyTo        *core.Signal[*state.ReplyRef]
-	toastText      *core.Signal[string]
+	themeMode     *core.Signal[config.ThemeMode]
+	uiScale       *core.Signal[float32]
+	mediaCacheMB  *core.Signal[int]
+	rev           *core.Signal[uint64]
+	rawWidth      *core.Signal[float32]
+	mobilePane    *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
+	selectedSpace *core.Signal[id.RoomID]
+	selectedRoom  *core.Signal[id.RoomID]
+	showMembers   *core.Signal[bool]
+	onlyUnread    *core.Signal[bool]
+	sortAlpha     *core.Signal[bool]
+	favCollapsed  *core.Signal[bool]
+	roomCollapsed *core.Signal[bool]
+	memberQuery   *core.Signal[string]
+	composerText  *core.Signal[string]
+	replyTo       *core.Signal[*state.ReplyRef]
+	toastText     *core.Signal[string]
 
 	// Modals
 	joinOpen         *core.Signal[bool]
@@ -321,7 +320,6 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.roomCollapsed = core.NewSignal(cx, false)
 	a.memberQuery = core.NewSignal(cx, "")
 	a.composerText = core.NewSignal(cx, "")
-	a.composerHeight = core.NewSignal[core.Points](cx, 20)
 	a.replyTo = core.NewSignal[*state.ReplyRef](cx, nil)
 	a.toastText = core.NewSignal(cx, "")
 	a.dlRev = core.NewSignal(cx, uint64(0))

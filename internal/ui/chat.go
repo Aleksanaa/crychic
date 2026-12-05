@@ -124,7 +124,6 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		reply := a.replyTo.Get()
 		uploads := a.takeRoomReadyUploads(cx, rid)
 		a.composerText.Set("")
-		a.composerHeight.Set(20)
 		a.replyTo.Set(nil)
 		go func() {
 			ctx := context.Background()
@@ -480,15 +479,9 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 										},
 										OnChange: func(s string) {
 											a.composerText.Set(s)
-											if s == "" {
-												a.composerHeight.Set(20)
-											}
 											if a.matrix != nil && a.selectedRoom.Get() != "" {
 												a.matrix.SetTyping(context.Background(), a.selectedRoom.Get(), len(s) > 0)
 											}
-										},
-										OnContentSizeChange: func(s core.Size) {
-											a.composerHeight.Set(min(core.Points(148), max(core.Points(20), s.Height)))
 										},
 										OnSubmit: func(string) { sendCurrent() },
 										StyleFunc: func() core.Style {
@@ -497,7 +490,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 												FlexGrow:          1,
 												FlexShrink:        core.Shrink(1),
 												MinWidth:          core.Pt(0),
-												Height:            core.Pt(a.composerHeight.Get() + 12),
+												MinHeight:         core.Pt(32),
 												MaxHeight:         core.Pt(160),
 												Padding:           core.Edges{Top: 6, Bottom: 6},
 												FontSize:          14,
