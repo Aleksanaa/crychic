@@ -175,6 +175,10 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			if len(sr.Receipts) > 0 {
 				s.applyReceiptsLocked(st, roomID, sr.Receipts)
 			}
+
+			// Backfill sender names & avatars for any timeline messages whose member
+			// state arrived in this sync batch.
+			s.backfillTimelineProfilesLocked(st, roomID)
 		}
 
 		st.RebuildSpacesLocked()
@@ -258,7 +262,51 @@ func (s *Service) ingestRoomState(roomID id.RoomID, evts []*database.Event) {
 		if r, ok := st.Rooms[roomID]; ok && len(members) > 0 {
 			r.MemberCount = len(members)
 		}
+		// Backfill sender display names and avatars on already-loaded timeline messages.
+		s.backfillTimelineProfilesLocked(st, roomID)
 	})
+}
+
+func (s *Service) backfillTimelineProfilesLocked(st *state.Store, roomID id.RoomID) {
+	timeline := st.Timelines[roomID]
+	if len(timeline) == 0 {
+		return
+	}
+	s.mu.Lock()
+	metaMap := s.memberNames[roomID]
+	if len(metaMap) == 0 {
+		s.mu.Unlock()
+		return
+	}
+	// Snapshot to avoid holding s.mu while mutating timeline.
+	snap := make(map[id.UserID]memberMeta, len(metaMap))
+	for uid, meta := range metaMap {
+		snap[uid] = meta
+	}
+	s.mu.Unlock()
+
+	for _, msg := range timeline {
+		if meta, ok := snap[msg.Sender]; ok {
+			if meta.DisplayName != "" {
+				msg.SenderName = meta.DisplayName
+				msg.SenderAbbr = state.AbbrFor(meta.DisplayName)
+			}
+			if meta.AvatarMXC != "" {
+				msg.SenderAvatarMXC = meta.AvatarMXC
+			}
+		}
+		for i := range msg.Receipts {
+			if meta, ok := snap[msg.Receipts[i].UserID]; ok {
+				if meta.DisplayName != "" {
+					msg.Receipts[i].Display = meta.DisplayName
+					msg.Receipts[i].Abbr = state.AbbrFor(meta.DisplayName)
+				}
+				if meta.AvatarMXC != "" {
+					msg.Receipts[i].AvatarMXC = meta.AvatarMXC
+				}
+			}
+		}
+	}
 }
 
 func roleForPowerLevel(level int) string {
