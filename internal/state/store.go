@@ -52,7 +52,7 @@ func NewStore() *Store {
 		Drafts:        make(map[id.RoomID]string),
 		SelectedSpace: SpaceIDHome,
 	}
-	s.rebuildSpacesLocked()
+	s.RebuildSpacesLocked()
 	return s
 }
 
@@ -102,17 +102,18 @@ func (s *Store) Clear() {
 	s.SpaceEdges = make(map[id.RoomID][]id.RoomID)
 	s.SelectedRoom = ""
 	s.SelectedSpace = SpaceIDHome
-	s.rebuildSpacesLocked()
+	s.RebuildSpacesLocked()
 }
 
 // RebuildSpaces recomputes the far-left Space Rail entries from Rooms and SpaceEdges.
 func (s *Store) RebuildSpaces() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.rebuildSpacesLocked()
+	s.RebuildSpacesLocked()
 }
 
-func (s *Store) rebuildSpacesLocked() {
+// RebuildSpacesLocked recomputes Space Rail entries while the caller holds s.mu.
+func (s *Store) RebuildSpacesLocked() {
 	var spaces []Space
 
 	homeUnread := false

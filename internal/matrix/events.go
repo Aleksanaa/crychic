@@ -177,7 +177,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			}
 		}
 
-		st.RebuildSpaces()
+		st.RebuildSpacesLocked()
 	})
 }
 
