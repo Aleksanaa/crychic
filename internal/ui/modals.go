@@ -363,11 +363,13 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 
 	refreshStats := func() {
 		if a.cache == nil {
+			cacheInfo.Set("Unavailable")
 			return
 		}
 		go func() {
 			st, err := a.cache.Stats(context.Background())
 			if err != nil {
+				cx.Post(func() { cacheInfo.Set("Unavailable") })
 				return
 			}
 			cx.Post(func() {
@@ -375,6 +377,12 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			})
 		}()
 	}
+
+	cx.Effect(func() {
+		if a.settingsOpen.Get() {
+			refreshStats()
+		}
+	})
 
 	cachePresets := []int{256, 512, 1024, 2048, 4096}
 	formatCacheLimit := func(mb int) string {
