@@ -101,6 +101,45 @@ func (a *App) spaceRail(cx *core.Scope) core.Node {
 func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node {
 	isSelected := func() bool { return a.selectedSpace.Get() == item().ID }
 
+	// Read the stable space kind once when mounting this rail button so switching
+	// spaces or receiving sync updates never tears down the button's icon/avatar.
+	kind := core.Untracked(cx, func() state.SpaceKind { return item().Kind })
+	var contentNode core.Node
+	switch kind {
+	case state.SpaceHome:
+		contentNode = core.Icon{
+			SVG: lucide.House(),
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				c := p.Subtext0
+				if isSelected() {
+					c = p.Blue
+				}
+				return core.Style{FontSize: 19, Color: c}
+			},
+		}
+	case state.SpaceDMs:
+		contentNode = core.Icon{
+			SVG: lucide.Users(),
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				c := p.Subtext0
+				if isSelected() {
+					c = p.Blue
+				}
+				return core.Style{FontSize: 18, Color: c}
+			},
+		}
+	default:
+		contentNode = a.adwAvatar(
+			cx,
+			func() id.ContentURIString { return item().AvatarMXC },
+			func() string { return item().Abbr },
+			func() int { return item().ColorIndex },
+			40, 10, 14,
+		)
+	}
+
 	return core.View{
 		Style: core.Style{
 			Width:          core.Pt(60),
@@ -165,46 +204,7 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 					return st
 				},
 				Children: []core.Node{
-					core.Dynamic(func(cx *core.Scope) core.Node {
-						sp := item()
-						switch sp.Kind {
-						case state.SpaceHome:
-							return core.Icon{
-								SVG: lucide.House(),
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									c := p.Subtext0
-									if isSelected() {
-										c = p.Blue
-									}
-									return core.Style{FontSize: 19, Color: c}
-								},
-							}
-						case state.SpaceDMs:
-							return core.Icon{
-								SVG: lucide.Users(),
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									c := p.Subtext0
-									if isSelected() {
-										c = p.Blue
-									}
-									return core.Style{FontSize: 18, Color: c}
-								},
-							}
-						default:
-							return core.Text{
-								ContentFunc: func() string { return item().Abbr },
-								StyleFunc: func() core.Style {
-									return core.Style{
-										Color:      a.palette().Crust,
-										FontSize:   14,
-										FontWeight: core.FontWeightBold,
-									}
-								},
-							}
-						}
-					}),
+					contentNode,
 					// Unread dot
 					core.Show{
 						When: func() bool { return item().HasUnread && !isSelected() },

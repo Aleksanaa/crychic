@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
 )
@@ -207,30 +208,13 @@ func (a *App) memberSidebar(cx *core.Scope) core.Node {
 								}
 							},
 							Children: []core.Node{
-								core.View{
-									StyleFunc: func() core.Style {
-										return core.Style{
-											Width:          core.Pt(30),
-											Height:         core.Pt(30),
-											CornerRadius:   999,
-											Background:     a.palette().UserColor(m.ColorIndex),
-											AlignItems:     core.AlignCenter,
-											JustifyContent: core.JustifyCenter,
-										}
-									},
-									Children: []core.Node{
-										core.Text{
-											Content: m.Abbr,
-											StyleFunc: func() core.Style {
-												return core.Style{
-													Color:      a.palette().Crust,
-													FontSize:   12,
-													FontWeight: core.FontWeightBold,
-												}
-											},
-										},
-									},
-								},
+								a.adwAvatar(
+									cx,
+									func() id.ContentURIString { return m.AvatarMXC },
+									func() string { return m.Abbr },
+									func() int { return m.ColorIndex },
+									30, 999, 12,
+								),
 								core.Text{
 									Content:  m.DisplayName,
 									MaxLines: 1,

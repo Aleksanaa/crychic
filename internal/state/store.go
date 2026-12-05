@@ -171,7 +171,6 @@ func (s *Store) RebuildSpacesLocked() {
 			Name:       sp.Name,
 			Abbr:       sp.Abbr,
 			AvatarMXC:  sp.AvatarMXC,
-			ChildRooms: children,
 			HasUnread:  unread,
 			ColorIndex: sp.ColorIndex,
 		})

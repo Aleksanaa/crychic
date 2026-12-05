@@ -21,13 +21,13 @@ const (
 )
 
 // Space represents an entry on the far-left Space Rail.
+// Kept strictly comparable so reactive lists only update changed spaces.
 type Space struct {
 	ID         id.RoomID
 	Kind       SpaceKind
 	Name       string
 	Abbr       string
 	AvatarMXC  id.ContentURIString
-	ChildRooms []id.RoomID
 	HasUnread  bool
 	ColorIndex int
 }

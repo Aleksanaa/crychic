@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
 )
@@ -141,28 +142,23 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 				StyleFunc: func() core.Style {
 					p := a.palette()
 					return core.Style{
-						Width:          core.Pt(17),
-						Height:         core.Pt(17),
-						CornerRadius:   999,
-						Background:     p.UserColor(r.ColorIndex),
-						BorderWidth:    1.5,
-						BorderColor:    p.ViewBG,
-						Margin:         core.Edges{Left: marginLeft},
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
+						Width:        core.Pt(17),
+						Height:       core.Pt(17),
+						CornerRadius: 999,
+						BorderWidth:  1.5,
+						BorderColor:  p.ViewBG,
+						Margin:       core.Edges{Left: marginLeft},
+						Overflow:     core.Hidden,
 					}
 				},
 				Children: []core.Node{
-					core.Text{
-						Content: r.Abbr,
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Color:      a.palette().Crust,
-								FontSize:   8.5,
-								FontWeight: core.FontWeightBold,
-							}
-						},
-					},
+					a.adwAvatar(
+						cx,
+						func() id.ContentURIString { return r.AvatarMXC },
+						func() string { return r.Abbr },
+						func() int { return r.ColorIndex },
+						14, 999, 8.5,
+					),
 				},
 			})
 		}
@@ -319,30 +315,17 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 					Gap:        12,
 				},
 				Children: []core.Node{
-					// Circular AdwAvatar
+					// Circular AdwAvatar (async MXC fetch + initials fallback)
 					core.View{
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Width:          core.Pt(36),
-								Height:         core.Pt(36),
-								CornerRadius:   999,
-								Margin:         core.Edges{Top: 2},
-								Background:     a.palette().UserColor(msg.SenderColorIdx),
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifyCenter,
-							}
-						},
+						Style: core.Style{Margin: core.Edges{Top: 2}},
 						Children: []core.Node{
-							core.Text{
-								Content: msg.SenderAbbr,
-								StyleFunc: func() core.Style {
-									return core.Style{
-										Color:      a.palette().Crust,
-										FontSize:   14,
-										FontWeight: core.FontWeightBold,
-									}
-								},
-							},
+							a.adwAvatar(
+								cx,
+								func() id.ContentURIString { return msg.SenderAvatarMXC },
+								func() string { return msg.SenderAbbr },
+								func() int { return msg.SenderColorIdx },
+								36, 999, 14,
+							),
 						},
 					},
 					core.View{

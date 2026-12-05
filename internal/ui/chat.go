@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
 	"crychic/internal/state"
@@ -116,36 +117,18 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 									})
 								},
 							},
-							core.View{
-								StyleFunc: func() core.Style {
-									r := currentRoom()
-									return core.Style{
-										Width:          core.Pt(32),
-										Height:         core.Pt(32),
-										CornerRadius:   999,
-										Background:     a.palette().UserColor(r.ColorIndex),
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
+							a.adwAvatar(
+								cx,
+								func() id.ContentURIString { return currentRoom().AvatarMXC },
+								func() string {
+									if r := currentRoom(); r.Abbr != "" {
+										return r.Abbr
 									}
+									return "#"
 								},
-								Children: []core.Node{
-									core.Text{
-										ContentFunc: func() string {
-											if r := currentRoom(); r.Abbr != "" {
-												return r.Abbr
-											}
-											return "#"
-										},
-										StyleFunc: func() core.Style {
-											return core.Style{
-												Color:      a.palette().Crust,
-												FontSize:   13,
-												FontWeight: core.FontWeightBold,
-											}
-										},
-									},
-								},
-							},
+								func() int { return currentRoom().ColorIndex },
+								32, 999, 13,
+							),
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 								Children: []core.Node{

@@ -264,31 +264,21 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 			}
 		},
 		Children: []core.Node{
-			// Circular AdwAvatar
+			// Circular AdwAvatar (async MXC fetch + initials fallback)
 			core.View{
-				StyleFunc: func() core.Style {
-					r := item()
-					return core.Style{
-						Width:          core.Pt(28),
-						Height:         core.Pt(28),
-						CornerRadius:   999,
-						Background:     a.palette().UserColor(r.ColorIndex),
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
-						Position:       core.Relative,
-					}
+				Style: core.Style{
+					Width:    core.Pt(28),
+					Height:   core.Pt(28),
+					Position: core.Relative,
 				},
 				Children: []core.Node{
-					core.Text{
-						ContentFunc: func() string { return item().Abbr },
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Color:      a.palette().Crust,
-								FontSize:   12,
-								FontWeight: core.FontWeightBold,
-							}
-						},
-					},
+					a.adwAvatar(
+						cx,
+						func() id.ContentURIString { return item().AvatarMXC },
+						func() string { return item().Abbr },
+						func() int { return item().ColorIndex },
+						28, 999, 12,
+					),
 					core.Show{
 						When: func() bool { return item().IsBridged },
 						Then: func(cx *core.Scope) core.Node {
@@ -406,6 +396,12 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 		}
 		return s
 	}
+	avatarMXC := func() id.ContentURIString {
+		_ = a.rev.Get()
+		var u id.ContentURIString
+		a.store.WithRLock(func(st *state.Store) { u = st.Account.AvatarMXC })
+		return u
+	}
 	userID := func() string {
 		_ = a.rev.Get()
 		var s string
@@ -459,28 +455,19 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 				},
 				Children: []core.Node{
 					core.View{
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Width:          core.Pt(32),
-								Height:         core.Pt(32),
-								CornerRadius:   999,
-								Background:     a.palette().Sapphire,
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifyCenter,
-								Position:       core.Relative,
-							}
+						Style: core.Style{
+							Width:    core.Pt(32),
+							Height:   core.Pt(32),
+							Position: core.Relative,
 						},
 						Children: []core.Node{
-							core.Text{
-								ContentFunc: func() string { return state.AbbrFor(displayName()) },
-								StyleFunc: func() core.Style {
-									return core.Style{
-										Color:      a.palette().Crust,
-										FontSize:   13,
-										FontWeight: core.FontWeightBold,
-									}
-								},
-							},
+							a.adwAvatar(
+								cx,
+								avatarMXC,
+								func() string { return state.AbbrFor(displayName()) },
+								func() int { return state.ColorIndexFor(userID()) },
+								32, 999, 13,
+							),
 							core.View{
 								StyleFunc: func() core.Style {
 									p := a.palette()

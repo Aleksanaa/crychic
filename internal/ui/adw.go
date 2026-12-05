@@ -96,12 +96,12 @@ func (a *App) adwEntryRow(cx *core.Scope, title, placeholder string, sig *core.S
 	return core.View{
 		StyleFunc: func() core.Style {
 			return core.Style{
-				Direction:   core.Row,
-				AlignItems:  core.AlignCenter,
-				MinHeight:   core.Pt(54),
-				Padding:     core.Edges{Left: 14, Right: 10, Top: 7, Bottom: 7},
-				Gap:         8,
-				Hover:       &core.Style{Background: a.palette().HoverBG},
+				Direction:  core.Row,
+				AlignItems: core.AlignCenter,
+				MinHeight:  core.Pt(54),
+				Padding:    core.Edges{Left: 14, Right: 10, Top: 7, Bottom: 7},
+				Gap:        8,
+				Hover:      &core.Style{Background: a.palette().HoverBG},
 			}
 		},
 		Children: []core.Node{
