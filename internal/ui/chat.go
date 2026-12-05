@@ -15,6 +15,27 @@ import (
 	"crychic/internal/state"
 )
 
+// formatRoomSubtitle collapses multi-line room topics into a single line
+// joined by " | " so the header bar subtitle never wraps across lines.
+func formatRoomSubtitle(topic string) string {
+	if topic == "" {
+		return ""
+	}
+	normalized := strings.ReplaceAll(topic, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	if !strings.ContainsRune(normalized, '\n') {
+		return strings.TrimSpace(normalized)
+	}
+	rawLines := strings.Split(normalized, "\n")
+	parts := make([]string, 0, len(rawLines))
+	for _, line := range rawLines {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			parts = append(parts, trimmed)
+		}
+	}
+	return strings.Join(parts, " | ")
+}
+
 func (a *App) chatPane(cx *core.Scope) core.Node {
 	currentRoom := func() state.Room {
 		_ = a.rev.Get()
@@ -165,10 +186,10 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 										},
 									},
 									core.Show{
-										When: func() bool { return currentRoom().Topic != "" },
+										When: func() bool { return formatRoomSubtitle(currentRoom().Topic) != "" },
 										Then: func(cx *core.Scope) core.Node {
 											return core.Text{
-												ContentFunc: func() string { return currentRoom().Topic },
+												ContentFunc: func() string { return formatRoomSubtitle(currentRoom().Topic) },
 												MaxLines:    1,
 												StyleFunc: func() core.Style {
 													return core.Style{
