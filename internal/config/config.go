@@ -1,0 +1,152 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
+// ThemeMode selects the active Catppuccin flavor.
+type ThemeMode string
+
+const (
+	ThemeMocha ThemeMode = "mocha"
+	ThemeLatte ThemeMode = "latte"
+)
+
+// Dirs holds XDG-compliant application directories.
+type Dirs struct {
+	Config string
+	Data   string
+	Cache  string
+	Logs   string
+}
+
+// Preferences holds user-configurable UI and client settings.
+type Preferences struct {
+	Theme          ThemeMode `json:"theme"`
+	ShowMembers    bool      `json:"show_members"`
+	WindowWidth    int       `json:"window_width"`
+	WindowHeight   int       `json:"window_height"`
+	LastHomeserver string    `json:"last_homeserver,omitempty"`
+}
+
+// DefaultPreferences returns sensible defaults matching Catppuccin Mocha + Libadwaita.
+func DefaultPreferences() Preferences {
+	return Preferences{
+		Theme:          ThemeMocha,
+		ShowMembers:    true,
+		WindowWidth:    1340,
+		WindowHeight:   840,
+		LastHomeserver: "https://matrix.org",
+	}
+}
+
+// ResolveDirs determines and creates the application directories.
+func ResolveDirs() (Dirs, error) {
+	if root := os.Getenv("CRYCHIC_ROOT"); root != "" {
+		d := Dirs{
+			Config: filepath.Join(root, "config"),
+			Data:   filepath.Join(root, "data"),
+			Cache:  filepath.Join(root, "cache"),
+			Logs:   filepath.Join(root, "logs"),
+		}
+		return d, ensureDirs(d)
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Dirs{}, err
+	}
+
+	cfgDir, err := os.UserConfigDir()
+	if err != nil {
+		cfgDir = filepath.Join(home, ".config")
+	}
+	cacheDir, err := os.UserCacheDir()
+	if err != nil {
+		cacheDir = filepath.Join(home, ".cache")
+	}
+
+	dataDir := os.Getenv("XDG_DATA_HOME")
+	if dataDir == "" {
+		switch runtime.GOOS {
+		case "darwin", "windows":
+			dataDir = cfgDir
+		default:
+			dataDir = filepath.Join(home, ".local", "share")
+		}
+	}
+
+	stateDir := os.Getenv("XDG_STATE_HOME")
+	if stateDir == "" {
+		switch runtime.GOOS {
+		case "darwin":
+			stateDir = filepath.Join(home, "Library", "Logs")
+		case "windows":
+			stateDir = cacheDir
+		default:
+			stateDir = filepath.Join(home, ".local", "state")
+		}
+	}
+
+	d := Dirs{
+		Config: filepath.Join(cfgDir, "crychic"),
+		Data:   filepath.Join(dataDir, "crychic"),
+		Cache:  filepath.Join(cacheDir, "crychic"),
+		Logs:   filepath.Join(stateDir, "crychic"),
+	}
+	return d, ensureDirs(d)
+}
+
+func ensureDirs(d Dirs) error {
+	for _, p := range []string{d.Config, d.Data, d.Cache, d.Logs} {
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// LoadPreferences reads preferences from disk, falling back to defaults.
+func LoadPreferences(configDir string) Preferences {
+	prefs := DefaultPreferences()
+	raw, err := os.ReadFile(filepath.Join(configDir, "preferences.json"))
+	if err != nil {
+		return prefs
+	}
+	_ = json.Unmarshal(raw, &prefs)
+	if prefs.Theme != ThemeMocha && prefs.Theme != ThemeLatte {
+		prefs.Theme = ThemeMocha
+	}
+	if prefs.WindowWidth < 640 {
+		prefs.WindowWidth = 1340
+	}
+	if prefs.WindowHeight < 480 {
+		prefs.WindowHeight = 840
+	}
+	return prefs
+}
+
+// SavePreferences writes preferences atomically to disk.
+func SavePreferences(configDir string, prefs Preferences) error {
+	raw, err := json.MarshalIndent(prefs, "", "  ")
+	if err != nil {
+		return err
+	}
+	target := filepath.Join(configDir, "preferences.json")
+	tmp := target + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		_ = os.Remove(tmp)
+		return errors.Join(err)
+	}
+	return nil
+}

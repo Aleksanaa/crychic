@@ -1,0 +1,282 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package state
+
+import (
+	"cmp"
+	"hash/fnv"
+	"slices"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"maunium.net/go/mautrix/id"
+)
+
+const (
+	SpaceIDHome id.RoomID = "__crychic_home__"
+	SpaceIDDMs  id.RoomID = "__crychic_dms__"
+)
+
+// Store holds all client UI state guarded by an RWMutex for thread-safe
+// background sync ingestion and lock-minimal UI reads.
+type Store struct {
+	mu sync.RWMutex
+
+	Account AccountState
+
+	Spaces     []Space
+	SpaceEdges map[id.RoomID][]id.RoomID
+	Rooms      map[id.RoomID]*Room
+	Timelines  map[id.RoomID][]*Message
+	Members    map[id.RoomID][]Member
+	Typing     map[id.RoomID][]string
+
+	// Active UI navigation state
+	SelectedSpace id.RoomID
+	SelectedRoom  id.RoomID
+
+	// Per-room draft text
+	Drafts map[id.RoomID]string
+}
+
+// NewStore creates an initialized empty state store.
+func NewStore() *Store {
+	s := &Store{
+		SpaceEdges:    make(map[id.RoomID][]id.RoomID),
+		Rooms:         make(map[id.RoomID]*Room),
+		Timelines:     make(map[id.RoomID][]*Message),
+		Members:       make(map[id.RoomID][]Member),
+		Typing:        make(map[id.RoomID][]string),
+		Drafts:        make(map[id.RoomID]string),
+		SelectedSpace: SpaceIDHome,
+	}
+	s.rebuildSpacesLocked()
+	return s
+}
+
+// ColorIndexFor computes a deterministic palette index for any ID/name.
+func ColorIndexFor(key string) int {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(key))
+	return int(h.Sum32() % 10)
+}
+
+// AbbrFor extracts a clean 1-2 rune abbreviation for avatars.
+func AbbrFor(name string) string {
+	s := strings.TrimSpace(name)
+	s = strings.TrimLeft(s, "#@!«「『\"' ")
+	if s == "" {
+		return "?"
+	}
+	r, _ := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError {
+		return "?"
+	}
+	return strings.ToUpper(string(r))
+}
+
+// WithLock executes fn while holding the write lock.
+func (s *Store) WithLock(fn func(st *Store)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn(s)
+}
+
+// WithRLock executes fn while holding the read lock.
+func (s *Store) WithRLock(fn func(st *Store)) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	fn(s)
+}
+
+// Clear resets all Matrix data (e.g. on logout or ClearState sync).
+func (s *Store) Clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Rooms = make(map[id.RoomID]*Room)
+	s.Timelines = make(map[id.RoomID][]*Message)
+	s.Members = make(map[id.RoomID][]Member)
+	s.Typing = make(map[id.RoomID][]string)
+	s.SpaceEdges = make(map[id.RoomID][]id.RoomID)
+	s.SelectedRoom = ""
+	s.SelectedSpace = SpaceIDHome
+	s.rebuildSpacesLocked()
+}
+
+// RebuildSpaces recomputes the far-left Space Rail entries from Rooms and SpaceEdges.
+func (s *Store) RebuildSpaces() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rebuildSpacesLocked()
+}
+
+func (s *Store) rebuildSpacesLocked() {
+	var spaces []Space
+
+	homeUnread := false
+	dmUnread := false
+	inAnySpace := make(map[id.RoomID]struct{})
+	for _, children := range s.SpaceEdges {
+		for _, cid := range children {
+			inAnySpace[cid] = struct{}{}
+		}
+	}
+
+	for _, r := range s.Rooms {
+		if r.IsSpace {
+			continue
+		}
+		unread := r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread
+		if r.DMUserID != "" {
+			if unread {
+				dmUnread = true
+			}
+		} else if _, ok := inAnySpace[r.ID]; !ok {
+			if unread {
+				homeUnread = true
+			}
+		}
+	}
+
+	spaces = append(spaces,
+		Space{ID: SpaceIDHome, Kind: SpaceHome, Name: "Rooms outside spaces", HasUnread: homeUnread},
+		Space{ID: SpaceIDDMs, Kind: SpaceDMs, Name: "Direct Messages", HasUnread: dmUnread},
+	)
+
+	var matrixSpaces []*Room
+	for _, r := range s.Rooms {
+		if r.IsSpace {
+			matrixSpaces = append(matrixSpaces, r)
+		}
+	}
+	slices.SortFunc(matrixSpaces, func(a, b *Room) int {
+		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+
+	for _, sp := range matrixSpaces {
+		children := s.SpaceEdges[sp.ID]
+		unread := false
+		for _, cid := range children {
+			if cr, ok := s.Rooms[cid]; ok && (cr.UnreadMessages > 0 || cr.UnreadNotifs > 0 || cr.MarkedUnread) {
+				unread = true
+				break
+			}
+		}
+		spaces = append(spaces, Space{
+			ID:         sp.ID,
+			Kind:       SpaceMatrix,
+			Name:       sp.Name,
+			Abbr:       sp.Abbr,
+			AvatarMXC:  sp.AvatarMXC,
+			ChildRooms: children,
+			HasUnread:  unread,
+			ColorIndex: sp.ColorIndex,
+		})
+	}
+
+	s.Spaces = spaces
+}
+
+// RoomsForSelectedSpace returns favourites and regular rooms sorted by latest activity.
+func (s *Store) RoomsForSelectedSpace(onlyUnread bool) (favourites []*Room, rooms []*Room) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	inAnySpace := make(map[id.RoomID]struct{})
+	for _, children := range s.SpaceEdges {
+		for _, cid := range children {
+			inAnySpace[cid] = struct{}{}
+		}
+	}
+
+	var allowed map[id.RoomID]struct{}
+	if s.SelectedSpace != SpaceIDHome && s.SelectedSpace != SpaceIDDMs {
+		allowed = make(map[id.RoomID]struct{})
+		for _, cid := range s.SpaceEdges[s.SelectedSpace] {
+			allowed[cid] = struct{}{}
+		}
+	}
+
+	for _, r := range s.Rooms {
+		if r.IsSpace {
+			continue
+		}
+		if onlyUnread && r.UnreadMessages == 0 && r.UnreadNotifs == 0 && !r.MarkedUnread {
+			continue
+		}
+		switch s.SelectedSpace {
+		case SpaceIDHome:
+			if r.DMUserID != "" {
+				continue
+			}
+			if _, ok := inAnySpace[r.ID]; ok {
+				continue
+			}
+		case SpaceIDDMs:
+			if r.DMUserID == "" {
+				continue
+			}
+		default:
+			if _, ok := allowed[r.ID]; !ok {
+				continue
+			}
+		}
+		cp := *r
+		if cp.IsFavourite {
+			favourites = append(favourites, &cp)
+		} else {
+			rooms = append(rooms, &cp)
+		}
+	}
+
+	sortRooms := func(list []*Room) {
+		slices.SortFunc(list, func(a, b *Room) int {
+			if !a.SortingTimestamp.Equal(b.SortingTimestamp) {
+				if a.SortingTimestamp.After(b.SortingTimestamp) {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		})
+	}
+	sortRooms(favourites)
+	sortRooms(rooms)
+	return favourites, rooms
+}
+
+// UpsertMessage inserts or updates a message in a room's timeline, keeping chronological order.
+func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {
+	list := s.Timelines[roomID]
+	for i, existing := range list {
+		if (msg.EventID != "" && existing.EventID == msg.EventID) ||
+			(msg.TransactionID != "" && existing.TransactionID == msg.TransactionID) {
+			// Preserve receipts if the incoming update doesn't carry them.
+			if len(msg.Receipts) == 0 && len(existing.Receipts) > 0 {
+				msg.Receipts = existing.Receipts
+			}
+			if len(msg.Reactions) == 0 && len(existing.Reactions) > 0 {
+				msg.Reactions = existing.Reactions
+			}
+			list[i] = msg
+			s.Timelines[roomID] = list
+			return
+		}
+	}
+	list = append(list, msg)
+	slices.SortFunc(list, func(a, b *Message) int {
+		if a.TimelineRowID != 0 && b.TimelineRowID != 0 && a.TimelineRowID != b.TimelineRowID {
+			return cmp.Compare(a.TimelineRowID, b.TimelineRowID)
+		}
+		if !a.Timestamp.Equal(b.Timestamp) {
+			if a.Timestamp.Before(b.Timestamp) {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(string(a.EventID), string(b.EventID))
+	})
+	s.Timelines[roomID] = list
+}

@@ -1,0 +1,150 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package state
+
+import (
+	"time"
+
+	"maunium.net/go/mautrix/id"
+
+	"go.mau.fi/gomuks/pkg/hicli/database"
+)
+
+// SpaceKind distinguishes special virtual spaces on the left rail from Matrix spaces.
+type SpaceKind uint8
+
+const (
+	SpaceHome SpaceKind = iota
+	SpaceDMs
+	SpaceMatrix
+)
+
+// Space represents an entry on the far-left Space Rail.
+type Space struct {
+	ID         id.RoomID
+	Kind       SpaceKind
+	Name       string
+	Abbr       string
+	AvatarMXC  id.ContentURIString
+	ChildRooms []id.RoomID
+	HasUnread  bool
+	ColorIndex int
+}
+
+// Room holds the view state for a Matrix room or DM.
+type Room struct {
+	ID               id.RoomID
+	Name             string
+	Abbr             string
+	Topic            string
+	AvatarMXC        id.ContentURIString
+	DMUserID         id.UserID
+	IsSpace          bool
+	IsEncrypted      bool
+	IsFavourite      bool
+	IsLowPriority    bool
+	IsMuted          bool
+	IsBridged        bool
+	UnreadMessages   int
+	UnreadNotifs     int
+	UnreadHighlights int
+	MarkedUnread     bool
+	SortingTimestamp time.Time
+	PreviewText      string
+	MemberCount      int
+	ColorIndex       int
+	PrevBatch        string
+	CanPaginate      bool
+}
+
+// Reaction aggregates an emoji reaction on a message.
+type Reaction struct {
+	Key        string
+	Count      int
+	Reacted    bool
+	OwnEventID id.EventID
+}
+
+// ReplyRef summarizes the message being replied to.
+type ReplyRef struct {
+	EventID    id.EventID
+	Sender     id.UserID
+	SenderName string
+	Snippet    string
+	ColorIndex int
+}
+
+// Receipt represents a user's read receipt on an event.
+type Receipt struct {
+	UserID     id.UserID
+	Display    string
+	Abbr       string
+	AvatarMXC  id.ContentURIString
+	ColorIndex int
+}
+
+// Message represents a single timeline item in a room.
+type Message struct {
+	EventID         id.EventID
+	RowID           database.EventRowID
+	TimelineRowID   database.TimelineRowID
+	TransactionID   string
+	RoomID          id.RoomID
+	Sender          id.UserID
+	SenderName      string
+	SenderAbbr      string
+	SenderAvatarMXC id.ContentURIString
+	SenderColorIdx  int
+	Timestamp       time.Time
+	Body            string
+	FormattedBody   string
+	MsgType         string
+	MediaMXC        id.ContentURIString
+	MediaMime       string
+	ReplyTo         *ReplyRef
+	Reactions       []Reaction
+	Receipts        []Receipt
+	IsEdited        bool
+	IsRedacted      bool
+	IsPending       bool
+	SendError       string
+	DecryptionError string
+}
+
+// Member represents a room participant in the right sidebar.
+type Member struct {
+	UserID      id.UserID
+	DisplayName string
+	Abbr        string
+	AvatarMXC   id.ContentURIString
+	PowerLevel  int
+	RoleLabel   string
+	ColorIndex  int
+}
+
+// AccountState summarizes the authenticated Matrix session.
+type AccountState struct {
+	Initialized     bool
+	LoggedIn        bool
+	Verified        bool
+	HasCrossSigning bool
+	HasSSSS         bool
+	UserID          id.UserID
+	DeviceID        id.DeviceID
+	HomeserverURL   string
+	DisplayName     string
+	AvatarMXC       id.ContentURIString
+	SyncStatus      string
+	SyncError       string
+}
+
+// SearchHit represents a local FTS or room message search result.
+type SearchHit struct {
+	RoomID     id.RoomID
+	RoomName   string
+	EventID    id.EventID
+	SenderName string
+	Body       string
+	Timestamp  time.Time
+}

@@ -1,0 +1,8 @@
+/.direnv
+/refs
+/result
+/result-*
+/crychic
+*.db
+*.db-wal
+*.db-shm

@@ -1,0 +1,558 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package ui
+
+import (
+	"fmt"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/state"
+)
+
+func (a *App) roomSidebar(cx *core.Scope) core.Node {
+	spaceName := func() string {
+		_ = a.rev.Get()
+		sid := a.selectedSpace.Get()
+		name := "Rooms outside spaces"
+		a.store.WithRLock(func(st *state.Store) {
+			for _, sp := range st.Spaces {
+				if sp.ID == sid {
+					name = sp.Name
+					break
+				}
+			}
+		})
+		return name
+	}
+
+	favsFn := func() []state.Room {
+		_ = a.rev.Get()
+		_ = a.selectedSpace.Get()
+		favs, _ := a.store.RoomsForSelectedSpace(a.onlyUnread.Get())
+		out := make([]state.Room, len(favs))
+		for i, r := range favs {
+			out[i] = *r
+		}
+		return out
+	}
+
+	roomsFn := func() []state.Room {
+		_ = a.rev.Get()
+		_ = a.selectedSpace.Get()
+		_, rooms := a.store.RoomsForSelectedSpace(a.onlyUnread.Get())
+		out := make([]state.Room, len(rooms))
+		for i, r := range rooms {
+			out[i] = *r
+		}
+		return out
+	}
+
+	return core.View{
+		StyleFunc: func() core.Style {
+			return core.Style{
+				FlexGrow:   1,
+				MinWidth:   core.Pt(0),
+				Direction:  core.Column,
+				Background: a.palette().SidebarBG,
+			}
+		},
+		Children: []core.Node{
+			// AdwHeaderBar for Space
+			core.View{
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						Height:         core.Pt(48),
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifySpaceBetween,
+						Padding:        core.Edges{Left: 14, Right: 8},
+						Borders:        core.Edges{Bottom: 1},
+						BorderColor:    p.Hairline,
+					}
+				},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: spaceName,
+						MaxLines:    1,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FlexGrow:   1,
+								FontSize:   14.5,
+								FontWeight: core.FontWeightBold,
+								Color:      a.palette().Text,
+							}
+						},
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row, Gap: 2},
+						Children: []core.Node{
+							a.adwIconButton(cx, lucide.ArrowUpDown, nil, func() {
+								a.showToast("Sorted by latest activity")
+							}),
+							a.adwIconButton(cx, lucide.EllipsisVertical, nil, func() {
+								a.settingsOpen.Set(true)
+							}),
+						},
+					},
+				},
+			},
+
+			// Scrollable quick actions + room sections
+			core.Scroll{
+				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Padding: core.Edges{Left: 10, Top: 6, Right: 10, Bottom: 12}, Gap: 2},
+						Children: []core.Node{
+							a.quickNavRow(cx, lucide.Plus, "New...", func() { a.joinOpen.Set(true) }),
+							a.quickNavRow(cx, lucide.Link, "Find or join", func() { a.joinOpen.Set(true) }),
+							a.quickNavRow(cx, lucide.Compass, "Explore rooms & spaces", func() { a.joinOpen.Set(true) }),
+							a.quickNavRow(cx, lucide.Search, "Message search", func() { a.searchOpen.Set(true) }),
+
+							// Favourites section
+							core.Show{
+								When: func() bool { return len(favsFn()) > 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Gap: 2},
+										Children: []core.Node{
+											a.sectionHeader(cx, "Favourites", a.favCollapsed),
+											core.Show{
+												When: func() bool { return !a.favCollapsed.Get() },
+												Then: func(cx *core.Scope) core.Node {
+													return core.Each(favsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+														return a.roomRow(cx, item)
+													})
+												},
+											},
+										},
+									}
+								},
+							},
+
+							// Rooms section
+							a.sectionHeader(cx, "Rooms", a.roomCollapsed),
+							core.Show{
+								When: func() bool { return !a.roomCollapsed.Get() },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Each(roomsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+										return a.roomRow(cx, item)
+									})
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func (a *App) quickNavRow(cx *core.Scope, svg func() *core.SVG, label string, onPress func()) core.Node {
+	return core.View{
+		OnPress: func(core.PressEvent) { onPress() },
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          10,
+				Padding:      edgesXY(10, 7),
+				CornerRadius: 8,
+				Hover:        &core.Style{Background: p.HoverBG},
+			}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG: svg(),
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 15, Color: a.palette().Subtext0}
+				},
+			},
+			core.Text{
+				Content: label,
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FontSize:   13.5,
+						FontWeight: core.FontWeightMedium,
+						Color:      a.palette().Subtext0,
+					}
+				},
+			},
+		},
+	}
+}
+
+func (a *App) sectionHeader(cx *core.Scope, title string, collapsed *core.Signal[bool]) core.Node {
+	return core.View{
+		OnPress: func(core.PressEvent) {
+			collapsed.Set(!collapsed.Get())
+		},
+		Style: core.Style{
+			Direction:      core.Row,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifySpaceBetween,
+			Padding:        core.Edges{Left: 10, Top: 12, Right: 8, Bottom: 5},
+		},
+		Children: []core.Node{
+			core.Text{
+				Content: title,
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FontSize:   12,
+						FontWeight: core.FontWeightBold,
+						Color:      a.palette().Overlay1,
+					}
+				},
+			},
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				ic := lucide.ChevronDown()
+				if collapsed.Get() {
+					ic = lucide.ChevronRight()
+				}
+				return core.Icon{
+					SVG: ic,
+					StyleFunc: func() core.Style {
+						return core.Style{FontSize: 13, Color: a.palette().Overlay1}
+					},
+				}
+			}),
+		},
+	}
+}
+
+func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
+	isSelected := func() bool { return a.selectedRoom.Get() == item().ID }
+
+	return core.View{
+		OnPress: func(core.PressEvent) { a.selectRoom(item().ID) },
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			bg := core.Transparent
+			if isSelected() {
+				bg = p.ActiveBG
+			}
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          10,
+				Padding:      edgesXY(10, 7),
+				CornerRadius: 8,
+				Background:   bg,
+				Hover:        &core.Style{Background: p.HoverBG},
+			}
+		},
+		Children: []core.Node{
+			// Circular AdwAvatar
+			core.View{
+				StyleFunc: func() core.Style {
+					r := item()
+					return core.Style{
+						Width:          core.Pt(28),
+						Height:         core.Pt(28),
+						CornerRadius:   999,
+						Background:     a.palette().UserColor(r.ColorIndex),
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+						Position:       core.Relative,
+					}
+				},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string { return item().Abbr },
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Color:      a.palette().Crust,
+								FontSize:   12,
+								FontWeight: core.FontWeightBold,
+							}
+						},
+					},
+					core.Show{
+						When: func() bool { return item().IsBridged },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Position:     core.Absolute,
+										Right:        core.Pt(-2),
+										Bottom:       core.Pt(-2),
+										Width:        core.Pt(11),
+										Height:       core.Pt(11),
+										CornerRadius: 999,
+										Background:   p.Sapphire,
+										BorderWidth:  2,
+										BorderColor:  p.SidebarBG,
+									}
+								},
+							}
+						},
+					},
+				},
+			},
+			// Room name
+			core.Text{
+				ContentFunc: func() string { return item().Name },
+				MaxLines:    1,
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					r := item()
+					c := p.Subtext1
+					w := core.FontWeightNormal
+					if isSelected() {
+						c = p.Text
+						w = core.FontWeightSemibold
+					} else if r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread {
+						c = p.Text
+						w = core.FontWeightBold
+					}
+					return core.Style{
+						FlexGrow:   1,
+						FontSize:   13.5,
+						Color:      c,
+						FontWeight: w,
+					}
+				},
+			},
+			// Unread pill or bell icon
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				r := item()
+				unread := r.UnreadNotifs
+				if unread == 0 {
+					unread = r.UnreadMessages
+				}
+				if unread > 0 {
+					return core.View{
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							bg := p.Blue
+							if r.UnreadHighlights > 0 {
+								bg = p.Red
+							}
+							return core.Style{
+								MinWidth:       core.Pt(19),
+								Height:         core.Pt(19),
+								Padding:        edgesXY(6, 0),
+								CornerRadius:   999,
+								Background:     bg,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+							}
+						},
+						Children: []core.Node{
+							core.Text{
+								Content: fmt.Sprintf("%d", unread),
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Color:      a.palette().AccentFG,
+										FontSize:   11,
+										FontWeight: core.FontWeightBold,
+									}
+								},
+							},
+						},
+					}
+				}
+				ic := lucide.Bell()
+				opacity := float32(0.42)
+				if r.IsMuted {
+					ic = lucide.BellOff()
+					opacity = 0.65
+				}
+				return core.Icon{
+					SVG: ic,
+					StyleFunc: func() core.Style {
+						return core.Style{
+							FontSize: 13.5,
+							Color:    a.palette().Overlay1,
+							Opacity:  core.Alpha(opacity),
+						}
+					},
+				}
+			}),
+		},
+	}
+}
+
+func (a *App) userBar(cx *core.Scope) core.Node {
+	displayName := func() string {
+		_ = a.rev.Get()
+		var s string
+		a.store.WithRLock(func(st *state.Store) { s = st.Account.DisplayName })
+		if s == "" {
+			return "User"
+		}
+		return s
+	}
+	userID := func() string {
+		_ = a.rev.Get()
+		var s string
+		a.store.WithRLock(func(st *state.Store) { s = string(st.Account.UserID) })
+		return s
+	}
+
+	return core.View{
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Height:         core.Pt(58),
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifySpaceBetween,
+				Padding:        edgesXY(10, 0),
+				Background:     p.RailBG,
+				Borders:        core.Edges{Top: 1},
+				BorderColor:    p.Hairline,
+			}
+		},
+		Children: []core.Node{
+			// Profile chip
+			core.View{
+				OnPress: func(core.PressEvent) { a.settingsOpen.Set(true) },
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Direction:    core.Row,
+						AlignItems:   core.AlignCenter,
+						Gap:          10,
+						Padding:      core.Edges{Left: 4, Top: 4, Right: 8, Bottom: 4},
+						CornerRadius: 8,
+						FlexGrow:     1,
+						MinWidth:     core.Pt(0),
+						Hover:        &core.Style{Background: a.palette().HoverBG},
+					}
+				},
+				Children: []core.Node{
+					core.View{
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Width:          core.Pt(32),
+								Height:         core.Pt(32),
+								CornerRadius:   999,
+								Background:     a.palette().Sapphire,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								Position:       core.Relative,
+							}
+						},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string { return state.AbbrFor(displayName()) },
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Color:      a.palette().Crust,
+										FontSize:   13,
+										FontWeight: core.FontWeightBold,
+									}
+								},
+							},
+							core.View{
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Position:     core.Absolute,
+										Right:        core.Pt(-1),
+										Bottom:       core.Pt(-1),
+										Width:        core.Pt(10),
+										Height:       core.Pt(10),
+										CornerRadius: 999,
+										Background:   p.Green,
+										BorderWidth:  2,
+										BorderColor:  p.RailBG,
+									}
+								},
+							},
+						},
+					},
+					core.View{
+						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: displayName,
+								MaxLines:    1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize:   13,
+										FontWeight: core.FontWeightBold,
+										Color:      a.palette().Text,
+									}
+								},
+							},
+							core.Text{
+								ContentFunc: userID,
+								MaxLines:    1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize: 11,
+										Color:    a.palette().Overlay1,
+									}
+								},
+							},
+						},
+					},
+				},
+			},
+			// Action buttons: Unread filter, Theme toggle, Settings
+			core.View{
+				Style: core.Style{Direction: core.Row, Gap: 2},
+				Children: []core.Node{
+					a.adwIconButton(cx, lucide.ListFilter, a.onlyUnread.Get, func() {
+						next := !a.onlyUnread.Get()
+						a.onlyUnread.Set(next)
+						if next {
+							a.showToast("Showing unread rooms")
+						} else {
+							a.showToast("Showing all rooms")
+						}
+					}),
+					a.adwIconButton(cx, lucide.SunMoon, nil, func() {
+						a.toggleTheme(cx)
+					}),
+					a.adwIconButton(cx, lucide.Settings, nil, func() {
+						a.settingsOpen.Set(true)
+					}),
+				},
+			},
+		},
+	}
+}
+
+func (a *App) adwIconButton(cx *core.Scope, svg func() *core.SVG, active func() bool, onPress func()) core.Node {
+	return core.View{
+		OnPress: func(core.PressEvent) { onPress() },
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			bg := core.Transparent
+			if active != nil && active() {
+				bg = p.ActiveBG
+			}
+			return core.Style{
+				Width:          core.Pt(32),
+				Height:         core.Pt(32),
+				CornerRadius:   7,
+				Background:     bg,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Hover:          &core.Style{Background: p.HoverBG},
+			}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG: svg(),
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					c := p.Subtext1
+					if active != nil && active() {
+						c = p.Text
+					}
+					return core.Style{FontSize: 16, Color: c}
+				},
+			},
+		},
+	}
+}
