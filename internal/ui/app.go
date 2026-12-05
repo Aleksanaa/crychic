@@ -9,7 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/cache"
@@ -251,6 +253,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	} else {
 		cx.SetAppearance(core.AppearanceDark)
 	}
+	base.SetScrollbarTheme(cx, nsui.ScrollbarTheme(cx))
 
 	var initialRoom id.RoomID
 	a.store.WithRLock(func(st *state.Store) {
