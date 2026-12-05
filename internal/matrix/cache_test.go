@@ -124,3 +124,21 @@ func TestRoomLRUPinnedProtection(t *testing.T) {
 		t.Fatalf("evicted = %v, want [%s]", ev, r2)
 	}
 }
+
+func TestSanitizeFilename(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{"report.pdf", "report.pdf"},
+		{"../../etc/passwd", "passwd"},
+		{`C:\Users\alice\notes.txt`, "notes.txt"},
+		{"   ", "attachment"},
+		{"..", "attachment"},
+	}
+	for _, tc := range tests {
+		if got := sanitizeFilename(tc.in); got != tc.want {
+			t.Fatalf("sanitizeFilename(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

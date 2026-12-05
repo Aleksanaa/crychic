@@ -21,14 +21,86 @@ func isImageMessage(m *state.Message) bool {
 	return m != nil && !m.IsRedacted && m.MediaMXC != "" && (m.MsgType == string(event.MsgImage) || m.IsSticker)
 }
 
+func isAttachmentMessage(m *state.Message) bool {
+	if m == nil || m.IsRedacted || m.MediaMXC == "" {
+		return false
+	}
+	switch m.MsgType {
+	case string(event.MsgFile), string(event.MsgAudio), string(event.MsgVideo):
+		return true
+	default:
+		return false
+	}
+}
+
+func attachmentTitle(m *state.Message) string {
+	if m == nil {
+		return "File"
+	}
+	if m.MediaFilename != "" {
+		return m.MediaFilename
+	}
+	if m.Body != "" {
+		return formatRoomSubtitle(m.Body)
+	}
+	switch m.MsgType {
+	case string(event.MsgAudio):
+		return "Audio"
+	case string(event.MsgVideo):
+		return "Video"
+	default:
+		return "Attachment"
+	}
+}
+
+func attachmentMeta(m *state.Message) string {
+	if m == nil {
+		return ""
+	}
+	sizeStr := formatByteSize(m.MediaSize)
+	if sizeStr != "" && m.MediaMime != "" {
+		return sizeStr + " · " + m.MediaMime
+	}
+	if sizeStr != "" {
+		return sizeStr
+	}
+	if m.MediaMime != "" {
+		return m.MediaMime
+	}
+	switch m.MsgType {
+	case string(event.MsgAudio):
+		return "Audio file"
+	case string(event.MsgVideo):
+		return "Video file"
+	default:
+		return "File attachment"
+	}
+}
+
+func formatByteSize(n int64) string {
+	if n <= 0 {
+		return ""
+	}
+	switch {
+	case n >= 1024*1024*1024:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1024*1024*1024))
+	case n >= 1024*1024:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	case n >= 1024:
+		return fmt.Sprintf("%.1f KB", float64(n)/1024)
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}
+
 func showMessageBodyText(m *state.Message) bool {
 	if m == nil {
 		return false
 	}
-	if !isImageMessage(m) {
+	if !isImageMessage(m) && !isAttachmentMessage(m) {
 		return true
 	}
-	// For images/stickers, only show caption text if it differs from the raw filename.
+	// For media/attachments, only show caption text if it differs from the raw filename.
 	return m.Body != "" && m.MediaFilename != "" && m.Body != m.MediaFilename
 }
 
@@ -471,6 +543,181 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 		},
 	}
 
+	// File / audio / video attachment card (zero layout shift with live ProgressRing)
+	attachmentNode := core.Show{
+		When: func() bool { return isAttachmentMessage(msgAt()) },
+		Then: func(cx *core.Scope) core.Node {
+			dlState := func() (downloadItem, bool) {
+				m := msgAt()
+				if m == nil {
+					return downloadItem{}, false
+				}
+				return a.downloadForMXC(m.MediaMXC)
+			}
+			isDownloading := func() bool {
+				dl, ok := dlState()
+				return ok && dl.Status == downloadActive
+			}
+			isSaved := func() bool {
+				dl, ok := dlState()
+				return ok && dl.Status == downloadDone && dl.Path != ""
+			}
+			return core.View{
+				LabelFunc: func() string {
+					if isSaved() {
+						return "Open in another app"
+					}
+					if isDownloading() {
+						return "Downloading attachment"
+					}
+					return "Download attachment"
+				},
+				Tooltip: core.Text{
+					ContentFunc: func() string {
+						if isSaved() {
+							return "Open in another app"
+						}
+						if isDownloading() {
+							return "Downloading..."
+						}
+						return "Download"
+					},
+				},
+				OnPress: func(core.PressEvent) {
+					a.startOrOpenAttachment(cx, msgAt())
+				},
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						MaxWidth:     core.Pt(360),
+						Direction:    core.Row,
+						AlignItems:   core.AlignCenter,
+						Gap:          10,
+						Padding:      edgesXY(11, 9),
+						Margin:       core.Edges{Top: 4, Bottom: 2},
+						CornerRadius: 10,
+						Background:   p.CardBG,
+						BorderWidth:  1,
+						BorderColor:  p.CardBorder,
+						Hover:        &core.Style{Background: p.HoverBG},
+					}
+				},
+				Children: []core.Node{
+					// Leading file-type icon badge
+					core.View{
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							return core.Style{
+								Width:          core.Pt(36),
+								Height:         core.Pt(36),
+								CornerRadius:   8,
+								Background:     p.AccentSoft,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+							}
+						},
+						Children: []core.Node{
+							core.Dynamic(func(cx *core.Scope) core.Node {
+								svg := lucide.FileText()
+								if m := msgAt(); m != nil {
+									switch m.MsgType {
+									case string(event.MsgAudio):
+										svg = lucide.Music()
+									case string(event.MsgVideo):
+										svg = lucide.Film()
+									}
+								}
+								return core.Icon{
+									SVG: svg,
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 17, Color: a.palette().Blue}
+									},
+								}
+							}),
+						},
+					},
+					// Filename + size/MIME metadata
+					core.View{
+						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string { return attachmentTitle(msgAt()) },
+								MaxLines:    1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize:   13.5,
+										FontWeight: core.FontWeightSemibold,
+										Color:      a.palette().Text,
+									}
+								},
+							},
+							core.Text{
+								ContentFunc: func() string { return attachmentMeta(msgAt()) },
+								MaxLines:    1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize: 11.5,
+										Color:    a.palette().Subtext0,
+									}
+								},
+							},
+						},
+					},
+					// Trailing download icon / live circular progress ring / Open in another app
+					core.View{
+						Style: core.Style{
+							Width:          core.Pt(28),
+							Height:         core.Pt(28),
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+						},
+						Children: []core.Node{
+							core.Show{
+								When: isDownloading,
+								Then: func(cx *core.Scope) core.Node {
+									return nsui.ProgressRing{
+										Value: func() float32 {
+											dl, _ := dlState()
+											return dl.progressPct()
+										},
+										Indeterminate: func() bool {
+											dl, _ := dlState()
+											return dl.Total <= 0
+										},
+										Size:      18,
+										LineWidth: 2.2,
+										Tint:      func() core.Color { return a.palette().Blue },
+									}
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return core.Show{
+										When: isSaved,
+										Then: func(cx *core.Scope) core.Node {
+											return core.Icon{
+												SVG: lucide.ExternalLink(),
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 15, Color: a.palette().Blue}
+												},
+											}
+										},
+										Else: func(cx *core.Scope) core.Node {
+											return core.Icon{
+												SVG: lucide.Download(),
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 15, Color: a.palette().Subtext1}
+												},
+											}
+										},
+									}
+								},
+							},
+						},
+					},
+				},
+			}
+		},
+	}
+
 	return core.View{
 		StyleFunc: func() core.Style {
 			p := a.palette()
@@ -599,8 +846,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 									},
 								},
 							},
-							// Inline image / sticker (when applicable)
+							// Inline image / sticker or file attachment (when applicable)
 							inlineImageNode,
+							attachmentNode,
 							// Body + Read Receipts
 							core.View{
 								Style: core.Style{

@@ -17,6 +17,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,12 +36,14 @@ import (
 )
 
 const (
-	maxAvatarDownloadBytes = 4 * 1024 * 1024  // 4 MiB safety cap per avatar download
-	maxImageDownloadBytes  = 16 * 1024 * 1024 // 16 MiB safety cap per inline image download
-	maxMemoryAvatars       = 512              // L1 decoded image/avatar entry cap
-	maxMemoryAvatarBytes   = 64 * 1024 * 1024 // L1 decoded RGBA pixel cap (64 MiB)
-	maxFailedEntries       = 1024             // Bounded negative cache cap
-	maxConcurrentFetches   = 8
+	maxAvatarDownloadBytes     = 4 * 1024 * 1024  // 4 MiB safety cap per avatar download
+	maxImageDownloadBytes      = 16 * 1024 * 1024 // 16 MiB safety cap per inline image download
+	maxAttachmentDownloadBytes = 64 * 1024 * 1024 // 64 MiB safety cap per file attachment download
+	maxAttachmentCacheBytes    = 16 * 1024 * 1024 // Only cache attachments <= 16 MiB in cache.db
+	maxMemoryAvatars           = 512              // L1 decoded image/avatar entry cap
+	maxMemoryAvatarBytes       = 64 * 1024 * 1024 // L1 decoded RGBA pixel cap (64 MiB)
+	maxFailedEntries           = 1024             // Bounded negative cache cap
+	maxConcurrentFetches       = 8
 
 	transientBackoff = 2 * time.Minute
 	permanentBackoff = 15 * time.Minute
@@ -293,6 +297,201 @@ func (m *MediaManager) downloadFullMedia(ctx context.Context, parsed id.ContentU
 	fileID := url.PathEscape(parsed.FileID)
 	dlURL := fmt.Sprintf("%s/_matrix/client/v1/media/download/%s/%s", baseURL, server, fileID)
 	return m.fetchMediaURLWithClient(ctx, m.imageClient, dlURL, cli.AccessToken, maxBytes)
+}
+
+// DownloadAttachment fetches (and decrypts if E2EE) a Matrix file/audio/video
+// attachment with throttled progress updates, caches smaller files in cache.db,
+// and saves it to destDir under a sanitized unique filename.
+func (m *MediaManager) DownloadAttachment(
+	ctx context.Context,
+	mxc id.ContentURIString,
+	encFile *event.EncryptedFileInfo,
+	filename, destDir string,
+	expectedSize int64,
+	onProgress func(downloaded, total int64),
+) (string, error) {
+	if m == nil || mxc == "" {
+		return "", errors.New("missing attachment media URI")
+	}
+	diskKey := "file:" + string(mxc)
+	var data []byte
+	var mimeType string
+	var noStore bool
+
+	if m.cache != nil {
+		if cached, mime, ok, err := m.cache.GetMedia(ctx, diskKey); err == nil && ok && len(cached) > 0 {
+			data = cached
+			mimeType = mime
+			if onProgress != nil {
+				n := int64(len(data))
+				onProgress(n, n)
+			}
+		}
+	}
+
+	if len(data) == 0 {
+		if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
+			return "", errors.New("not logged in")
+		}
+		parsed, err := mxc.Parse()
+		if err != nil || parsed.IsEmpty() {
+			return "", fmt.Errorf("invalid media URI: %w", err)
+		}
+		res := m.downloadFullMediaWithProgress(ctx, parsed, maxAttachmentDownloadBytes, expectedSize, onProgress)
+		if len(res.data) == 0 {
+			if res.status > 0 {
+				return "", fmt.Errorf("download failed (HTTP %d)", res.status)
+			}
+			return "", errors.New("download failed")
+		}
+		if encFile != nil {
+			if err := encFile.DecryptInPlace(res.data); err != nil {
+				return "", fmt.Errorf("decrypt attachment: %w", err)
+			}
+		}
+		data = res.data
+		mimeType = res.mimeType
+		noStore = res.noStore
+		if m.cache != nil && !noStore && int64(len(data)) <= maxAttachmentCacheBytes {
+			_ = m.cache.PutMedia(ctx, diskKey, mimeType, data)
+		}
+	}
+
+	if destDir == "" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			destDir = filepath.Join(home, "Downloads")
+		} else {
+			destDir = os.TempDir()
+		}
+	}
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return "", fmt.Errorf("create downloads directory: %w", err)
+	}
+
+	cleanName := sanitizeFilename(filename)
+	target := uniqueFilePath(destDir, cleanName)
+	if err := os.WriteFile(target, data, 0o600); err != nil {
+		return "", fmt.Errorf("save attachment: %w", err)
+	}
+	return target, nil
+}
+
+func (m *MediaManager) downloadFullMediaWithProgress(
+	ctx context.Context,
+	parsed id.ContentURI,
+	maxBytes, expectedSize int64,
+	onProgress func(downloaded, total int64),
+) mediaFetchResult {
+	cli := m.client.Client
+	if cli == nil || cli.HomeserverURL == nil || cli.AccessToken == "" {
+		return mediaFetchResult{backoff: transientBackoff}
+	}
+	baseURL := strings.TrimRight(cli.HomeserverURL.String(), "/")
+	server := url.PathEscape(parsed.Homeserver)
+	fileID := url.PathEscape(parsed.FileID)
+	dlURL := fmt.Sprintf("%s/_matrix/client/v1/media/download/%s/%s", baseURL, server, fileID)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
+	if err != nil {
+		return mediaFetchResult{backoff: transientBackoff}
+	}
+	req.Header.Set("Authorization", "Bearer "+cli.AccessToken)
+
+	resp, err := m.imageClient.Do(req)
+	if err != nil || resp == nil {
+		return mediaFetchResult{backoff: transientBackoff}
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return mediaFetchResult{
+			status:  resp.StatusCode,
+			backoff: backoffForHTTPStatus(resp.StatusCode, resp.Header.Get("Retry-After")),
+		}
+	}
+
+	total := resp.ContentLength
+	if total <= 0 {
+		total = expectedSize
+	}
+
+	var buf bytes.Buffer
+	if total > 0 && total <= maxBytes {
+		buf.Grow(int(total))
+	}
+	reader := io.LimitReader(resp.Body, maxBytes)
+	chunk := make([]byte, 32*1024)
+	var downloaded int64
+	lastEmit := time.Time{}
+
+	for {
+		n, readErr := reader.Read(chunk)
+		if n > 0 {
+			buf.Write(chunk[:n])
+			downloaded += int64(n)
+			if onProgress != nil && (lastEmit.IsZero() || time.Since(lastEmit) >= 50*time.Millisecond) {
+				lastEmit = time.Now()
+				onProgress(downloaded, total)
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return mediaFetchResult{status: resp.StatusCode, backoff: transientBackoff}
+		}
+	}
+
+	data := buf.Bytes()
+	if len(data) == 0 {
+		return mediaFetchResult{status: resp.StatusCode, backoff: transientBackoff}
+	}
+	if onProgress != nil {
+		finalTotal := total
+		if finalTotal < downloaded {
+			finalTotal = downloaded
+		}
+		onProgress(downloaded, finalTotal)
+	}
+	mime := resp.Header.Get("Content-Type")
+	if mime == "" {
+		mime = http.DetectContentType(data)
+	}
+	cc := strings.ToLower(resp.Header.Get("Cache-Control"))
+	return mediaFetchResult{
+		data:     data,
+		mimeType: mime,
+		status:   resp.StatusCode,
+		noStore:  strings.Contains(cc, "no-store"),
+	}
+}
+
+func sanitizeFilename(name string) string {
+	name = strings.TrimSpace(name)
+	// Strip any path separators or traversal components.
+	name = strings.ReplaceAll(name, "\\", "/")
+	name = filepath.Base(name)
+	name = strings.Trim(name, ". ")
+	if name == "" || name == "." || name == "/" {
+		return "attachment"
+	}
+	return name
+}
+
+func uniqueFilePath(dir, name string) string {
+	candidate := filepath.Join(dir, name)
+	if _, err := os.Stat(candidate); errors.Is(err, os.ErrNotExist) {
+		return candidate
+	}
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	for i := 1; i < 1000; i++ {
+		next := filepath.Join(dir, fmt.Sprintf("%s (%d)%s", stem, i, ext))
+		if _, err := os.Stat(next); errors.Is(err, os.ErrNotExist) {
+			return next
+		}
+	}
+	return filepath.Join(dir, fmt.Sprintf("%s-%d%s", stem, time.Now().Unix(), ext))
 }
 
 // Clear drops all in-memory decoded avatars and negative backoff entries.

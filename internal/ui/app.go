@@ -67,10 +67,15 @@ type App struct {
 	searchOpen       *core.Signal[bool]
 	settingsOpen     *core.Signal[bool]
 	membersPopupOpen *core.Signal[bool]
+	downloadsOpen    *core.Signal[bool]
 	lightbox         *core.Signal[*lightboxTarget]
 
 	toastMu    sync.Mutex
 	toastTimer *time.Timer
+
+	dlMu      sync.RWMutex
+	downloads []downloadItem
+	dlRev     *core.Signal[uint64]
 }
 
 // NewApp constructs the UI controller.
@@ -312,11 +317,13 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.composerText = core.NewSignal(cx, "")
 	a.replyTo = core.NewSignal[*state.ReplyRef](cx, nil)
 	a.toastText = core.NewSignal(cx, "")
+	a.dlRev = core.NewSignal(cx, uint64(0))
 
 	a.joinOpen = core.NewSignal(cx, false)
 	a.searchOpen = core.NewSignal(cx, false)
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.membersPopupOpen = core.NewSignal(cx, false)
+	a.downloadsOpen = core.NewSignal(cx, false)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
 
 	a.scopeMu.Lock()
@@ -394,6 +401,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.searchDialog(cx),
 					a.settingsDialog(cx),
 					a.membersDialog(cx),
+					a.downloadsDialog(cx),
 					a.imageLightboxDialog(cx),
 					a.toastOverlay(cx),
 				},

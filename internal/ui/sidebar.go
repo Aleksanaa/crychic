@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
@@ -514,7 +515,7 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 					},
 				},
 			},
-			// Action buttons: Unread filter, Theme toggle, Settings
+			// Action buttons: Unread filter, Theme toggle, Downloads manager
 			core.View{
 				Style: core.Style{Direction: core.Row, Gap: 2},
 				Children: []core.Node{
@@ -530,9 +531,66 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 					a.adwIconButton(cx, lucide.SunMoon, "Switch color scheme", nil, func() {
 						a.toggleTheme(cx)
 					}),
-					a.adwIconButton(cx, lucide.Settings, "Preferences", nil, func() {
-						a.settingsOpen.Set(true)
-					}),
+					// Downloads manager button (shows live ProgressRing while downloading)
+					core.View{
+						Label:   "Downloads",
+						Tooltip: core.Text{Content: "Downloads"},
+						OnPress: func(core.PressEvent) {
+							a.downloadsOpen.Set(!a.downloadsOpen.Get())
+						},
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							bg := core.Transparent
+							if a.downloadsOpen.Get() {
+								bg = p.ActiveBG
+							}
+							return core.Style{
+								Width:          core.Pt(32),
+								Height:         core.Pt(32),
+								CornerRadius:   7,
+								Background:     bg,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								Hover:          &core.Style{Background: p.HoverBG},
+							}
+						},
+						Children: []core.Node{
+							core.Show{
+								When: func() bool {
+									active, _, _ := a.activeDownloadSummary()
+									return active > 0
+								},
+								Then: func(cx *core.Scope) core.Node {
+									return nsui.ProgressRing{
+										Value: func() float32 {
+											_, pct, _ := a.activeDownloadSummary()
+											return pct
+										},
+										Indeterminate: func() bool {
+											_, _, ind := a.activeDownloadSummary()
+											return ind
+										},
+										Size:      17,
+										LineWidth: 2.2,
+										Tint:      func() core.Color { return a.palette().Blue },
+									}
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return core.Icon{
+										SVG: lucide.Download(),
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											c := p.Subtext1
+											if a.downloadsOpen.Get() {
+												c = p.Text
+											}
+											return core.Style{FontSize: 16, Color: c}
+										},
+									}
+								},
+							},
+						},
+					},
 				},
 			},
 		},
