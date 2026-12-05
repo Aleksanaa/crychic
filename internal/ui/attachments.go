@@ -23,9 +23,26 @@ type imageGridRow struct {
 	msgs [3]*state.Message
 }
 
-// attachmentsDialog presents shared media (Images in a 3-column grid, Files in
-// a borderless list) for the currently open room.
+// attachmentsDialog presents shared media in a popup dialog when the window is
+// too narrow to show the right sidebar inline.
 func (a *App) attachmentsDialog(cx *core.Scope) core.Node {
+	return a.adwPopup(cx, adwPopupSpec{
+		Open: func() bool { return a.rightPane.Get() == "attachments" && !a.isWide() },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open && a.rightPane.Get() == "attachments" {
+				a.rightPane.Set("")
+			}
+		},
+		Title:  "Attachments",
+		Width:  460,
+		Height: 540,
+		Body:   a.attachmentsPaneBody(cx, 138),
+	})
+}
+
+// attachmentsPaneBody builds the shared Images/Files content used in both the
+// right sidebar and the narrow-window popup.
+func (a *App) attachmentsPaneBody(cx *core.Scope, tileHeight core.Points) []core.Node {
 	activeTab := core.NewSignal(cx, "images") // "images" or "files"
 
 	type attachSnap struct {
@@ -133,112 +150,103 @@ func (a *App) attachmentsDialog(cx *core.Scope) core.Node {
 		}
 	}
 
-	return a.adwPopup(cx, adwPopupSpec{
-		Open: a.attachmentsOpen.Get,
-		OnOpenChange: func(open bool, _ base.Reason) {
-			a.attachmentsOpen.Set(open)
-		},
-		Title:  "Attachments",
-		Width:  460,
-		Height: 540,
-		Body: []core.Node{
-			// Segmented Images / Files switcher
-			core.View{
-				StyleFunc: func() core.Style {
-					return core.Style{
-						FlexShrink:  core.NoShrink,
-						Direction:   core.Row,
-						Gap:         4,
-						Padding:     core.Edges{Left: 12, Top: 10, Right: 12, Bottom: 10},
-						Borders:     core.Edges{Bottom: 1},
-						BorderColor: a.palette().Hairline,
-					}
-				},
-				Children: []core.Node{
-					tabButton("images", "Images", func() int { return len(snapMemo.Get().images) }),
-					tabButton("files", "Files", func() int { return len(snapMemo.Get().files) }),
-				},
+	return []core.Node{
+		// Segmented Images / Files switcher
+		core.View{
+			StyleFunc: func() core.Style {
+				return core.Style{
+					FlexShrink:  core.NoShrink,
+					Direction:   core.Row,
+					Gap:         4,
+					Padding:     core.Edges{Left: 12, Top: 10, Right: 12, Bottom: 10},
+					Borders:     core.Edges{Bottom: 1},
+					BorderColor: a.palette().Hairline,
+				}
 			},
-			// Content area
-			core.Show{
-				When: func() bool { return activeTab.Get() == "images" },
-				Then: func(cx *core.Scope) core.Node {
-					return core.Show{
-						When: func() bool { return len(snapMemo.Get().images) > 0 },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Scroll{
-								Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-								Children: []core.Node{
-									core.View{
-										Style: core.Style{Padding: core.All(12), Gap: 6},
-										Children: []core.Node{
-											core.Each(imageRows, func(r imageGridRow) string { return r.key }, func(cx *core.Scope, rowAt func() imageGridRow, _ func() int) core.Node {
-												return core.View{
-													Style: core.Style{
-														Direction: core.Row,
-														Gap:       6,
-													},
-													Children: []core.Node{
-														a.attachmentImageTile(cx, func() *state.Message { return rowAt().msgs[0] }),
-														a.attachmentImageTile(cx, func() *state.Message { return rowAt().msgs[1] }),
-														a.attachmentImageTile(cx, func() *state.Message { return rowAt().msgs[2] }),
-													},
-												}
-											}),
-										},
-									},
-								},
-							}
-						},
-						Else: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-								Children: []core.Node{
-									a.adwStatusPage(cx, lucide.Image, "No Images", "Images shared in this room will appear here."),
-								},
-							}
-						},
-					}
-				},
-				Else: func(cx *core.Scope) core.Node {
-					return core.Show{
-						When: func() bool { return len(snapMemo.Get().files) > 0 },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Scroll{
-								Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-								Children: []core.Node{
-									core.View{
-										Style: core.Style{Padding: core.All(8), Gap: 2},
-										Children: []core.Node{
-											core.Each(fileList, func(m *state.Message) string {
-												if m.EventID != "" {
-													return string(m.EventID)
-												}
-												return string(m.MediaMXC)
-											}, func(cx *core.Scope, msgAt func() *state.Message, _ func() int) core.Node {
-												return a.attachmentFileRow(cx, msgAt)
-											}),
-										},
-									},
-								},
-							}
-						},
-						Else: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-								Children: []core.Node{
-									a.adwStatusPage(cx, lucide.FileText, "No Files", "Files shared in this room will appear here."),
-								},
-							}
-						},
-					}
-				},
+			Children: []core.Node{
+				tabButton("images", "Images", func() int { return len(snapMemo.Get().images) }),
+				tabButton("files", "Files", func() int { return len(snapMemo.Get().files) }),
 			},
 		},
-	})
+		// Content area
+		core.Show{
+			When: func() bool { return activeTab.Get() == "images" },
+			Then: func(cx *core.Scope) core.Node {
+				return core.Show{
+					When: func() bool { return len(snapMemo.Get().images) > 0 },
+					Then: func(cx *core.Scope) core.Node {
+						return core.Scroll{
+							Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{Padding: core.All(12), Gap: 6},
+									Children: []core.Node{
+										core.Each(imageRows, func(r imageGridRow) string { return r.key }, func(cx *core.Scope, rowAt func() imageGridRow, _ func() int) core.Node {
+											return core.View{
+												Style: core.Style{
+													Direction: core.Row,
+													Gap:       6,
+												},
+												Children: []core.Node{
+													a.attachmentImageTile(cx, func() *state.Message { return rowAt().msgs[0] }, tileHeight),
+													a.attachmentImageTile(cx, func() *state.Message { return rowAt().msgs[1] }, tileHeight),
+													a.attachmentImageTile(cx, func() *state.Message { return rowAt().msgs[2] }, tileHeight),
+												},
+											}
+										}),
+									},
+								},
+							},
+						}
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+							Children: []core.Node{
+								a.adwStatusPage(cx, lucide.Image, "No Images", "Images shared in this room will appear here."),
+							},
+						}
+					},
+				}
+			},
+			Else: func(cx *core.Scope) core.Node {
+				return core.Show{
+					When: func() bool { return len(snapMemo.Get().files) > 0 },
+					Then: func(cx *core.Scope) core.Node {
+						return core.Scroll{
+							Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{Padding: core.All(8), Gap: 2},
+									Children: []core.Node{
+										core.Each(fileList, func(m *state.Message) string {
+											if m.EventID != "" {
+												return string(m.EventID)
+											}
+											return string(m.MediaMXC)
+										}, func(cx *core.Scope, msgAt func() *state.Message, _ func() int) core.Node {
+											return a.attachmentFileRow(cx, msgAt)
+										}),
+									},
+								},
+							},
+						}
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+							Children: []core.Node{
+								a.adwStatusPage(cx, lucide.FileText, "No Files", "Files shared in this room will appear here."),
+							},
+						}
+					},
+				}
+			},
+		},
+	}
 }
 
-func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message) core.Node {
+func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, tileHeight core.Points) core.Node {
 	const thumbEdge = 320
 	res := core.NewResource(
 		cx,
@@ -281,7 +289,9 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message) c
 				Label: "View image",
 				OnPress: func(core.PressEvent) {
 					if m := msgAt(); m != nil {
-						a.attachmentsOpen.Set(false)
+						if !a.isWide() {
+							a.rightPane.Set("")
+						}
 						a.lightbox.Set(lightboxTargetFromMessage(m))
 					}
 				},
@@ -289,7 +299,7 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message) c
 					return core.Style{
 						FlexGrow:       1,
 						FlexBasis:      core.Pt(0),
-						Height:         core.Pt(138),
+						Height:         core.Pt(tileHeight),
 						CornerRadius:   8,
 						Overflow:       core.Hidden,
 						Background:     a.palette().CardBG,
@@ -334,7 +344,7 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message) c
 				Style: core.Style{
 					FlexGrow:  1,
 					FlexBasis: core.Pt(0),
-					Height:    core.Pt(138),
+					Height:    core.Pt(tileHeight),
 				},
 			}
 		},

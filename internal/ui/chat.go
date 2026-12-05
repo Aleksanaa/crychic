@@ -292,28 +292,24 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 						},
 					},
 
-					// Right: Toolbar icons (only real working actions, with tooltips)
+					// Right: Toolbar icons (Search, Members, Attachments — right sidebar when wide, popup when narrow)
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 						Children: []core.Node{
-							a.adwIconButton(cx, lucide.Search, "Search messages", nil, func() { a.searchOpen.Set(true) }),
-							a.adwIconButton(cx, lucide.Users, "Members", func() bool {
-								if a.isWide() {
-									return a.showMembers.Get()
-								}
-								return a.membersPopupOpen.Get()
+							a.adwIconButton(cx, lucide.Search, "Search messages", func() bool {
+								return a.rightPane.Get() == "search"
 							}, func() {
-								if !a.isWide() {
-									a.membersPopupOpen.Set(!a.membersPopupOpen.Get())
-									return
-								}
-								next := !a.showMembers.Get()
-								a.showMembers.Set(next)
-								a.prefs.ShowMembers = next
-								a.savePrefs()
+								a.toggleRightPane("search")
 							}),
-							a.adwIconButton(cx, lucide.Paperclip, "Attachments", a.attachmentsOpen.Get, func() {
-								a.attachmentsOpen.Set(!a.attachmentsOpen.Get())
+							a.adwIconButton(cx, lucide.Users, "Members", func() bool {
+								return a.rightPane.Get() == "members"
+							}, func() {
+								a.toggleRightPane("members")
+							}),
+							a.adwIconButton(cx, lucide.Paperclip, "Attachments", func() bool {
+								return a.rightPane.Get() == "attachments"
+							}, func() {
+								a.toggleRightPane("attachments")
 							}),
 						},
 					},

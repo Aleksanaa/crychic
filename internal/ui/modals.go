@@ -208,6 +208,23 @@ func (a *App) joinRoomDialog(cx *core.Scope) core.Node {
 }
 
 func (a *App) searchDialog(cx *core.Scope) core.Node {
+	return a.adwPopup(cx, adwPopupSpec{
+		Open: func() bool { return a.rightPane.Get() == "search" && !a.isWide() },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open && a.rightPane.Get() == "search" {
+				a.rightPane.Set("")
+			}
+		},
+		Title:  "Search Messages",
+		Width:  460,
+		Height: 460,
+		Body:   a.searchPaneBody(cx),
+	})
+}
+
+// searchPaneBody renders the shared message search UI used in both the right
+// sidebar (wide windows) and the search popup (narrow windows).
+func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 	query := core.NewSignal(cx, "")
 	hits := core.NewSignal[*[]state.SearchHit](cx, nil)
 	getHits := func() []state.SearchHit {
@@ -232,83 +249,113 @@ func (a *App) searchDialog(cx *core.Scope) core.Node {
 		}()
 	}
 
-	return a.adwPopup(cx, adwPopupSpec{
-		Open: a.searchOpen.Get,
-		OnOpenChange: func(open bool, _ base.Reason) {
-			a.searchOpen.Set(open)
-		},
-		Title:  "Search Messages",
-		Width:  460,
-		Height: 460,
-		Body: []core.Node{
-			core.View{
-				Style: core.Style{
-					FlexShrink: core.NoShrink,
-					Padding:    core.Edges{Left: 16, Top: 12, Right: 16, Bottom: 8},
-				},
-				Children: []core.Node{
-					a.adwBoxedList(cx,
-						a.adwEntryRow(cx, "Query", "Search synced messages...", query, false, runSearch),
-					),
-				},
+	return []core.Node{
+		core.View{
+			Style: core.Style{
+				FlexShrink: core.NoShrink,
+				Direction:  core.Row,
+				AlignItems: core.AlignCenter,
+				Gap:        8,
+				Padding:    core.Edges{Left: 12, Top: 10, Right: 12, Bottom: 8},
 			},
-			core.Scroll{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Padding: core.Edges{Left: 16, Top: 4, Right: 16, Bottom: 12}, Gap: 6},
-						Children: []core.Node{
-							core.Each(getHits, func(h state.SearchHit) string { return string(h.EventID) }, func(cx *core.Scope, item func() state.SearchHit, _ func() int) core.Node {
-								return core.View{
-									OnPress: func(core.PressEvent) {
-										a.selectRoom(item().RoomID)
-										a.searchOpen.Set(false)
-									},
-									StyleFunc: func() core.Style {
-										p := a.palette()
-										return core.Style{
-											Padding:      edgesXY(12, 9),
-											CornerRadius: 10,
-											Background:   p.CardBG,
-											BorderWidth:  1,
-											BorderColor:  p.Hairline,
-											Gap:          3,
-											Hover:        &core.Style{Background: p.HoverBG},
-										}
-									},
-									Children: []core.Node{
-										core.Text{
-											ContentFunc: func() string {
-												h := item()
-												return fmt.Sprintf("%s · %s", h.RoomName, h.SenderName)
-											},
-											StyleFunc: func() core.Style {
-												return core.Style{
-													FontSize:   12,
-													FontWeight: core.FontWeightBold,
-													Color:      a.palette().Blue,
-												}
-											},
-										},
-										core.Text{
-											ContentFunc: func() string { return item().Body },
-											MaxLines:    2,
-											StyleFunc: func() core.Style {
-												return core.Style{FontSize: 13, Color: a.palette().Text}
-											},
-										},
-									},
-								}
-							}),
+			Children: []core.Node{
+				core.View{
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						return core.Style{
+							FlexGrow:     1,
+							Height:       core.Pt(34),
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Gap:          7,
+							Padding:      edgesXY(10, 0),
+							CornerRadius: 8,
+							Background:   p.EntryBG,
+							BorderWidth:  1,
+							BorderColor:  p.Hairline,
+						}
+					},
+					Children: []core.Node{
+						core.Icon{
+							SVG: lucide.Search(),
+							StyleFunc: func() core.Style {
+								return core.Style{FontSize: 14, Color: a.palette().Overlay0}
+							},
 						},
+						core.Input{
+							Value:       query.Get,
+							Placeholder: "Search messages...",
+							OnChange:    func(s string) { query.Set(s) },
+							OnSubmit:    func(string) { runSearch() },
+							StyleFunc: func() core.Style {
+								return core.Style{
+									FlexGrow: 1,
+									FontSize: 13.5,
+									Color:    a.palette().Text,
+								}
+							},
+						},
+					},
+				},
+				a.adwCompactButton(cx, func() string { return "Search" }, adwButtonSuggested, runSearch),
+			},
+		},
+		core.Scroll{
+			Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{Padding: core.Edges{Left: 12, Top: 4, Right: 12, Bottom: 12}, Gap: 6},
+					Children: []core.Node{
+						core.Each(getHits, func(h state.SearchHit) string { return string(h.EventID) }, func(cx *core.Scope, item func() state.SearchHit, _ func() int) core.Node {
+							return core.View{
+								OnPress: func(core.PressEvent) {
+									a.selectRoom(item().RoomID)
+									if !a.isWide() {
+										a.rightPane.Set("")
+									}
+								},
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Padding:      edgesXY(12, 9),
+										CornerRadius: 10,
+										Background:   p.CardBG,
+										BorderWidth:  1,
+										BorderColor:  p.Hairline,
+										Gap:          3,
+										Hover:        &core.Style{Background: p.HoverBG},
+									}
+								},
+								Children: []core.Node{
+									core.Text{
+										ContentFunc: func() string {
+											h := item()
+											return fmt.Sprintf("%s · %s", h.RoomName, h.SenderName)
+										},
+										MaxLines: 1,
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FontSize:   12,
+												FontWeight: core.FontWeightBold,
+												Color:      a.palette().Blue,
+											}
+										},
+									},
+									core.Text{
+										ContentFunc: func() string { return item().Body },
+										MaxLines:    2,
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 13, Color: a.palette().Text}
+										},
+									},
+								},
+							}
+						}),
 					},
 				},
 			},
 		},
-		Footer: []core.Node{
-			a.adwCompactButton(cx, func() string { return "Search" }, adwButtonSuggested, runSearch),
-		},
-	})
+	}
 }
 
 func (a *App) settingsDialog(cx *core.Scope) core.Node {

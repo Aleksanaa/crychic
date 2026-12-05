@@ -137,7 +137,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 						Style: core.Style{Padding: core.Edges{Left: 10, Top: 6, Right: 10, Bottom: 12}, Gap: 2},
 						Children: []core.Node{
 							a.quickNavRow(cx, lucide.Plus, "Join room", func() { a.joinOpen.Set(true) }),
-							a.quickNavRow(cx, lucide.Search, "Search messages", func() { a.searchOpen.Set(true) }),
+							a.quickNavRow(cx, lucide.Search, "Search messages", func() { a.rightPane.Set("search") }),
 
 							// Favourites section
 							core.Show{

@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -87,7 +88,7 @@ type App struct {
 	mobilePane    *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
 	selectedSpace *core.Signal[id.RoomID]
 	selectedRoom  *core.Signal[id.RoomID]
-	showMembers   *core.Signal[bool]
+	rightPane     *core.Signal[string] // "", "search", "members", "attachments"
 	onlyUnread    *core.Signal[bool]
 	sortAlpha     *core.Signal[bool]
 	favCollapsed  *core.Signal[bool]
@@ -98,17 +99,14 @@ type App struct {
 	toastText     *core.Signal[string]
 
 	// Modals
-	joinOpen         *core.Signal[bool]
-	searchOpen       *core.Signal[bool]
-	settingsOpen     *core.Signal[bool]
-	membersPopupOpen *core.Signal[bool]
-	downloadsOpen    *core.Signal[bool]
-	attachmentsOpen  *core.Signal[bool]
-	lightbox         *core.Signal[*lightboxTarget]
-	detailsRoom      *core.Signal[id.RoomID]
-	detailsData      *core.Signal[*matrix.RoomDetails]
-	userDetailsID    *core.Signal[id.UserID]
-	userDetailsData  *core.Signal[*matrix.UserDetails]
+	joinOpen        *core.Signal[bool]
+	settingsOpen    *core.Signal[bool]
+	downloadsOpen   *core.Signal[bool]
+	lightbox        *core.Signal[*lightboxTarget]
+	detailsRoom     *core.Signal[id.RoomID]
+	detailsData     *core.Signal[*matrix.RoomDetails]
+	userDetailsID   *core.Signal[id.UserID]
+	userDetailsData *core.Signal[*matrix.UserDetails]
 
 	toastMu    sync.Mutex
 	toastTimer *time.Timer
@@ -198,9 +196,6 @@ func (a *App) setUIScale(next float32) {
 		return
 	}
 	a.uiScale.Set(snapped)
-	if a.isWide() && a.membersPopupOpen != nil && a.membersPopupOpen.Get() {
-		a.membersPopupOpen.Set(false)
-	}
 	a.prefs.Scale = snapped
 	a.savePrefs()
 }
@@ -247,6 +242,21 @@ func (a *App) toggleTheme(cx *core.Scope) {
 func (a *App) savePrefs() {
 	snap := a.prefs.Clone()
 	go func() { _ = config.SavePreferences(a.dirs.Config, snap) }()
+}
+
+func (a *App) toggleRightPane(pane string) {
+	if a.rightPane == nil {
+		return
+	}
+	next := pane
+	if a.rightPane.Get() == pane {
+		next = ""
+	}
+	a.rightPane.Set(next)
+	if a.isWide() {
+		a.prefs.ShowMembers = next == "members"
+		a.savePrefs()
+	}
 }
 
 func (a *App) selectSpace(spaceID id.RoomID) {
@@ -334,8 +344,8 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	a.savePrefs()
 	a.composerText.Set(nextDraft)
 	a.replyTo.Set(nil)
-	if a.membersPopupOpen != nil && a.membersPopupOpen.Get() {
-		a.membersPopupOpen.Set(false)
+	if !a.isWide() && a.rightPane != nil && a.rightPane.Get() != "" {
+		a.rightPane.Set("")
 	}
 	if a.isCompact() {
 		a.mobilePane.Set("chat")
@@ -404,9 +414,13 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.rev = core.NewSignal(cx, uint64(1))
 	a.rawWidth = core.NewSignal(cx, float32(a.prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")
+	initialRightPane := ""
+	if a.prefs.ShowMembers && float32(a.prefs.WindowWidth)/initialScale >= 1080 {
+		initialRightPane = "members"
+	}
 	a.selectedSpace = core.NewSignal(cx, initialSpace)
 	a.selectedRoom = core.NewSignal(cx, initialRoom)
-	a.showMembers = core.NewSignal(cx, a.prefs.ShowMembers)
+	a.rightPane = core.NewSignal(cx, initialRightPane)
 	a.onlyUnread = core.NewSignal(cx, false)
 	a.sortAlpha = core.NewSignal(cx, false)
 	a.favCollapsed = core.NewSignal(cx, false)
@@ -419,11 +433,8 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.ulRev = core.NewSignal(cx, uint64(0))
 
 	a.joinOpen = core.NewSignal(cx, false)
-	a.searchOpen = core.NewSignal(cx, false)
 	a.settingsOpen = core.NewSignal(cx, false)
-	a.membersPopupOpen = core.NewSignal(cx, false)
 	a.downloadsOpen = core.NewSignal(cx, false)
-	a.attachmentsOpen = core.NewSignal(cx, false)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
 	a.detailsRoom = core.NewSignal[id.RoomID](cx, "")
 	a.detailsData = core.NewSignal[*matrix.RoomDetails](cx, nil)
@@ -444,9 +455,6 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		OnLayout: func(b core.Bounds) {
 			if w := float32(b.Size.Width); w > 0 && w != a.rawWidth.Get() {
 				a.rawWidth.Set(w)
-				if a.isWide() && a.membersPopupOpen.Get() {
-					a.membersPopupOpen.Set(false)
-				}
 			}
 		},
 		StyleFunc: func() core.Style {
@@ -583,13 +591,97 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 					leftShell(cx, false),
 					a.chatPane(cx),
 					core.Show{
-						When: func() bool { return a.showMembers.Get() && a.isWide() },
+						When: func() bool { return a.rightPane.Get() != "" && a.isWide() },
 						Then: func(cx *core.Scope) core.Node {
-							return a.memberSidebar(cx)
+							return a.rightSidebar(cx)
 						},
 					},
 				},
 			}
+		},
+	}
+}
+
+// rightSidebar renders Search, Members, or Attachments inline on wide windows.
+func (a *App) rightSidebar(cx *core.Scope) core.Node {
+	return core.View{
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Width:       core.Pt(318),
+				FlexShrink:  core.NoShrink,
+				Direction:   core.Column,
+				Background:  p.SidebarBG,
+				Borders:     core.Edges{Left: 1},
+				BorderColor: p.Hairline,
+			}
+		},
+		Children: []core.Node{
+			// Unified 48pt sidebar header aligned with the chat header
+			core.View{
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						Height:         core.Pt(48),
+						FlexShrink:     core.NoShrink,
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifySpaceBetween,
+						Padding:        core.Edges{Left: 16, Right: 8},
+						Borders:        core.Edges{Bottom: 1},
+						BorderColor:    p.Hairline,
+					}
+				},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string {
+							switch a.rightPane.Get() {
+							case "search":
+								return "Search Messages"
+							case "attachments":
+								return "Attachments"
+							default:
+								return "Members"
+							}
+						},
+						MaxLines: 1,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FlexGrow:   1,
+								MinWidth:   core.Pt(0),
+								FontSize:   14.5,
+								FontWeight: core.FontWeightBold,
+								Color:      a.palette().Text,
+							}
+						},
+					},
+					a.adwIconButton(cx, lucide.X, "Close", nil, func() {
+						a.rightPane.Set("")
+						a.prefs.ShowMembers = false
+						a.savePrefs()
+					}),
+				},
+			},
+			// Active pane content
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				switch a.rightPane.Get() {
+				case "search":
+					return core.View{
+						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
+						Children: a.searchPaneBody(cx),
+					}
+				case "attachments":
+					return core.View{
+						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
+						Children: a.attachmentsPaneBody(cx, 94),
+					}
+				default:
+					return core.View{
+						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
+						Children: a.memberListChildren(cx, true),
+					}
+				}
+			}),
 		},
 	}
 }

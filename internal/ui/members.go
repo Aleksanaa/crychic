@@ -22,29 +22,15 @@ type memberListItem struct {
 	member   state.Member
 }
 
-func (a *App) memberSidebar(cx *core.Scope) core.Node {
-	return core.View{
-		StyleFunc: func() core.Style {
-			p := a.palette()
-			return core.Style{
-				Width:       core.Pt(254),
-				Direction:   core.Column,
-				Background:  p.SidebarBG,
-				Borders:     core.Edges{Left: 1},
-				BorderColor: p.Hairline,
-			}
-		},
-		Children: a.memberListChildren(cx, false),
-	}
-}
-
 // membersDialog presents the room member list in a popup dialog when the
-// window is too narrow to show the member sidebar inline.
+// window is too narrow to show the right sidebar inline.
 func (a *App) membersDialog(cx *core.Scope) core.Node {
 	return a.adwPopup(cx, adwPopupSpec{
-		Open: func() bool { return a.membersPopupOpen.Get() && !a.isWide() },
+		Open: func() bool { return a.rightPane.Get() == "members" && !a.isWide() },
 		OnOpenChange: func(open bool, _ base.Reason) {
-			a.membersPopupOpen.Set(open)
+			if !open && a.rightPane.Get() == "members" {
+				a.rightPane.Set("")
+			}
 		},
 		Title:  "Members",
 		Width:  340,

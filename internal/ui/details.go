@@ -457,8 +457,8 @@ func (a *App) openUserDetails(cx *core.Scope, userID id.UserID, roomID id.RoomID
 	if userID == "" || a.userDetailsID == nil {
 		return
 	}
-	if a.membersPopupOpen != nil && a.membersPopupOpen.Get() {
-		a.membersPopupOpen.Set(false)
+	if !a.isWide() && a.rightPane != nil && a.rightPane.Get() != "" {
+		a.rightPane.Set("")
 	}
 	a.userDetailsID.Set(userID)
 	if a.matrix == nil {
