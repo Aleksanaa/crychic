@@ -491,7 +491,11 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 										Value: func() float32 {
 											u := snap()
 											if u.Total > 0 {
-												return float32(u.Sent) / float32(u.Total)
+												pct := float32(u.Sent) * 100 / float32(u.Total)
+												if pct > 100 {
+													return 100
+												}
+												return pct
 											}
 											return 0
 										},
