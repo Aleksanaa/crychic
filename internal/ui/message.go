@@ -733,9 +733,19 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 					Gap:        12,
 				},
 				Children: []core.Node{
-					// Circular AdwAvatar (async MXC fetch + initials fallback + presence dot)
+					// Circular AdwAvatar (click to open User Details)
 					core.View{
-						Style: core.Style{Margin: core.Edges{Top: 2}},
+						Label: "View user details",
+						OnPress: func(core.PressEvent) {
+							if m := msgAt(); m != nil && m.Sender != "" {
+								a.openUserDetails(cx, m.Sender, m.RoomID)
+							}
+						},
+						Style: core.Style{
+							Margin:       core.Edges{Top: 2},
+							CornerRadius: 999,
+							Hover:        &core.Style{Opacity: core.Alpha(0.88)},
+						},
 						Children: []core.Node{
 							a.adwAvatarWithPresence(
 								cx,
@@ -780,24 +790,38 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 									Gap:            8,
 								},
 								Children: []core.Node{
-									core.Text{
-										ContentFunc: func() string {
-											if m := msgAt(); m != nil {
-												return m.SenderName
+									core.View{
+										Label: "View user details",
+										OnPress: func(core.PressEvent) {
+											if m := msgAt(); m != nil && m.Sender != "" {
+												a.openUserDetails(cx, m.Sender, m.RoomID)
 											}
-											return ""
 										},
-										MaxLines: 1,
-										StyleFunc: func() core.Style {
-											idx := 0
-											if m := msgAt(); m != nil {
-												idx = m.SenderColorIdx
-											}
-											return core.Style{
-												FontSize:   14,
-												FontWeight: core.FontWeightBold,
-												Color:      a.palette().UserColor(idx),
-											}
+										Style: core.Style{
+											CornerRadius: 4,
+											Hover:        &core.Style{Opacity: core.Alpha(0.82)},
+										},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string {
+													if m := msgAt(); m != nil {
+														return m.SenderName
+													}
+													return ""
+												},
+												MaxLines: 1,
+												StyleFunc: func() core.Style {
+													idx := 0
+													if m := msgAt(); m != nil {
+														idx = m.SenderColorIdx
+													}
+													return core.Style{
+														FontSize:   14,
+														FontWeight: core.FontWeightBold,
+														Color:      a.palette().UserColor(idx),
+													}
+												},
+											},
 										},
 									},
 									core.View{

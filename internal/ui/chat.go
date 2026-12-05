@@ -200,68 +200,91 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 									})
 								},
 							},
-							a.adwAvatarWithPresence(
-								cx,
-								func() id.UserID { return currentRoom().DMUserID },
-								func() id.ContentURIString { return currentRoom().AvatarMXC },
-								func() string {
-									if r := currentRoom(); r.Abbr != "" {
-										return r.Abbr
-									}
-									return "#"
-								},
-								func() int { return currentRoom().ColorIndex },
-								32, 13,
-								func() core.Color { return a.palette().ViewBG },
-							),
+							// Clickable room title area (avatar + title + lock + subtitle) -> Room Details
 							core.View{
-								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+								Label: "Room details",
+								OnPress: func(core.PressEvent) {
+									if rid := a.selectedRoom.Get(); rid != "" {
+										a.openDetails(cx, rid)
+									}
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FlexGrow:     1,
+										MinWidth:     core.Pt(0),
+										Direction:    core.Row,
+										AlignItems:   core.AlignCenter,
+										Gap:          10,
+										Padding:      edgesXY(6, 4),
+										CornerRadius: 8,
+										Hover:        &core.Style{Background: a.palette().HoverBG},
+									}
+								},
 								Children: []core.Node{
+									a.adwAvatarWithPresence(
+										cx,
+										func() id.UserID { return currentRoom().DMUserID },
+										func() id.ContentURIString { return currentRoom().AvatarMXC },
+										func() string {
+											if r := currentRoom(); r.Abbr != "" {
+												return r.Abbr
+											}
+											return "#"
+										},
+										func() int { return currentRoom().ColorIndex },
+										32, 13,
+										func() core.Color { return a.palette().ViewBG },
+									),
 									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+										Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 										Children: []core.Node{
-											core.Text{
-												ContentFunc: func() string {
-													if r := currentRoom(); r.Name != "" {
-														return r.Name
-													}
-													return "Select a room"
-												},
-												MaxLines: 1,
-												StyleFunc: func() core.Style {
-													return core.Style{
-														FontSize:   14.5,
-														FontWeight: core.FontWeightBold,
-														Color:      a.palette().Text,
-													}
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+												Children: []core.Node{
+													core.Text{
+														ContentFunc: func() string {
+															if r := currentRoom(); r.Name != "" {
+																return r.Name
+															}
+															return "Select a room"
+														},
+														MaxLines: 1,
+														StyleFunc: func() core.Style {
+															return core.Style{
+																FontSize:   14.5,
+																FontWeight: core.FontWeightBold,
+																Color:      a.palette().Text,
+															}
+														},
+													},
+													core.Show{
+														When: func() bool { return currentRoom().IsEncrypted },
+														Then: func(cx *core.Scope) core.Node {
+															return core.Icon{
+																SVG: lucide.Lock(),
+																StyleFunc: func() core.Style {
+																	return core.Style{FontSize: 12.5, Color: a.palette().Green}
+																},
+															}
+														},
+													},
 												},
 											},
 											core.Show{
-												When: func() bool { return currentRoom().IsEncrypted },
+												When: func() bool { return formatRoomSubtitle(currentRoom().Topic) != "" },
 												Then: func(cx *core.Scope) core.Node {
-													return core.Icon{
-														SVG: lucide.Lock(),
+													return core.Text{
+														ContentFunc: func() string { return formatRoomSubtitle(currentRoom().Topic) },
+														MaxLines:    1,
 														StyleFunc: func() core.Style {
-															return core.Style{FontSize: 12.5, Color: a.palette().Green}
+															return core.Style{
+																FontSize: 12,
+																Color:    a.palette().Subtext0,
+															}
 														},
 													}
 												},
 											},
-										},
-									},
-									core.Show{
-										When: func() bool { return formatRoomSubtitle(currentRoom().Topic) != "" },
-										Then: func(cx *core.Scope) core.Node {
-											return core.Text{
-												ContentFunc: func() string { return formatRoomSubtitle(currentRoom().Topic) },
-												MaxLines:    1,
-												StyleFunc: func() core.Style {
-													return core.Style{
-														FontSize: 12,
-														Color:    a.palette().Subtext0,
-													}
-												},
-											}
 										},
 									},
 								},
@@ -289,7 +312,9 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 								a.prefs.ShowMembers = next
 								a.savePrefs()
 							}),
-							a.adwIconButton(cx, lucide.EllipsisVertical, "Preferences", nil, func() { a.settingsOpen.Set(true) }),
+							a.adwIconButton(cx, lucide.EllipsisVertical, "Room details", nil, func() {
+								a.openDetails(cx, a.selectedRoom.Get())
+							}),
 						},
 					},
 				},

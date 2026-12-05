@@ -113,9 +113,17 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 									a.showToast("Sorted by recent activity")
 								}
 							}),
-							a.adwIconButton(cx, lucide.EllipsisVertical, "Preferences", nil, func() {
-								a.settingsOpen.Set(true)
-							}),
+							core.Show{
+								When: func() bool {
+									sid := a.selectedSpace.Get()
+									return sid != "" && sid != state.SpaceIDHome && sid != state.SpaceIDDMs
+								},
+								Then: func(cx *core.Scope) core.Node {
+									return a.adwIconButton(cx, lucide.EllipsisVertical, "Space details", nil, func() {
+										a.openDetails(cx, a.selectedSpace.Get())
+									})
+								},
+							},
 						},
 					},
 				},

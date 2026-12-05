@@ -1,0 +1,699 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package ui
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/matrix"
+	"crychic/internal/state"
+)
+
+func (a *App) openDetails(cx *core.Scope, roomID id.RoomID) {
+	if roomID == "" || a.detailsRoom == nil {
+		return
+	}
+	a.detailsRoom.Set(roomID)
+	if a.matrix == nil {
+		a.detailsData.Set(nil)
+		return
+	}
+	// Load synchronously from local matrix.db (microseconds) so the popup opens
+	// immediately with full details and zero layout shift.
+	d := a.matrix.GetRoomDetails(context.Background(), roomID)
+	a.detailsData.Set(d)
+}
+
+func (a *App) detailsDialog(cx *core.Scope) core.Node {
+	confirmLeave := core.NewSignal(cx, false)
+	leaving := core.NewSignal(cx, false)
+
+	getDetails := func() *matrix.RoomDetails {
+		return a.detailsData.Get()
+	}
+
+	copyValue := func(label, val string) {
+		if val == "" {
+			return
+		}
+		cx.SetClipboard(val)
+		a.showToast("Copied " + label)
+	}
+
+	closePopup := func() {
+		confirmLeave.Set(false)
+		leaving.Set(false)
+		a.detailsRoom.Set("")
+	}
+
+	doLeave := func() {
+		d := getDetails()
+		if d == nil || a.matrix == nil || leaving.Get() {
+			return
+		}
+		if !confirmLeave.Get() {
+			confirmLeave.Set(true)
+			return
+		}
+		leaving.Set(true)
+		rid := d.ID
+		isSpace := d.IsSpace
+		name := d.Name
+		go func() {
+			err := a.matrix.LeaveRoom(context.Background(), rid)
+			cx.Post(func() {
+				leaving.Set(false)
+				confirmLeave.Set(false)
+				if err != nil {
+					a.showToast("Could not leave: " + err.Error())
+					return
+				}
+				a.detailsRoom.Set("")
+				if isSpace {
+					a.showToast("Left space " + name)
+				} else {
+					a.showToast("Left room " + name)
+				}
+			})
+		}()
+	}
+
+	return a.adwPopup(cx, adwPopupSpec{
+		Open: func() bool { return a.detailsRoom.Get() != "" },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				closePopup()
+			}
+		},
+		Label: "Details",
+		TitleFunc: func() string {
+			if d := getDetails(); d != nil && d.IsSpace {
+				return "Space Details"
+			}
+			return "Room Details"
+		},
+		Width:  460,
+		Height: 540,
+		Body: []core.Node{
+			core.Scroll{
+				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						d := getDetails()
+						if d == nil {
+							return core.View{
+								Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+								Children: []core.Node{
+									core.Text{
+										Content: "No details available.",
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 13.5, Color: a.palette().Subtext0}
+										},
+									},
+								},
+							}
+						}
+
+						var sections []core.Node
+
+						// 1. Hero header: avatar + name + primary subtitle + compact stats
+						var avatarNode core.Node
+						if d.IsSpace {
+							avatarNode = a.adwAvatar(
+								cx,
+								func() id.ContentURIString { return d.AvatarMXC },
+								func() string { return d.Abbr },
+								func() int { return d.ColorIndex },
+								56, 14, 20,
+							)
+						} else {
+							avatarNode = a.adwAvatarWithPresence(
+								cx,
+								func() id.UserID { return d.DMUserID },
+								func() id.ContentURIString { return d.AvatarMXC },
+								func() string { return d.Abbr },
+								func() int { return d.ColorIndex },
+								56, 20,
+								func() core.Color { return a.palette().SidebarBG },
+							)
+						}
+
+						primarySub := ""
+						switch {
+						case d.CanonicalAlias != "":
+							primarySub = string(d.CanonicalAlias)
+						case d.DMUserID != "":
+							primarySub = string(d.DMUserID)
+						case d.IsSpace:
+							primarySub = "Space"
+						default:
+							primarySub = "Room"
+						}
+
+						var stats []string
+						if d.IsSpace {
+							if d.ChildRooms > 0 {
+								if d.ChildRooms == 1 {
+									stats = append(stats, "1 room")
+								} else {
+									stats = append(stats, fmt.Sprintf("%d rooms", d.ChildRooms))
+								}
+							}
+							if d.ChildSpaces > 0 {
+								if d.ChildSpaces == 1 {
+									stats = append(stats, "1 sub-space")
+								} else {
+									stats = append(stats, fmt.Sprintf("%d sub-spaces", d.ChildSpaces))
+								}
+							}
+						}
+						if d.JoinedMembers > 0 {
+							if d.JoinedMembers == 1 {
+								stats = append(stats, "1 member")
+							} else {
+								stats = append(stats, fmt.Sprintf("%d members", d.JoinedMembers))
+							}
+						}
+						if !d.IsSpace && d.IsEncrypted {
+							stats = append(stats, "Encrypted")
+						}
+
+						heroMeta := []core.Node{
+							core.Text{
+								Content:    d.Name,
+								Selectable: core.SelectableOn,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize:   17,
+										FontWeight: core.FontWeightBold,
+										Color:      a.palette().Text,
+									}
+								},
+							},
+							core.Text{
+								Content:    primarySub,
+								Selectable: core.SelectableOn,
+								MaxLines:   1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize: 13,
+										Color:    a.palette().Subtext0,
+									}
+								},
+							},
+						}
+						if len(stats) > 0 {
+							heroMeta = append(heroMeta, core.Text{
+								Content: strings.Join(stats, " · "),
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize: 12,
+										Color:    a.palette().Overlay1,
+									}
+								},
+							})
+						}
+
+						sections = append(sections, core.View{
+							Style: core.Style{
+								Direction:  core.Row,
+								AlignItems: core.AlignCenter,
+								Gap:        14,
+							},
+							Children: []core.Node{
+								avatarNode,
+								core.View{
+									Style:    core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+									Children: heroMeta,
+								},
+							},
+						})
+
+						// 2. Tombstone banner (if this room/space was upgraded)
+						if d.TombstoneReplacement != "" || d.TombstoneBody != "" {
+							msg := d.TombstoneBody
+							if msg == "" {
+								msg = "This room has been upgraded."
+							}
+							tombChildren := []core.Node{
+								core.Text{
+									Content: msg,
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 13, Color: a.palette().Text}
+									},
+								},
+							}
+							if d.TombstoneReplacement != "" {
+								rep := d.TombstoneReplacement
+								tombChildren = append(tombChildren, a.adwCompactButton(cx, func() string { return "Open New Room" }, adwButtonRegular, func() {
+									closePopup()
+									a.selectRoom(rep)
+								}))
+							}
+							sections = append(sections, core.View{
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Padding:      edgesXY(12, 10),
+										CornerRadius: 10,
+										Background:   p.CardBG,
+										BorderWidth:  1,
+										BorderColor:  p.Yellow,
+										Gap:          8,
+										AlignItems:   core.AlignStart,
+									}
+								},
+								Children: tombChildren,
+							})
+						}
+
+						// 3. About / Topic (full multi-line, selectable)
+						if topic := strings.TrimSpace(d.Topic); topic != "" {
+							sections = append(sections, a.adwPreferencesGroup(cx, "About", "",
+								core.View{
+									Style: core.Style{Padding: edgesXY(14, 12)},
+									Children: []core.Node{
+										core.Text{
+											Content:    topic,
+											Selectable: core.SelectableOn,
+											StyleFunc: func() core.Style {
+												return core.Style{
+													FontSize:   13.5,
+													LineHeight: 20,
+													Color:      a.palette().Text,
+												}
+											},
+										},
+									},
+								},
+							))
+						}
+
+						// 4. Addresses & Identity
+						var idRows []core.Node
+						if d.CanonicalAlias != "" {
+							aliasStr := string(d.CanonicalAlias)
+							idRows = append(idRows, a.adwActionRow(
+								cx,
+								"Main Address",
+								func() string { return aliasStr },
+								a.adwIconButton(cx, lucide.Copy, "Copy address", nil, func() {
+									copyValue("address", aliasStr)
+								}),
+								nil,
+							))
+						}
+						if len(d.AltAliases) > 0 {
+							altParts := make([]string, 0, len(d.AltAliases))
+							for _, al := range d.AltAliases {
+								if al != "" {
+									altParts = append(altParts, string(al))
+								}
+							}
+							if len(altParts) > 0 {
+								altText := strings.Join(altParts, ", ")
+								idRows = append(idRows, a.adwActionRow(
+									cx,
+									"Other Addresses",
+									func() string { return altText },
+									nil,
+									nil,
+								))
+							}
+						}
+						idLabel := "Room ID"
+						if d.IsSpace {
+							idLabel = "Space ID"
+						}
+						idStr := string(d.ID)
+						idRows = append(idRows, a.adwActionRow(
+							cx,
+							idLabel,
+							func() string { return idStr },
+							a.adwIconButton(cx, lucide.Copy, "Copy ID", nil, func() {
+								copyValue("ID", idStr)
+							}),
+							nil,
+						))
+						if !d.IsSpace && len(d.ParentSpaces) > 0 {
+							parentText := strings.Join(d.ParentSpaces, ", ")
+							idRows = append(idRows, a.adwActionRow(
+								cx,
+								"Spaces",
+								func() string { return parentText },
+								nil,
+								nil,
+							))
+						}
+						sections = append(sections, a.adwPreferencesGroup(cx, "Addresses", "", idRows...))
+
+						// 5. Access & Privacy
+						var accessRows []core.Node
+						if !d.IsSpace {
+							encText := "Not encrypted"
+							if d.IsEncrypted {
+								if d.EncryptionAlg != "" {
+									encText = d.EncryptionAlg
+								} else {
+									encText = "End-to-end encrypted"
+								}
+							}
+							accessRows = append(accessRows, a.adwActionRow(cx, "Encryption", func() string { return encText }, nil, nil))
+						}
+						if d.JoinRule != "" {
+							jr := d.JoinRule
+							accessRows = append(accessRows, a.adwActionRow(cx, "Who Can Join", func() string { return jr }, nil, nil))
+						}
+						if d.HistoryVisibility != "" {
+							hv := d.HistoryVisibility
+							accessRows = append(accessRows, a.adwActionRow(cx, "History Visibility", func() string { return hv }, nil, nil))
+						}
+						if d.GuestAccess != "" {
+							ga := d.GuestAccess
+							accessRows = append(accessRows, a.adwActionRow(cx, "Guest Access", func() string { return ga }, nil, nil))
+						}
+						if d.HasFederateFlag {
+							fedText := "Enabled"
+							if !d.Federated {
+								fedText = "Disabled (local server only)"
+							}
+							accessRows = append(accessRows, a.adwActionRow(cx, "Federation", func() string { return fedText }, nil, nil))
+						}
+						if len(accessRows) > 0 {
+							sections = append(sections, a.adwPreferencesGroup(cx, "Access & Privacy", "", accessRows...))
+						}
+
+						// 6. Technical & Membership Details
+						var metaRows []core.Node
+						if d.YourRole != "" {
+							role := d.YourRole
+							metaRows = append(metaRows, a.adwActionRow(cx, "Your Role", func() string { return role }, nil, nil))
+						}
+						if d.JoinedMembers > 0 || d.InvitedMembers > 0 {
+							memText := fmt.Sprintf("%d joined", d.JoinedMembers)
+							if d.InvitedMembers > 0 {
+								memText = fmt.Sprintf("%d joined, %d invited", d.JoinedMembers, d.InvitedMembers)
+							}
+							metaRows = append(metaRows, a.adwActionRow(cx, "Members", func() string { return memText }, nil, nil))
+						}
+						if d.Creator != "" {
+							creator := string(d.Creator)
+							metaRows = append(metaRows, a.adwActionRow(cx, "Creator", func() string { return creator }, nil, nil))
+						}
+						if !d.CreatedAt.IsZero() {
+							created := d.CreatedAt.Local().Format("Jan 2, 2006")
+							metaRows = append(metaRows, a.adwActionRow(cx, "Created", func() string { return created }, nil, nil))
+						}
+						if d.RoomVersion != "" {
+							ver := "Version " + d.RoomVersion
+							metaRows = append(metaRows, a.adwActionRow(cx, "Room Version", func() string { return ver }, nil, nil))
+						}
+						if len(metaRows) > 0 {
+							sections = append(sections, a.adwPreferencesGroup(cx, "Details", "", metaRows...))
+						}
+
+						return core.View{
+							Style:    core.Style{Padding: core.All(16), Gap: 16},
+							Children: sections,
+						}
+					}),
+				},
+			},
+		},
+		Footer: []core.Node{
+			core.Show{
+				When: confirmLeave.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, func() {
+						confirmLeave.Set(false)
+					})
+				},
+			},
+			a.adwCompactButton(cx, func() string {
+				if leaving.Get() {
+					return "Leaving..."
+				}
+				if confirmLeave.Get() {
+					return "Confirm Leave"
+				}
+				if d := getDetails(); d != nil && d.IsSpace {
+					return "Leave Space"
+				}
+				return "Leave Room"
+			}, adwButtonDestructive, doLeave),
+		},
+	})
+}
+
+func (a *App) openUserDetails(cx *core.Scope, userID id.UserID, roomID id.RoomID) {
+	if userID == "" || a.userDetailsID == nil {
+		return
+	}
+	if a.membersPopupOpen != nil && a.membersPopupOpen.Get() {
+		a.membersPopupOpen.Set(false)
+	}
+	a.userDetailsID.Set(userID)
+	if a.matrix == nil {
+		a.userDetailsData.Set(nil)
+		return
+	}
+	d := a.matrix.GetUserDetails(context.Background(), userID, roomID)
+	a.userDetailsData.Set(d)
+}
+
+func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
+	startingDM := core.NewSignal(cx, false)
+
+	getUser := func() *matrix.UserDetails {
+		return a.userDetailsData.Get()
+	}
+
+	closePopup := func() {
+		startingDM.Set(false)
+		a.userDetailsID.Set("")
+	}
+
+	mentionUser := func() {
+		d := getUser()
+		if d == nil {
+			return
+		}
+		mention := string(d.UserID)
+		cur := a.composerText.Get()
+		if cur != "" && !strings.HasSuffix(cur, " ") && !strings.HasSuffix(cur, "\n") {
+			cur += " "
+		}
+		a.composerText.Set(cur + mention + " ")
+		closePopup()
+	}
+
+	openDM := func() {
+		d := getUser()
+		if d == nil || d.IsSelf || a.matrix == nil || startingDM.Get() {
+			return
+		}
+		if d.ExistingDM != "" {
+			rid := d.ExistingDM
+			closePopup()
+			a.selectRoom(rid)
+			return
+		}
+		startingDM.Set(true)
+		uid := d.UserID
+		go func() {
+			rid, err := a.matrix.OpenOrCreateDM(context.Background(), uid)
+			cx.Post(func() {
+				startingDM.Set(false)
+				if err != nil {
+					a.showToast("Could not start chat: " + err.Error())
+					return
+				}
+				closePopup()
+				a.selectRoom(rid)
+			})
+		}()
+	}
+
+	return a.adwPopup(cx, adwPopupSpec{
+		Open: func() bool { return a.userDetailsID.Get() != "" },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				closePopup()
+			}
+		},
+		Title: "User Details",
+		Width: 400,
+		Body: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				d := getUser()
+				if d == nil {
+					return core.View{
+						Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+						Children: []core.Node{
+							core.Text{
+								Content: "No user details available.",
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 13.5, Color: a.palette().Subtext0}
+								},
+							},
+						},
+					}
+				}
+
+				heroMeta := []core.Node{
+					core.Text{
+						Content:    d.DisplayName,
+						Selectable: core.SelectableOn,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:   17,
+								FontWeight: core.FontWeightBold,
+								Color:      a.palette().Text,
+							}
+						},
+					},
+					core.Text{
+						Content:    string(d.UserID),
+						Selectable: core.SelectableOn,
+						MaxLines:   1,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize: 13,
+								Color:    a.palette().Subtext0,
+							}
+						},
+					},
+				}
+
+				presenceLabel := ""
+				switch a.userPresence(d.UserID) {
+				case state.PresenceOnline:
+					presenceLabel = "Online"
+				case state.PresenceUnavailable:
+					presenceLabel = "Idle"
+				case state.PresenceOffline:
+					presenceLabel = "Offline"
+				}
+				if presenceLabel != "" {
+					uid := d.UserID
+					heroMeta = append(heroMeta, core.Text{
+						ContentFunc: func() string {
+							switch a.userPresence(uid) {
+							case state.PresenceOnline:
+								return "Online"
+							case state.PresenceUnavailable:
+								return "Idle"
+							case state.PresenceOffline:
+								return "Offline"
+							default:
+								return ""
+							}
+						},
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							c := p.Subtext0
+							switch a.userPresence(uid) {
+							case state.PresenceOnline:
+								c = p.Green
+							case state.PresenceUnavailable:
+								c = p.Yellow
+							}
+							return core.Style{
+								FontSize:   12,
+								FontWeight: core.FontWeightMedium,
+								Color:      c,
+							}
+						},
+					})
+				}
+
+				uidStr := string(d.UserID)
+				rows := []core.Node{
+					a.adwActionRow(
+						cx,
+						"User ID",
+						func() string { return uidStr },
+						a.adwIconButton(cx, lucide.Copy, "Copy user ID", nil, func() {
+							cx.SetClipboard(uidStr)
+							a.showToast("Copied user ID")
+						}),
+						nil,
+					),
+				}
+				if d.RoomRole != "" {
+					role := d.RoomRole
+					rows = append(rows, a.adwActionRow(cx, "Role in Room", func() string { return role }, nil, nil))
+				}
+				if d.SharedRooms > 0 {
+					sharedText := fmt.Sprintf("%d rooms", d.SharedRooms)
+					if d.SharedRooms == 1 {
+						sharedText = "1 room"
+					}
+					rows = append(rows, a.adwActionRow(cx, "Shared Rooms", func() string { return sharedText }, nil, nil))
+				}
+
+				return core.View{
+					Style: core.Style{Padding: core.All(16), Gap: 16},
+					Children: []core.Node{
+						core.View{
+							Style: core.Style{
+								Direction:  core.Row,
+								AlignItems: core.AlignCenter,
+								Gap:        14,
+							},
+							Children: []core.Node{
+								a.adwAvatarWithPresence(
+									cx,
+									func() id.UserID { return d.UserID },
+									func() id.ContentURIString { return d.AvatarMXC },
+									func() string { return d.Abbr },
+									func() int { return d.ColorIndex },
+									56, 20,
+									func() core.Color { return a.palette().SidebarBG },
+								),
+								core.View{
+									Style:    core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+									Children: heroMeta,
+								},
+							},
+						},
+						a.adwPreferencesGroup(cx, "Profile", "", rows...),
+					},
+				}
+			}),
+		},
+		Footer: []core.Node{
+			core.Show{
+				When: func() bool { return a.selectedRoom.Get() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return a.adwCompactButton(cx, func() string { return "Mention" }, adwButtonRegular, mentionUser)
+				},
+			},
+			core.Show{
+				When: func() bool {
+					d := getUser()
+					return d != nil && !d.IsSelf
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return a.adwCompactButton(cx, func() string {
+						if startingDM.Get() {
+							return "Starting..."
+						}
+						if d := getUser(); d != nil && d.ExistingDM != "" {
+							return "Direct Message"
+						}
+						return "Start Direct Chat"
+					}, adwButtonSuggested, openDM)
+				},
+			},
+		},
+	})
+}

@@ -241,7 +241,7 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 					return core.View{
 						OnPress: func(core.PressEvent) {
 							if it, ok := itemAt(); ok && !it.isHeader {
-								a.showToast(fmt.Sprintf("%s (%s)", it.member.DisplayName, it.member.UserID))
+								a.openUserDetails(cx, it.member.UserID, a.selectedRoom.Get())
 							}
 						},
 						StyleFunc: func() core.Style {

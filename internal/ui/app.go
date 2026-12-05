@@ -69,6 +69,10 @@ type App struct {
 	membersPopupOpen *core.Signal[bool]
 	downloadsOpen    *core.Signal[bool]
 	lightbox         *core.Signal[*lightboxTarget]
+	detailsRoom      *core.Signal[id.RoomID]
+	detailsData      *core.Signal[*matrix.RoomDetails]
+	userDetailsID    *core.Signal[id.UserID]
+	userDetailsData  *core.Signal[*matrix.UserDetails]
 
 	toastMu    sync.Mutex
 	toastTimer *time.Timer
@@ -384,6 +388,10 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.membersPopupOpen = core.NewSignal(cx, false)
 	a.downloadsOpen = core.NewSignal(cx, false)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
+	a.detailsRoom = core.NewSignal[id.RoomID](cx, "")
+	a.detailsData = core.NewSignal[*matrix.RoomDetails](cx, nil)
+	a.userDetailsID = core.NewSignal[id.UserID](cx, "")
+	a.userDetailsData = core.NewSignal[*matrix.UserDetails](cx, nil)
 
 	a.scopeMu.Lock()
 	a.rootCx = cx
@@ -461,6 +469,8 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.settingsDialog(cx),
 					a.membersDialog(cx),
 					a.downloadsDialog(cx),
+					a.detailsDialog(cx),
+					a.userDetailsDialog(cx),
 					a.imageLightboxDialog(cx),
 					a.toastOverlay(cx),
 				},
