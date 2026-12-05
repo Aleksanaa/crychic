@@ -36,7 +36,7 @@ type App struct {
 	uiScale       *core.Signal[float32]
 	rev           *core.Signal[uint64]
 	rawWidth      *core.Signal[float32]
-	mobilePane    *core.Signal[string] // "rooms", "chat", "members" (used when logical width < 720)
+	mobilePane    *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
 	selectedSpace *core.Signal[id.RoomID]
 	selectedRoom  *core.Signal[id.RoomID]
 	showMembers   *core.Signal[bool]
@@ -50,9 +50,10 @@ type App struct {
 	toastText     *core.Signal[string]
 
 	// Modals
-	joinOpen     *core.Signal[bool]
-	searchOpen   *core.Signal[bool]
-	settingsOpen *core.Signal[bool]
+	joinOpen         *core.Signal[bool]
+	searchOpen       *core.Signal[bool]
+	settingsOpen     *core.Signal[bool]
+	membersPopupOpen *core.Signal[bool]
 
 	toastMu    sync.Mutex
 	toastTimer *time.Timer
@@ -130,6 +131,9 @@ func (a *App) setUIScale(next float32) {
 		return
 	}
 	a.uiScale.Set(snapped)
+	if a.isWide() && a.membersPopupOpen != nil && a.membersPopupOpen.Get() {
+		a.membersPopupOpen.Set(false)
+	}
 	a.prefs.Scale = snapped
 	go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
 }
@@ -199,6 +203,9 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	a.selectedRoom.Set(roomID)
 	a.composerText.Set(nextDraft)
 	a.replyTo.Set(nil)
+	if a.membersPopupOpen != nil && a.membersPopupOpen.Get() {
+		a.membersPopupOpen.Set(false)
+	}
 	if a.isCompact() {
 		a.mobilePane.Set("chat")
 	}
@@ -275,6 +282,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.joinOpen = core.NewSignal(cx, false)
 	a.searchOpen = core.NewSignal(cx, false)
 	a.settingsOpen = core.NewSignal(cx, false)
+	a.membersPopupOpen = core.NewSignal(cx, false)
 
 	a.scopeMu.Lock()
 	a.rootCx = cx
@@ -290,6 +298,9 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		OnLayout: func(b core.Bounds) {
 			if w := float32(b.Size.Width); w > 0 && w != a.rawWidth.Get() {
 				a.rawWidth.Set(w)
+				if a.isWide() && a.membersPopupOpen.Get() {
+					a.membersPopupOpen.Set(false)
+				}
 			}
 		},
 		StyleFunc: func() core.Style {
@@ -347,6 +358,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.joinRoomDialog(cx),
 					a.searchDialog(cx),
 					a.settingsDialog(cx),
+					a.membersDialog(cx),
 					a.toastOverlay(cx),
 				},
 			},
@@ -402,8 +414,6 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 				switch a.mobilePane.Get() {
 				case "chat":
 					return a.chatPane(cx)
-				case "members":
-					return a.memberSidebar(cx)
 				default:
 					return leftShell(cx, true)
 				}

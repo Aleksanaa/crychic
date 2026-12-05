@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
@@ -22,6 +24,46 @@ type memberListItem struct {
 }
 
 func (a *App) memberSidebar(cx *core.Scope) core.Node {
+	return core.View{
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Width:       core.Pt(254),
+				Direction:   core.Column,
+				Background:  p.SidebarBG,
+				Borders:     core.Edges{Left: 1},
+				BorderColor: p.Hairline,
+			}
+		},
+		Children: a.memberListChildren(cx, false),
+	}
+}
+
+// membersDialog presents the room member list in a popup dialog when the
+// window is too narrow to show the member sidebar inline.
+func (a *App) membersDialog(cx *core.Scope) core.Node {
+	return nsui.Dialog{
+		Open: func() bool { return a.membersPopupOpen.Get() && !a.isWide() },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			a.membersPopupOpen.Set(open)
+		},
+		Label: "Members",
+		Bare:  true,
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Width:       core.Pt(340),
+				Height:      core.Pt(520),
+				Direction:   core.Column,
+				Background:  p.SidebarBG,
+				BorderColor: p.CardBorder,
+			}
+		},
+		Children: a.memberListChildren(cx, true),
+	}
+}
+
+func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 	itemsFn := func() []memberListItem {
 		_ = a.rev.Get()
 		rid := a.selectedRoom.Get()
@@ -65,25 +107,89 @@ func (a *App) memberSidebar(cx *core.Scope) core.Node {
 		return fmt.Sprintf("%d members", count)
 	}
 
-	return core.View{
+	searchBox := core.View{
 		StyleFunc: func() core.Style {
 			p := a.palette()
-			st := core.Style{
-				Direction:  core.Column,
-				Background: p.SidebarBG,
+			return core.Style{
+				FlexGrow:     1,
+				Height:       core.Pt(32),
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          7,
+				Padding:      edgesXY(10, 0),
+				CornerRadius: 8,
+				Background:   p.EntryBG,
+				BorderWidth:  1,
+				BorderColor:  p.Hairline,
 			}
-			if a.isCompact() {
-				st.FlexGrow = 1
-				st.Width = core.Pct(100)
-			} else {
-				st.Width = core.Pt(254)
-				st.Borders = core.Edges{Left: 1}
-				st.BorderColor = p.Hairline
-			}
-			return st
 		},
 		Children: []core.Node{
-			// Top search bar (AdwSearchEntry) + Back button on compact
+			core.Icon{
+				SVG: lucide.Search(),
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 13.5, Color: a.palette().Overlay0}
+				},
+			},
+			core.Input{
+				Value:       a.memberQuery.Get,
+				Placeholder: "Search members",
+				OnChange:    func(s string) { a.memberQuery.Set(s) },
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FlexGrow: 1,
+						FontSize: 13,
+						Color:    a.palette().Text,
+					}
+				},
+			},
+		},
+	}
+
+	var topNodes []core.Node
+	if inPopup {
+		topNodes = append(topNodes,
+			// Popup header bar with title + close button
+			core.View{
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						Height:         core.Pt(46),
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifySpaceBetween,
+						Padding:        core.Edges{Left: 16, Right: 8},
+						Borders:        core.Edges{Bottom: 1},
+						BorderColor:    p.Hairline,
+					}
+				},
+				Children: []core.Node{
+					core.Text{
+						Content: "Members",
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:   14.5,
+								FontWeight: core.FontWeightBold,
+								Color:      a.palette().Text,
+							}
+						},
+					},
+					a.adwIconButton(cx, lucide.X, "Close", nil, func() {
+						a.membersPopupOpen.Set(false)
+					}),
+				},
+			},
+			// Search strip inside popup
+			core.View{
+				Style: core.Style{
+					Direction: core.Row,
+					Padding:   core.Edges{Left: 12, Top: 10, Right: 12, Bottom: 4},
+				},
+				Children: []core.Node{searchBox},
+			},
+		)
+	} else {
+		topNodes = append(topNodes,
+			// Top search bar (AdwSearchEntry) aligned with header bar height
 			core.View{
 				StyleFunc: func() core.Style {
 					p := a.palette()
@@ -97,170 +203,124 @@ func (a *App) memberSidebar(cx *core.Scope) core.Node {
 						BorderColor: p.Hairline,
 					}
 				},
-				Children: []core.Node{
-					core.Show{
-						When: a.isCompact,
-						Then: func(cx *core.Scope) core.Node {
-							return a.adwIconButton(cx, lucide.ArrowLeft, "Back to chat", nil, func() {
-								a.mobilePane.Set("chat")
-							})
-						},
-					},
-					core.View{
-						StyleFunc: func() core.Style {
-							p := a.palette()
-							return core.Style{
-								FlexGrow:     1,
-								Height:       core.Pt(32),
-								Direction:    core.Row,
-								AlignItems:   core.AlignCenter,
-								Gap:          7,
-								Padding:      edgesXY(10, 0),
-								CornerRadius: 8,
-								Background:   p.EntryBG,
-								BorderWidth:  1,
-								BorderColor:  p.Hairline,
-							}
-						},
+				Children: []core.Node{searchBox},
+			},
+		)
+	}
+
+	listNode := core.List{
+		Style:         core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: edgesXY(10, 8)},
+		EstimatedSize: 40,
+		Count:         func() int { return len(itemsFn()) },
+		Key: func(i int) any {
+			list := itemsFn()
+			if i < 0 || i >= len(list) {
+				return i
+			}
+			it := list[i]
+			if it.isHeader {
+				return "hdr:" + it.label
+			}
+			return string(it.member.UserID)
+		},
+		Row: func(cx *core.Scope, row core.ListRow) core.Node {
+			return core.Dynamic(func(cx *core.Scope) core.Node {
+				list := itemsFn()
+				idx := row.Index()
+				if idx < 0 || idx >= len(list) {
+					return core.View{}
+				}
+				it := list[idx]
+				if it.isHeader {
+					return core.View{
+						Style: core.Style{Padding: core.Edges{Left: 8, Top: 10, Right: 8, Bottom: 4}},
 						Children: []core.Node{
-							core.Icon{
-								SVG: lucide.Search(),
+							core.Text{
+								Content: it.label,
 								StyleFunc: func() core.Style {
-									return core.Style{FontSize: 13.5, Color: a.palette().Overlay0}
-								},
-							},
-							core.Input{
-								Value:       a.memberQuery.Get,
-								Placeholder: "Search members",
-								OnChange:    func(s string) { a.memberQuery.Set(s) },
-								StyleFunc: func() core.Style {
+									p := a.palette()
+									c := p.Overlay1
+									if it.accent {
+										c = p.Blue
+									}
 									return core.Style{
-										FlexGrow: 1,
-										FontSize: 13,
-										Color:    a.palette().Text,
+										FontSize:   12,
+										FontWeight: core.FontWeightBold,
+										Color:      c,
 									}
 								},
 							},
 						},
+					}
+				}
+				m := it.member
+				return core.View{
+					OnPress: func(core.PressEvent) {
+						a.showToast(fmt.Sprintf("%s (%s)", m.DisplayName, m.UserID))
 					},
-				},
-			},
-
-			// Virtualized member list
-			core.List{
-				Style:         core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: edgesXY(10, 8)},
-				EstimatedSize: 40,
-				Count:         func() int { return len(itemsFn()) },
-				Key: func(i int) any {
-					list := itemsFn()
-					if i < 0 || i >= len(list) {
-						return i
-					}
-					it := list[i]
-					if it.isHeader {
-						return "hdr:" + it.label
-					}
-					return string(it.member.UserID)
-				},
-				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					return core.Dynamic(func(cx *core.Scope) core.Node {
-						list := itemsFn()
-						idx := row.Index()
-						if idx < 0 || idx >= len(list) {
-							return core.View{}
+					StyleFunc: func() core.Style {
+						return core.Style{
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Gap:          10,
+							Padding:      edgesXY(8, 5),
+							CornerRadius: 8,
+							Hover:        &core.Style{Background: a.palette().HoverBG},
 						}
-						it := list[idx]
-						if it.isHeader {
-							return core.View{
-								Style: core.Style{Padding: core.Edges{Left: 8, Top: 10, Right: 8, Bottom: 4}},
-								Children: []core.Node{
-									core.Text{
-										Content: it.label,
-										StyleFunc: func() core.Style {
-											p := a.palette()
-											c := p.Overlay1
-											if it.accent {
-												c = p.Blue
-											}
-											return core.Style{
-												FontSize:   12,
-												FontWeight: core.FontWeightBold,
-												Color:      c,
-											}
-										},
-									},
-								},
-							}
-						}
-						m := it.member
-						return core.View{
-							OnPress: func(core.PressEvent) {
-								a.showToast(fmt.Sprintf("%s (%s)", m.DisplayName, m.UserID))
-							},
+					},
+					Children: []core.Node{
+						a.adwAvatar(
+							cx,
+							func() id.ContentURIString { return m.AvatarMXC },
+							func() string { return m.Abbr },
+							func() int { return m.ColorIndex },
+							30, 999, 12,
+						),
+						core.Text{
+							Content:  m.DisplayName,
+							MaxLines: 1,
 							StyleFunc: func() core.Style {
+								p := a.palette()
+								c := p.Subtext1
+								if m.PowerLevel >= 50 {
+									c = p.UserColor(m.ColorIndex)
+								}
 								return core.Style{
-									Direction:    core.Row,
-									AlignItems:   core.AlignCenter,
-									Gap:          10,
-									Padding:      edgesXY(8, 5),
-									CornerRadius: 8,
-									Hover:        &core.Style{Background: a.palette().HoverBG},
+									FlexGrow:   1,
+									FontSize:   13.5,
+									FontWeight: core.FontWeightMedium,
+									Color:      c,
 								}
 							},
-							Children: []core.Node{
-								a.adwAvatar(
-									cx,
-									func() id.ContentURIString { return m.AvatarMXC },
-									func() string { return m.Abbr },
-									func() int { return m.ColorIndex },
-									30, 999, 12,
-								),
-								core.Text{
-									Content:  m.DisplayName,
-									MaxLines: 1,
-									StyleFunc: func() core.Style {
-										p := a.palette()
-										c := p.Subtext1
-										if m.PowerLevel >= 50 {
-											c = p.UserColor(m.ColorIndex)
-										}
-										return core.Style{
-											FlexGrow:   1,
-											FontSize:   13.5,
-											FontWeight: core.FontWeightMedium,
-											Color:      c,
-										}
-									},
-								},
-							},
-						}
-					})
-				},
-			},
-
-			// Member count footer
-			core.View{
-				StyleFunc: func() core.Style {
-					p := a.palette()
-					return core.Style{
-						Height:         core.Pt(38),
-						Direction:      core.Row,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifySpaceBetween,
-						Padding:        edgesXY(14, 0),
-						Borders:        core.Edges{Top: 1},
-						BorderColor:    p.Hairline,
-					}
-				},
-				Children: []core.Node{
-					core.Text{
-						ContentFunc: memberCountLabel,
-						StyleFunc: func() core.Style {
-							return core.Style{FontSize: 12, Color: a.palette().Overlay1}
 						},
 					},
+				}
+			})
+		},
+	}
+
+	footerNode := core.View{
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Height:         core.Pt(38),
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifySpaceBetween,
+				Padding:        edgesXY(14, 0),
+				Borders:        core.Edges{Top: 1},
+				BorderColor:    p.Hairline,
+			}
+		},
+		Children: []core.Node{
+			core.Text{
+				ContentFunc: memberCountLabel,
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 12, Color: a.palette().Overlay1}
 				},
 			},
 		},
 	}
+
+	return append(topNodes, listNode, footerNode)
 }

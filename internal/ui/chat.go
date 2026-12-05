@@ -211,13 +211,13 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 						Children: []core.Node{
 							a.adwIconButton(cx, lucide.Search, "Search messages", nil, func() { a.searchOpen.Set(true) }),
 							a.adwIconButton(cx, lucide.Users, "Members", func() bool {
-								if a.isCompact() {
-									return a.mobilePane.Get() == "members"
+								if a.isWide() {
+									return a.showMembers.Get()
 								}
-								return a.showMembers.Get() && a.isWide()
+								return a.membersPopupOpen.Get()
 							}, func() {
-								if a.isCompact() {
-									a.mobilePane.Set("members")
+								if !a.isWide() {
+									a.membersPopupOpen.Set(!a.membersPopupOpen.Get())
 									return
 								}
 								next := !a.showMembers.Get()
