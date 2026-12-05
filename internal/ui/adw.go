@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 )
@@ -377,5 +378,77 @@ func (a *App) adwStatusPage(cx *core.Scope, icon func() *core.SVG, title, descri
 				},
 			},
 		},
+	}
+}
+
+// adwContextMenu renders a Libadwaita-styled right-click popover menu.
+func (a *App) adwContextMenu(style core.Style, onOpenChange func(bool, base.Reason), trigger core.Node, items ...core.Node) core.Node {
+	return base.ContextMenu{
+		Style:        style,
+		Offset:       4,
+		Margin:       8,
+		OnOpenChange: onOpenChange,
+		PopupStyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				MinWidth:     core.Pt(184),
+				Padding:      core.All(5),
+				CornerRadius: 10,
+				Background:   p.PopoverBG,
+				BorderWidth:  1,
+				BorderColor:  p.CardBorder,
+				Color:        p.Text,
+				Gap:          2,
+				Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
+			}
+		},
+		Trigger:  trigger,
+		Children: items,
+	}
+}
+
+// adwContextMenuItem renders a Libadwaita popover menu item.
+func (a *App) adwContextMenuItem(icon func() *core.SVG, text string, onSelect func()) core.Node {
+	var children []core.Node
+	if icon != nil {
+		children = append(children, core.Icon{
+			SVG: icon(),
+			StyleFunc: func() core.Style {
+				return core.Style{
+					FontSize: 14,
+					Color:    a.palette().Subtext1,
+				}
+			},
+		})
+	}
+	children = append(children, core.Text{
+		Content:  text,
+		MaxLines: 1,
+		StyleFunc: func() core.Style {
+			return core.Style{
+				FlexGrow:   1,
+				FlexShrink: core.Shrink(1),
+				FontSize:   13.5,
+				Color:      a.palette().Text,
+			}
+		},
+	})
+	return base.MenuItem{
+		Label:    text,
+		OnSelect: onSelect,
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				MinHeight:    core.Pt(32),
+				Padding:      edgesXY(10, 4),
+				Gap:          9,
+				CornerRadius: 7,
+				Hover:        &core.Style{Background: p.HoverBG},
+				Active:       &core.Style{Background: p.ActiveBG},
+			}
+		},
+		Children: children,
 	}
 }

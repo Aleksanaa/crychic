@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
@@ -884,6 +885,10 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 										When: func() bool { return showMessageBodyText(msgAt()) },
 										Then: func(cx *core.Scope) core.Node {
 											selectedText := core.NewSignal(cx, "")
+											// Snapshot the selection when the context menu opens because
+											// left-clicking a MenuItem clears the active text selection
+											// on mouse-down before MenuItem.OnSelect runs on mouse-up.
+											menuSelection := core.NewSignal(cx, "")
 											replyAction := func() {
 												m := msgAt()
 												if m == nil {
@@ -914,9 +919,14 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 												}
 											}
 
-											return nsui.ContextMenu{
-												Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-												Trigger: core.View{
+											return a.adwContextMenu(
+												core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+												func(open bool, _ base.Reason) {
+													if open {
+														menuSelection.Set(selectedText.Get())
+													}
+												},
+												core.View{
 													Selectable: true,
 													OnTextSelection: func(sel core.TextSelection) {
 														selectedText.Set(sel.Text)
@@ -957,31 +967,24 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 														},
 													},
 												},
-												Children: []core.Node{
-													nsui.MenuItem{
-														Text: "Copy",
-														OnSelect: func() {
-															if sel := selectedText.Get(); sel != "" {
-																cx.SetClipboard(sel)
-																a.showToast("Copied")
-																return
-															}
-															if m := msgAt(); m != nil && m.Body != "" {
-																cx.SetClipboard(m.Body)
-																a.showToast("Copied message")
-															}
-														},
-													},
-													nsui.MenuItem{
-														Text:     "Reply",
-														OnSelect: replyAction,
-													},
-													nsui.MenuItem{
-														Text:     "React 👍",
-														OnSelect: reactAction,
-													},
-												},
-											}
+												a.adwContextMenuItem(lucide.Copy, "Copy", func() {
+													sel := menuSelection.Get()
+													if sel == "" {
+														sel = selectedText.Get()
+													}
+													if sel != "" {
+														cx.SetClipboard(sel)
+														a.showToast("Copied")
+														return
+													}
+													if m := msgAt(); m != nil && m.Body != "" {
+														cx.SetClipboard(m.Body)
+														a.showToast("Copied message")
+													}
+												}),
+												a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+												a.adwContextMenuItem(lucide.ThumbsUp, "React 👍", reactAction),
+											)
 										},
 									},
 									receiptsRow,
