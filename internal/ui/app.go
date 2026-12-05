@@ -25,8 +25,10 @@ type App struct {
 	cache  *cache.Store
 	matrix *matrix.Service
 
-	scopeMu sync.RWMutex
-	rootCx  *core.Scope
+	scopeMu   sync.RWMutex
+	rootCx    *core.Scope
+	startOnce sync.Once
+	onMount   func()
 
 	// Reactive signals driving fine-grained UI updates
 	themeMode     *core.Signal[config.ThemeMode]
@@ -61,9 +63,10 @@ func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store, cach
 	}
 }
 
-// BindMatrix attaches the Matrix service once initialized.
-func (a *App) BindMatrix(svc *matrix.Service) {
+// BindMatrix attaches the Matrix service and optional startup callback once initialized.
+func (a *App) BindMatrix(svc *matrix.Service, onMount func()) {
 	a.matrix = svc
+	a.onMount = onMount
 }
 
 // NotifyStateChanged schedules a coalesced UI update on the main thread.
@@ -143,7 +146,7 @@ func (a *App) selectRoom(roomID id.RoomID) {
 		if tl := st.Timelines[roomID]; len(tl) > 0 {
 			latestEvtID = tl[len(tl)-1].EventID
 		}
-		st.RebuildSpaces()
+		st.RebuildSpacesLocked()
 	})
 
 	a.selectedRoom.Set(roomID)
@@ -185,10 +188,6 @@ func (a *App) showToast(msg string) {
 
 // Root builds the root component tree once; signals drive all updates.
 func (a *App) Root(cx *core.Scope) core.Node {
-	a.scopeMu.Lock()
-	a.rootCx = cx
-	a.scopeMu.Unlock()
-
 	cx.SetTheme(BuildTheme())
 	if a.prefs.Theme == config.ThemeLatte {
 		cx.SetAppearance(core.AppearanceLight)
@@ -196,10 +195,15 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		cx.SetAppearance(core.AppearanceDark)
 	}
 
+	var initialRoom id.RoomID
+	a.store.WithRLock(func(st *state.Store) {
+		initialRoom = st.SelectedRoom
+	})
+
 	a.themeMode = core.NewSignal(cx, a.prefs.Theme)
 	a.rev = core.NewSignal(cx, uint64(1))
 	a.selectedSpace = core.NewSignal(cx, state.SpaceIDHome)
-	a.selectedRoom = core.NewSignal(cx, id.RoomID(""))
+	a.selectedRoom = core.NewSignal(cx, initialRoom)
 	a.showMembers = core.NewSignal(cx, a.prefs.ShowMembers)
 	a.onlyUnread = core.NewSignal(cx, false)
 	a.favCollapsed = core.NewSignal(cx, false)
@@ -212,6 +216,14 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.joinOpen = core.NewSignal(cx, false)
 	a.searchOpen = core.NewSignal(cx, false)
 	a.settingsOpen = core.NewSignal(cx, false)
+
+	a.scopeMu.Lock()
+	a.rootCx = cx
+	a.scopeMu.Unlock()
+
+	if a.onMount != nil {
+		a.startOnce.Do(a.onMount)
+	}
 
 	return core.View{
 		StyleFunc: func() core.Style {

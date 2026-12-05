@@ -131,8 +131,10 @@ func (s *Service) Media() *MediaManager {
 	return s.media
 }
 
-// Start loads any stored Matrix account and starts background syncing.
-func (s *Service) Start(ctx context.Context) error {
+// LoadLocal performs fast, offline-only local database initialization before the
+// first UI frame is drawn, so returning users open straight into their rooms
+// without ever flashing the login screen.
+func (s *Service) LoadLocal(ctx context.Context) error {
 	if err := s.client.DB.Upgrade(ctx); err != nil {
 		return fmt.Errorf("upgrade client db: %w", err)
 	}
@@ -144,16 +146,45 @@ func (s *Service) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("query stored account: %w", err)
 	}
-	if userID != "" {
-		if err := s.client.Load(ctx, userID); err != nil {
-			return fmt.Errorf("load account: %w", err)
-		}
+	if userID == "" {
+		s.store.WithLock(func(st *state.Store) {
+			st.Account.Initialized = true
+			st.Account.LoggedIn = false
+		})
+		return nil
 	}
 
+	if err := s.client.Load(ctx, userID); err != nil {
+		return fmt.Errorf("load account: %w", err)
+	}
+
+	// Populate account state immediately from local DB so frame 1 renders the workspace.
+	if acc := s.client.Account; acc != nil {
+		s.store.WithLock(func(st *state.Store) {
+			st.Account.Initialized = true
+			st.Account.LoggedIn = true
+			st.Account.UserID = acc.UserID
+			st.Account.DeviceID = acc.DeviceID
+			st.Account.HomeserverURL = acc.HomeserverURL
+			if acc.DisplayName != "" {
+				st.Account.DisplayName = acc.DisplayName
+			} else {
+				st.Account.DisplayName = string(acc.UserID)
+			}
+			st.Account.AvatarMXC = acc.AvatarURL.CUString()
+			// If we already have a sync token or local verification, open straight into the workspace.
+			st.Account.Verified = s.client.VerificationState.IsVerified || acc.NextBatch != ""
+		})
+		s.loadInitialFromDB(ctx)
+	}
+	return nil
+}
+
+// Start begins network operations (server version check, verification check, live sync).
+func (s *Service) Start(ctx context.Context) error {
 	if err := s.client.Start(ctx); err != nil {
 		s.log.Warn().Err(err).Msg("client start returned error (will retry when online)")
 	}
-
 	if s.client.IsLoggedIn() {
 		go s.loadInitialFromDB(ctx)
 	}

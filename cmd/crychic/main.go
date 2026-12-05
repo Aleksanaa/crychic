@@ -51,13 +51,17 @@ func main() {
 		os.Exit(1)
 	}
 	defer svc.Stop()
-	app.BindMatrix(svc)
+	if err := svc.LoadLocal(context.Background()); err != nil {
+		log.Warn().Err(err).Msg("Local session preload warning")
+	}
 
-	go func() {
-		if err := svc.Start(context.Background()); err != nil {
-			log.Warn().Err(err).Msg("Matrix startup warning")
-		}
-	}()
+	app.BindMatrix(svc, func() {
+		go func() {
+			if err := svc.Start(context.Background()); err != nil {
+				log.Warn().Err(err).Msg("Matrix startup warning")
+			}
+		}()
+	})
 
 	nsgo.Run(func(cx *core.Scope) core.Node {
 		return app.Root(cx)
