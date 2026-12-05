@@ -64,17 +64,25 @@ func (a *App) membersDialog(cx *core.Scope) core.Node {
 }
 
 func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
-	itemsFn := func() []memberListItem {
+	type memberSnapshot struct {
+		roomID id.RoomID
+		rev    uint64
+		query  string
+		items  []memberListItem
+	}
+
+	itemsMemo := core.NewMemoFunc(cx, func() memberSnapshot {
 		_ = a.rev.Get()
 		rid := a.selectedRoom.Get()
 		q := strings.ToLower(strings.TrimSpace(a.memberQuery.Get()))
 
+		snap := memberSnapshot{roomID: rid, query: q}
 		var raw []state.Member
 		a.store.WithRLock(func(st *state.Store) {
+			snap.rev = st.MembersRev[rid]
 			raw = append(raw, st.Members[rid]...)
 		})
 
-		var items []memberListItem
 		lastRole := ""
 		for _, m := range raw {
 			if q != "" && !strings.Contains(strings.ToLower(m.DisplayName), q) && !strings.Contains(strings.ToLower(string(m.UserID)), q) {
@@ -82,15 +90,21 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 			}
 			if m.RoleLabel != lastRole {
 				lastRole = m.RoleLabel
-				items = append(items, memberListItem{
+				snap.items = append(snap.items, memberListItem{
 					isHeader: true,
 					accent:   m.PowerLevel >= 50,
 					label:    m.RoleLabel,
 				})
 			}
-			items = append(items, memberListItem{member: m})
+			snap.items = append(snap.items, memberListItem{member: m})
 		}
-		return items
+		return snap
+	}, func(x, y memberSnapshot) bool {
+		return x.roomID == y.roomID && x.rev == y.rev && x.query == y.query
+	})
+
+	itemsFn := func() []memberListItem {
+		return itemsMemo.Get().items
 	}
 
 	memberCountLabel := func() string {
@@ -224,23 +238,32 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 			return string(it.member.UserID)
 		},
 		Row: func(cx *core.Scope, row core.ListRow) core.Node {
-			return core.Dynamic(func(cx *core.Scope) core.Node {
+			itemAt := func() (memberListItem, bool) {
 				list := itemsFn()
 				idx := row.Index()
 				if idx < 0 || idx >= len(list) {
-					return core.View{}
+					return memberListItem{}, false
 				}
-				it := list[idx]
-				if it.isHeader {
+				return list[idx], true
+			}
+			return core.Show{
+				When: func() bool {
+					it, ok := itemAt()
+					return ok && it.isHeader
+				},
+				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Padding: core.Edges{Left: 8, Top: 10, Right: 8, Bottom: 4}},
 						Children: []core.Node{
 							core.Text{
-								Content: it.label,
+								ContentFunc: func() string {
+									it, _ := itemAt()
+									return it.label
+								},
 								StyleFunc: func() core.Style {
 									p := a.palette()
 									c := p.Overlay1
-									if it.accent {
+									if it, ok := itemAt(); ok && it.accent {
 										c = p.Blue
 									}
 									return core.Style{
@@ -252,50 +275,65 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 							},
 						},
 					}
-				}
-				m := it.member
-				return core.View{
-					OnPress: func(core.PressEvent) {
-						a.showToast(fmt.Sprintf("%s (%s)", m.DisplayName, m.UserID))
-					},
-					StyleFunc: func() core.Style {
-						return core.Style{
-							Direction:    core.Row,
-							AlignItems:   core.AlignCenter,
-							Gap:          10,
-							Padding:      edgesXY(8, 5),
-							CornerRadius: 8,
-							Hover:        &core.Style{Background: a.palette().HoverBG},
-						}
-					},
-					Children: []core.Node{
-						a.adwAvatar(
-							cx,
-							func() id.ContentURIString { return m.AvatarMXC },
-							func() string { return m.Abbr },
-							func() int { return m.ColorIndex },
-							30, 999, 12,
-						),
-						core.Text{
-							Content:  m.DisplayName,
-							MaxLines: 1,
-							StyleFunc: func() core.Style {
-								p := a.palette()
-								c := p.Subtext1
-								if m.PowerLevel >= 50 {
-									c = p.UserColor(m.ColorIndex)
-								}
-								return core.Style{
-									FlexGrow:   1,
-									FontSize:   13.5,
-									FontWeight: core.FontWeightMedium,
-									Color:      c,
-								}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return core.View{
+						OnPress: func(core.PressEvent) {
+							if it, ok := itemAt(); ok && !it.isHeader {
+								a.showToast(fmt.Sprintf("%s (%s)", it.member.DisplayName, it.member.UserID))
+							}
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Direction:    core.Row,
+								AlignItems:   core.AlignCenter,
+								Gap:          10,
+								Padding:      edgesXY(8, 5),
+								CornerRadius: 8,
+								Hover:        &core.Style{Background: a.palette().HoverBG},
+							}
+						},
+						Children: []core.Node{
+							a.adwAvatar(
+								cx,
+								func() id.ContentURIString {
+									it, _ := itemAt()
+									return it.member.AvatarMXC
+								},
+								func() string {
+									it, _ := itemAt()
+									return it.member.Abbr
+								},
+								func() int {
+									it, _ := itemAt()
+									return it.member.ColorIndex
+								},
+								30, 999, 12,
+							),
+							core.Text{
+								ContentFunc: func() string {
+									it, _ := itemAt()
+									return it.member.DisplayName
+								},
+								MaxLines: 1,
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									c := p.Subtext1
+									if it, ok := itemAt(); ok && it.member.PowerLevel >= 50 {
+										c = p.UserColor(it.member.ColorIndex)
+									}
+									return core.Style{
+										FlexGrow:   1,
+										FontSize:   13.5,
+										FontWeight: core.FontWeightMedium,
+										Color:      c,
+									}
+								},
 							},
 						},
-					},
-				}
-			})
+					}
+				},
+			}
 		},
 	}
 

@@ -26,12 +26,14 @@ type Store struct {
 
 	Account AccountState
 
-	Spaces     []Space
-	SpaceEdges map[id.RoomID][]id.RoomID
-	Rooms      map[id.RoomID]*Room
-	Timelines  map[id.RoomID][]*Message
-	Members    map[id.RoomID][]Member
-	Typing     map[id.RoomID][]string
+	Spaces      []Space
+	SpaceEdges  map[id.RoomID][]id.RoomID
+	Rooms       map[id.RoomID]*Room
+	Timelines   map[id.RoomID][]*Message
+	TimelineRev map[id.RoomID]uint64
+	Members     map[id.RoomID][]Member
+	MembersRev  map[id.RoomID]uint64
+	Typing      map[id.RoomID][]string
 
 	// Active UI navigation state
 	SelectedSpace id.RoomID
@@ -47,7 +49,9 @@ func NewStore() *Store {
 		SpaceEdges:    make(map[id.RoomID][]id.RoomID),
 		Rooms:         make(map[id.RoomID]*Room),
 		Timelines:     make(map[id.RoomID][]*Message),
+		TimelineRev:   make(map[id.RoomID]uint64),
 		Members:       make(map[id.RoomID][]Member),
+		MembersRev:    make(map[id.RoomID]uint64),
 		Typing:        make(map[id.RoomID][]string),
 		Drafts:        make(map[id.RoomID]string),
 		SelectedSpace: SpaceIDHome,
@@ -97,7 +101,9 @@ func (s *Store) Clear() {
 	defer s.mu.Unlock()
 	s.Rooms = make(map[id.RoomID]*Room)
 	s.Timelines = make(map[id.RoomID][]*Message)
+	s.TimelineRev = make(map[id.RoomID]uint64)
 	s.Members = make(map[id.RoomID][]Member)
+	s.MembersRev = make(map[id.RoomID]uint64)
 	s.Typing = make(map[id.RoomID][]string)
 	s.SpaceEdges = make(map[id.RoomID][]id.RoomID)
 	s.SelectedRoom = ""
@@ -262,6 +268,7 @@ func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {
 			}
 			list[i] = msg
 			s.Timelines[roomID] = list
+			s.TimelineRev[roomID]++
 			return
 		}
 	}
@@ -279,4 +286,5 @@ func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {
 		return cmp.Compare(string(a.EventID), string(b.EventID))
 	})
 	s.Timelines[roomID] = list
+	s.TimelineRev[roomID]++
 }

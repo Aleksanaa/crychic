@@ -49,14 +49,27 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		return out
 	}
 
-	messagesFn := func() []*state.Message {
+	type timelineSnapshot struct {
+		roomID id.RoomID
+		rev    uint64
+		msgs   []*state.Message
+	}
+
+	timelineMemo := core.NewMemoFunc(cx, func() timelineSnapshot {
 		_ = a.rev.Get()
 		rid := a.selectedRoom.Get()
-		var out []*state.Message
+		snap := timelineSnapshot{roomID: rid}
 		a.store.WithRLock(func(st *state.Store) {
-			out = append(out, st.Timelines[rid]...)
+			snap.rev = st.TimelineRev[rid]
+			snap.msgs = append([]*state.Message(nil), st.Timelines[rid]...)
 		})
-		return out
+		return snap
+	}, func(x, y timelineSnapshot) bool {
+		return x.roomID == y.roomID && x.rev == y.rev
+	})
+
+	messagesFn := func() []*state.Message {
+		return timelineMemo.Get().msgs
 	}
 
 	typingText := func() string {
@@ -247,13 +260,14 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 					}
 					return list[i].TransactionID
 				},
-				OnLoadMore: func() {
+				OnLoadMoreAtStart: func() {
 					rid := a.selectedRoom.Get()
 					if rid != "" && a.matrix != nil {
 						go a.matrix.PaginateOlder(context.Background(), rid)
 					}
 				},
-				Empty: a.adwStatusPage(cx, lucide.MessageCircle, "No Messages", "Messages in this room will appear here."),
+				LoadMoreAtStartThreshold: 1.5,
+				Empty:                    a.adwStatusPage(cx, lucide.MessageCircle, "No Messages", "Messages in this room will appear here."),
 				Row: func(cx *core.Scope, row core.ListRow) core.Node {
 					return a.messageRow(cx, messagesFn, row)
 				},

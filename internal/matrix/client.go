@@ -320,8 +320,9 @@ func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 			s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("Failed to paginate room")
 			return
 		}
-		s.ingestPagination(roomID, resp)
-		s.notify()
+		if s.ingestPagination(roomID, resp) {
+			s.notify()
+		}
 	}()
 
 	wg.Wait()
@@ -346,22 +347,30 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
 		s.mu.Unlock()
 	}()
 
+	var canPaginate bool
 	var minTimelineID database.TimelineRowID
 	s.store.WithRLock(func(st *state.Store) {
+		if r, ok := st.Rooms[roomID]; ok {
+			canPaginate = r.CanPaginate
+		}
 		for _, m := range st.Timelines[roomID] {
 			if m.TimelineRowID > 0 && (minTimelineID == 0 || m.TimelineRowID < minTimelineID) {
 				minTimelineID = m.TimelineRowID
 			}
 		}
 	})
+	if minTimelineID > 0 && !canPaginate {
+		return
+	}
 
 	resp, err := s.client.Paginate(ctx, roomID, minTimelineID, 40, false)
 	if err != nil {
 		s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("PaginateOlder failed")
 		return
 	}
-	s.ingestPagination(roomID, resp)
-	s.notify()
+	if s.ingestPagination(roomID, resp) {
+		s.notify()
+	}
 }
 
 // SendText sends a text/markdown message with optimistic UI insertion.

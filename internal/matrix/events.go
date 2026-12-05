@@ -113,7 +113,9 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 		for _, rid := range syncEvt.LeftRooms {
 			delete(st.Rooms, rid)
 			delete(st.Timelines, rid)
+			delete(st.TimelineRev, rid)
 			delete(st.Members, rid)
+			delete(st.MembersRev, rid)
 			delete(st.Typing, rid)
 		}
 
@@ -151,6 +153,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 
 			if sr.Reset {
 				st.Timelines[roomID] = nil
+				st.TimelineRev[roomID]++
 			}
 
 			// Ingest timeline events
@@ -185,9 +188,9 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 	})
 }
 
-func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationResponse) {
+func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationResponse) bool {
 	if resp == nil {
-		return
+		return false
 	}
 	s.mu.Lock()
 	for _, ev := range resp.RelatedEvents {
@@ -203,7 +206,9 @@ func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationRes
 	}
 	s.mu.Unlock()
 
+	changed := false
 	s.store.WithLock(func(st *state.Store) {
+		beforeRev := st.TimelineRev[roomID]
 		for _, ev := range resp.Events {
 			if msg := s.convertEvent(ev); msg != nil {
 				st.UpsertMessageLocked(roomID, msg)
@@ -215,7 +220,9 @@ func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationRes
 		if r, ok := st.Rooms[roomID]; ok {
 			r.CanPaginate = resp.HasMore
 		}
+		changed = st.TimelineRev[roomID] != beforeRev
 	})
+	return changed
 }
 
 func (s *Service) ingestRoomState(roomID id.RoomID, evts []*database.Event) {
@@ -259,6 +266,7 @@ func (s *Service) ingestRoomState(roomID id.RoomID, evts []*database.Event) {
 
 	s.store.WithLock(func(st *state.Store) {
 		st.Members[roomID] = members
+		st.MembersRev[roomID]++
 		if r, ok := st.Rooms[roomID]; ok && len(members) > 0 {
 			r.MemberCount = len(members)
 		}
@@ -285,27 +293,35 @@ func (s *Service) backfillTimelineProfilesLocked(st *state.Store, roomID id.Room
 	}
 	s.mu.Unlock()
 
+	changed := false
 	for _, msg := range timeline {
 		if meta, ok := snap[msg.Sender]; ok {
-			if meta.DisplayName != "" {
+			if meta.DisplayName != "" && msg.SenderName != meta.DisplayName {
 				msg.SenderName = meta.DisplayName
 				msg.SenderAbbr = state.AbbrFor(meta.DisplayName)
+				changed = true
 			}
-			if meta.AvatarMXC != "" {
+			if meta.AvatarMXC != "" && msg.SenderAvatarMXC != meta.AvatarMXC {
 				msg.SenderAvatarMXC = meta.AvatarMXC
+				changed = true
 			}
 		}
 		for i := range msg.Receipts {
 			if meta, ok := snap[msg.Receipts[i].UserID]; ok {
-				if meta.DisplayName != "" {
+				if meta.DisplayName != "" && msg.Receipts[i].Display != meta.DisplayName {
 					msg.Receipts[i].Display = meta.DisplayName
 					msg.Receipts[i].Abbr = state.AbbrFor(meta.DisplayName)
+					changed = true
 				}
-				if meta.AvatarMXC != "" {
+				if meta.AvatarMXC != "" && msg.Receipts[i].AvatarMXC != meta.AvatarMXC {
 					msg.Receipts[i].AvatarMXC = meta.AvatarMXC
+					changed = true
 				}
 			}
 		}
+	}
+	if changed {
+		st.TimelineRev[roomID]++
 	}
 }
 
@@ -547,6 +563,7 @@ func (s *Service) applyReceiptsLocked(st *state.Store, roomID id.RoomID, receipt
 				})
 			}
 			msg.Receipts = out
+			st.TimelineRev[roomID]++
 		}
 	}
 }
