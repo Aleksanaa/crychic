@@ -62,8 +62,6 @@ func TestMediaCacheRoundTrip(t *testing.T) {
 
 func TestMediaCacheLRUEviction(t *testing.T) {
 	dir := t.TempDir()
-	// 100-byte cap: inserting three 45-byte items (135 > 100) must evict oldest
-	// even though oldest (45 bytes) is larger than excess (135 - 80 = 55 -> fits, or 110 - 80 = 30 < 45).
 	st, err := cache.Open(filepath.Join(dir, "cache.db"), 100)
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
@@ -84,7 +82,6 @@ func TestMediaCacheLRUEviction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Wait briefly for coalesced background eviction.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		stats, err := st.Stats(ctx)
@@ -104,62 +101,10 @@ func TestMediaCacheLRUEviction(t *testing.T) {
 	if stats.MediaBytes > 100 {
 		t.Fatalf("expected eviction to enforce 100-byte cap, got %d bytes (%d items)", stats.MediaBytes, stats.MediaCount)
 	}
-	// k1 (oldest) should be evicted, k3 (newest) must remain.
 	if _, _, ok, _ := st.GetMedia(ctx, "k1"); ok {
 		t.Fatal("expected oldest entry k1 to be evicted")
 	}
 	if _, _, ok, _ := st.GetMedia(ctx, "k3"); !ok {
 		t.Fatal("expected newest entry k3 to remain")
-	}
-}
-
-func TestProfileCacheRoundTripAndInvalidation(t *testing.T) {
-	dir := t.TempDir()
-	st, err := cache.Open(filepath.Join(dir, "cache.db"), 1024*1024)
-	if err != nil {
-		t.Fatalf("Open failed: %v", err)
-	}
-	defer func() { _ = st.Close() }()
-
-	ctx := context.Background()
-	err = st.PutProfiles(ctx, []cache.ProfileEntry{
-		{RoomID: "!room1:example.org", UserID: "@alice:example.org", DisplayName: "Alice", AvatarMXC: "mxc://example.org/a1", Membership: "join"},
-		{RoomID: "!room1:example.org", UserID: "@bob:example.org", DisplayName: "Bob", AvatarMXC: "mxc://example.org/b1", Membership: "join"},
-	})
-	if err != nil {
-		t.Fatalf("PutProfiles failed: %v", err)
-	}
-
-	// Simulate Bob leaving without repeating displayname/avatar_url:
-	// membership updates to "leave" while preserving historical name/avatar.
-	err = st.PutProfiles(ctx, []cache.ProfileEntry{
-		{RoomID: "!room1:example.org", UserID: "@bob:example.org", Membership: "leave"},
-	})
-	if err != nil {
-		t.Fatalf("PutProfiles leave update failed: %v", err)
-	}
-
-	got, err := st.GetRoomProfiles(ctx, "!room1:example.org")
-	if err != nil {
-		t.Fatalf("GetRoomProfiles failed: %v", err)
-	}
-	if len(got) != 2 {
-		t.Fatalf("got %d profiles, want 2", len(got))
-	}
-	byUser := make(map[string]cache.ProfileEntry)
-	for _, p := range got {
-		byUser[p.UserID] = p
-	}
-	if bob := byUser["@bob:example.org"]; bob.Membership != "leave" || bob.DisplayName != "Bob" || bob.AvatarMXC != "mxc://example.org/b1" {
-		t.Fatalf("unexpected Bob profile after leave: %+v", bob)
-	}
-
-	// Leaving the room deletes all its cached profiles.
-	if err := st.DeleteRoomProfiles(ctx, "!room1:example.org"); err != nil {
-		t.Fatalf("DeleteRoomProfiles failed: %v", err)
-	}
-	got, err = st.GetRoomProfiles(ctx, "!room1:example.org")
-	if err != nil || len(got) != 0 {
-		t.Fatalf("expected 0 profiles after room deletion, got %d (err=%v)", len(got), err)
 	}
 }

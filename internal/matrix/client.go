@@ -53,6 +53,8 @@ type Service struct {
 	memberNames   map[id.RoomID]map[id.UserID]memberMeta
 	powerLevels   map[id.RoomID]*event.PowerLevelsEventContent
 	eventCache    *eventLRU
+	replyFetching map[id.EventID]bool
+	replyMisses   map[id.EventID]bool
 }
 
 type memberMeta struct {
@@ -84,18 +86,20 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 	}
 
 	svc := &Service{
-		dirs:        dirs,
-		log:         log,
-		store:       store,
-		cache:       cacheStore,
-		sqlDB:       sqlDB,
-		onChange:    onChange,
-		loadedRooms: make(map[id.RoomID]bool),
-		paginating:  make(map[id.RoomID]bool),
-		roomLRU:     newRoomLRU(maxLoadedRoomsInMemory),
-		memberNames: make(map[id.RoomID]map[id.UserID]memberMeta),
-		powerLevels: make(map[id.RoomID]*event.PowerLevelsEventContent),
-		eventCache:  newEventLRU(maxCachedEvents),
+		dirs:          dirs,
+		log:           log,
+		store:         store,
+		cache:         cacheStore,
+		sqlDB:         sqlDB,
+		onChange:      onChange,
+		loadedRooms:   make(map[id.RoomID]bool),
+		paginating:    make(map[id.RoomID]bool),
+		roomLRU:       newRoomLRU(maxLoadedRoomsInMemory),
+		memberNames:   make(map[id.RoomID]map[id.UserID]memberMeta),
+		powerLevels:   make(map[id.RoomID]*event.PowerLevelsEventContent),
+		eventCache:    newEventLRU(maxCachedEvents),
+		replyFetching: make(map[id.EventID]bool),
+		replyMisses:   make(map[id.EventID]bool),
 	}
 
 	hicli.DefaultInitialDeviceDisplayName = "Crychic Desktop"
@@ -185,11 +189,13 @@ func (s *Service) LoadLocal(ctx context.Context) error {
 	return nil
 }
 
-// prewarmVisibleAvatars decodes already-cached account, space, and visible room
-// avatars from local cache.db into L1 RAM before frame 0 (zero network I/O).
+// prewarmVisibleAvatars decodes already-cached account, space, visible room,
+// and active room sender avatars from local cache.db into L1 RAM before frame 0 (zero network I/O).
 func (s *Service) prewarmVisibleAvatars(ctx context.Context) {
 	var mxcs []id.ContentURIString
+	var firstRoom id.RoomID
 	s.store.WithRLock(func(st *state.Store) {
+		firstRoom = st.SelectedRoom
 		if st.Account.AvatarMXC != "" {
 			mxcs = append(mxcs, st.Account.AvatarMXC)
 		}
@@ -199,6 +205,18 @@ func (s *Service) prewarmVisibleAvatars(ctx context.Context) {
 			}
 		}
 	})
+	if firstRoom != "" {
+		if evts, err := s.client.GetRoomState(ctx, firstRoom, true, false, false); err == nil && len(evts) > 0 {
+			s.ingestRoomState(firstRoom, evts)
+		}
+		s.store.WithRLock(func(st *state.Store) {
+			for _, m := range st.Timelines[firstRoom] {
+				if m.SenderAvatarMXC != "" {
+					mxcs = append(mxcs, m.SenderAvatarMXC)
+				}
+			}
+		})
+	}
 	favs, rooms := s.store.RoomsForSelectedSpace(false)
 	for _, r := range favs {
 		if r.AvatarMXC != "" {
@@ -326,7 +344,7 @@ func (s *Service) Logout(ctx context.Context) error {
 		s.media.Clear()
 	}
 	if s.cache != nil {
-		_ = s.cache.ClearAll(ctx)
+		_ = s.cache.ClearMedia(ctx)
 	}
 	s.store.Clear()
 	s.store.WithLock(func(st *state.Store) {
@@ -344,6 +362,8 @@ func (s *Service) clearMemoryCaches() {
 	clear(s.memberNames)
 	clear(s.powerLevels)
 	s.eventCache.Clear()
+	clear(s.replyFetching)
+	clear(s.replyMisses)
 	s.mu.Unlock()
 }
 
@@ -376,9 +396,9 @@ func (s *Service) evictInactiveRooms(roomIDs []id.RoomID) {
 	})
 }
 
-// EnsureRoomLoaded fetches initial timeline messages and room member state for roomID,
-// warming profiles from the local disk cache first and evicting least-recently-used
-// inactive rooms to keep memory strictly bounded.
+// EnsureRoomLoaded hydrates room member state and timeline messages from hicli's
+// local matrix.db first (instant, zero network wait), and only fetches the full
+// member list from the server if hicli hasn't cached it yet (HasMemberList == false).
 func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 	if roomID == "" || !s.client.IsLoggedIn() {
 		return
@@ -401,46 +421,17 @@ func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 		return
 	}
 
-	// Warm per-room member profiles from local disk cache for instant display names & avatars.
-	if s.cache != nil {
-		if profiles, err := s.cache.GetRoomProfiles(ctx, string(roomID)); err == nil && len(profiles) > 0 {
-			s.mu.Lock()
-			if s.memberNames[roomID] == nil {
-				s.memberNames[roomID] = make(map[id.UserID]memberMeta, len(profiles))
-			}
-			for _, p := range profiles {
-				uid := id.UserID(p.UserID)
-				if _, exists := s.memberNames[roomID][uid]; !exists {
-					s.memberNames[roomID][uid] = memberMeta{
-						DisplayName: p.DisplayName,
-						AvatarMXC:   id.ContentURIString(p.AvatarMXC),
-						Membership:  p.Membership,
-					}
-				}
-			}
-			s.mu.Unlock()
-			s.store.WithLock(func(st *state.Store) {
-				s.backfillTimelineProfilesLocked(st, roomID)
-			})
-			s.notify()
-		}
-	}
-
-	// Fetch room state (members + power levels) and initial timeline in parallel.
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	go func() {
-		defer wg.Done()
-		evts, err := s.client.GetRoomState(ctx, roomID, true, true, false)
-		if err != nil {
-			s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("Failed to fetch room state")
-			return
-		}
+	// 1. Read cached room state (members + power levels) synchronously from local matrix.db
+	// so Paginate converts messages with real display names & avatars on the very first pass.
+	if evts, err := s.client.GetRoomState(ctx, roomID, true, false, false); err == nil && len(evts) > 0 {
 		s.ingestRoomState(roomID, evts)
 		s.notify()
-	}()
+	}
 
+	// 2. Paginate timeline (hicli serves from local matrix.db first) and, only if
+	// hicli hasn't fetched this room's full member list yet, fetch members in parallel.
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		resp, err := s.client.Paginate(ctx, roomID, 0, 50, false)
@@ -452,6 +443,20 @@ func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 			s.notify()
 		}
 	}()
+
+	if dbRoom, err := s.client.DB.Room.Get(ctx, roomID); err != nil || dbRoom == nil || !dbRoom.HasMemberList {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			evts, err := s.client.GetRoomState(ctx, roomID, true, true, false)
+			if err != nil {
+				s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("Failed to fetch room members")
+				return
+			}
+			s.ingestRoomState(roomID, evts)
+			s.notify()
+		}()
+	}
 
 	wg.Wait()
 }

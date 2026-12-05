@@ -72,20 +72,37 @@ func TestBackoffForHTTPStatus(t *testing.T) {
 
 func TestEventLRU(t *testing.T) {
 	c := newEventLRU(2)
-	e1 := &database.Event{RowID: 1}
-	e2 := &database.Event{RowID: 2}
-	e3 := &database.Event{RowID: 3}
+	e1 := &database.Event{RowID: 1, ID: "$e1"}
+	e2 := &database.Event{RowID: 2, ID: "$e2"}
+	e3 := &database.Event{RowID: 3, ID: "$e3"}
 
 	c.Put(1, e1)
 	c.Put(2, e2)
 	_ = c.Get(1) // promote 1
 	c.Put(3, e3) // should evict 2
 
-	if c.Get(2) != nil {
-		t.Fatal("expected row 2 to be evicted")
+	if c.Get(2) != nil || c.GetByID("$e2") != nil {
+		t.Fatal("expected row 2 to be evicted from both RowID and EventID indexes")
 	}
-	if c.Get(1) != e1 || c.Get(3) != e3 {
-		t.Fatal("expected rows 1 and 3 to remain")
+	if c.Get(1) != e1 || c.GetByID("$e1") != e1 || c.Get(3) != e3 || c.GetByID("$e3") != e3 {
+		t.Fatal("expected rows 1 and 3 to remain in both indexes")
+	}
+}
+
+func TestReplyFallbackAndSnippet(t *testing.T) {
+	raw := "> <@alice:example.org> First line\n> Second line\n\nMy actual reply"
+	sender, snippet := parseReplyFallback(raw)
+	if sender != "@alice:example.org" {
+		t.Fatalf("sender = %q, want @alice:example.org", sender)
+	}
+	if snippet != "First line Second line" {
+		t.Fatalf("snippet = %q, want %q", snippet, "First line Second line")
+	}
+	if got := formatReplySnippet("", "m.image", false); got != "Image" {
+		t.Fatalf("image snippet = %q, want Image", got)
+	}
+	if got := formatReplySnippet("secret", "m.text", true); got != "Message deleted" {
+		t.Fatalf("redacted snippet = %q, want Message deleted", got)
 	}
 }
 

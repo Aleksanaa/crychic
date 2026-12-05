@@ -19,23 +19,26 @@ const (
 )
 
 type eventLRUEntry struct {
-	rowID database.EventRowID
-	ev    *database.Event
+	rowID   database.EventRowID
+	eventID id.EventID
+	ev      *database.Event
 }
 
-// eventLRU is a bounded O(1) LRU cache for recent database.Event lookups.
-// Callers must hold Service.mu.
+// eventLRU is a bounded O(1) LRU cache for recent database.Event lookups
+// indexed by both RowID and EventID. Callers must hold Service.mu.
 type eventLRU struct {
-	cap   int
-	order *list.List
-	items map[database.EventRowID]*list.Element
+	cap       int
+	order     *list.List
+	items     map[database.EventRowID]*list.Element
+	byEventID map[id.EventID]*list.Element
 }
 
 func newEventLRU(capacity int) *eventLRU {
 	return &eventLRU{
-		cap:   capacity,
-		order: list.New(),
-		items: make(map[database.EventRowID]*list.Element),
+		cap:       capacity,
+		order:     list.New(),
+		items:     make(map[database.EventRowID]*list.Element),
+		byEventID: make(map[id.EventID]*list.Element),
 	}
 }
 
@@ -44,12 +47,24 @@ func (c *eventLRU) Put(rowID database.EventRowID, ev *database.Event) {
 		return
 	}
 	if el, ok := c.items[rowID]; ok {
-		el.Value.(*eventLRUEntry).ev = ev
+		entry := el.Value.(*eventLRUEntry)
+		if entry.eventID != "" && entry.eventID != ev.ID {
+			delete(c.byEventID, entry.eventID)
+		}
+		entry.ev = ev
+		entry.eventID = ev.ID
+		if ev.ID != "" {
+			c.byEventID[ev.ID] = el
+		}
 		c.order.MoveToFront(el)
 		return
 	}
-	el := c.order.PushFront(&eventLRUEntry{rowID: rowID, ev: ev})
+	entry := &eventLRUEntry{rowID: rowID, eventID: ev.ID, ev: ev}
+	el := c.order.PushFront(entry)
 	c.items[rowID] = el
+	if ev.ID != "" {
+		c.byEventID[ev.ID] = el
+	}
 	for c.order.Len() > c.cap {
 		tail := c.order.Back()
 		if tail == nil {
@@ -58,6 +73,9 @@ func (c *eventLRU) Put(rowID database.EventRowID, ev *database.Event) {
 		evicted := tail.Value.(*eventLRUEntry)
 		c.order.Remove(tail)
 		delete(c.items, evicted.rowID)
+		if evicted.eventID != "" && c.byEventID[evicted.eventID] == tail {
+			delete(c.byEventID, evicted.eventID)
+		}
 	}
 }
 
@@ -69,9 +87,21 @@ func (c *eventLRU) Get(rowID database.EventRowID) *database.Event {
 	return nil
 }
 
+func (c *eventLRU) GetByID(eventID id.EventID) *database.Event {
+	if eventID == "" {
+		return nil
+	}
+	if el, ok := c.byEventID[eventID]; ok {
+		c.order.MoveToFront(el)
+		return el.Value.(*eventLRUEntry).ev
+	}
+	return nil
+}
+
 func (c *eventLRU) Clear() {
 	c.order.Init()
 	clear(c.items)
+	clear(c.byEventID)
 }
 
 // roomLRU tracks recently hydrated rooms so inactive rooms can be evicted

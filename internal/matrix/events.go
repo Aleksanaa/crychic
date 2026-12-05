@@ -19,7 +19,6 @@ import (
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
 
-	"crychic/internal/cache"
 	"crychic/internal/state"
 )
 
@@ -108,8 +107,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 		s.store.Clear()
 	}
 
-	var profileBatch []cache.ProfileEntry
-	var leftRooms []id.RoomID
+	pendingReplies := make(map[id.RoomID][]id.EventID)
 
 	s.store.WithLock(func(st *state.Store) {
 		// 1. Update space edges
@@ -125,7 +123,6 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 
 		// 2. Remove left rooms from state and in-memory caches
 		if len(syncEvt.LeftRooms) > 0 {
-			leftRooms = append(leftRooms, syncEvt.LeftRooms...)
 			s.mu.Lock()
 			for _, rid := range syncEvt.LeftRooms {
 				delete(s.loadedRooms, rid)
@@ -161,9 +158,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 				}
 				localEvents[ev.RowID] = ev
 				s.eventCache.Put(ev.RowID, ev)
-				if entry, ok := s.cacheStateEventLocked(roomID, ev); ok {
-					profileBatch = append(profileBatch, entry)
-				}
+				s.cacheStateEventLocked(roomID, ev)
 			}
 			if sr.Reset {
 				// Gappy / limited Matrix sync: invalidate cached loaded marker so
@@ -225,41 +220,25 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			}
 
 			// Backfill sender names & avatars for any timeline messages whose member
-			// state arrived in this sync batch.
+			// state arrived in this sync batch, and resolve reply previews.
 			s.backfillTimelineProfilesLocked(st, roomID)
+			if missing := s.resolveTimelineRepliesLocked(st, roomID); len(missing) > 0 {
+				pendingReplies[roomID] = append(pendingReplies[roomID], missing...)
+			}
 		}
 
 		st.RebuildSpacesLocked()
 	})
 
-	if s.cache != nil && len(leftRooms) > 0 {
-		go func(rooms []id.RoomID) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			for _, rid := range rooms {
-				_ = s.cache.DeleteRoomProfiles(ctx, string(rid))
-			}
-		}(leftRooms)
+	for roomID, ids := range pendingReplies {
+		s.resolvePendingRepliesAsync(roomID, ids)
 	}
-	s.persistProfilesAsync(profileBatch)
-}
-
-func (s *Service) persistProfilesAsync(entries []cache.ProfileEntry) {
-	if s.cache == nil || len(entries) == 0 {
-		return
-	}
-	go func(batch []cache.ProfileEntry) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = s.cache.PutProfiles(ctx, batch)
-	}(entries)
 }
 
 func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationResponse) bool {
 	if resp == nil {
 		return false
 	}
-	var profileBatch []cache.ProfileEntry
 	s.mu.Lock()
 	for _, ev := range resp.RelatedEvents {
 		if ev != nil {
@@ -269,14 +248,13 @@ func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationRes
 	for _, ev := range resp.Events {
 		if ev != nil {
 			s.eventCache.Put(ev.RowID, ev)
-			if entry, ok := s.cacheStateEventLocked(roomID, ev); ok {
-				profileBatch = append(profileBatch, entry)
-			}
+			s.cacheStateEventLocked(roomID, ev)
 		}
 	}
 	s.mu.Unlock()
 
 	changed := false
+	var missingReplies []id.EventID
 	s.store.WithLock(func(st *state.Store) {
 		beforeRev := st.TimelineRev[roomID]
 		for _, ev := range resp.Events {
@@ -287,27 +265,25 @@ func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationRes
 		if len(resp.Receipts) > 0 {
 			s.applyReceiptsLocked(st, roomID, resp.Receipts)
 		}
+		missingReplies = s.resolveTimelineRepliesLocked(st, roomID)
 		if r, ok := st.Rooms[roomID]; ok {
 			r.CanPaginate = resp.HasMore
 		}
 		changed = st.TimelineRev[roomID] != beforeRev
 	})
 
-	s.persistProfilesAsync(profileBatch)
+	s.resolvePendingRepliesAsync(roomID, missingReplies)
 	return changed
 }
 
 func (s *Service) ingestRoomState(roomID id.RoomID, evts []*database.Event) {
 	var members []state.Member
-	var profileBatch []cache.ProfileEntry
 	s.mu.Lock()
 	for _, ev := range evts {
 		if ev == nil {
 			continue
 		}
-		if entry, ok := s.cacheStateEventLocked(roomID, ev); ok {
-			profileBatch = append(profileBatch, entry)
-		}
+		s.cacheStateEventLocked(roomID, ev)
 	}
 	pl := s.powerLevels[roomID]
 	metaMap := s.memberNames[roomID]
@@ -351,8 +327,6 @@ func (s *Service) ingestRoomState(roomID id.RoomID, evts []*database.Event) {
 		// Backfill sender display names and avatars on already-loaded timeline messages.
 		s.backfillTimelineProfilesLocked(st, roomID)
 	})
-
-	s.persistProfilesAsync(profileBatch)
 }
 
 func (s *Service) backfillTimelineProfilesLocked(st *state.Store, roomID id.RoomID) {
@@ -386,6 +360,19 @@ func (s *Service) backfillTimelineProfilesLocked(st *state.Store, roomID id.Room
 				changed = true
 			}
 		}
+		if msg.ReplyTo != nil && msg.ReplyTo.Sender != "" {
+			if meta, ok := snap[msg.ReplyTo.Sender]; ok {
+				if meta.DisplayName != "" && msg.ReplyTo.SenderName != meta.DisplayName {
+					msg.ReplyTo.SenderName = meta.DisplayName
+					msg.ReplyTo.SenderAbbr = state.AbbrFor(meta.DisplayName)
+					changed = true
+				}
+				if meta.AvatarMXC != "" && msg.ReplyTo.SenderAvatarMXC != meta.AvatarMXC {
+					msg.ReplyTo.SenderAvatarMXC = meta.AvatarMXC
+					changed = true
+				}
+			}
+		}
 		for i := range msg.Receipts {
 			if meta, ok := snap[msg.Receipts[i].UserID]; ok {
 				if meta.DisplayName != "" && msg.Receipts[i].Display != meta.DisplayName {
@@ -416,9 +403,9 @@ func roleForPowerLevel(level int) string {
 	}
 }
 
-func (s *Service) cacheStateEventLocked(roomID id.RoomID, ev *database.Event) (cache.ProfileEntry, bool) {
+func (s *Service) cacheStateEventLocked(roomID id.RoomID, ev *database.Event) {
 	if ev == nil || ev.StateKey == nil {
-		return cache.ProfileEntry{}, false
+		return
 	}
 	switch ev.Type {
 	case event.StateMember.Type:
@@ -442,20 +429,12 @@ func (s *Service) cacheStateEventLocked(roomID id.RoomID, ev *database.Event) (c
 			meta.AvatarMXC = prev.AvatarMXC
 		}
 		s.memberNames[roomID][uid] = meta
-		return cache.ProfileEntry{
-			RoomID:      string(roomID),
-			UserID:      string(uid),
-			DisplayName: meta.DisplayName,
-			AvatarMXC:   string(meta.AvatarMXC),
-			Membership:  meta.Membership,
-		}, true
 	case event.StatePowerLevels.Type:
 		var pl event.PowerLevelsEventContent
 		if err := json.Unmarshal(ev.Content, &pl); err == nil {
 			s.powerLevels[roomID] = &pl
 		}
 	}
-	return cache.ProfileEntry{}, false
 }
 
 func (s *Service) resolveMemberName(roomID id.RoomID, uid id.UserID) string {
@@ -584,19 +563,46 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	}
 
 	msg.MsgType = gjson.GetBytes(raw, "msgtype").Str
-	msg.Body = gjson.GetBytes(raw, "body").Str
+	rawBody := gjson.GetBytes(raw, "body").Str
+	msg.Body = rawBody
 	msg.FormattedBody = gjson.GetBytes(raw, "formatted_body").Str
 	if urlStr := gjson.GetBytes(raw, "url").Str; urlStr != "" {
 		msg.MediaMXC = id.ContentURIString(urlStr)
 	}
 	msg.MediaMime = gjson.GetBytes(raw, "info.mimetype").Str
 
-	// Reply reference
-	if replyID := gjson.GetBytes(raw, `m\.relates_to.m\.in_reply_to.event_id`).Str; replyID != "" {
-		msg.ReplyTo = &state.ReplyRef{
-			EventID:    id.EventID(replyID),
-			SenderName: "Reply",
-			Snippet:    replyID,
+	// Reply reference + legacy reply fallback stripping (using hicli's GetReplyTo)
+	if replyID := ev.GetReplyTo(); replyID != "" {
+		if trimmed := event.TrimReplyFallbackText(rawBody); trimmed != "" {
+			msg.Body = trimmed
+		}
+		s.mu.Lock()
+		targetEvt := s.eventCache.GetByID(replyID)
+		s.mu.Unlock()
+		if targetEvt != nil {
+			msg.ReplyTo = s.buildReplyRefFromEvent(targetEvt)
+		} else {
+			fbSender, fbSnippet := parseReplyFallback(rawBody)
+			ref := &state.ReplyRef{
+				EventID:    replyID,
+				Sender:     fbSender,
+				SenderName: "Reply",
+				SenderAbbr: "?",
+				Snippet:    fbSnippet,
+				ColorIndex: state.ColorIndexFor(string(replyID)),
+				Resolved:   false,
+			}
+			if fbSender != "" {
+				name := s.resolveMemberName(ev.RoomID, fbSender)
+				ref.SenderName = name
+				ref.SenderAbbr = state.AbbrFor(name)
+				ref.SenderAvatarMXC = s.resolveMemberAvatar(ev.RoomID, fbSender)
+				ref.ColorIndex = state.ColorIndexFor(string(fbSender))
+			}
+			if ref.Snippet == "" {
+				ref.Snippet = "Original message"
+			}
+			msg.ReplyTo = ref
 		}
 	}
 
@@ -661,4 +667,229 @@ func (s *Service) applyReceiptsLocked(st *state.Store, roomID id.RoomID, receipt
 			st.TimelineRev[roomID]++
 		}
 	}
+}
+
+func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {
+	if ev == nil {
+		return nil
+	}
+	raw := ev.Content
+	evtType := ev.Type
+	if ev.DecryptedType != "" {
+		evtType = ev.DecryptedType
+		raw = ev.Decrypted
+	}
+	senderName := s.resolveMemberName(ev.RoomID, ev.Sender)
+	msgType := gjson.GetBytes(raw, "msgtype").Str
+	body := gjson.GetBytes(raw, "body").Str
+	if evtType == event.EventSticker.Type && msgType == "" {
+		msgType = "m.sticker"
+	}
+	return &state.ReplyRef{
+		EventID:         ev.ID,
+		Sender:          ev.Sender,
+		SenderName:      senderName,
+		SenderAbbr:      state.AbbrFor(senderName),
+		SenderAvatarMXC: s.resolveMemberAvatar(ev.RoomID, ev.Sender),
+		Snippet:         formatReplySnippet(body, msgType, ev.RedactedBy != ""),
+		ColorIndex:      state.ColorIndexFor(string(ev.Sender)),
+		Resolved:        true,
+	}
+}
+
+func formatReplySnippet(body, msgType string, isRedacted bool) string {
+	if isRedacted {
+		return "Message deleted"
+	}
+	clean := event.TrimReplyFallbackText(body)
+	clean = strings.ReplaceAll(clean, "\r\n", "\n")
+	clean = strings.ReplaceAll(clean, "\r", "\n")
+	parts := strings.Split(clean, "\n")
+	var nonEmpty []string
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			nonEmpty = append(nonEmpty, t)
+		}
+	}
+	snippet := strings.Join(nonEmpty, " ")
+	if snippet == "" {
+		switch msgType {
+		case string(event.MsgImage):
+			return "Image"
+		case string(event.MsgVideo):
+			return "Video"
+		case string(event.MsgAudio):
+			return "Audio"
+		case string(event.MsgFile):
+			return "File"
+		case "m.sticker":
+			return "Sticker"
+		default:
+			return "Message"
+		}
+	}
+	runes := []rune(snippet)
+	if len(runes) > 140 {
+		return string(runes[:140]) + "…"
+	}
+	return snippet
+}
+
+// parseReplyFallback extracts sender and snippet hints from a legacy Matrix
+// reply fallback block (`> <@user:server> text`) while the target event loads.
+func parseReplyFallback(rawBody string) (id.UserID, string) {
+	if !strings.HasPrefix(rawBody, "> ") {
+		return "", ""
+	}
+	lines := strings.Split(strings.ReplaceAll(rawBody, "\r\n", "\n"), "\n")
+	var quoted []string
+	for _, line := range lines {
+		if !strings.HasPrefix(line, ">") {
+			break
+		}
+		quoted = append(quoted, strings.TrimSpace(strings.TrimPrefix(line, ">")))
+	}
+	if len(quoted) == 0 {
+		return "", ""
+	}
+	var sender id.UserID
+	first := quoted[0]
+	if strings.HasPrefix(first, "<") {
+		if end := strings.IndexByte(first, '>'); end > 1 {
+			candidate := first[1:end]
+			if strings.HasPrefix(candidate, "@") && strings.Contains(candidate, ":") {
+				sender = id.UserID(candidate)
+			}
+			quoted[0] = strings.TrimSpace(first[end+1:])
+		}
+	}
+	var parts []string
+	for _, q := range quoted {
+		if q != "" {
+			parts = append(parts, q)
+		}
+	}
+	return sender, formatReplySnippet(strings.Join(parts, " "), "", false)
+}
+
+// resolveTimelineRepliesLocked resolves any unresolved ReplyRef entries against
+// messages already in the room's timeline or eventCache, returning event IDs
+// that still need lookup via hicli.GetEvent.
+func (s *Service) resolveTimelineRepliesLocked(st *state.Store, roomID id.RoomID) []id.EventID {
+	timeline := st.Timelines[roomID]
+	if len(timeline) == 0 {
+		return nil
+	}
+	byID := make(map[id.EventID]*state.Message, len(timeline))
+	for _, m := range timeline {
+		if m.EventID != "" {
+			byID[m.EventID] = m
+		}
+	}
+
+	var missing []id.EventID
+	seenMissing := make(map[id.EventID]struct{})
+	changed := false
+
+	for _, m := range timeline {
+		if m.ReplyTo == nil || m.ReplyTo.Resolved || m.ReplyTo.EventID == "" {
+			continue
+		}
+		targetID := m.ReplyTo.EventID
+		if target, ok := byID[targetID]; ok {
+			m.ReplyTo = &state.ReplyRef{
+				EventID:         target.EventID,
+				Sender:          target.Sender,
+				SenderName:      target.SenderName,
+				SenderAbbr:      target.SenderAbbr,
+				SenderAvatarMXC: target.SenderAvatarMXC,
+				Snippet:         formatReplySnippet(target.Body, target.MsgType, target.IsRedacted),
+				ColorIndex:      target.SenderColorIdx,
+				Resolved:        true,
+			}
+			changed = true
+			continue
+		}
+		s.mu.Lock()
+		ev := s.eventCache.GetByID(targetID)
+		s.mu.Unlock()
+		if ev != nil {
+			m.ReplyTo = s.buildReplyRefFromEvent(ev)
+			changed = true
+			continue
+		}
+		if _, dup := seenMissing[targetID]; !dup {
+			seenMissing[targetID] = struct{}{}
+			missing = append(missing, targetID)
+		}
+	}
+	if changed {
+		st.TimelineRev[roomID]++
+	}
+	return missing
+}
+
+// resolvePendingRepliesAsync fetches missing replied-to events via hicli.GetEvent
+// (which checks local matrix.db first, then falls back to the homeserver).
+func (s *Service) resolvePendingRepliesAsync(roomID id.RoomID, eventIDs []id.EventID) {
+	if len(eventIDs) == 0 || s.client == nil || !s.client.IsLoggedIn() {
+		return
+	}
+	var toFetch []id.EventID
+	s.mu.Lock()
+	for _, eid := range eventIDs {
+		if eid == "" || s.replyFetching[eid] || s.replyMisses[eid] {
+			continue
+		}
+		s.replyFetching[eid] = true
+		toFetch = append(toFetch, eid)
+	}
+	s.mu.Unlock()
+	if len(toFetch) == 0 {
+		return
+	}
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
+		resolved := make(map[id.EventID]*state.ReplyRef, len(toFetch))
+		for _, eid := range toFetch {
+			ev, err := s.client.GetEvent(ctx, roomID, eid)
+			s.mu.Lock()
+			delete(s.replyFetching, eid)
+			if err != nil || ev == nil {
+				if len(s.replyMisses) >= 512 {
+					clear(s.replyMisses)
+				}
+				s.replyMisses[eid] = true
+				s.mu.Unlock()
+				continue
+			}
+			s.eventCache.Put(ev.RowID, ev)
+			s.mu.Unlock()
+			resolved[eid] = s.buildReplyRefFromEvent(ev)
+		}
+		if len(resolved) == 0 {
+			return
+		}
+
+		updated := false
+		s.store.WithLock(func(st *state.Store) {
+			for _, m := range st.Timelines[roomID] {
+				if m.ReplyTo != nil && !m.ReplyTo.Resolved {
+					if ref, ok := resolved[m.ReplyTo.EventID]; ok {
+						m.ReplyTo = ref
+						updated = true
+					}
+				}
+			}
+			if updated {
+				st.TimelineRev[roomID]++
+			}
+		})
+		if updated {
+			s.notify()
+		}
+	}()
 }

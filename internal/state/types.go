@@ -68,11 +68,14 @@ type Reaction struct {
 
 // ReplyRef summarizes the message being replied to.
 type ReplyRef struct {
-	EventID    id.EventID
-	Sender     id.UserID
-	SenderName string
-	Snippet    string
-	ColorIndex int
+	EventID         id.EventID
+	Sender          id.UserID
+	SenderName      string
+	SenderAbbr      string
+	SenderAvatarMXC id.ContentURIString
+	Snippet         string
+	ColorIndex      int
+	Resolved        bool
 }
 
 // Receipt represents a user's read receipt on an event.

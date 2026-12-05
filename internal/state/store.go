@@ -269,6 +269,12 @@ func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {
 			if msg.SenderAvatarMXC == "" && existing.SenderAvatarMXC != "" {
 				msg.SenderAvatarMXC = existing.SenderAvatarMXC
 			}
+			// Preserve resolved reply preview if the incoming update isn't resolved yet.
+			if msg.ReplyTo != nil && !msg.ReplyTo.Resolved &&
+				existing.ReplyTo != nil && existing.ReplyTo.Resolved &&
+				existing.ReplyTo.EventID == msg.ReplyTo.EventID {
+				msg.ReplyTo = existing.ReplyTo
+			}
 			// Preserve receipts and reactions if the incoming update doesn't carry them.
 			if len(msg.Receipts) == 0 && len(existing.Receipts) > 0 {
 				msg.Receipts = existing.Receipts

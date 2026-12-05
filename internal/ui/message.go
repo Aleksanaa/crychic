@@ -75,6 +75,37 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 							}
 						},
 					},
+					// Replied-to sender mini avatar
+					core.Show{
+						When: func() bool {
+							m := msgAt()
+							return m != nil && m.ReplyTo != nil && m.ReplyTo.Sender != ""
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return a.adwAvatar(
+								cx,
+								func() id.ContentURIString {
+									if m := msgAt(); m != nil && m.ReplyTo != nil {
+										return m.ReplyTo.SenderAvatarMXC
+									}
+									return ""
+								},
+								func() string {
+									if m := msgAt(); m != nil && m.ReplyTo != nil && m.ReplyTo.SenderAbbr != "" {
+										return m.ReplyTo.SenderAbbr
+									}
+									return "?"
+								},
+								func() int {
+									if m := msgAt(); m != nil && m.ReplyTo != nil {
+										return m.ReplyTo.ColorIndex
+									}
+									return 0
+								},
+								16, 999, 9,
+							)
+						},
+					},
 					core.Text{
 						ContentFunc: func() string {
 							if m := msgAt(); m != nil && m.ReplyTo != nil {
@@ -82,6 +113,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 							}
 							return ""
 						},
+						MaxLines: 1,
 						StyleFunc: func() core.Style {
 							idx := 0
 							if m := msgAt(); m != nil && m.ReplyTo != nil {
@@ -105,6 +137,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 						StyleFunc: func() core.Style {
 							return core.Style{
 								FlexGrow: 1,
+								MinWidth: core.Pt(0),
 								FontSize: 12.5,
 								Color:    a.palette().Subtext0,
 							}
@@ -360,16 +393,19 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 												if m == nil {
 													return
 												}
-												snippet := m.Body
-												if len(snippet) > 80 {
-													snippet = snippet[:80] + "…"
+												snippet := formatRoomSubtitle(m.Body)
+												if runes := []rune(snippet); len(runes) > 80 {
+													snippet = string(runes[:80]) + "…"
 												}
 												a.replyTo.Set(&state.ReplyRef{
-													EventID:    m.EventID,
-													Sender:     m.Sender,
-													SenderName: m.SenderName,
-													Snippet:    snippet,
-													ColorIndex: m.SenderColorIdx,
+													EventID:         m.EventID,
+													Sender:          m.Sender,
+													SenderName:      m.SenderName,
+													SenderAbbr:      m.SenderAbbr,
+													SenderAvatarMXC: m.SenderAvatarMXC,
+													Snippet:         snippet,
+													ColorIndex:      m.SenderColorIdx,
+													Resolved:        true,
 												})
 											}),
 											core.Text{
