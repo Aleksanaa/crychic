@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/rs/zerolog"
+	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/cache"
 	"crychic/internal/config"
@@ -51,6 +52,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer svc.Stop()
+	svc.SetPreferredSelection(id.RoomID(prefs.LastSpace), id.RoomID(prefs.LastRoom))
 	if err := svc.LoadLocal(context.Background()); err != nil {
 		log.Warn().Err(err).Msg("Local session preload warning")
 	}

@@ -111,6 +111,9 @@ func (a *App) NotifyStateChanged() {
 		a.rev.Update(func(n uint64) uint64 { return n + 1 })
 		a.store.WithRLock(func(st *state.Store) {
 			if st.SelectedRoom != "" && a.selectedRoom.Get() == "" {
+				if st.SelectedSpace != "" {
+					a.selectedSpace.Set(st.SelectedSpace)
+				}
 				a.selectedRoom.Set(st.SelectedRoom)
 			}
 		})
@@ -203,6 +206,8 @@ func (a *App) toggleTheme(cx *core.Scope) {
 
 func (a *App) selectSpace(spaceID id.RoomID) {
 	a.selectedSpace.Set(spaceID)
+	a.prefs.LastSpace = string(spaceID)
+	go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
 	a.store.WithLock(func(st *state.Store) {
 		st.SelectedSpace = spaceID
 	})
@@ -243,6 +248,8 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	})
 
 	a.selectedRoom.Set(roomID)
+	a.prefs.LastRoom = string(roomID)
+	go func(p config.Preferences) { _ = config.SavePreferences(a.dirs.Config, p) }(a.prefs)
 	a.composerText.Set(nextDraft)
 	a.replyTo.Set(nil)
 	if a.membersPopupOpen != nil && a.membersPopupOpen.Get() {
@@ -295,10 +302,14 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	}
 	base.SetScrollbarTheme(cx, nsui.ScrollbarTheme(cx))
 
-	var initialRoom id.RoomID
+	var initialSpace, initialRoom id.RoomID
 	a.store.WithRLock(func(st *state.Store) {
+		initialSpace = st.SelectedSpace
 		initialRoom = st.SelectedRoom
 	})
+	if initialSpace == "" {
+		initialSpace = state.SpaceIDHome
+	}
 
 	initialScale := a.prefs.Scale
 	if initialScale < 0.75 || initialScale > 2.0 {
@@ -311,7 +322,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.rev = core.NewSignal(cx, uint64(1))
 	a.rawWidth = core.NewSignal(cx, float32(a.prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")
-	a.selectedSpace = core.NewSignal(cx, state.SpaceIDHome)
+	a.selectedSpace = core.NewSignal(cx, initialSpace)
 	a.selectedRoom = core.NewSignal(cx, initialRoom)
 	a.showMembers = core.NewSignal(cx, a.prefs.ShowMembers)
 	a.onlyUnread = core.NewSignal(cx, false)

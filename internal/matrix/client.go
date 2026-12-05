@@ -45,16 +45,18 @@ type Service struct {
 
 	onChange func()
 
-	mu            sync.Mutex
-	initialLoaded bool
-	loadedRooms   map[id.RoomID]bool
-	paginating    map[id.RoomID]bool
-	roomLRU       *roomLRU
-	memberNames   map[id.RoomID]map[id.UserID]memberMeta
-	powerLevels   map[id.RoomID]*event.PowerLevelsEventContent
-	eventCache    *eventLRU
-	replyFetching map[id.EventID]bool
-	replyMisses   map[id.EventID]bool
+	mu             sync.Mutex
+	initialLoaded  bool
+	preferredSpace id.RoomID
+	preferredRoom  id.RoomID
+	loadedRooms    map[id.RoomID]bool
+	paginating     map[id.RoomID]bool
+	roomLRU        *roomLRU
+	memberNames    map[id.RoomID]map[id.UserID]memberMeta
+	powerLevels    map[id.RoomID]*event.PowerLevelsEventContent
+	eventCache     *eventLRU
+	replyFetching  map[id.EventID]bool
+	replyMisses    map[id.EventID]bool
 }
 
 type memberMeta struct {
@@ -247,16 +249,42 @@ func (s *Service) Start(ctx context.Context) error {
 	return nil
 }
 
+// SetPreferredSelection sets the space and room to restore when loading local state.
+func (s *Service) SetPreferredSelection(spaceID, roomID id.RoomID) {
+	s.mu.Lock()
+	s.preferredSpace = spaceID
+	s.preferredRoom = roomID
+	s.mu.Unlock()
+}
+
 func (s *Service) loadInitialFromDB(ctx context.Context) {
 	for batch := range s.client.GetInitialSync(ctx, 64, 0) {
 		s.applySyncComplete(batch)
 	}
 	s.mu.Lock()
 	s.initialLoaded = true
+	prefSpace := s.preferredSpace
+	prefRoom := s.preferredRoom
 	s.mu.Unlock()
-	// Select first room automatically if none selected.
+
+	// Restore last selected space & room if still present, else fall back to most recent room.
 	var firstRoom id.RoomID
 	s.store.WithLock(func(st *state.Store) {
+		if prefSpace == state.SpaceIDHome || prefSpace == state.SpaceIDDMs {
+			st.SelectedSpace = prefSpace
+		} else if prefSpace != "" {
+			if r, ok := st.Rooms[prefSpace]; ok && r.IsSpace {
+				st.SelectedSpace = prefSpace
+			}
+		}
+
+		if st.SelectedRoom == "" && prefRoom != "" {
+			if r, ok := st.Rooms[prefRoom]; ok && !r.IsSpace {
+				st.SelectedRoom = prefRoom
+				firstRoom = prefRoom
+			}
+		}
+
 		if st.SelectedRoom == "" {
 			for _, r := range st.Rooms {
 				if !r.IsSpace {
@@ -338,6 +366,8 @@ func (s *Service) Logout(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.initialLoaded = false
+	s.preferredSpace = ""
+	s.preferredRoom = ""
 	s.mu.Unlock()
 	s.clearMemoryCaches()
 	if s.media != nil {

@@ -9,7 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 )
+
+var savePrefsMu sync.Mutex
 
 // ThemeMode selects the active Catppuccin flavor.
 type ThemeMode string
@@ -36,6 +39,8 @@ type Preferences struct {
 	WindowWidth    int       `json:"window_width"`
 	WindowHeight   int       `json:"window_height"`
 	LastHomeserver string    `json:"last_homeserver,omitempty"`
+	LastSpace      string    `json:"last_space,omitempty"`
+	LastRoom       string    `json:"last_room,omitempty"`
 }
 
 // DefaultPreferences returns sensible defaults matching Catppuccin Mocha + Libadwaita.
@@ -145,6 +150,12 @@ func LoadPreferences(configDir string) Preferences {
 
 // SavePreferences writes preferences atomically to disk.
 func SavePreferences(configDir string, prefs Preferences) error {
+	if configDir == "" {
+		return nil
+	}
+	savePrefsMu.Lock()
+	defer savePrefsMu.Unlock()
+
 	raw, err := json.MarshalIndent(prefs, "", "  ")
 	if err != nil {
 		return err
