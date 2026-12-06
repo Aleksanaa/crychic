@@ -1494,3 +1494,39 @@ func TestStaleScrollEventWithoutPinStillRewindowsViewport(t *testing.T) {
 		t.Fatalf("stale scroll event during active pin overwrote pinned scrollY: got %.1f want %.1f", afterPinY, pinnedY)
 	}
 }
+
+func TestStaleScrollDoesNotTriggerLoadMoreAtTop(t *testing.T) {
+	rid := id.RoomID("!staleload:example.org")
+	v := newChatVirtualList(nil)
+	loadCount := 0
+	v.SetOnLoadMoreAtStart(func() { loadCount++ })
+	v.OnViewportLayout(800, 600, false)
+
+	msgs := make([]*state.Message, 40)
+	for i := range msgs {
+		msgs[i] = &state.Message{EventID: id.EventID(fmt.Sprintf("$sl%d", i)), RoomID: rid, Body: "msg"}
+	}
+	v.SetMessages(rid, msgs, true)
+
+	// Mark userMoved via a real user scroll far from top.
+	v.OnPlatformScroll(core.ScrollEvent{
+		Offset:      core.Point{Y: v.maxScrollYLocked() - 10},
+		Size:        core.Size{Width: 800, Height: 600},
+		ContentSize: core.Size{Width: 800, Height: v.totalH},
+	})
+	if loadCount != 0 {
+		t.Fatalf("unexpected loadMore at bottom: %d", loadCount)
+	}
+
+	// A stale scroll event near the top must re-window vlist without
+	// triggering a duplicate PaginateOlder call.
+	v.OnPlatformScroll(core.ScrollEvent{
+		Offset:      core.Point{Y: 100},
+		Size:        core.Size{Width: 800, Height: 600},
+		ContentSize: core.Size{Width: 800, Height: v.totalH},
+		Stale:       true,
+	})
+	if loadCount != 0 {
+		t.Fatalf("stale scroll event triggered loadMoreAtTop (%d times), want 0", loadCount)
+	}
+}

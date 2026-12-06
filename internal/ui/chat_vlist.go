@@ -125,9 +125,9 @@ func estimateMessageHeight(m *state.Message, width core.Points) core.Points {
 	if m == nil {
 		return vlistMinEstimatedHeight
 	}
-	h := core.Points(36)
+	h := core.Points(41)
 	if m.ReplyTo != nil {
-		h += 24
+		h += 26
 	}
 	if isImageMessage(m) {
 		_, imgH := inlineImageBoxSize(m.MediaWidth, m.MediaHeight, m.IsSticker)
@@ -533,7 +533,7 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 			}
 		}
 	}
-	totalH := v.totalH
+	totalH, hasPost := v.totalH, v.postFn != nil
 	v.mu.Unlock()
 
 	if sizeChanged {
@@ -541,7 +541,11 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 		v.publishWindow()
 	}
 	if scrollTo != nil {
-		v.applyScrollTo(prof, "OnViewportLayout", roomID, *scrollTo, false, true, map[string]any{"total_h": float32(totalH)})
+		if hasPost {
+			v.scheduleSync()
+		} else {
+			v.applyScrollTo(prof, "OnViewportLayout", roomID, *scrollTo, false, true, map[string]any{"total_h": float32(totalH)})
+		}
 	}
 }
 
@@ -655,7 +659,7 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 	firstVis, lastVis, visOK = v.viewableRangeLocked()
 
 	var loadMoreKey string
-	if v.userMoved && v.onLoadMoreAtTop != nil && len(v.msgs) > 0 && v.viewportH > 0 && v.scrollY <= v.viewportH*vlistLoadMoreScreens {
+	if !ev.Stale && v.userMoved && v.onLoadMoreAtTop != nil && len(v.msgs) > 0 && v.viewportH > 0 && v.scrollY <= v.viewportH*vlistLoadMoreScreens {
 		if earliestKey := v.keys[0]; earliestKey != "" && earliestKey != v.lastLoadStartKey {
 			v.lastLoadStartKey, loadMoreKey, loadMoreFn = earliestKey, earliestKey, v.onLoadMoreAtTop
 		}

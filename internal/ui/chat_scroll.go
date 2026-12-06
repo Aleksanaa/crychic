@@ -433,13 +433,16 @@ func (c *chatScrollController) OnFocusRegained(cx *core.Scope, rid id.RoomID) {
 // updates followBottom + read watermark + debounced top-anchor persistence.
 func (c *chatScrollController) OnScroll(cx *core.Scope, roomID id.RoomID, msgs []*state.Message, ev core.ScrollEvent) {
 	if ev.Stale {
-		c.prof.Record(uiprof.ActorPlatform, "platform.scroll_stale", string(roomID), map[string]any{
-			"offset_y":   float32(ev.Offset.Y),
-			"content_h":  float32(ev.ContentSize.Height),
-			"viewport_h": float32(ev.Size.Height),
-		})
-		if !c.vlist.HasPendingScrollTo() {
-			c.vlist.OnPlatformScroll(ev)
+		scrollY, _, _ := c.vlist.Metrics()
+		if diff := ev.Offset.Y - scrollY; diff < -1 || diff > 1 {
+			c.prof.Record(uiprof.ActorPlatform, "platform.scroll_stale", string(roomID), map[string]any{
+				"offset_y":   float32(ev.Offset.Y),
+				"content_h":  float32(ev.ContentSize.Height),
+				"viewport_h": float32(ev.Size.Height),
+			})
+			if !c.vlist.HasPendingScrollTo() {
+				c.vlist.OnPlatformScroll(ev)
+			}
 		}
 		return
 	}
