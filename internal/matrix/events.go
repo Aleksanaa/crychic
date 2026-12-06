@@ -219,6 +219,8 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			// Apply read receipts
 			if len(sr.Receipts) > 0 {
 				s.applyReceiptsLocked(st, roomID, sr.Receipts)
+			} else if len(st.ReadReceipts[roomID]) > 0 {
+				st.SyncTimelineReceiptsLocked(roomID)
 			}
 
 			// Backfill sender names & avatars for any timeline messages whose member
@@ -266,6 +268,8 @@ func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationRes
 		}
 		if len(resp.Receipts) > 0 {
 			s.applyReceiptsLocked(st, roomID, resp.Receipts)
+		} else if len(st.ReadReceipts[roomID]) > 0 {
+			st.SyncTimelineReceiptsLocked(roomID)
 		}
 		missingReplies = s.resolveTimelineRepliesLocked(st, roomID)
 		if r, ok := st.Rooms[roomID]; ok {
@@ -375,22 +379,33 @@ func (s *Service) backfillTimelineProfilesLocked(st *state.Store, roomID id.Room
 				}
 			}
 		}
-		for i := range msg.Receipts {
-			if meta, ok := snap[msg.Receipts[i].UserID]; ok {
-				if meta.DisplayName != "" && msg.Receipts[i].Display != meta.DisplayName {
-					msg.Receipts[i].Display = meta.DisplayName
-					msg.Receipts[i].Abbr = state.AbbrFor(meta.DisplayName)
-					changed = true
-				}
-				if meta.AvatarMXC != "" && msg.Receipts[i].AvatarMXC != meta.AvatarMXC {
-					msg.Receipts[i].AvatarMXC = meta.AvatarMXC
-					changed = true
-				}
-			}
-		}
 	}
 	if changed {
 		st.TimelineRev[roomID]++
+	}
+	receiptChanged := false
+	for uid, rc := range st.ReadReceipts[roomID] {
+		meta, ok := snap[uid]
+		if !ok {
+			continue
+		}
+		updated := false
+		if meta.DisplayName != "" && rc.Display != meta.DisplayName {
+			rc.Display = meta.DisplayName
+			rc.Abbr = state.AbbrFor(meta.DisplayName)
+			updated = true
+		}
+		if meta.AvatarMXC != "" && rc.AvatarMXC != meta.AvatarMXC {
+			rc.AvatarMXC = meta.AvatarMXC
+			updated = true
+		}
+		if updated {
+			st.ReadReceipts[roomID][uid] = rc
+			receiptChanged = true
+		}
+	}
+	if receiptChanged {
+		st.SyncTimelineReceiptsLocked(roomID)
 	}
 }
 
@@ -670,33 +685,41 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 }
 
 func (s *Service) applyReceiptsLocked(st *state.Store, roomID id.RoomID, receipts map[id.EventID][]*database.Receipt) {
-	timeline := st.Timelines[roomID]
-	if len(timeline) == 0 {
+	if len(receipts) == 0 {
 		return
 	}
+	incoming := make([]state.Receipt, 0, len(receipts))
 	for evtID, list := range receipts {
-		for _, msg := range timeline {
-			if msg.EventID != evtID {
+		for _, rc := range list {
+			if rc == nil || rc.UserID == "" {
 				continue
 			}
-			out := make([]state.Receipt, 0, len(list))
-			for _, rc := range list {
-				if rc == nil {
-					continue
-				}
-				name := s.resolveMemberName(roomID, rc.UserID)
-				out = append(out, state.Receipt{
-					UserID:     rc.UserID,
-					Display:    name,
-					Abbr:       state.AbbrFor(name),
-					AvatarMXC:  s.resolveMemberAvatar(roomID, rc.UserID),
-					ColorIndex: state.ColorIndexFor(string(rc.UserID)),
-				})
+			if rc.ThreadID != "" && rc.ThreadID != event.ReadReceiptThreadMain {
+				continue
 			}
-			msg.Receipts = out
-			st.TimelineRev[roomID]++
+			if rc.ReceiptType != "" && rc.ReceiptType != event.ReceiptTypeRead && rc.ReceiptType != event.ReceiptTypeReadPrivate {
+				continue
+			}
+			targetEvtID := evtID
+			if targetEvtID == "" {
+				targetEvtID = rc.EventID
+			}
+			if targetEvtID == "" {
+				continue
+			}
+			name := s.resolveMemberName(roomID, rc.UserID)
+			incoming = append(incoming, state.Receipt{
+				UserID:     rc.UserID,
+				EventID:    targetEvtID,
+				Timestamp:  rc.Timestamp.Time,
+				Display:    name,
+				Abbr:       state.AbbrFor(name),
+				AvatarMXC:  s.resolveMemberAvatar(roomID, rc.UserID),
+				ColorIndex: state.ColorIndexFor(string(rc.UserID)),
+			})
 		}
 	}
+	st.ApplyReceiptsLocked(roomID, incoming)
 }
 
 func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {

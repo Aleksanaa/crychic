@@ -90,9 +90,11 @@ type ReplyRef struct {
 	Resolved        bool
 }
 
-// Receipt represents a user's read receipt on an event.
+// Receipt represents a user's latest read receipt on an event.
 type Receipt struct {
 	UserID     id.UserID
+	EventID    id.EventID
+	Timestamp  time.Time
 	Display    string
 	Abbr       string
 	AvatarMXC  id.ContentURIString

@@ -45,6 +45,10 @@ type Store struct {
 
 	// Per-room persisted last read position
 	ReadPositions map[id.RoomID]ReadPosition
+
+	// Per-room latest read receipt per user (single source of truth; each user
+	// can appear on at most one message in a room's main timeline).
+	ReadReceipts map[id.RoomID]map[id.UserID]Receipt
 }
 
 // NewStore creates an initialized empty state store.
@@ -60,6 +64,7 @@ func NewStore() *Store {
 		Presence:      make(map[id.UserID]PresenceState),
 		Drafts:        make(map[id.RoomID]string),
 		ReadPositions: make(map[id.RoomID]ReadPosition),
+		ReadReceipts:  make(map[id.RoomID]map[id.UserID]Receipt),
 		SelectedSpace: SpaceIDHome,
 	}
 	s.RebuildSpacesLocked()
@@ -114,6 +119,7 @@ func (s *Store) Clear() {
 	s.Presence = make(map[id.UserID]PresenceState)
 	s.SpaceEdges = make(map[id.RoomID][]id.RoomID)
 	s.ReadPositions = make(map[id.RoomID]ReadPosition)
+	s.ReadReceipts = make(map[id.RoomID]map[id.UserID]Receipt)
 	s.SelectedRoom = ""
 	s.SelectedSpace = SpaceIDHome
 	s.RebuildSpacesLocked()
@@ -449,4 +455,108 @@ func (s *Store) SetScrollAnchorLocked(roomID id.RoomID, anchorID id.EventID, off
 	cur.ScrollAnchorOffset = offset
 	s.ReadPositions[roomID] = cur
 	return true
+}
+
+// ApplyReceiptsLocked updates each user's single latest read receipt in roomID
+// and projects the room's receipt map onto its timeline messages.
+func (s *Store) ApplyReceiptsLocked(roomID id.RoomID, incoming []Receipt) {
+	if roomID == "" || len(incoming) == 0 {
+		return
+	}
+	if s.ReadReceipts == nil {
+		s.ReadReceipts = make(map[id.RoomID]map[id.UserID]Receipt)
+	}
+	roomMap := s.ReadReceipts[roomID]
+	if roomMap == nil {
+		roomMap = make(map[id.UserID]Receipt)
+		s.ReadReceipts[roomID] = roomMap
+	}
+
+	timeline := s.Timelines[roomID]
+	eventIdx := make(map[id.EventID]int, len(timeline))
+	for i, msg := range timeline {
+		if msg != nil && msg.EventID != "" {
+			eventIdx[msg.EventID] = i
+		}
+	}
+
+	for _, rc := range incoming {
+		if rc.UserID == "" || rc.EventID == "" {
+			continue
+		}
+		if s.Account.UserID != "" && rc.UserID == s.Account.UserID {
+			continue
+		}
+		if prev, exists := roomMap[rc.UserID]; exists {
+			if rc.EventID == prev.EventID {
+				if rc.Timestamp.IsZero() {
+					rc.Timestamp = prev.Timestamp
+				}
+				roomMap[rc.UserID] = rc
+				continue
+			}
+			newIdx, newInTL := eventIdx[rc.EventID]
+			prevIdx, prevInTL := eventIdx[prev.EventID]
+			switch {
+			case newInTL && prevInTL:
+				if newIdx <= prevIdx {
+					continue
+				}
+			case newInTL && !prevInTL:
+				if !rc.Timestamp.IsZero() && !prev.Timestamp.IsZero() && rc.Timestamp.Before(prev.Timestamp) {
+					continue
+				}
+			default:
+				if rc.Timestamp.IsZero() || prev.Timestamp.IsZero() || !rc.Timestamp.After(prev.Timestamp) {
+					continue
+				}
+			}
+		}
+		roomMap[rc.UserID] = rc
+	}
+
+	s.SyncTimelineReceiptsLocked(roomID)
+}
+
+// SyncTimelineReceiptsLocked projects ReadReceipts[roomID] onto Timelines[roomID]
+// so each user appears on at most one message (their latest read event).
+func (s *Store) SyncTimelineReceiptsLocked(roomID id.RoomID) {
+	timeline := s.Timelines[roomID]
+	if len(timeline) == 0 {
+		return
+	}
+	roomMap := s.ReadReceipts[roomID]
+	byEvent := make(map[id.EventID][]Receipt, len(roomMap))
+	for _, rc := range roomMap {
+		if rc.EventID == "" || rc.UserID == "" {
+			continue
+		}
+		if s.Account.UserID != "" && rc.UserID == s.Account.UserID {
+			continue
+		}
+		byEvent[rc.EventID] = append(byEvent[rc.EventID], rc)
+	}
+	for evtID, list := range byEvent {
+		if len(list) > 1 {
+			slices.SortFunc(list, func(a, b Receipt) int {
+				return cmp.Compare(string(a.UserID), string(b.UserID))
+			})
+			byEvent[evtID] = list
+		}
+	}
+
+	changed := false
+	for _, msg := range timeline {
+		if msg == nil {
+			continue
+		}
+		next := byEvent[msg.EventID]
+		if !slices.Equal(msg.Receipts, next) {
+			msg.Receipts = next
+			changed = true
+		}
+	}
+	if changed {
+		s.TimelineRev[roomID]++
+	}
 }
