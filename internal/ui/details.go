@@ -652,13 +652,46 @@ func (a *App) openUserDetails(cx *core.Scope, userID id.UserID, roomID id.RoomID
 
 func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 	startingDM := core.NewSignal(cx, false)
+	encInfo := core.NewSignal[*matrix.UserEncryptionInfo](cx, nil)
+	encUser := core.NewSignal[id.UserID](cx, "")
+	encLoading := core.NewSignal(cx, false)
+	resettingTOFU := core.NewSignal(cx, false)
 
 	getUser := func() *matrix.UserDetails {
 		return a.userDetailsData.Get()
 	}
 
+	cx.Effect(func() {
+		uid := a.userDetailsID.Get()
+		if uid == "" || a.matrix == nil {
+			encInfo.Set(nil)
+			encUser.Set("")
+			encLoading.Set(false)
+			return
+		}
+		if encUser.GetUntracked() == uid {
+			return
+		}
+		encUser.Set(uid)
+		encInfo.Set(nil)
+		encLoading.Set(true)
+		go func() {
+			info, err := a.matrix.GetUserEncryptionInfo(context.Background(), uid)
+			cx.Post(func() {
+				if a.userDetailsID.GetUntracked() != uid {
+					return
+				}
+				encLoading.Set(false)
+				if err == nil {
+					encInfo.Set(info)
+				}
+			})
+		}()
+	})
+
 	closePopup := func() {
 		startingDM.Set(false)
+		resettingTOFU.Set(false)
 		a.userDetailsID.Set("")
 	}
 
@@ -710,277 +743,425 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 				closePopup()
 			}
 		},
-		Title: "User Details",
-		Width: 400,
+		Title:  "User Details",
+		Width:  420,
+		Height: 520,
 		Body: []core.Node{
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				d := getUser()
-				if d == nil {
-					return core.View{
-						Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
-						Children: []core.Node{
-							core.Text{
-								Content: "No user details available.",
-								StyleFunc: func() core.Style {
-									return core.Style{FontSize: 13.5, Color: a.palette().Subtext0}
-								},
-							},
-						},
-					}
-				}
-
-				heroMeta := []core.Node{
-					core.Text{
-						Content:    d.DisplayName,
-						Selectable: core.SelectableOn,
-						StyleFunc: func() core.Style {
-							return core.Style{
-								FontSize:   17,
-								FontWeight: core.FontWeightBold,
-								Color:      a.palette().Text,
-							}
-						},
-					},
-					core.Text{
-						Content:    string(d.UserID),
-						Selectable: core.SelectableOn,
-						MaxLines:   1,
-						StyleFunc: func() core.Style {
-							return core.Style{
-								FontSize: 13,
-								Color:    a.palette().Subtext0,
-							}
-						},
-					},
-				}
-
-				presenceLabel := ""
-				switch a.userPresence(d.UserID) {
-				case state.PresenceOnline:
-					presenceLabel = "Online"
-				case state.PresenceUnavailable:
-					presenceLabel = "Idle"
-				case state.PresenceOffline:
-					presenceLabel = "Offline"
-				}
-				if presenceLabel != "" {
-					uid := d.UserID
-					heroMeta = append(heroMeta, core.Text{
-						ContentFunc: func() string {
-							switch a.userPresence(uid) {
-							case state.PresenceOnline:
-								return "Online"
-							case state.PresenceUnavailable:
-								return "Idle"
-							case state.PresenceOffline:
-								return "Offline"
-							default:
-								return ""
-							}
-						},
-						StyleFunc: func() core.Style {
-							p := a.palette()
-							c := p.Subtext0
-							switch a.userPresence(uid) {
-							case state.PresenceOnline:
-								c = p.Green
-							case state.PresenceUnavailable:
-								c = p.Yellow
-							}
-							return core.Style{
-								FontSize:   12,
-								FontWeight: core.FontWeightMedium,
-								Color:      c,
-							}
-						},
-					})
-				}
-
-				uidStr := string(d.UserID)
-				rows := []core.Node{
-					a.adwActionRow(
-						cx,
-						"User ID",
-						func() string { return uidStr },
-						a.adwIconButton(cx, lucide.Copy, "Copy user ID", nil, func() {
-							cx.SetClipboard(uidStr)
-							a.showToast("Copied user ID")
-						}),
-						nil,
-					),
-				}
-				if d.RoomRole != "" {
-					role := d.RoomRole
-					rows = append(rows, a.adwActionRow(cx, "Role in Room", func() string { return role }, nil, nil))
-				}
-				if d.SharedRooms > 0 {
-					sharedText := fmt.Sprintf("%d rooms", d.SharedRooms)
-					if d.SharedRooms == 1 {
-						sharedText = "1 room"
-					}
-					rows = append(rows, a.adwActionRow(cx, "Shared Rooms", func() string { return sharedText }, nil, nil))
-				}
-
-				groups := []core.Node{
-					core.View{
-						Style: core.Style{
-							Direction:  core.Row,
-							AlignItems: core.AlignCenter,
-							Gap:        14,
-						},
-						Children: []core.Node{
-							a.adwAvatarWithPresence(
-								cx,
-								func() id.UserID { return d.UserID },
-								func() id.ContentURIString { return d.AvatarMXC },
-								func() string { return d.Abbr },
-								func() int { return d.ColorIndex },
-								56, 20,
-								func() core.Color { return a.palette().SidebarBG },
-							),
-							core.View{
-								Style:    core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
-								Children: heroMeta,
-							},
-						},
-					},
-					a.adwPreferencesGroup(cx, "Profile", "", rows...),
-				}
-
-				// Power-level gated moderation controls when viewing another member in a room.
-				if d.RoomID != "" && !d.IsSelf && a.matrix != nil {
-					caps := a.roomModerationCaps(d.RoomID)
-					var modRows []core.Node
-					if caps.CanChangeUserLevel(d.PowerLevel) {
-						type roleChoice struct {
-							label string
-							level int
-						}
-						choices := []roleChoice{
-							{label: "Member", level: 0},
-							{label: "Moderator", level: 50},
-							{label: "Admin", level: 100},
-						}
-						roleBtns := make([]core.Node, 0, len(choices))
-						for _, ch := range choices {
-							choice := ch
-							if choice.level > caps.OwnPowerLevel {
-								continue
-							}
-							active := (choice.level == 0 && d.PowerLevel < 50) ||
-								(choice.level == 50 && d.PowerLevel >= 50 && d.PowerLevel < 100) ||
-								(choice.level == 100 && d.PowerLevel >= 100)
-							roleBtns = append(roleBtns, core.View{
-								OnPress: func(core.PressEvent) {
-									if active || a.matrix == nil {
-										return
-									}
-									rid, uid := d.RoomID, d.UserID
-									go func() {
-										err := a.matrix.SetMemberPowerLevel(context.Background(), rid, uid, choice.level)
-										cx.Post(func() {
-											if err != nil {
-												a.showToast("Could not update role: " + err.Error())
-												return
-											}
-											a.showToast(fmt.Sprintf("Set %s to %s", d.DisplayName, choice.label))
-											a.userDetailsData.Set(a.matrix.GetUserDetails(context.Background(), uid, rid))
-										})
-									}()
-								},
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									bg := p.HoverBG
-									fg := p.Subtext1
-									if active {
-										bg = p.ActiveBG
-										fg = p.Text
-									}
-									return core.Style{
-										Padding:      edgesXY(10, 5),
-										CornerRadius: 6,
-										Background:   bg,
-										Hover:        &core.Style{Background: p.ActiveBG},
-										Color:        fg,
-									}
-								},
+			core.Scroll{
+				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						d := getUser()
+						if d == nil {
+							return core.View{
+								Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
 								Children: []core.Node{
 									core.Text{
-										Content: choice.label,
+										Content: "No user details available.",
 										StyleFunc: func() core.Style {
-											p := a.palette()
-											c := p.Subtext1
-											w := core.FontWeightMedium
-											if active {
-												c = p.Text
-												w = core.FontWeightBold
-											}
-											return core.Style{FontSize: 12, FontWeight: w, Color: c}
+											return core.Style{FontSize: 13.5, Color: a.palette().Subtext0}
 										},
 									},
 								},
+							}
+						}
+
+						heroMeta := []core.Node{
+							core.Text{
+								Content:    d.DisplayName,
+								Selectable: core.SelectableOn,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize:   17,
+										FontWeight: core.FontWeightBold,
+										Color:      a.palette().Text,
+									}
+								},
+							},
+							core.Text{
+								Content:    string(d.UserID),
+								Selectable: core.SelectableOn,
+								MaxLines:   1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize: 13,
+										Color:    a.palette().Subtext0,
+									}
+								},
+							},
+						}
+
+						presenceLabel := ""
+						switch a.userPresence(d.UserID) {
+						case state.PresenceOnline:
+							presenceLabel = "Online"
+						case state.PresenceUnavailable:
+							presenceLabel = "Idle"
+						case state.PresenceOffline:
+							presenceLabel = "Offline"
+						}
+						if presenceLabel != "" {
+							uid := d.UserID
+							heroMeta = append(heroMeta, core.Text{
+								ContentFunc: func() string {
+									switch a.userPresence(uid) {
+									case state.PresenceOnline:
+										return "Online"
+									case state.PresenceUnavailable:
+										return "Idle"
+									case state.PresenceOffline:
+										return "Offline"
+									default:
+										return ""
+									}
+								},
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									c := p.Subtext0
+									switch a.userPresence(uid) {
+									case state.PresenceOnline:
+										c = p.Green
+									case state.PresenceUnavailable:
+										c = p.Yellow
+									}
+									return core.Style{
+										FontSize:   12,
+										FontWeight: core.FontWeightMedium,
+										Color:      c,
+									}
+								},
 							})
 						}
-						modRows = append(modRows, core.View{
-							Style: core.Style{
-								Direction:      core.Row,
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifySpaceBetween,
-								Gap:            8,
-								Padding:        edgesXY(14, 10),
-							},
-							Children: []core.Node{
-								core.Text{
-									Content: "Role",
-									StyleFunc: func() core.Style {
-										return core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, Color: a.palette().Text}
+
+						uidStr := string(d.UserID)
+						rows := []core.Node{
+							a.adwActionRow(
+								cx,
+								"User ID",
+								func() string { return uidStr },
+								a.adwIconButton(cx, lucide.Copy, "Copy user ID", nil, func() {
+									cx.SetClipboard(uidStr)
+									a.showToast("Copied user ID")
+								}),
+								nil,
+							),
+						}
+						if d.RoomRole != "" {
+							role := d.RoomRole
+							rows = append(rows, a.adwActionRow(cx, "Role in Room", func() string { return role }, nil, nil))
+						}
+						if d.SharedRooms > 0 {
+							sharedText := fmt.Sprintf("%d rooms", d.SharedRooms)
+							if d.SharedRooms == 1 {
+								sharedText = "1 room"
+							}
+							rows = append(rows, a.adwActionRow(cx, "Shared Rooms", func() string { return sharedText }, nil, nil))
+						}
+
+						groups := []core.Node{
+							core.View{
+								Style: core.Style{
+									Direction:  core.Row,
+									AlignItems: core.AlignCenter,
+									Gap:        14,
+								},
+								Children: []core.Node{
+									a.adwAvatarWithPresence(
+										cx,
+										func() id.UserID { return d.UserID },
+										func() id.ContentURIString { return d.AvatarMXC },
+										func() string { return d.Abbr },
+										func() int { return d.ColorIndex },
+										56, 20,
+										func() core.Color { return a.palette().SidebarBG },
+									),
+									core.View{
+										Style:    core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+										Children: heroMeta,
 									},
 								},
-								core.View{
-									Style:    core.Style{Direction: core.Row, Gap: 4},
-									Children: roleBtns,
-								},
 							},
-						})
-					}
-					if caps.CanKickUser(d.PowerLevel) {
-						modRows = append(modRows, a.adwActionRow(
-							cx,
-							"Kick from Room",
-							func() string { return "Remove this member from the room" },
-							core.Icon{
-								SVG: lucide.UserMinus(),
-								StyleFunc: func() core.Style {
-									return core.Style{FontSize: 16, Color: a.palette().Subtext0}
-								},
-							},
-							func() { a.openModerationConfirm(d.RoomID, d.UserID, d.DisplayName, "kick") },
-						))
-					}
-					if caps.CanBanUser(d.PowerLevel) {
-						modRows = append(modRows, a.adwActionRow(
-							cx,
-							"Ban from Room",
-							func() string { return "Remove and prevent from rejoining" },
-							core.Icon{
-								SVG: lucide.Ban(),
-								StyleFunc: func() core.Style {
-									return core.Style{FontSize: 16, Color: a.palette().Red}
-								},
-							},
-							func() { a.openModerationConfirm(d.RoomID, d.UserID, d.DisplayName, "ban") },
-						))
-					}
-					if len(modRows) > 0 {
-						groups = append(groups, a.adwPreferencesGroup(cx, "Moderation", "", modRows...))
-					}
-				}
+							a.adwPreferencesGroup(cx, "Profile", "", rows...),
+						}
 
-				return core.View{
-					Style:    core.Style{Padding: core.All(16), Gap: 16},
-					Children: groups,
-				}
-			}),
+						// Power-level gated moderation controls when viewing another member in a room.
+						if d.RoomID != "" && !d.IsSelf && a.matrix != nil {
+							caps := a.roomModerationCaps(d.RoomID)
+							var modRows []core.Node
+							if caps.CanChangeUserLevel(d.PowerLevel) {
+								type roleChoice struct {
+									label string
+									level int
+								}
+								choices := []roleChoice{
+									{label: "Member", level: 0},
+									{label: "Moderator", level: 50},
+									{label: "Admin", level: 100},
+								}
+								roleBtns := make([]core.Node, 0, len(choices))
+								for _, ch := range choices {
+									choice := ch
+									if choice.level > caps.OwnPowerLevel {
+										continue
+									}
+									active := (choice.level == 0 && d.PowerLevel < 50) ||
+										(choice.level == 50 && d.PowerLevel >= 50 && d.PowerLevel < 100) ||
+										(choice.level == 100 && d.PowerLevel >= 100)
+									roleBtns = append(roleBtns, core.View{
+										OnPress: func(core.PressEvent) {
+											if active || a.matrix == nil {
+												return
+											}
+											rid, uid := d.RoomID, d.UserID
+											go func() {
+												err := a.matrix.SetMemberPowerLevel(context.Background(), rid, uid, choice.level)
+												cx.Post(func() {
+													if err != nil {
+														a.showToast("Could not update role: " + err.Error())
+														return
+													}
+													a.showToast(fmt.Sprintf("Set %s to %s", d.DisplayName, choice.label))
+													a.userDetailsData.Set(a.matrix.GetUserDetails(context.Background(), uid, rid))
+												})
+											}()
+										},
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											bg := p.HoverBG
+											fg := p.Subtext1
+											if active {
+												bg = p.ActiveBG
+												fg = p.Text
+											}
+											return core.Style{
+												Padding:      edgesXY(10, 5),
+												CornerRadius: 6,
+												Background:   bg,
+												Hover:        &core.Style{Background: p.ActiveBG},
+												Color:        fg,
+											}
+										},
+										Children: []core.Node{
+											core.Text{
+												Content: choice.label,
+												StyleFunc: func() core.Style {
+													p := a.palette()
+													c := p.Subtext1
+													w := core.FontWeightMedium
+													if active {
+														c = p.Text
+														w = core.FontWeightBold
+													}
+													return core.Style{FontSize: 12, FontWeight: w, Color: c}
+												},
+											},
+										},
+									})
+								}
+								modRows = append(modRows, core.View{
+									Style: core.Style{
+										Direction:      core.Row,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifySpaceBetween,
+										Gap:            8,
+										Padding:        edgesXY(14, 10),
+									},
+									Children: []core.Node{
+										core.Text{
+											Content: "Role",
+											StyleFunc: func() core.Style {
+												return core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, Color: a.palette().Text}
+											},
+										},
+										core.View{
+											Style:    core.Style{Direction: core.Row, Gap: 4},
+											Children: roleBtns,
+										},
+									},
+								})
+							}
+							if caps.CanKickUser(d.PowerLevel) {
+								modRows = append(modRows, a.adwActionRow(
+									cx,
+									"Kick from Room",
+									func() string { return "Remove this member from the room" },
+									core.Icon{
+										SVG: lucide.UserMinus(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 16, Color: a.palette().Subtext0}
+										},
+									},
+									func() { a.openModerationConfirm(d.RoomID, d.UserID, d.DisplayName, "kick") },
+								))
+							}
+							if caps.CanBanUser(d.PowerLevel) {
+								modRows = append(modRows, a.adwActionRow(
+									cx,
+									"Ban from Room",
+									func() string { return "Remove and prevent from rejoining" },
+									core.Icon{
+										SVG: lucide.Ban(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 16, Color: a.palette().Red}
+										},
+									},
+									func() { a.openModerationConfirm(d.RoomID, d.UserID, d.DisplayName, "ban") },
+								))
+							}
+							if len(modRows) > 0 {
+								groups = append(groups, a.adwPreferencesGroup(cx, "Moderation", "", modRows...))
+							}
+						}
+
+						// Encryption & TOFU security section
+						if a.matrix != nil {
+							groups = append(groups, core.Dynamic(func(cx *core.Scope) core.Node {
+								if encLoading.Get() {
+									return a.adwPreferencesGroup(cx, "Encryption & Security", "",
+										a.adwActionRow(cx, "Verification Status", func() string { return "Checking devices..." }, nil, nil),
+									)
+								}
+								enc := encInfo.Get()
+								if enc == nil {
+									return core.View{}
+								}
+								statusLabel := "Unverified"
+								switch {
+								case enc.KeyChanged:
+									statusLabel = "Identity key changed"
+								case enc.UserTrusted:
+									statusLabel = "Verified"
+								case enc.MasterKey != "":
+									statusLabel = "Trusted (TOFU)"
+								}
+								var secRows []core.Node
+								secRows = append(secRows, a.adwActionRow(
+									cx,
+									"Identity Status",
+									func() string { return statusLabel },
+									core.Icon{
+										SVG: func() *core.SVG {
+											if enc.KeyChanged {
+												return lucide.ShieldAlert()
+											}
+											if enc.UserTrusted || enc.MasterKey != "" {
+												return lucide.ShieldCheck()
+											}
+											return lucide.Shield()
+										}(),
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											c := p.Subtext0
+											if enc.KeyChanged {
+												c = p.Red
+											} else if enc.UserTrusted {
+												c = p.Green
+											}
+											return core.Style{FontSize: 16, Color: c}
+										},
+									},
+									nil,
+								))
+								if enc.MasterKey != "" {
+									mk := enc.MasterKey
+									secRows = append(secRows, a.adwActionRow(
+										cx,
+										"Master Key",
+										func() string { return mk },
+										a.adwIconButton(cx, lucide.Copy, "Copy master key", nil, func() {
+											cx.SetClipboard(mk)
+											a.showToast("Copied master key")
+										}),
+										nil,
+									))
+								}
+								if enc.KeyChanged {
+									uid := d.UserID
+									mk := enc.MasterKey
+									secRows = append(secRows, a.adwActionRow(
+										cx,
+										"Identity Key Changed",
+										func() string { return "Reset trust if you verified this user's new key" },
+										a.adwCompactButton(cx, func() string {
+											if resettingTOFU.Get() {
+												return "Resetting..."
+											}
+											return "Trust New Key"
+										}, adwButtonDestructive, func() {
+											if resettingTOFU.Get() || a.matrix == nil {
+												return
+											}
+											resettingTOFU.Set(true)
+											go func() {
+												updated, err := a.matrix.ResetUserMasterKeyTOFU(context.Background(), uid, mk)
+												cx.Post(func() {
+													resettingTOFU.Set(false)
+													if err != nil {
+														a.showToast("Could not reset key trust: " + err.Error())
+														return
+													}
+													encInfo.Set(updated)
+													a.showToast("Trusted updated identity key")
+												})
+											}()
+										}),
+										nil,
+									))
+								}
+								if len(enc.Devices) > 0 {
+									verifiedCount := 0
+									for _, dev := range enc.Devices {
+										if dev.Verified {
+											verifiedCount++
+										}
+									}
+									devSummary := fmt.Sprintf("%d of %d devices verified", verifiedCount, len(enc.Devices))
+									secRows = append(secRows, a.adwActionRow(
+										cx,
+										"Devices",
+										func() string { return devSummary },
+										nil,
+										nil,
+									))
+									limit := min(len(enc.Devices), 5)
+									for i := range limit {
+										dev := enc.Devices[i]
+										devSub := fmt.Sprintf("%s · %s", dev.DeviceID, dev.TrustLabel)
+										secRows = append(secRows, a.adwActionRow(
+											cx,
+											dev.Name,
+											func() string { return devSub },
+											core.Icon{
+												SVG: func() *core.SVG {
+													if dev.Verified {
+														return lucide.ShieldCheck()
+													}
+													return lucide.ShieldAlert()
+												}(),
+												StyleFunc: func() core.Style {
+													p := a.palette()
+													c := p.Overlay1
+													if dev.Verified {
+														c = p.Green
+													}
+													return core.Style{FontSize: 15, Color: c}
+												},
+											},
+											nil,
+										))
+									}
+								}
+								return a.adwPreferencesGroup(cx, "Encryption & Security", "", secRows...)
+							}))
+						}
+
+						return core.View{
+							Style:    core.Style{Padding: core.All(16), Gap: 16},
+							Children: groups,
+						}
+					}),
+				},
+			},
 		},
 		Footer: []core.Node{
 			core.Show{
