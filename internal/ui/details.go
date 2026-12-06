@@ -37,9 +37,19 @@ func (a *App) openDetails(cx *core.Scope, roomID id.RoomID) {
 func (a *App) detailsDialog(cx *core.Scope) core.Node {
 	confirmLeave := core.NewSignal(cx, false)
 	leaving := core.NewSignal(cx, false)
+	activeTab := core.NewSignal(cx, "overview")
 
 	getDetails := func() *matrix.RoomDetails {
 		return a.detailsData.Get()
+	}
+
+	refreshDetails := func() {
+		if a.matrix == nil {
+			return
+		}
+		if rid := a.detailsRoom.Get(); rid != "" {
+			a.detailsData.Set(a.matrix.GetRoomDetails(context.Background(), rid))
+		}
 	}
 
 	copyValue := func(label, val string) {
@@ -53,6 +63,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 	closePopup := func() {
 		confirmLeave.Set(false)
 		leaving.Set(false)
+		activeTab.Set("overview")
 		a.detailsRoom.Set("")
 	}
 
@@ -105,6 +116,68 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 		Width:  460,
 		Height: 540,
 		Body: []core.Node{
+			core.Show{
+				When: func() bool {
+					d := getDetails()
+					return d != nil && a.matrix != nil && a.matrix.GetRoomSettingsCaps(context.Background(), d.ID).CanEditAny()
+				},
+				Then: func(cx *core.Scope) core.Node {
+					tabBtn := func(key, label string) core.Node {
+						return core.View{
+							OnPress: func(core.PressEvent) { activeTab.Set(key) },
+							StyleFunc: func() core.Style {
+								p := a.palette()
+								selected := activeTab.Get() == key
+								var bg core.Color
+								if selected {
+									bg = p.ActiveBG
+								}
+								return core.Style{
+									FlexGrow:       1,
+									Height:         core.Pt(30),
+									CornerRadius:   7,
+									Background:     bg,
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+									Hover:          &core.Style{Background: p.HoverBG},
+								}
+							},
+							Children: []core.Node{
+								core.Text{
+									Content: label,
+									StyleFunc: func() core.Style {
+										p := a.palette()
+										selected := activeTab.Get() == key
+										c := p.Subtext0
+										w := core.FontWeightMedium
+										if selected {
+											c = p.Text
+											w = core.FontWeightBold
+										}
+										return core.Style{FontSize: 13, FontWeight: w, Color: c}
+									},
+								},
+							},
+						}
+					}
+					return core.View{
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FlexShrink:  core.NoShrink,
+								Direction:   core.Row,
+								Gap:         4,
+								Padding:     core.Edges{Left: 16, Right: 16, Top: 10, Bottom: 10},
+								Borders:     core.Edges{Bottom: 1},
+								BorderColor: a.palette().Hairline,
+							}
+						},
+						Children: []core.Node{
+							tabBtn("overview", "Overview"),
+							tabBtn("settings", "Settings"),
+						},
+					}
+				},
+			},
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
@@ -122,6 +195,9 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 									},
 								},
 							}
+						}
+						if activeTab.Get() == "settings" {
+							return a.roomSettingsBody(cx, d, refreshDetails)
 						}
 
 						var sections []core.Node
