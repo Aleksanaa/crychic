@@ -811,6 +811,22 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID, beforeCom
 		return
 	}
 
+	s.store.WithLock(func(st *state.Store) {
+		if r, ok := st.Rooms[roomID]; ok {
+			r.LoadingOlder = true
+		}
+	})
+	s.notify()
+
+	defer func() {
+		s.store.WithLock(func(st *state.Store) {
+			if r, ok := st.Rooms[roomID]; ok {
+				r.LoadingOlder = false
+			}
+		})
+		s.notify()
+	}()
+
 	resp, err := s.client.Paginate(ctx, roomID, minTimelineID, 40, false)
 	if err != nil {
 		s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("PaginateOlder failed")
@@ -819,9 +835,7 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID, beforeCom
 	if beforeCommit != nil {
 		beforeCommit(ctx)
 	}
-	if s.ingestPagination(roomID, resp) {
-		s.notify()
-	}
+	s.ingestPagination(roomID, resp)
 }
 
 // LoadMessageContext paginates older messages in roomID until targetEventID is

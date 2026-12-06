@@ -67,6 +67,7 @@ type Room struct {
 	ColorIndex       int
 	PrevBatch        string
 	CanPaginate      bool
+	LoadingOlder     bool
 }
 
 // Reaction aggregates an emoji reaction on a message.

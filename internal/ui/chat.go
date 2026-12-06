@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
@@ -264,7 +265,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			a.chatHeaderBar(cx, currentRoom),
-			a.chatTimeline(cx, timelineMemo, messagesFn, newMessagesCount, newMsgSenders),
+			a.chatTimeline(cx, currentRoom, timelineMemo, messagesFn, newMessagesCount, newMsgSenders),
 			a.chatTypingStrip(typingText),
 			a.chatComposer(cx, currentRoom, canSend, sendCurrent),
 		},
@@ -443,6 +444,7 @@ func (a *App) chatHeaderBar(cx *core.Scope, currentRoom func() state.Room) core.
 
 func (a *App) chatTimeline(
 	cx *core.Scope,
+	currentRoom func() state.Room,
 	timelineMemo *core.Memo[timelineSnapshot],
 	messagesFn func() []*state.Message,
 	newMessagesCount func() int,
@@ -503,6 +505,52 @@ func (a *App) chatTimeline(
 							}
 						},
 						Children: []core.Node{
+							core.Show{
+								When: func() bool { return len(messagesFn()) > 0 },
+								Then: func(hdrCx *core.Scope) core.Node {
+									hasMore := func() bool {
+										r := currentRoom()
+										return r.LoadingOlder || r.CanPaginate
+									}
+									return core.View{
+										Style: core.Style{
+											Width:          core.Pct(100),
+											Height:         core.Pt(vlistPadTop),
+											Direction:      core.Row,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+											Gap:            8,
+											FlexShrink:     core.NoShrink,
+										},
+										Children: []core.Node{
+											core.Show{
+												When: hasMore,
+												Then: func(*core.Scope) core.Node {
+													return nsui.Spinner{
+														Size:      14,
+														LineWidth: 1.8,
+														Tint:      func() core.Color { return a.palette().Subtext0 },
+													}
+												},
+											},
+											core.Text{
+												ContentFunc: func() string {
+													if hasMore() {
+														return "Loading earlier messages…"
+													}
+													return "No earlier messages"
+												},
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FontSize: 12.5,
+														Color:    a.palette().Subtext0,
+													}
+												},
+											},
+										},
+									}
+								},
+							},
 							core.View{
 								OnLayout: func(b core.Bounds) {
 									a.prof.NoteSpacerLayout(string(a.selectedRoom.Get()), "top", float32(b.Origin.Y), float32(b.Size.Height))

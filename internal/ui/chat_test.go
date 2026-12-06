@@ -1130,60 +1130,43 @@ func TestStartupShowsMessagesAtBottomNotBlankTopSpacer(t *testing.T) {
 	}
 }
 
-func TestStalePrependScrollEventDoesNotTeleport(t *testing.T) {
-	rid := id.RoomID("!stale:example.org")
-	v := newChatVirtualList(nil)
-	v.OnViewportLayout(600, 600, false)
-
-	msgs := make([]*state.Message, 40)
-	for i := range msgs {
-		msgs[i] = &state.Message{
-			EventID: id.EventID(fmt.Sprintf("$m%d", 35+i)),
-			RoomID:  rid,
-			Body:    fmt.Sprintf("Msg %d", 35+i),
+func TestTopHistoryStatusHeader(t *testing.T) {
+	rid := id.RoomID("!historyhdr:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "History", CanPaginate: true}
+		s.SelectedRoom = rid
+		for i := 0; i < 5; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$h%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Body:       fmt.Sprintf("Msg %d", i),
+			})
 		}
-	}
-	v.SetMessages(rid, msgs, false)
-	oldTotalH := v.totalH
-
-	// User scrolls to Y=240 on the initial 40-message layout.
-	v.OnPlatformScroll(core.ScrollEvent{
-		Offset:      core.Point{Y: 240},
-		ContentSize: core.Size{Width: 600, Height: oldTotalH},
-		Size:        core.Size{Width: 600, Height: 600},
-	})
-	_, topEvBefore, _, ok := v.TopPosition()
-	if !ok {
-		t.Fatal("expected valid TopPosition before prepend")
-	}
-
-	// PaginateOlder prepends 35 older messages.
-	prepended := make([]*state.Message, 75)
-	for i := 0; i < 35; i++ {
-		prepended[i] = &state.Message{
-			EventID: id.EventID(fmt.Sprintf("$m%d", i)),
-			RoomID:  rid,
-			Body:    fmt.Sprintf("Older %d", i),
-		}
-	}
-	copy(prepended[35:], msgs)
-	v.SetMessages(rid, prepended, false)
-	shiftedY := v.scrollY
-	if shiftedY <= 1000 {
-		t.Fatalf("expected scrollY to shift down after 35-message prepend, got %.1f", shiftedY)
-	}
-
-	// An in-flight GTK wheel event arrives from the OLD layout (ContentSize.Height == oldTotalH,
-	// Offset.Y == 220, i.e. -20px wheel delta from 240). Must NOT teleport v.scrollY to 220!
-	v.OnPlatformScroll(core.ScrollEvent{
-		Offset:      core.Point{Y: 220},
-		ContentSize: core.Size{Width: 600, Height: oldTotalH},
-		Size:        core.Size{Width: 600, Height: 600},
 	})
 
-	wantY := shiftedY - 20
-	if diff := v.scrollY - wantY; diff < -1 || diff > 1 {
-		t.Fatalf("stale pre-prepend scroll event teleported scrollY: got %.1f, want %.1f (topBefore=%s)", v.scrollY, wantY, topEvBefore)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	if loading := app.Find("text:Loading earlier messages…"); loading.Frame.Size.Width <= 0 {
+		t.Fatalf("expected 'Loading earlier messages…' header when CanPaginate=true, got %+v", loading.Frame)
+	}
+
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[rid].CanPaginate = false
+		s.Rooms[rid].LoadingOlder = false
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+
+	if done := app.Find("text:No earlier messages"); done.Frame.Size.Width <= 0 {
+		t.Fatalf("expected 'No earlier messages' header when CanPaginate=false, got %+v", done.Frame)
 	}
 }
 
@@ -1423,15 +1406,14 @@ func TestPrependAtTopZeroOffsetIssuesScrollTo(t *testing.T) {
 	})
 
 	// Prepending older messages at Y = 0 must issue an explicit ScrollTo
-	// (needsSync = true, hasPrependGuard = false) instead of relying on
-	// AnchorContent, which leaves GTK stuck at Y = 0 staring at topSpacer.
+	// (needsSync = true) instead of relying on AnchorContent.
 	prepended := append(makeMsgs("old", 0, 35), initial...)
 	v.SetMessages(rid, prepended, false)
 	v.mu.Lock()
-	gotSyncAtZero, gotGuardAtZero := v.needsSync, v.hasPrependGuard
+	gotSyncAtZero := v.needsSync
 	v.mu.Unlock()
-	if !gotSyncAtZero || gotGuardAtZero {
-		t.Fatalf("prepend at Y=0 did not issue explicit ScrollTo: needsSync=%v hasPrependGuard=%v", gotSyncAtZero, gotGuardAtZero)
+	if !gotSyncAtZero {
+		t.Fatalf("prepend at Y=0 did not issue explicit ScrollTo: needsSync=%v", gotSyncAtZero)
 	}
 
 	// Mid-list (Y well below topSpacer) must still use AnchorContent (no ScrollTo).
@@ -1443,10 +1425,10 @@ func TestPrependAtTopZeroOffsetIssuesScrollTo(t *testing.T) {
 	moreOld := append(makeMsgs("older", 0, 20), prepended...)
 	v.SetMessages(rid, moreOld, false)
 	v.mu.Lock()
-	gotSyncMid, gotGuardMid := v.needsSync, v.hasPrependGuard
+	gotSyncMid := v.needsSync
 	v.mu.Unlock()
-	if gotSyncMid || !gotGuardMid {
-		t.Fatalf("mid-list prepend should use AnchorContent, not ScrollTo: needsSync=%v hasPrependGuard=%v", gotSyncMid, gotGuardMid)
+	if gotSyncMid {
+		t.Fatalf("mid-list prepend should use AnchorContent, not ScrollTo: needsSync=%v", gotSyncMid)
 	}
 }
 
