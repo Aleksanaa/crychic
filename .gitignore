@@ -8,3 +8,4 @@
 *.db-shm
 /AGENTS.md
 .nsgo/
+/.pre-commit-config.yaml
