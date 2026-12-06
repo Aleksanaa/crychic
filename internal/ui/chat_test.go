@@ -14,6 +14,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
+	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
 
@@ -1753,5 +1754,56 @@ func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
 	}
 	if items := app.Query("text:Copy Link"); len(items) != 1 {
 		t.Fatalf("expected Copy Link menu item, got %d", len(items))
+	}
+}
+
+func TestDetailsAboutRendersMarkdownAndLinks(t *testing.T) {
+	for _, isSpace := range []bool{false, true} {
+		name := "room"
+		if isSpace {
+			name = "space"
+		}
+		t.Run(name, func(t *testing.T) {
+			rid := id.RoomID("!about-" + name + ":example.org")
+			st := state.NewStore()
+			st.WithLock(func(s *state.Store) {
+				s.Account.LoggedIn = true
+				s.Account.Verified = true
+				s.Account.UserID = "@me:example.org"
+				s.Rooms[rid] = &state.Room{ID: rid, Name: "Test " + name, IsSpace: isSpace, Topic: "See [docs](https://docs.example.org/guide) or https://status.example.org"}
+				s.SelectedRoom = rid
+			})
+
+			a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+			app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+			app.Advance(0)
+
+			a.detailsData.Set(&matrix.RoomDetails{
+				ID:      rid,
+				Name:    "Test " + name,
+				IsSpace: isSpace,
+				Topic:   "See [docs](https://docs.example.org/guide) or https://status.example.org",
+			})
+			a.detailsRoom.Set(rid)
+			app.Advance(0)
+
+			if n := app.Find("label:Open https://docs.example.org/guide"); n.Frame.Size.Width <= 0 {
+				t.Fatalf("expected markdown link in %s About", name)
+			}
+			app.RightClick("label:Open https://docs.example.org/guide")
+			app.Advance(0)
+			if items := app.Query("text:Open https://docs.example.org/guide"); len(items) != 1 {
+				t.Fatalf("expected right-click Open URL item for markdown link in %s About, got %d", name, len(items))
+			}
+
+			if n := app.Find("label:Open https://status.example.org"); n.Frame.Size.Width <= 0 {
+				t.Fatalf("expected bare URL link in %s About", name)
+			}
+			app.RightClick("label:Open https://status.example.org")
+			app.Advance(0)
+			if items := app.Query("text:Open https://status.example.org"); len(items) != 1 {
+				t.Fatalf("expected right-click Open URL item for bare link in %s About, got %d", name, len(items))
+			}
+		})
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/textview"
+	"github.com/nsgo-dev/nsgo/base/textview/highlight"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
@@ -275,24 +277,24 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							})
 						}
 
-						// 3. About / Topic (full multi-line, selectable)
+						// 3. About / Topic (Markdown + bare links, selectable, with link hover tooltips & context menu)
 						if topic := strings.TrimSpace(d.Topic); topic != "" {
+							doc := rewriteDocumentLinks(textview.ParseWith(topic, textview.Options{NoHTML: true}))
+							highlighter := highlight.New(cx)
 							sections = append(sections, a.adwPreferencesGroup(cx, "About", "",
 								core.View{
 									Style: core.Style{Padding: edgesXY(14, 12)},
 									Children: []core.Node{
-										core.Text{
-											Content:    topic,
-											Selectable: core.SelectableOn,
-											StyleFunc: func() core.Style {
-												p := a.palette()
-												return core.Style{
-													FontSize:       13.5,
-													LineHeight:     20,
-													Color:          p.Text,
-													SelectionColor: p.SelectionBG,
-													Cursor:         core.CursorText,
-												}
+										textview.TextView{
+											Document: doc,
+											CustomSpan: func(c textview.Custom) core.Span {
+												return a.linkCustomSpan(cx, c)
+											},
+											Selectable:  true,
+											OpenLinks:   true,
+											Highlighter: highlighter,
+											StyleOf: func(part textview.Part) core.Style {
+												return a.messageTextViewStyle(part, nil)
 											},
 										},
 									},

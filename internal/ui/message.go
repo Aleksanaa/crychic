@@ -591,6 +591,72 @@ func (a *App) messageTextViewStyle(part textview.Part, m *state.Message) core.St
 	}
 }
 
+func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, extraMenuItems ...core.Node) core.Span {
+	if c.Name != "link" {
+		return core.Span{Content: c.Text}
+	}
+	rawURL := c.Attributes["url"]
+	label := c.Text
+	if label == "" {
+		label = rawURL
+	}
+	safe := isSafeExternalURL(rawURL)
+	openLink := func() {
+		if safe {
+			cx.OpenURL(rawURL, nil)
+		}
+	}
+	menuItems := make([]core.Node, 0, 2+len(extraMenuItems))
+	if safe {
+		menuItems = append(menuItems, a.adwContextMenuItem(lucide.ExternalLink, formatLinkMenuOpenLabel(rawURL), openLink))
+	}
+	menuItems = append(menuItems, a.adwContextMenuItem(lucide.Copy, "Copy Link", func() {
+		if rawURL != "" {
+			cx.SetClipboard(rawURL)
+			a.showToast("Copied link")
+		}
+	}))
+	if len(extraMenuItems) > 0 {
+		menuItems = append(menuItems, a.adwContextMenuSeparator())
+		menuItems = append(menuItems, extraMenuItems...)
+	}
+	return core.Span{
+		Content: label,
+		Style:   core.Style{VerticalAlign: core.VerticalAlignBaseline},
+		Attachment: a.adwContextMenu(
+			core.Style{MaxWidth: core.Pct(100)},
+			nil,
+			core.View{
+				Label:   formatLinkMenuOpenLabel(rawURL),
+				Tooltip: a.tooltip(formatLinkHoverTooltip(rawURL)),
+				OnPress: func(core.PressEvent) { openLink() },
+				StyleFunc: func() core.Style {
+					return core.Style{
+						MaxWidth: core.Pct(100),
+						Cursor:   core.CursorPointer,
+						Hover:    &core.Style{Opacity: core.Alpha(0.82)},
+					}
+				},
+				Children: []core.Node{
+					core.Text{
+						Content: label,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:       14,
+								LineHeight:     21,
+								Color:          a.palette().Blue,
+								TextDecoration: core.TextDecorationUnderline,
+								Cursor:         core.CursorPointer,
+							}
+						},
+					},
+				},
+			},
+			menuItems...,
+		),
+	}
+}
+
 // messageRow builds a reusable virtualized list cell once and binds all fields
 // reactively so scrolling and history pagination never tear down rows or jump.
 func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn func() int, highlighter textview.Highlighter) core.Node {
@@ -1483,70 +1549,10 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 															return rewriteDocumentLinks(plainTextLinksDocument(m.Body))
 														},
 														CustomSpan: func(c textview.Custom) core.Span {
-															if c.Name != "link" {
-																return core.Span{Content: c.Text}
-															}
-															rawURL := c.Attributes["url"]
-															label := c.Text
-															if label == "" {
-																label = rawURL
-															}
-															safe := isSafeExternalURL(rawURL)
-															openLink := func() {
-																if safe {
-																	cx.OpenURL(rawURL, nil)
-																}
-															}
-															menuItems := make([]core.Node, 0, 5)
-															if safe {
-																menuItems = append(menuItems, a.adwContextMenuItem(lucide.ExternalLink, formatLinkMenuOpenLabel(rawURL), openLink))
-															}
-															menuItems = append(menuItems,
-																a.adwContextMenuItem(lucide.Copy, "Copy Link", func() {
-																	if rawURL != "" {
-																		cx.SetClipboard(rawURL)
-																		a.showToast("Copied link")
-																	}
-																}),
-																a.adwContextMenuSeparator(),
+															return a.linkCustomSpan(cx, c,
 																a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
 																a.adwContextMenuItem(lucide.ThumbsUp, "React 👍", reactAction),
 															)
-															return core.Span{
-																Content: label,
-																Style:   core.Style{VerticalAlign: core.VerticalAlignBaseline},
-																Attachment: a.adwContextMenu(
-																	core.Style{MaxWidth: core.Pct(100)},
-																	nil,
-																	core.View{
-																		Label:   formatLinkMenuOpenLabel(rawURL),
-																		Tooltip: a.tooltip(formatLinkHoverTooltip(rawURL)),
-																		OnPress: func(core.PressEvent) { openLink() },
-																		StyleFunc: func() core.Style {
-																			return core.Style{
-																				MaxWidth: core.Pct(100),
-																				Cursor:   core.CursorPointer,
-																				Hover:    &core.Style{Opacity: core.Alpha(0.82)},
-																			}
-																		},
-																		Children: []core.Node{
-																			core.Text{
-																				Content: label,
-																				StyleFunc: func() core.Style {
-																					return core.Style{
-																						FontSize:       14,
-																						LineHeight:     21,
-																						Color:          a.palette().Blue,
-																						TextDecoration: core.TextDecorationUnderline,
-																						Cursor:         core.CursorPointer,
-																					}
-																				},
-																			},
-																		},
-																	},
-																	menuItems...,
-																),
-															}
 														},
 														Selectable: true,
 														OnTextSelection: func(sel core.TextSelection) {
