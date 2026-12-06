@@ -29,7 +29,7 @@ func (s *Service) handleEvent(raw any) {
 			st.Account.Initialized = evt.Initialized
 			st.Account.LoggedIn = evt.IsLoggedIn
 			verified := evt.IsVerified
-			if !verified && evt.IsLoggedIn && s.client.Account != nil && s.client.Account.NextBatch != "" {
+			if !verified && !evt.VerificationState.StateChecked && evt.IsLoggedIn && s.client.Account != nil && s.client.Account.NextBatch != "" {
 				// Already-synced session: keep workspace mounted while startup verification check runs.
 				verified = true
 			}
