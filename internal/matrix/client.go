@@ -73,32 +73,11 @@ type memberMeta struct {
 
 // NewService opens the local database and initializes the Matrix client.
 func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheStore *cache.Store, onChange func()) (*Service, error) {
-	dbPath := filepath.Join(dirs.Data, "matrix.db")
-	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-32000)", dbPath)
-	sqlDB, err := sqlite.Open(dsn)
-	if err != nil {
-		return nil, fmt.Errorf("open matrix sqlite db: %w", err)
-	}
-
-	rawDB, err := dbutil.NewWithDB(sqlDB, "sqlite3")
-	if err != nil {
-		_ = sqlDB.Close()
-		return nil, fmt.Errorf("wrap dbutil db: %w", err)
-	}
-	rawDB.Log = dbutil.ZeroLogger(log.With().Str("component", "db").Logger())
-
-	pickleKey, err := loadOrCreatePickleKey(filepath.Join(dirs.Data, "pickle.key"))
-	if err != nil {
-		_ = sqlDB.Close()
-		return nil, fmt.Errorf("pickle key: %w", err)
-	}
-
 	svc := &Service{
 		dirs:             dirs,
 		log:              log,
 		store:            store,
 		cache:            cacheStore,
-		sqlDB:            sqlDB,
 		onChange:         onChange,
 		loadedRooms:      make(map[id.RoomID]bool),
 		paginating:       make(map[id.RoomID]bool),
@@ -111,33 +90,63 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		presenceFetched:  make(map[id.UserID]time.Time),
 		presenceInflight: make(map[id.UserID]bool),
 	}
-
-	hicli.DefaultInitialDeviceDisplayName = "Crychic Desktop"
-	svc.client = hicli.New(
-		rawDB,
-		nil,
-		log.With().Str("component", "matrix").Logger(),
-		pickleKey,
-		svc.handleEvent,
-	)
-	svc.client.InitialDeviceDisplayName = "Crychic Desktop"
-	svc.client.Client.UserAgent = "Crychic/0.1.0 " + mautrix.DefaultUserAgent
-	svc.client.Client.SyncPresence = event.PresenceOnline
-	svc.client.Client.Syncer = &presenceSyncer{
-		inner:      svc.client.Client.Syncer,
-		onPresence: svc.ingestPresence,
-	}
-	if err := svc.initVerification(context.Background()); err != nil {
-		_ = sqlDB.Close()
+	if err := svc.openClient(context.Background()); err != nil {
 		return nil, err
 	}
-	svc.media = NewMediaManager(svc.client, cacheStore)
-	if err := svc.ensureReadPositionTable(context.Background()); err != nil {
-		_ = sqlDB.Close()
-		return nil, fmt.Errorf("init read positions table: %w", err)
+	return svc, nil
+}
+
+func (s *Service) openClient(ctx context.Context) error {
+	dbPath := filepath.Join(s.dirs.Data, "matrix.db")
+	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-32000)", dbPath)
+	sqlDB, err := sqlite.Open(dsn)
+	if err != nil {
+		return fmt.Errorf("open matrix sqlite db: %w", err)
 	}
 
-	return svc, nil
+	rawDB, err := dbutil.NewWithDB(sqlDB, "sqlite3")
+	if err != nil {
+		_ = sqlDB.Close()
+		return fmt.Errorf("wrap dbutil db: %w", err)
+	}
+	rawDB.Log = dbutil.ZeroLogger(s.log.With().Str("component", "db").Logger())
+
+	pickleKey, err := loadOrCreatePickleKey(filepath.Join(s.dirs.Data, "pickle.key"))
+	if err != nil {
+		_ = sqlDB.Close()
+		return fmt.Errorf("pickle key: %w", err)
+	}
+
+	s.sqlDB = sqlDB
+
+	hicli.DefaultInitialDeviceDisplayName = "Crychic Desktop"
+	s.client = hicli.New(
+		rawDB,
+		nil,
+		s.log.With().Str("component", "matrix").Logger(),
+		pickleKey,
+		s.handleEvent,
+	)
+	s.client.InitialDeviceDisplayName = "Crychic Desktop"
+	s.client.LogoutFunc = s.Logout
+	s.client.Client.UserAgent = "Crychic/0.1.0 " + mautrix.DefaultUserAgent
+	s.client.Client.SyncPresence = event.PresenceOnline
+	s.client.Client.Syncer = &presenceSyncer{
+		inner:      s.client.Client.Syncer,
+		onPresence: s.ingestPresence,
+	}
+	if err := s.initVerification(ctx); err != nil {
+		_ = sqlDB.Close()
+		s.sqlDB = nil
+		return err
+	}
+	s.media = NewMediaManager(s.client, s.cache)
+	if err := s.ensureReadPositionTable(ctx); err != nil {
+		_ = sqlDB.Close()
+		s.sqlDB = nil
+		return fmt.Errorf("init read positions table: %w", err)
+	}
+	return nil
 }
 
 type presenceSyncer struct {
@@ -340,8 +349,13 @@ func (s *Service) fetchPresenceForUsers(ctx context.Context, users []id.UserID) 
 				return
 			}
 
+			cli := s.client
+			if cli == nil || !cli.IsLoggedIn() || cli.Client == nil || cli.Client.HomeserverURL == nil {
+				return
+			}
+
 			reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-			resp, err := s.client.Client.GetPresence(reqCtx, u)
+			resp, err := cli.Client.GetPresence(reqCtx, u)
 			cancel()
 			if err != nil {
 				var httpErr mautrix.HTTPError
@@ -524,6 +538,10 @@ func (s *Service) prewarmVisibleAvatars(ctx context.Context) {
 func (s *Service) Start(ctx context.Context) error {
 	s.preloadStoredCrossSigningSecrets(ctx)
 	if err := s.client.Start(ctx); err != nil {
+		if errors.Is(err, mautrix.MUnknownToken) || errors.Is(err, mautrix.ErrOAuthInvalidGrant) {
+			s.log.Info().Err(err).Msg("Stored session token is no longer valid, logging out")
+			return s.Logout(ctx)
+		}
 		if s.client.Account != nil && s.awaitingSecrets(ctx) {
 			s.log.Info().Msg("Device is verified but its keys are missing, requesting them")
 			go s.recoverMissingSecrets(context.WithoutCancel(ctx))
@@ -650,13 +668,31 @@ func (s *Service) Verify(ctx context.Context, recoveryKey string) error {
 	return nil
 }
 
-// Logout clears the session, wipes all in-memory and disk caches, and returns to the login screen.
+// Logout clears the session, wipes all in-memory and disk databases/caches,
+// reinitializes a clean Matrix client, and returns to the login screen.
 func (s *Service) Logout(ctx context.Context) error {
 	s.stopToDevicePoll()
-	s.client.Stop()
-	if s.client.Client != nil && s.client.Client.AccessToken != "" {
-		_, _ = s.client.Client.Logout(ctx)
+	if s.client != nil {
+		s.client.Stop()
+		revokeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		if s.client.Account != nil && s.client.Account.RefreshToken != "" {
+			_ = s.client.Client.OAuthRevokeToken(revokeCtx)
+		} else if s.client.Client != nil && s.client.Client.AccessToken != "" {
+			_, _ = s.client.Client.Logout(revokeCtx)
+		}
+		cancel()
 	}
+	if s.sqlDB != nil {
+		_ = s.sqlDB.Close()
+		s.sqlDB = nil
+	}
+	dbPath := filepath.Join(s.dirs.Data, "matrix.db")
+	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			s.log.Warn().Err(err).Str("path", p).Msg("Failed to remove matrix database file on logout")
+		}
+	}
+
 	s.mu.Lock()
 	s.initialLoaded = false
 	s.preferredSpace = ""
@@ -669,7 +705,21 @@ func (s *Service) Logout(ctx context.Context) error {
 	if s.cache != nil {
 		_ = s.cache.ClearMedia(ctx)
 	}
-	_ = s.ClearReadPositions(ctx)
+
+	if err := s.openClient(ctx); err != nil {
+		s.log.Error().Err(err).Msg("Failed to reinitialize matrix client after logout")
+	} else {
+		if err := s.client.DB.Upgrade(ctx); err != nil {
+			s.log.Error().Err(err).Msg("Failed to upgrade fresh client db after logout")
+		}
+		if err := s.client.CryptoStore.DB.Upgrade(ctx); err != nil {
+			s.log.Error().Err(err).Msg("Failed to upgrade fresh crypto db after logout")
+		}
+		if err := s.client.Start(ctx); err != nil {
+			s.log.Error().Err(err).Msg("Failed to start fresh client after logout")
+		}
+	}
+
 	s.store.Clear()
 	s.store.WithLock(func(st *state.Store) {
 		st.Account = state.AccountState{Initialized: true}
