@@ -1668,4 +1668,13 @@ func TestCompactMessageRenderingAndNoInlineActionButtons(t *testing.T) {
 	if reacts := app.Query("label:React"); len(reacts) != 0 {
 		t.Fatalf("expected 0 inline React buttons, got %d", len(reacts))
 	}
+
+	// Right-clicking on the header/hover area outside the text body (e.g. timestamp)
+	// must open the message context menu with Reply.
+	tsLabel := t0.Local().Format("3:04 PM")
+	app.RightClick("text:" + tsLabel)
+	app.Advance(0)
+	if replies := app.Query("label:Reply"); len(replies) != 1 {
+		t.Fatalf("expected message context menu Reply item after right-clicking header area, got %d", len(replies))
+	}
 }

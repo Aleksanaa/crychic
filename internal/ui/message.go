@@ -877,7 +877,13 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		},
 	}
 
-	return core.View{
+	selectedText := core.NewSignal(cx, "")
+	// Snapshot the selection when the context menu opens because
+	// left-clicking a MenuItem clears the active text selection
+	// on mouse-down before MenuItem.OnSelect runs on mouse-up.
+	menuSelection := core.NewSignal(cx, "")
+
+	rowView := core.View{
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			bg := core.Transparent
@@ -889,6 +895,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				pad = core.Edges{Left: 20, Right: 20, Top: 2, Bottom: 2}
 			}
 			return core.Style{
+				Width:      core.Pct(100),
 				Position:   core.Relative,
 				Padding:    pad,
 				Background: bg,
@@ -1056,78 +1063,47 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 									core.Show{
 										When: func() bool { return showMessageBodyText(msgAt()) },
 										Then: func(cx *core.Scope) core.Node {
-											selectedText := core.NewSignal(cx, "")
-											// Snapshot the selection when the context menu opens because
-											// left-clicking a MenuItem clears the active text selection
-											// on mouse-down before MenuItem.OnSelect runs on mouse-up.
-											menuSelection := core.NewSignal(cx, "")
-
-											return a.adwContextMenu(
-												core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-												func(open bool, _ base.Reason) {
-													if open {
-														menuSelection.Set(selectedText.Get())
-													}
+											return core.View{
+												Selectable: true,
+												OnTextSelection: func(sel core.TextSelection) {
+													selectedText.Set(sel.Text)
 												},
-												core.View{
-													Selectable: true,
-													OnTextSelection: func(sel core.TextSelection) {
-														selectedText.Set(sel.Text)
-													},
-													Style: core.Style{
-														FlexGrow: 1,
-														MinWidth: core.Pt(0),
-														Cursor:   core.CursorText,
-													},
-													Children: []core.Node{
-														core.Text{
-															ContentFunc: func() string {
-																if m := msgAt(); m != nil {
-																	return m.Body
+												Style: core.Style{
+													FlexGrow: 1,
+													MinWidth: core.Pt(0),
+													Cursor:   core.CursorText,
+												},
+												Children: []core.Node{
+													core.Text{
+														ContentFunc: func() string {
+															if m := msgAt(); m != nil {
+																return m.Body
+															}
+															return ""
+														},
+														Selectable: core.SelectableOn,
+														StyleFunc: func() core.Style {
+															p := a.palette()
+															c := p.Text
+															if m := msgAt(); m != nil {
+																if m.IsRedacted || m.DecryptionError != "" {
+																	c = p.Overlay1
+																} else if m.IsPending {
+																	c = p.Subtext0
 																}
-																return ""
-															},
-															Selectable: core.SelectableOn,
-															StyleFunc: func() core.Style {
-																p := a.palette()
-																c := p.Text
-																if m := msgAt(); m != nil {
-																	if m.IsRedacted || m.DecryptionError != "" {
-																		c = p.Overlay1
-																	} else if m.IsPending {
-																		c = p.Subtext0
-																	}
-																}
-																return core.Style{
-																	FlexGrow:       1,
-																	FontSize:       14,
-																	LineHeight:     21,
-																	Color:          c,
-																	SelectionColor: p.SelectionBG,
-																	Cursor:         core.CursorText,
-																}
-															},
+															}
+															return core.Style{
+																FlexGrow:       1,
+																FontSize:       14,
+																LineHeight:     21,
+																Color:          c,
+																SelectionColor: p.SelectionBG,
+																Cursor:         core.CursorText,
+															}
 														},
 													},
 												},
-												a.adwContextMenuItem(lucide.Copy, "Copy", func() {
-													sel := menuSelection.Get()
-													if sel == "" {
-														sel = selectedText.Get()
-													}
-													if sel != "" {
-														cx.SetClipboard(sel)
-														a.showToast("Copied")
-														return
-													}
-													if m := msgAt(); m != nil && m.Body != "" {
-														cx.SetClipboard(m.Body)
-														a.showToast("Copied message")
-													}
-												}),
-												a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
-												a.adwContextMenuItem(lucide.ThumbsUp, "React 👍", reactAction),
-											)
+											}
 										},
 									},
 									receiptsRow,
@@ -1140,4 +1116,39 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			},
 		},
 	}
+
+	return a.adwContextMenu(
+		core.Style{Width: core.Pct(100)},
+		func(open bool, _ base.Reason) {
+			if open {
+				menuSelection.Set(selectedText.Get())
+			}
+		},
+		rowView,
+		core.Show{
+			When: func() bool {
+				m := msgAt()
+				return m != nil && m.Body != ""
+			},
+			Then: func(cx *core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.Copy, "Copy", func() {
+					sel := menuSelection.Get()
+					if sel == "" {
+						sel = selectedText.Get()
+					}
+					if sel != "" {
+						cx.SetClipboard(sel)
+						a.showToast("Copied")
+						return
+					}
+					if m := msgAt(); m != nil && m.Body != "" {
+						cx.SetClipboard(m.Body)
+						a.showToast("Copied message")
+					}
+				})
+			},
+		},
+		a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+		a.adwContextMenuItem(lucide.ThumbsUp, "React 👍", reactAction),
+	)
 }
