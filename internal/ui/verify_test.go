@@ -5,6 +5,7 @@ package ui
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
@@ -89,4 +90,30 @@ func sasEmojis(pairs ...string) []state.SASEmoji {
 		out = append(out, state.SASEmoji{Emoji: pairs[i], Description: pairs[i+1]})
 	}
 	return out
+}
+
+func TestVerificationDialogInWorkspace(t *testing.T) {
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.Initialized = true
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Verification = state.Verification{
+			TxnID:      "txn",
+			Phase:      state.VerificationIncoming,
+			Incoming:   true,
+			DeviceName: "New Laptop",
+		}
+	})
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 640))
+	app.Find("text:Verification Request")
+	app.Find("text:New Laptop wants to verify with this device. Accept only if you started this.")
+	app.Find("text:Decline")
+
+	st.WithLock(func(s *state.Store) { s.Verification = state.Verification{} })
+	a.NotifyStateChanged()
+	app.Settle()
+	app.WaitForGone("text:Verification Request", time.Second)
 }

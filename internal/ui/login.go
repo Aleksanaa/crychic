@@ -620,31 +620,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 								},
 							},
 
-							// Fixed-height error slot so appearing/disappearing errors never shift UI
-							core.View{
-								Style: core.Style{
-									MinHeight:      core.Pt(20),
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifyCenter,
-								},
-								Children: []core.Node{
-									core.Show{
-										When: func() bool { return errMsg.Get() != "" },
-										Then: func(cx *core.Scope) core.Node {
-											return core.Text{
-												ContentFunc: errMsg.Get,
-												StyleFunc: func() core.Style {
-													return core.Style{
-														FontSize:  12.5,
-														Color:     a.palette().Red,
-														TextAlign: core.TextAlignCenter,
-													}
-												},
-											}
-										},
-									},
-								},
-							},
+							a.inlineError(errMsg),
 						},
 					},
 				},

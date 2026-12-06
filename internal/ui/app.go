@@ -647,6 +647,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.messagePropertiesDialog(cx),
 					a.saveCustomEmojiDialog(cx),
 					a.userDetailsDialog(cx),
+					a.verificationDialog(cx),
 					a.imageLightboxDialog(cx),
 					a.toastOverlay(cx),
 				},
