@@ -115,6 +115,10 @@ type App struct {
 	detailsData     *core.Signal[*matrix.RoomDetails]
 	userDetailsID   *core.Signal[id.UserID]
 	userDetailsData *core.Signal[*matrix.UserDetails]
+	saveEmojiTarget *core.Signal[*saveEmojiTarget]
+
+	// Optional hook used in UI tests when a.matrix is nil.
+	reactionDetailsFn func(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails
 
 	toastMu    sync.Mutex
 	toastTimer *time.Timer
@@ -501,6 +505,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.detailsData = core.NewSignal[*matrix.RoomDetails](cx, nil)
 	a.userDetailsID = core.NewSignal[id.UserID](cx, "")
 	a.userDetailsData = core.NewSignal[*matrix.UserDetails](cx, nil)
+	a.saveEmojiTarget = core.NewSignal[*saveEmojiTarget](cx, nil)
 
 	a.scopeMu.Lock()
 	a.rootCx = cx
@@ -583,6 +588,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.detailsDialog(cx),
 					a.deleteMessageDialog(cx),
 					a.messagePropertiesDialog(cx),
+					a.saveCustomEmojiDialog(cx),
 					a.userDetailsDialog(cx),
 					a.imageLightboxDialog(cx),
 					a.toastOverlay(cx),

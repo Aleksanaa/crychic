@@ -1862,3 +1862,199 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 		},
 	})
 }
+
+func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
+	shortcode := core.NewSignal(cx, "")
+	busy := core.NewSignal(cx, false)
+	errText := core.NewSignal(cx, "")
+
+	cx.Effect(func() {
+		t := a.saveEmojiTarget.Get()
+		cx.Untrack(func() {
+			if t != nil {
+				shortcode.Set(t.SuggestedShortcode)
+				errText.Set("")
+				busy.Set(false)
+			}
+		})
+	})
+
+	res := core.NewResource(
+		cx,
+		func() (id.ContentURIString, bool) {
+			t := a.saveEmojiTarget.Get()
+			if t == nil || t.MXC == "" || a.matrix == nil {
+				return "", false
+			}
+			if a.matrix.Media().PeekImage(t.MXC, customEmojiThumbMaxEdge) != nil {
+				return "", false
+			}
+			return t.MXC, true
+		},
+		func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
+			return a.matrix.Media().FetchImage(ctx, mxc, nil, customEmojiThumbMaxEdge)
+		},
+	)
+
+	currentPixels := func() *image.RGBA {
+		t := a.saveEmojiTarget.Get()
+		if t == nil || t.MXC == "" || a.matrix == nil {
+			return nil
+		}
+		if rgba := a.matrix.Media().PeekImage(t.MXC, customEmojiThumbMaxEdge); rgba != nil {
+			return rgba
+		}
+		if rgba, ok := res.Get(); ok && rgba != nil {
+			return rgba
+		}
+		return nil
+	}
+
+	closeDialog := func() {
+		if busy.Get() {
+			return
+		}
+		a.saveEmojiTarget.Set(nil)
+		errText.Set("")
+	}
+
+	submit := func() {
+		if busy.Get() {
+			return
+		}
+		t := a.saveEmojiTarget.Get()
+		if t == nil || t.MXC == "" {
+			return
+		}
+		sc := matrix.SanitizeEmojiShortcode(shortcode.Get())
+		if sc == "" {
+			errText.Set("Enter a shortcode.")
+			return
+		}
+		if a.matrix == nil {
+			errText.Set("Not connected.")
+			return
+		}
+		busy.Set(true)
+		errText.Set("")
+		mxc := t.MXC
+		go func() {
+			err := a.matrix.SaveEmojiToPersonalPack(context.Background(), sc, mxc)
+			cx.Post(func() {
+				busy.Set(false)
+				if err != nil {
+					errText.Set(err.Error())
+					return
+				}
+				a.saveEmojiTarget.Set(nil)
+				a.showToast("Saved :" + sc + ": to Personal Pack")
+			})
+		}()
+	}
+
+	return a.adwPopup(cx, adwPopupSpec{
+		Open: func() bool { return a.saveEmojiTarget.Get() != nil },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				closeDialog()
+			}
+		},
+		Title: "Save to Personal Pack",
+		Width: 380,
+		Body: []core.Node{
+			core.View{
+				Style: core.Style{Padding: core.All(16), Gap: 12},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        12,
+						},
+						Children: []core.Node{
+							core.View{
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Width:          core.Pt(40),
+										Height:         core.Pt(40),
+										CornerRadius:   10,
+										Background:     a.palette().Surface0,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+										FlexShrink:     core.NoShrink,
+									}
+								},
+								Children: []core.Node{
+									core.Show{
+										When: func() bool { return currentPixels() != nil },
+										Then: func(*core.Scope) core.Node {
+											return core.Image{
+												SourceFunc: func() core.ImageSource {
+													rgba := currentPixels()
+													if rgba == nil {
+														return core.ImageSource{}
+													}
+													return core.ImageSource{Pixels: rgba, Version: 1}
+												},
+												ResizeMode: core.Contain,
+												Style:      core.Style{Width: core.Pt(30), Height: core.Pt(30)},
+											}
+										},
+										Else: func(*core.Scope) core.Node {
+											return core.Icon{
+												SVG: lucide.Image(),
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 18, Color: a.palette().Subtext1}
+												},
+											}
+										},
+									},
+								},
+							},
+							core.Text{
+								Content: "Choose a shortcode to use this custom emoji in any room.",
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FlexGrow:   1,
+										FlexShrink: core.Shrink(1),
+										MinWidth:   core.Pt(0),
+										FontSize:   13,
+										Color:      a.palette().Subtext0,
+									}
+								},
+							},
+						},
+					},
+					a.adwBoxedList(cx,
+						a.adwEntryRow(cx, "Shortcode", "blobcat", shortcode, false, submit),
+					),
+					core.View{
+						Style: core.Style{MinHeight: core.Pt(18)},
+						Children: []core.Node{
+							core.Show{
+								When: func() bool { return errText.Get() != "" },
+								Then: func(*core.Scope) core.Node {
+									return core.Text{
+										ContentFunc: errText.Get,
+										StyleFunc: func() core.Style {
+											return core.Style{Color: a.palette().Red, FontSize: 12.5}
+										},
+									}
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Footer: []core.Node{
+			a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, closeDialog),
+			a.adwCompactButton(cx, func() string {
+				if busy.Get() {
+					return "Saving..."
+				}
+				return "Save"
+			}, adwButtonSuggested, submit),
+		},
+	})
+}

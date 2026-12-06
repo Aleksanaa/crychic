@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
+	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -200,6 +201,8 @@ func (s *Service) GetCustomEmojiPacks(ctx context.Context, roomID id.RoomID) []s
 		if pack == nil {
 			return
 		}
+		pack.RoomID = rid
+		pack.StateKey = stateKey
 		seenPack[dedupKey] = struct{}{}
 		packs = append(packs, *pack)
 	}
@@ -473,4 +476,301 @@ func ExpandCustomEmotesHTML(htmlStr string, emotes map[string]state.CustomEmoji)
 		return htmlStr, false
 	}
 	return b.String(), true
+}
+
+// ImageSourcePackRef is an MSC4459 image pack reference linking an mxc:// URI
+// back to its source room state pack.
+type ImageSourcePackRef struct {
+	RoomID    id.RoomID `json:"room_id"`
+	Via       []string  `json:"via,omitempty"`
+	StateKey  string    `json:"state_key"`
+	Shortcode string    `json:"shortcode,omitempty"`
+}
+
+// ReactionSender identifies a user who reacted with a given key on a message.
+type ReactionSender struct {
+	UserID      id.UserID
+	DisplayName string
+	Abbr        string
+	AvatarMXC   id.ContentURIString
+	ColorIndex  int
+}
+
+// ReactionDetails summarizes who reacted with a key on a message and any
+// discovered MSC4459 / local image pack metadata for custom mxc:// reactions.
+type ReactionDetails struct {
+	Key        string
+	Senders    []ReactionSender
+	SourcePack *ImageSourcePackRef
+	InPersonal bool
+	Subscribed bool
+}
+
+// ParseImageSourcePack extracts an MSC4459 source pack reference for mxc from
+// an event's JSON content (checking both stable m.image_source_packs and
+// unstable com.beeper.msc4459.image_source_packs).
+func ParseImageSourcePack(raw json.RawMessage, mxc string) *ImageSourcePackRef {
+	if len(raw) == 0 || mxc == "" {
+		return nil
+	}
+	var payload struct {
+		Stable   map[string]ImageSourcePackRef `json:"m.image_source_packs"`
+		Unstable map[string]ImageSourcePackRef `json:"com.beeper.msc4459.image_source_packs"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil
+	}
+	if ref, ok := payload.Stable[mxc]; ok && ref.RoomID != "" {
+		cp := ref
+		return &cp
+	}
+	if ref, ok := payload.Unstable[mxc]; ok && ref.RoomID != "" {
+		cp := ref
+		return &cp
+	}
+	return nil
+}
+
+// findCustomEmojiSourcePack searches locally known room packs for mxc and
+// returns an MSC4459 reference if found.
+func (s *Service) findCustomEmojiSourcePack(ctx context.Context, roomID id.RoomID, mxc id.ContentURIString) *ImageSourcePackRef {
+	if s == nil || !strings.HasPrefix(string(mxc), "mxc://") {
+		return nil
+	}
+	packs := s.GetCustomEmojiPacks(ctx, roomID)
+	for _, p := range packs {
+		if p.RoomID == "" {
+			continue
+		}
+		for _, em := range p.Emojis {
+			if em.URL == mxc {
+				return &ImageSourcePackRef{
+					RoomID:    p.RoomID,
+					StateKey:  p.StateKey,
+					Shortcode: em.Shortcode,
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// GetReactionDetails returns the users who reacted with key on (roomID, eventID)
+// plus MSC4459 / local image pack status for custom mxc:// reactions.
+func (s *Service) GetReactionDetails(ctx context.Context, roomID id.RoomID, eventID id.EventID, key string) ReactionDetails {
+	out := ReactionDetails{Key: key}
+	if s == nil || s.client == nil || s.client.DB == nil || roomID == "" || eventID == "" || key == "" {
+		return out
+	}
+
+	evts, err := s.client.DB.Event.GetRelatedEvents(ctx, roomID, eventID, event.RelAnnotation, event.EventReaction.Type)
+	if err != nil {
+		return out
+	}
+
+	isCustom := strings.HasPrefix(key, "mxc://")
+	seen := make(map[id.UserID]struct{})
+	for _, ev := range evts {
+		if ev == nil || ev.RedactedBy != "" || ev.Sender == "" {
+			continue
+		}
+		raw := ev.Content
+		if len(ev.Decrypted) > 0 {
+			raw = ev.Decrypted
+		}
+		var rc struct {
+			RelatesTo struct {
+				Key string `json:"key"`
+			} `json:"m.relates_to"`
+		}
+		if json.Unmarshal(raw, &rc) != nil || rc.RelatesTo.Key != key {
+			continue
+		}
+		if isCustom && out.SourcePack == nil {
+			if ref := ParseImageSourcePack(raw, key); ref != nil {
+				out.SourcePack = ref
+			}
+		}
+		if _, dup := seen[ev.Sender]; dup {
+			continue
+		}
+		seen[ev.Sender] = struct{}{}
+		ud := s.GetUserDetails(ctx, ev.Sender, roomID)
+		sender := ReactionSender{
+			UserID:      ev.Sender,
+			DisplayName: string(ev.Sender),
+			Abbr:        state.AbbrFor(string(ev.Sender)),
+			ColorIndex:  state.ColorIndexFor(string(ev.Sender)),
+		}
+		if ud != nil {
+			sender.DisplayName = ud.DisplayName
+			sender.Abbr = ud.Abbr
+			sender.AvatarMXC = ud.AvatarMXC
+			sender.ColorIndex = ud.ColorIndex
+		}
+		out.Senders = append(out.Senders, sender)
+	}
+
+	if !isCustom {
+		return out
+	}
+
+	mxc := id.ContentURIString(key)
+	packs := s.GetCustomEmojiPacks(ctx, roomID)
+	for _, p := range packs {
+		for _, em := range p.Emojis {
+			if em.URL != mxc {
+				continue
+			}
+			if p.ID == "user" {
+				out.InPersonal = true
+			}
+			if p.RoomID != "" && out.SourcePack == nil {
+				out.SourcePack = &ImageSourcePackRef{
+					RoomID:    p.RoomID,
+					StateKey:  p.StateKey,
+					Shortcode: em.Shortcode,
+				}
+			}
+		}
+	}
+
+	if out.SourcePack != nil && s.client.Account != nil && s.client.Account.UserID != "" {
+		uid := s.client.Account.UserID
+		for _, evType := range []event.Type{accountDataImagePackRooms, accountDataEmoteRooms} {
+			if ad, _ := s.client.DB.AccountData.GetGlobal(ctx, uid, evType); ad != nil && len(ad.Content) > 0 {
+				watched := ParseImagePackRooms(ad.Content)
+				if keys, ok := watched[out.SourcePack.RoomID]; ok && slices.Contains(keys, out.SourcePack.StateKey) {
+					out.Subscribed = true
+					break
+				}
+			}
+		}
+	}
+
+	return out
+}
+
+// SanitizeEmojiShortcode normalizes a user-provided custom emoji shortcode.
+func SanitizeEmojiShortcode(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.Trim(s, ":")
+	s = strings.ReplaceAll(s, " ", "_")
+	return s
+}
+
+// SaveEmojiToPersonalPack adds mxc under shortcode to the user's personal
+// MSC2545 image pack (im.ponies.user_emotes, and m.image_pack if present).
+func (s *Service) SaveEmojiToPersonalPack(ctx context.Context, shortcode string, mxc id.ContentURIString) error {
+	if s == nil || s.client == nil || s.client.Client == nil || s.client.DB == nil {
+		return fmt.Errorf("client unavailable")
+	}
+	sc := SanitizeEmojiShortcode(shortcode)
+	if sc == "" {
+		return fmt.Errorf("shortcode cannot be empty")
+	}
+	if !strings.HasPrefix(string(mxc), "mxc://") {
+		return fmt.Errorf("invalid image URL")
+	}
+	uid := s.client.Account.UserID
+
+	updatePack := func(evType event.Type, existing json.RawMessage) error {
+		doc := make(map[string]any)
+		if len(existing) > 0 {
+			_ = json.Unmarshal(existing, &doc)
+		}
+		images, _ := doc["images"].(map[string]any)
+		if images == nil {
+			images = make(map[string]any)
+		}
+		images[sc] = map[string]any{
+			"url":   string(mxc),
+			"body":  sc,
+			"usage": []string{"emoticon"},
+		}
+		doc["images"] = images
+		if _, hasPack := doc["pack"]; !hasPack {
+			doc["pack"] = map[string]any{
+				"display_name": "Personal",
+			}
+		}
+		return s.client.Client.SetAccountData(ctx, evType.Type, doc)
+	}
+
+	adStable, _ := s.client.DB.AccountData.GetGlobal(ctx, uid, accountDataImagePack)
+	adLegacy, _ := s.client.DB.AccountData.GetGlobal(ctx, uid, accountDataUserEmotes)
+
+	var legacyRaw json.RawMessage
+	if adLegacy != nil && len(adLegacy.Content) > 0 {
+		legacyRaw = adLegacy.Content
+	} else if adStable != nil && len(adStable.Content) > 0 {
+		legacyRaw = adStable.Content
+	}
+	if err := updatePack(accountDataUserEmotes, legacyRaw); err != nil {
+		return err
+	}
+	if adStable != nil && len(adStable.Content) > 0 {
+		_ = updatePack(accountDataImagePack, adStable.Content)
+	}
+	return nil
+}
+
+// SubscribeToRoomPack joins ref.RoomID if needed and adds (ref.RoomID, ref.StateKey)
+// to the user's globally enabled image pack rooms account data.
+func (s *Service) SubscribeToRoomPack(ctx context.Context, ref ImageSourcePackRef) error {
+	if s == nil || s.client == nil || s.client.Client == nil || s.client.DB == nil {
+		return fmt.Errorf("client unavailable")
+	}
+	if ref.RoomID == "" {
+		return fmt.Errorf("missing pack room ID")
+	}
+	uid := s.client.Account.UserID
+
+	// Join the pack room first if not already joined.
+	var joined bool
+	s.store.WithRLock(func(st *state.Store) {
+		_, joined = st.Rooms[ref.RoomID]
+	})
+	if !joined {
+		req := &mautrix.ReqJoinRoom{Via: ref.Via}
+		if _, err := s.client.Client.JoinRoom(ctx, string(ref.RoomID), req); err != nil {
+			return fmt.Errorf("join pack room: %w", err)
+		}
+	}
+
+	updateRooms := func(evType event.Type, existing json.RawMessage) error {
+		doc := make(map[string]any)
+		if len(existing) > 0 {
+			_ = json.Unmarshal(existing, &doc)
+		}
+		rooms, _ := doc["rooms"].(map[string]any)
+		if rooms == nil {
+			rooms = make(map[string]any)
+		}
+		roomPacks, _ := rooms[string(ref.RoomID)].(map[string]any)
+		if roomPacks == nil {
+			roomPacks = make(map[string]any)
+		}
+		roomPacks[ref.StateKey] = map[string]any{}
+		rooms[string(ref.RoomID)] = roomPacks
+		doc["rooms"] = rooms
+		return s.client.Client.SetAccountData(ctx, evType.Type, doc)
+	}
+
+	adStable, _ := s.client.DB.AccountData.GetGlobal(ctx, uid, accountDataImagePackRooms)
+	adLegacy, _ := s.client.DB.AccountData.GetGlobal(ctx, uid, accountDataEmoteRooms)
+
+	var legacyRaw json.RawMessage
+	if adLegacy != nil && len(adLegacy.Content) > 0 {
+		legacyRaw = adLegacy.Content
+	} else if adStable != nil && len(adStable.Content) > 0 {
+		legacyRaw = adStable.Content
+	}
+	if err := updateRooms(accountDataEmoteRooms, legacyRaw); err != nil {
+		return err
+	}
+	if adStable != nil && len(adStable.Content) > 0 {
+		_ = updateRooms(accountDataImagePackRooms, adStable.Content)
+	}
+	return nil
 }

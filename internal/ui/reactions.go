@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
 
@@ -704,4 +706,262 @@ func (a *App) adwMessageContextMenu(
 			},
 		},
 	}
+}
+
+type saveEmojiTarget struct {
+	MXC                id.ContentURIString
+	SuggestedShortcode string
+}
+
+func (a *App) getReactionDetails(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails {
+	if a.reactionDetailsFn != nil {
+		return a.reactionDetailsFn(roomID, eventID, key)
+	}
+	if a.matrix != nil {
+		return a.matrix.GetReactionDetails(context.Background(), roomID, eventID, key)
+	}
+	return matrix.ReactionDetails{Key: key}
+}
+
+// adwReactionPillContextMenu wraps a single reaction pill with a right-click
+// menu showing a bounded scrollable list of users who reacted (clickable to
+// open User Details) plus reaction and MSC2545/MSC4459 pack actions.
+func (a *App) adwReactionPillContextMenu(
+	cx *core.Scope,
+	trigger core.Node,
+	msgAt func() *state.Message,
+	reactionAt func() state.Reaction,
+) core.Node {
+	detailsSig := core.NewSignal[*matrix.ReactionDetails](cx, nil)
+	getDetails := func() matrix.ReactionDetails {
+		if d := detailsSig.Get(); d != nil {
+			return *d
+		}
+		return matrix.ReactionDetails{}
+	}
+
+	refreshDetails := func() {
+		m := msgAt()
+		r := reactionAt()
+		if m == nil || r.Key == "" {
+			detailsSig.Set(nil)
+			return
+		}
+		d := a.getReactionDetails(m.RoomID, m.EventID, r.Key)
+		detailsSig.Set(&d)
+	}
+
+	return a.adwContextMenu(
+		core.Style{},
+		func(open bool, _ base.Reason) {
+			if open {
+				refreshDetails()
+			}
+		},
+		trigger,
+		// Bounded scrollable "Reacted by" list
+		core.Show{
+			When: func() bool { return len(getDetails().Senders) > 0 },
+			Then: func(cx *core.Scope) core.Node {
+				return core.Group{
+					core.Text{
+						ContentFunc: func() string {
+							n := len(getDetails().Senders)
+							return fmt.Sprintf("Reacted by · %d", n)
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:   11.5,
+								FontWeight: core.FontWeightSemibold,
+								Color:      a.palette().Subtext0,
+								Padding:    edgesXY(10, 4),
+							}
+						},
+					},
+					core.Scroll{
+						Style: core.Style{
+							MaxHeight: core.Pt(180),
+							MinWidth:  core.Pt(200),
+							MaxWidth:  core.Pt(240),
+						},
+						Children: []core.Node{
+							core.Each(
+								func() []matrix.ReactionSender { return getDetails().Senders },
+								func(s matrix.ReactionSender) id.UserID { return s.UserID },
+								func(cx *core.Scope, itemFn func() matrix.ReactionSender, _ func() int) core.Node {
+									return base.MenuItem{
+										LabelFunc: func() string { return itemFn().DisplayName },
+										OnSelect: func() {
+											s := itemFn()
+											if s.UserID == "" {
+												return
+											}
+											rid := a.selectedRoom.Get()
+											if m := msgAt(); m != nil && m.RoomID != "" {
+												rid = m.RoomID
+											}
+											a.openUserDetails(cx, s.UserID, rid)
+										},
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											return core.Style{
+												Direction:    core.Row,
+												AlignItems:   core.AlignCenter,
+												MinHeight:    core.Pt(30),
+												Padding:      edgesXY(8, 3),
+												Gap:          8,
+												CornerRadius: 7,
+												Hover:        &core.Style{Background: p.HoverBG},
+												Active:       &core.Style{Background: p.ActiveBG},
+											}
+										},
+										Children: []core.Node{
+											core.View{
+												Style: core.Style{FlexShrink: core.NoShrink},
+												Children: []core.Node{
+													a.adwAvatar(
+														cx,
+														func() id.ContentURIString { return itemFn().AvatarMXC },
+														func() string { return itemFn().Abbr },
+														func() int { return itemFn().ColorIndex },
+														20,
+														999,
+														9,
+													),
+												},
+											},
+											core.Text{
+												ContentFunc: func() string { return itemFn().DisplayName },
+												MaxLines:    1,
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FlexGrow:   1,
+														FlexShrink: core.Shrink(1),
+														MinWidth:   core.Pt(0),
+														FontSize:   13,
+														Color:      a.palette().Text,
+													}
+												},
+											},
+										},
+									}
+								},
+							),
+						},
+					},
+					a.adwContextMenuSeparator(),
+				}
+			},
+		},
+		// Toggle own reaction
+		a.adwContextMenuItemFunc(
+			lucide.FaceSlightlySmiling,
+			func() string {
+				if reactionAt().Reacted {
+					return "Remove Reaction"
+				}
+				return "Add Reaction"
+			},
+			func() {
+				a.toggleMessageReaction(msgAt(), reactionAt().Key)
+			},
+		),
+		// Custom mxc:// reaction pack actions
+		core.Show{
+			When: func() bool {
+				r := reactionAt()
+				return isMXCReactionKey(r.Key) && !getDetails().InPersonal
+			},
+			Then: func(*core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.Plus, "Save to Personal Pack", func() {
+					r := reactionAt()
+					if !isMXCReactionKey(r.Key) {
+						return
+					}
+					suggested := ""
+					if d := getDetails(); d.SourcePack != nil && d.SourcePack.Shortcode != "" {
+						suggested = d.SourcePack.Shortcode
+					}
+					a.saveEmojiTarget.Set(&saveEmojiTarget{
+						MXC:                id.ContentURIString(r.Key),
+						SuggestedShortcode: suggested,
+					})
+				})
+			},
+		},
+		core.Show{
+			When: func() bool {
+				r := reactionAt()
+				d := getDetails()
+				return isMXCReactionKey(r.Key) && d.SourcePack != nil && d.SourcePack.RoomID != "" && !d.Subscribed
+			},
+			Then: func(*core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.Layers, "Add Pack", func() {
+					d := getDetails()
+					if d.SourcePack == nil || d.SourcePack.RoomID == "" || a.matrix == nil {
+						return
+					}
+					ref := *d.SourcePack
+					a.showToast("Adding emoji pack...")
+					go func() {
+						err := a.matrix.SubscribeToRoomPack(context.Background(), ref)
+						cx.Post(func() {
+							if err != nil {
+								a.showToast("Could not add pack: " + err.Error())
+								return
+							}
+							a.showToast("Added emoji pack")
+						})
+					}()
+				})
+			},
+		},
+		core.Show{
+			When: func() bool {
+				r := reactionAt()
+				d := getDetails()
+				return isMXCReactionKey(r.Key) && d.SourcePack != nil && d.SourcePack.RoomID != ""
+			},
+			Then: func(*core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.ArrowUpRight, "Open Pack Room", func() {
+					d := getDetails()
+					if d.SourcePack == nil || d.SourcePack.RoomID == "" {
+						return
+					}
+					rid := d.SourcePack.RoomID
+					var joined bool
+					if a.store != nil {
+						a.store.WithRLock(func(st *state.Store) {
+							_, joined = st.Rooms[rid]
+						})
+					}
+					if joined {
+						a.selectRoom(rid)
+					} else {
+						a.openJoinRoom(string(rid))
+					}
+				})
+			},
+		},
+		a.adwContextMenuSeparator(),
+		a.adwContextMenuItemFunc(
+			lucide.Copy,
+			func() string {
+				if isMXCReactionKey(reactionAt().Key) {
+					return "Copy Image URL"
+				}
+				return "Copy Emoji"
+			},
+			func() {
+				if k := reactionAt().Key; k != "" {
+					cx.SetClipboard(k)
+					if isMXCReactionKey(k) {
+						a.showToast("Copied image URL")
+					} else {
+						a.showToast("Copied reaction")
+					}
+				}
+			},
+		),
+	)
 }

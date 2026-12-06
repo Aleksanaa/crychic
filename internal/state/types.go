@@ -93,6 +93,8 @@ type CustomEmojiPack struct {
 	ID        string
 	Name      string
 	AvatarMXC id.ContentURIString
+	RoomID    id.RoomID // non-empty for room state packs
+	StateKey  string    // state_key for room state packs
 	Emojis    []CustomEmoji
 }
 

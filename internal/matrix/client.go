@@ -1122,14 +1122,28 @@ func (s *Service) ToggleReaction(ctx context.Context, roomID id.RoomID, eventID 
 		return nil
 	}
 
-	content := &event.ReactionEventContent{
+	var payload any = &event.ReactionEventContent{
 		RelatesTo: event.RelatesTo{
 			Type:    event.RelAnnotation,
 			EventID: eventID,
 			Key:     emoji,
 		},
 	}
-	sentEvt, err := s.client.Send(ctx, roomID, event.EventReaction, content, false, false)
+	if strings.HasPrefix(emoji, "mxc://") {
+		if ref := s.findCustomEmojiSourcePack(ctx, roomID, id.ContentURIString(emoji)); ref != nil {
+			packMap := map[string]ImageSourcePackRef{emoji: *ref}
+			payload = map[string]any{
+				"m.relates_to": map[string]any{
+					"rel_type": string(event.RelAnnotation),
+					"event_id": string(eventID),
+					"key":      emoji,
+				},
+				"m.image_source_packs":                  packMap,
+				"com.beeper.msc4459.image_source_packs": packMap,
+			}
+		}
+	}
+	sentEvt, err := s.client.Send(ctx, roomID, event.EventReaction, payload, false, false)
 	if err != nil {
 		return err
 	}

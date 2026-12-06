@@ -145,3 +145,39 @@ func TestBuildTextContentWithEmotes(t *testing.T) {
 		t.Fatalf("expected unformatted send untouched, got %+v", raw)
 	}
 }
+
+func TestParseImageSourcePackMSC4459(t *testing.T) {
+	stable := json.RawMessage(`{
+		"m.relates_to": {"rel_type": "m.annotation", "event_id": "$e1", "key": "mxc://example.org/cat"},
+		"m.image_source_packs": {
+			"mxc://example.org/cat": {
+				"room_id": "!pack:example.org",
+				"via": ["example.org"],
+				"state_key": "cats",
+				"shortcode": "blobcat"
+			}
+		}
+	}`)
+	ref := ParseImageSourcePack(stable, "mxc://example.org/cat")
+	if ref == nil || ref.RoomID != "!pack:example.org" || ref.StateKey != "cats" || ref.Shortcode != "blobcat" || len(ref.Via) != 1 {
+		t.Fatalf("unexpected stable MSC4459 ref: %+v", ref)
+	}
+
+	unstable := json.RawMessage(`{
+		"com.beeper.msc4459.image_source_packs": {
+			"mxc://example.org/dog": {
+				"room_id": "!dogs:example.org",
+				"state_key": "",
+				"shortcode": "goodboy"
+			}
+		}
+	}`)
+	ref2 := ParseImageSourcePack(unstable, "mxc://example.org/dog")
+	if ref2 == nil || ref2.RoomID != "!dogs:example.org" || ref2.Shortcode != "goodboy" {
+		t.Fatalf("unexpected unstable MSC4459 ref: %+v", ref2)
+	}
+
+	if got := SanitizeEmojiShortcode(" :blob cat: "); got != "blob_cat" {
+		t.Fatalf("SanitizeEmojiShortcode = %q, want blob_cat", got)
+	}
+}

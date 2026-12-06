@@ -1735,7 +1735,14 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 							return nil
 						}
 
-						return core.View{
+						pill := core.View{
+							LabelFunc: func() string {
+								r := item()
+								if isMXCReactionKey(r.Key) {
+									return fmt.Sprintf("Custom reaction %d", r.Count)
+								}
+								return fmt.Sprintf("Reaction %s %d", r.Key, r.Count)
+							},
 							OnPress: func(core.PressEvent) {
 								m := msgAt()
 								r := item()
@@ -1847,6 +1854,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 								},
 							},
 						}
+						return a.adwReactionPillContextMenu(cx, pill, msgAt, item)
 					}),
 				},
 			}

@@ -2915,3 +2915,82 @@ func TestRoomAutocompleteInComposer(t *testing.T) {
 		t.Fatalf("expected composer text %q after '#' room select, got %q", "see #general:foo.bar ", got)
 	}
 }
+
+func TestReactionPillRightClickMenuAndUserProfile(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!reactmenu:example.org")
+	packRoom := id.RoomID("!packroom:example.org")
+	mxcKey := "mxc://example.org/blobcat"
+
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "ReactRoom"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$m1",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Body:       "Hello reactions!",
+			Timestamp:  t0,
+			Reactions: []state.Reaction{
+				{Key: mxcKey, Count: 2, Reacted: false},
+			},
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a.reactionDetailsFn = func(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails {
+		return matrix.ReactionDetails{
+			Key: key,
+			Senders: []matrix.ReactionSender{
+				{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "AL", ColorIndex: 1},
+				{UserID: "@bob:example.org", DisplayName: "Bob", Abbr: "BO", ColorIndex: 2},
+			},
+			SourcePack: &matrix.ImageSourcePackRef{
+				RoomID:    packRoom,
+				Via:       []string{"example.org"},
+				StateKey:  "cats",
+				Shortcode: "blobcat",
+			},
+		}
+	}
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Right-clicking the custom reaction pill shows who reacted + pack actions immediately.
+	app.RightClick("label:Custom reaction 2")
+	app.Advance(0)
+	if len(app.Query("text:Reacted by · 2")) != 1 {
+		t.Fatalf("expected 'Reacted by · 2' header in reaction context menu")
+	}
+	if len(app.Query("label:Alice")) != 1 || len(app.Query("label:Bob")) != 1 {
+		t.Fatalf("expected Alice and Bob in reaction context menu")
+	}
+	if len(app.Query("label:Save to Personal Pack")) != 1 || len(app.Query("label:Add Pack")) != 1 || len(app.Query("label:Open Pack Room")) != 1 {
+		t.Fatalf("expected Save to Personal Pack, Add Pack, and Open Pack Room actions")
+	}
+
+	// Clicking a user in the Reacted by list opens User Details for that user.
+	app.Press("label:Alice")
+	app.Advance(0)
+	if got := a.userDetailsID.Get(); got != "@alice:example.org" {
+		t.Fatalf("expected clicking Alice in reaction menu to open User Details, got %q", got)
+	}
+	a.userDetailsID.Set("")
+	app.Advance(0)
+
+	// Clicking Save to Personal Pack opens the save dialog pre-filled with the MSC4459 shortcode.
+	app.RightClick("label:Custom reaction 2")
+	app.Advance(0)
+	app.Press("label:Save to Personal Pack")
+	app.Advance(0)
+	target := a.saveEmojiTarget.Get()
+	if target == nil || target.MXC != id.ContentURIString(mxcKey) || target.SuggestedShortcode != "blobcat" {
+		t.Fatalf("expected Save to Personal Pack target for blobcat, got %+v", target)
+	}
+}
