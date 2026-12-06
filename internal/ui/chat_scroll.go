@@ -92,6 +92,10 @@ func (a *App) jumpToMessage(roomID id.RoomID, eventID id.EventID) {
 		a.mobilePane.Set("chat")
 	}
 
+	// Mark user intent in this room so pending read-position restoration never
+	// overrides the user's explicit jump target.
+	seq := a.markUserActedInRoom(roomID)
+
 	scrollIfPresent := func() bool {
 		idx := -1
 		var lastIdx int
@@ -127,10 +131,13 @@ func (a *App) jumpToMessage(roomID id.RoomID, eventID id.EventID) {
 			return
 		}
 		cx.Post(func() {
-			if found && a.selectedRoom != nil && a.selectedRoom.Get() == roomID {
-				if scrollIfPresent() {
-					return
-				}
+			// If the user scrolled, switched rooms, or initiated another jump
+			// while history was loading, do not yank their viewport.
+			if !a.isJumpCurrent(seq) || a.selectedRoom == nil || a.selectedRoom.Get() != roomID {
+				return
+			}
+			if found && scrollIfPresent() {
+				return
 			}
 			a.showToast("Original message not found in history")
 		})
@@ -143,7 +150,7 @@ func (a *App) beginRestoringRoom(roomID id.RoomID) {
 	if a.restoreTimer != nil {
 		a.restoreTimer.Stop()
 	}
-	a.restoreTimer = time.AfterFunc(600*time.Millisecond, func() {
+	a.restoreTimer = time.AfterFunc(350*time.Millisecond, func() {
 		a.readPosMu.Lock()
 		if a.restoringRoom == roomID {
 			a.restoringRoom = ""
@@ -294,19 +301,112 @@ func (a *App) isChatFocused(cx *core.Scope, roomID id.RoomID) bool {
 	return true
 }
 
-func (a *App) updateScrollMetrics(ev core.ScrollEvent) {
+func (a *App) resetScrollState(atBottom bool) {
+	a.scrollMu.Lock()
+	if a.scrollAnimCancel != nil {
+		close(a.scrollAnimCancel)
+		a.scrollAnimCancel = nil
+	}
+	a.scrollAnimating = false
+	a.scrollAnimLastY = 0
+	a.scrollMetricsValid = false
+	a.scrollOffsetY = 0
+	a.scrollContentH = 0
+	a.scrollViewportH = 0
+	a.userScrolling = false
+	a.userActedRoom = ""
+	a.jumpSeq++
+	a.chatAtBottom = atBottom
+	a.scrollMu.Unlock()
+}
+
+func (a *App) markUserActedInRoom(roomID id.RoomID) uint64 {
+	a.scrollMu.Lock()
+	a.userActedRoom = roomID
+	a.jumpSeq++
+	seq := a.jumpSeq
+	a.scrollMu.Unlock()
+	return seq
+}
+
+func (a *App) hasUserActedInRoom(roomID id.RoomID) bool {
+	a.scrollMu.Lock()
+	defer a.scrollMu.Unlock()
+	return roomID != "" && a.userActedRoom == roomID
+}
+
+func (a *App) isJumpCurrent(seq uint64) bool {
+	a.scrollMu.Lock()
+	defer a.scrollMu.Unlock()
+	return a.jumpSeq == seq
+}
+
+func (a *App) beginUserScroll(roomID id.RoomID) {
+	a.scrollMu.Lock()
+	if a.scrollAnimCancel != nil {
+		close(a.scrollAnimCancel)
+		a.scrollAnimCancel = nil
+	}
+	a.scrollAnimating = false
+	a.userScrolling = true
+	if roomID != "" {
+		a.userActedRoom = roomID
+	}
+	a.jumpSeq++
+	a.scrollMu.Unlock()
+	a.clearRestoringRoom()
+}
+
+func (a *App) endUserScroll() {
+	a.scrollMu.Lock()
+	a.userScrolling = false
+	a.scrollMu.Unlock()
+}
+
+func (a *App) isUserScrolling() bool {
+	a.scrollMu.Lock()
+	defer a.scrollMu.Unlock()
+	return a.userScrolling
+}
+
+func (a *App) updateScrollMetrics(roomID id.RoomID, ev core.ScrollEvent) {
 	if ev.Stale {
 		return
 	}
 	a.scrollMu.Lock()
+	prevY := a.scrollOffsetY
+	wasValid := a.scrollMetricsValid
 	a.scrollOffsetY = ev.Offset.Y
 	a.scrollContentH = ev.ContentSize.Height
 	a.scrollViewportH = ev.Size.Height
-	maxOffset := ev.ContentSize.Height - ev.Size.Height
-	if maxOffset <= 0 {
-		a.chatAtBottom = true
-	} else {
-		a.chatAtBottom = (maxOffset - ev.Offset.Y) <= atBottomThreshold
+	a.scrollMetricsValid = true
+
+	// If the user scrolls upward (e.g. mouse wheel / touchpad) while our
+	// downward auto-follow animation is running, yield immediately to the user.
+	if a.scrollAnimating && ev.Offset.Y < a.scrollAnimLastY-4 {
+		if a.scrollAnimCancel != nil {
+			close(a.scrollAnimCancel)
+			a.scrollAnimCancel = nil
+		}
+		a.scrollAnimating = false
+		if roomID != "" {
+			a.userActedRoom = roomID
+		}
+		a.jumpSeq++
+	} else if !a.scrollAnimating && wasValid && ev.Offset.Y < prevY-2 {
+		if roomID != "" {
+			a.userActedRoom = roomID
+		}
+		a.jumpSeq++
+	}
+
+	if !a.scrollAnimating {
+		maxOffset := ev.ContentSize.Height - ev.Size.Height
+		if maxOffset <= 0 {
+			a.chatAtBottom = true
+		} else {
+			a.chatAtBottom = (maxOffset - ev.Offset.Y) <= atBottomThreshold
+		}
 	}
 	a.scrollMu.Unlock()
 }
@@ -323,12 +423,19 @@ func (a *App) isChatAtBottom() bool {
 	return a.chatAtBottom
 }
 
+func (a *App) isScrollAnimating() bool {
+	a.scrollMu.Lock()
+	defer a.scrollMu.Unlock()
+	return a.scrollAnimating
+}
+
 func (a *App) cancelScrollAnimation() {
 	a.scrollMu.Lock()
 	if a.scrollAnimCancel != nil {
 		close(a.scrollAnimCancel)
 		a.scrollAnimCancel = nil
 	}
+	a.scrollAnimating = false
 	a.scrollMu.Unlock()
 }
 
@@ -354,10 +461,16 @@ func (a *App) animateScrollToBottom(cx *core.Scope) {
 	}
 
 	a.scrollMu.Lock()
+	metricsValid := a.scrollMetricsValid
 	startY := a.scrollOffsetY
 	contentH := a.scrollContentH
 	viewportH := a.scrollViewportH
 	a.scrollMu.Unlock()
+
+	if !metricsValid {
+		a.chatListRef.ScrollToEnd(true)
+		return
+	}
 
 	if cb, ok := a.chatListRef.ContentBounds(); ok && cb.Size.Height > contentH {
 		contentH = cb.Size.Height
@@ -375,12 +488,22 @@ func (a *App) animateScrollToBottom(cx *core.Scope) {
 	a.scrollMu.Lock()
 	cancel := make(chan struct{})
 	a.scrollAnimCancel = cancel
+	a.scrollAnimating = true
+	a.scrollAnimLastY = startY
 	a.scrollMu.Unlock()
 
 	startTime := time.Now()
 	go func() {
 		ticker := time.NewTicker(scrollAnimFrameStep)
 		defer ticker.Stop()
+		defer func() {
+			a.scrollMu.Lock()
+			if a.scrollAnimCancel == cancel {
+				a.scrollAnimCancel = nil
+				a.scrollAnimating = false
+			}
+			a.scrollMu.Unlock()
+		}()
 		for {
 			select {
 			case <-cancel:
@@ -389,6 +512,9 @@ func (a *App) animateScrollToBottom(cx *core.Scope) {
 				elapsed := now.Sub(startTime)
 				t := float64(elapsed) / float64(scrollAnimDuration)
 				if t >= 1 {
+					a.scrollMu.Lock()
+					a.scrollAnimLastY = targetY
+					a.scrollMu.Unlock()
 					postCx.Post(func() {
 						a.chatListRef.ScrollToEnd(false)
 					})
@@ -396,6 +522,9 @@ func (a *App) animateScrollToBottom(cx *core.Scope) {
 				}
 				eased := evalCubicBezier(snappyCurve, t)
 				y := startY + (targetY-startY)*core.Points(eased)
+				a.scrollMu.Lock()
+				a.scrollAnimLastY = y
+				a.scrollMu.Unlock()
 				postCx.Post(func() {
 					a.chatListRef.ScrollTo(core.Point{Y: y}, false)
 				})
@@ -428,7 +557,7 @@ func (a *App) scrollToBottomAndMarkRead(cx *core.Scope, roomID id.RoomID, animat
 }
 
 func (a *App) restoreRoomReadPosition(cx *core.Scope, roomID id.RoomID) {
-	if roomID == "" {
+	if roomID == "" || a.hasUserActedInRoom(roomID) || a.isUserScrolling() {
 		return
 	}
 	var count, lastReadIdx int

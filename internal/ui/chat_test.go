@@ -444,3 +444,46 @@ func TestRecentUnreadSenders(t *testing.T) {
 		}
 	}
 }
+
+func TestUserScrollYieldsAutoTransitions(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!test:example.org")
+	base := time.Now().Add(-time.Hour)
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
+		s.SelectedRoom = rid
+		for i := 0; i < 20; i++ {
+			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("Line %d", i),
+			})
+		}
+		// 3 unread messages (< 8) would normally auto-follow on restore.
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$m16",
+			Timestamp: base.Add(16 * time.Second),
+		}
+	})
+	prefs := config.DefaultPreferences()
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+
+	// User begins scrolling before restore runs -> restore must not override user.
+	a.beginUserScroll(rid)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	app.Advance(0)
+
+	var lastRead id.EventID
+	st.WithRLock(func(s *state.Store) {
+		lastRead = s.ReadPositions[rid].EventID
+	})
+	if lastRead != "$m16" {
+		t.Fatalf("restore overrode active user scroll: lastRead=%q, want $m16", lastRead)
+	}
+}

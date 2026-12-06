@@ -124,12 +124,18 @@ type App struct {
 	pendingReadPos map[id.RoomID]state.ReadPosition
 	readSaveTimer  *time.Timer
 
-	scrollMu         sync.Mutex
-	scrollOffsetY    core.Points
-	scrollContentH   core.Points
-	scrollViewportH  core.Points
-	chatAtBottom     bool
-	scrollAnimCancel chan struct{}
+	scrollMu           sync.Mutex
+	scrollOffsetY      core.Points
+	scrollContentH     core.Points
+	scrollViewportH    core.Points
+	scrollMetricsValid bool
+	scrollAnimating    bool
+	scrollAnimLastY    core.Points
+	userScrolling      bool
+	userActedRoom      id.RoomID
+	jumpSeq            uint64
+	chatAtBottom       bool
+	scrollAnimCancel   chan struct{}
 
 	dlMu      sync.RWMutex
 	downloads []downloadItem
@@ -368,8 +374,7 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	} else {
 		a.clearRestoringRoom()
 	}
-	a.cancelScrollAnimation()
-	a.setChatAtBottom(unreadAfterRead < autoFollowMaxUnread)
+	a.resetScrollState(unreadAfterRead < autoFollowMaxUnread)
 
 	a.selectedRoom.Set(roomID)
 	curSpace := a.selectedSpace.Get()

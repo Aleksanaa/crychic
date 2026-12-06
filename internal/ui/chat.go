@@ -311,17 +311,17 @@ func (a *App) bindChatAutoFollowEffects(cx *core.Scope, timelineMemo *core.Memo[
 			a.store.WithRLock(func(st *state.Store) {
 				unread, lastReadIdx = st.UnreadCountAfterReadLocked(rid)
 			})
-			if unread > 0 && a.isChatFocused(cx, rid) && a.isChatAtBottom() && unread < autoFollowMaxUnread {
+			if unread > 0 && a.isChatFocused(cx, rid) && a.isChatAtBottom() && !a.isUserScrolling() && unread < autoFollowMaxUnread {
 				cx.Post(func() {
-					if a.selectedRoom.Get() == rid && a.isChatFocused(cx, rid) && a.isChatAtBottom() {
+					if a.selectedRoom.Get() == rid && a.isChatFocused(cx, rid) && a.isChatAtBottom() && !a.isUserScrolling() {
 						a.scrollToBottomAndMarkRead(cx, rid, true)
 					}
 				})
-			} else if unread >= autoFollowMaxUnread && a.isChatFocused(cx, rid) && a.isChatAtBottom() && lastReadIdx >= 0 {
+			} else if unread >= autoFollowMaxUnread && a.isChatFocused(cx, rid) && a.isChatAtBottom() && !a.isUserScrolling() && lastReadIdx >= 0 {
 				a.beginRestoringRoom(rid)
 				a.setChatAtBottom(false)
 				cx.Post(func() {
-					if a.selectedRoom.Get() == rid {
+					if a.selectedRoom.Get() == rid && !a.isUserScrolling() {
 						a.chatListRef.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
 					}
 				})
@@ -343,12 +343,12 @@ func (a *App) bindChatAutoFollowEffects(cx *core.Scope, timelineMemo *core.Memo[
 		a.store.WithRLock(func(st *state.Store) {
 			unread, lastReadIdx = st.UnreadCountAfterReadLocked(rid)
 		})
-		if unread == 0 || !a.isChatAtBottom() {
+		if unread == 0 || !a.isChatAtBottom() || a.isUserScrolling() {
 			return
 		}
 		if unread < autoFollowMaxUnread {
 			cx.Post(func() {
-				if a.selectedRoom.Get() == rid && a.isChatFocused(cx, rid) && a.isChatAtBottom() {
+				if a.selectedRoom.Get() == rid && a.isChatFocused(cx, rid) && a.isChatAtBottom() && !a.isUserScrolling() {
 					a.scrollToBottomAndMarkRead(cx, rid, true)
 				}
 			})
@@ -356,7 +356,7 @@ func (a *App) bindChatAutoFollowEffects(cx *core.Scope, timelineMemo *core.Memo[
 			a.beginRestoringRoom(rid)
 			a.setChatAtBottom(false)
 			cx.Post(func() {
-				if a.selectedRoom.Get() == rid {
+				if a.selectedRoom.Get() == rid && !a.isUserScrolling() {
 					a.chatListRef.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
 				}
 			})
@@ -416,6 +416,7 @@ func (a *App) chatHeaderBar(cx *core.Scope, currentRoom func() state.Room) core.
 								Gap:          10,
 								Padding:      edgesXY(6, 4),
 								CornerRadius: 8,
+								Cursor:       core.CursorPointer,
 								Hover:        &core.Style{Background: a.palette().HoverBG},
 							}
 						},
@@ -543,20 +544,19 @@ func (a *App) chatTimeline(
 					if i < 0 || i >= len(list) {
 						return i
 					}
-					if list[i].EventID != "" {
-						return string(list[i].EventID)
+					if list[i].TransactionID != "" {
+						return "txn:" + list[i].TransactionID
 					}
-					return list[i].TransactionID
+					return string(list[i].EventID)
 				},
 				ViewabilityConfig: core.ViewabilityConfig{
 					ItemVisiblePercentThreshold: 30,
 				},
 				OnScroll: func(ev core.ScrollEvent) {
-					a.updateScrollMetrics(ev)
+					a.updateScrollMetrics(a.selectedRoom.Get(), ev)
 				},
 				OnScrollDragStart: func(core.ScrollEvent) {
-					a.cancelScrollAnimation()
-					a.clearRestoringRoom()
+					a.beginUserScroll(a.selectedRoom.Get())
 				},
 				OnViewableItemsChange: func(vi core.ViewableItems) {
 					rid := a.selectedRoom.Get()
@@ -577,10 +577,13 @@ func (a *App) chatTimeline(
 						return
 					}
 					atBottom := maxIdx >= len(msgs)-1
-					a.setChatAtBottom(atBottom)
+					if !a.isScrollAnimating() {
+						a.setChatAtBottom(atBottom)
+					}
 					a.markRoomReadUpTo(rid, msgs[maxIdx], atBottom)
 				},
 				OnScrollEnd: func(core.ScrollEvent) {
+					a.endUserScroll()
 					a.flushReadPositions()
 				},
 				OnLoadMoreAtStart: func() {
@@ -718,23 +721,30 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 }
 
 func (a *App) chatTypingStrip(typingText func() string) core.Node {
-	return core.Show{
-		When: func() bool { return typingText() != "" },
-		Then: func(cx *core.Scope) core.Node {
-			return core.View{
-				Style: core.Style{FlexShrink: core.NoShrink, Padding: core.Edges{Left: 22, Top: 2, Right: 22, Bottom: 2}},
-				Children: []core.Node{
-					core.Text{
+	// Fixed height avoids vertical timeline shift when typing state toggles.
+	return core.View{
+		Style: core.Style{
+			Height:         core.Pt(18),
+			FlexShrink:     core.NoShrink,
+			JustifyContent: core.JustifyCenter,
+			Padding:        core.Edges{Left: 22, Right: 22},
+		},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return typingText() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return core.Text{
 						ContentFunc: typingText,
+						MaxLines:    1,
 						StyleFunc: func() core.Style {
 							return core.Style{
 								FontSize: 12,
 								Color:    a.palette().Subtext0,
 							}
 						},
-					},
+					}
 				},
-			}
+			},
 		},
 	}
 }
@@ -804,13 +814,19 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								},
 							},
 							core.View{
+								Label:   "Cancel reply",
+								Tooltip: a.tooltip("Cancel reply"),
 								OnPress: func(core.PressEvent) { a.replyTo.Set(nil) },
-								Style: core.Style{
-									Width:          core.Pt(22),
-									Height:         core.Pt(22),
-									CornerRadius:   6,
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifyCenter,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Width:          core.Pt(22),
+										Height:         core.Pt(22),
+										CornerRadius:   6,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+										Cursor:         core.CursorPointer,
+										Hover:          &core.Style{Background: a.palette().HoverBG},
+									}
 								},
 								Children: []core.Node{
 									core.Icon{
