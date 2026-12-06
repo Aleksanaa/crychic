@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"net/url"
@@ -336,19 +337,129 @@ func writeCallbackHTML(w http.ResponseWriter, ok bool, message string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Connection", "close")
 	title := "Sign In Failed"
-	accent := "#f38ba8"
+	statusIcon := `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><line x1="12" y1="8" x2="12" y2="12.5"/><circle cx="12" cy="16" r="0.6" fill="currentColor"/></svg>`
 	if ok {
 		title = "Signed In"
-		accent = "#a6e3a1"
+		statusIcon = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`
 	}
+
+	backdrop := callbackBackdropHTML()
+	escapedMsg := html.EscapeString(message)
+
 	_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>%s - Crychic</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>%s - Crychic</title>
 <style>
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
-background:#1e1e2e;color:#cdd6f4;font-family:-apple-system,BlinkMacSystemFont,Cantarell,Inter,sans-serif;}
-.box{text-align:center;max-width:360px;padding:24px;}
-h1{font-size:20px;margin:0 0 8px;color:%s;}
-p{font-size:14px;margin:0;color:#a6adc8;line-height:1.5;}
+:root{
+  --view-bg:#1e1e2e;
+  --card-bg:#242536;
+  --card-border:rgba(205,214,244,0.095);
+  --surface-icon:rgba(205,214,244,0.065);
+  --text:#cdd6f4;
+  --subtext:#a6adc8;
+  --shadow:0 8px 28px rgba(0,0,0,0.28);
+  --stroke:#7f849c;
+  --stroke-op:0.22;
+  --fill-op:0.13;
+  --c0:#89b4fa;--c1:#b4befe;--c2:#94e2d5;--c3:#cba6f7;--c4:#74c7ec;--c5:#89dceb;
+}
+@media (prefers-color-scheme: light){
+  :root{
+    --view-bg:#eff1f5;
+    --card-bg:#ffffff;
+    --card-border:rgba(76,79,105,0.14);
+    --surface-icon:rgba(76,79,105,0.06);
+    --text:#4c4f69;
+    --subtext:#6c6f85;
+    --shadow:0 8px 28px rgba(0,0,0,0.08);
+    --stroke:#8c8fa1;
+    --stroke-op:0.26;
+    --fill-op:0.14;
+    --c0:#1e66f5;--c1:#7287fd;--c2:#179299;--c3:#8839ef;--c4:#209fb5;--c5:#04a5e5;
+  }
+}
+*{box-sizing:border-box;}
+body{
+  margin:0;min-height:100vh;padding:24px;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--view-bg);color:var(--text);
+  font-family:Cantarell,-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;
+  position:relative;overflow:hidden;
+}
+.backdrop{position:fixed;inset:0;pointer-events:none;overflow:hidden;}
+.bg-icon{position:absolute;display:block;}
+.card{
+  position:relative;z-index:1;
+  width:100%%;max-width:380px;
+  padding:32px 28px 28px;
+  border-radius:12px;
+  background:var(--card-bg);
+  border:1px solid var(--card-border);
+  box-shadow:var(--shadow);
+  text-align:center;
+}
+.glyph{
+  width:52px;height:52px;margin:0 auto 18px;
+  border-radius:999px;
+  background:var(--surface-icon);
+  color:var(--text);
+  display:flex;align-items:center;justify-content:center;
+}
+h1{font-size:22px;font-weight:700;letter-spacing:-0.01em;margin:0 0 8px;color:var(--text);}
+p{font-size:14px;margin:0;color:var(--subtext);line-height:1.5;}
 </style></head>
-<body><div class="box"><h1>%s</h1><p>%s</p></div></body></html>`, title, accent, title, message)
+<body>
+<div class="backdrop" aria-hidden="true">%s</div>
+<main class="card">
+  <div class="glyph">%s</div>
+  <h1>%s</h1>
+  <p>%s</p>
+</main>
+</body></html>`, title, backdrop, statusIcon, title, escapedMsg)
+}
+
+func callbackBackdropHTML() string {
+	templates := []string{
+		`<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" fill="var(%s)" fill-opacity="var(--fill-op)" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/><circle cx="9" cy="12" r="0.9" fill="var(--stroke)" fill-opacity="var(--stroke-op)"/><circle cx="12" cy="12" r="0.9" fill="var(--stroke)" fill-opacity="var(--stroke-op)"/><circle cx="15" cy="12" r="0.9" fill="var(--stroke)" fill-opacity="var(--stroke-op)"/>`,
+		`<polygon points="22 2 15 22 11 13 2 9 22 2" fill="var(%s)" fill-opacity="var(--fill-op)" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/><line x1="22" y1="2" x2="11" y2="13" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/>`,
+		`<rect x="2" y="4" width="20" height="16" rx="3" fill="var(%s)" fill-opacity="var(--fill-op)" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/>`,
+		`<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="var(%s)" fill-opacity="var(--fill-op)" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/><path d="m9 12 2 2 4-4" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/>`,
+		`<circle cx="12" cy="12" r="4" fill="var(%s)" fill-opacity="var(--fill-op)" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/>`,
+		`<rect x="7" y="7" width="10" height="10" rx="2" fill="var(%s)" fill-opacity="var(--fill-op)"/><line x1="4" y1="9" x2="20" y2="9" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/><line x1="4" y1="15" x2="20" y2="15" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/><line x1="10" y1="3" x2="8" y2="21" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/><line x1="16" y1="3" x2="14" y2="21" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/>`,
+		`<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" fill="var(%s)" fill-opacity="var(--fill-op)" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/>`,
+		`<circle cx="12" cy="12" r="9.5" fill="var(%s)" fill-opacity="var(--fill-op)" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/><line x1="2.5" y1="12" x2="21.5" y2="12" stroke="var(--stroke)" stroke-opacity="var(--stroke-op)"/>`,
+	}
+	slots := []struct {
+		icon, accent, left, top, size, rot int
+	}{
+		{0, 0, 6, 10, 36, -14},
+		{1, 2, 22, 7, 28, 18},
+		{4, 3, 76, 8, 32, -12},
+		{7, 4, 90, 14, 38, 10},
+		{2, 1, 14, 27, 30, 12},
+		{5, 5, 83, 29, 30, -16},
+		{3, 2, 5, 48, 34, -10},
+		{6, 0, 19, 53, 26, 20},
+		{0, 3, 79, 50, 34, -18},
+		{1, 4, 92, 44, 28, 14},
+		{5, 1, 11, 72, 32, -20},
+		{7, 0, 25, 82, 30, 12},
+		{2, 2, 74, 78, 32, -10},
+		{3, 5, 88, 70, 36, 16},
+		{6, 3, 6, 89, 28, 15},
+		{4, 4, 46, 90, 26, -8},
+		{1, 1, 60, 6, 26, 14},
+		{0, 2, 91, 89, 30, -14},
+	}
+
+	var b strings.Builder
+	for _, s := range slots {
+		accentVar := fmt.Sprintf("--c%d", s.accent%6)
+		inner := fmt.Sprintf(templates[s.icon%len(templates)], accentVar)
+		fmt.Fprintf(&b,
+			`<svg class="bg-icon" viewBox="0 0 24 24" width="%d" height="%d" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="left:%d%%;top:%d%%;transform:rotate(%ddeg)">%s</svg>`,
+			s.size, s.size, s.left, s.top, s.rot, inner,
+		)
+	}
+	return b.String()
 }
