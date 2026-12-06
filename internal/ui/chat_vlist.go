@@ -68,9 +68,14 @@ type chatVirtualList struct {
 	viewportH core.Points
 	scrollY   core.Points
 
-	// Programmatic scroll echo tracking
-	hasExpectedY bool
-	expectedY    core.Points
+	// Programmatic scroll echo tracking (FIFO of in-flight ScrollTo targets so
+	// rapid consecutive adjustments never misclassify an earlier echo as user scroll)
+	expectedYs []core.Points
+
+	// Deferred layout flag: while the user is actively wheel/touchpad scrolling,
+	// measured heights are cached without calling ScrollTo (which would interrupt
+	// GTK momentum glide or drag against the wheel), then flushed once at rest.
+	layoutDirty bool
 
 	// Active restore/jump pin (survives splices until measured or cancelled by user)
 	pin *vlistPin
@@ -278,10 +283,22 @@ func (v *chatVirtualList) issueScrollToLocked(y core.Points, animated bool) (cor
 	y = v.clampYLocked(y)
 	v.scrollY = y
 	if !animated {
-		v.hasExpectedY = true
-		v.expectedY = y
+		v.expectedYs = append(v.expectedYs, y)
+		if len(v.expectedYs) > 16 {
+			v.expectedYs = v.expectedYs[len(v.expectedYs)-16:]
+		}
 	}
 	return y, v.ref != nil
+}
+
+func (v *chatVirtualList) matchExpectedYLocked(y core.Points) bool {
+	for i, exp := range v.expectedYs {
+		if math.Abs(float64(y-exp)) <= 2 {
+			v.expectedYs = v.expectedYs[i+1:]
+			return true
+		}
+	}
+	return false
 }
 
 func (v *chatVirtualList) computeWindowLocked() (core.Points, []visibleRow) {
@@ -358,7 +375,8 @@ func (v *chatVirtualList) ResetForRoom(nextRoomID id.RoomID) {
 	v.rowH = v.rowH[:0]
 	v.totalH = 0
 	v.scrollY = 0
-	v.hasExpectedY = false
+	v.expectedYs = v.expectedYs[:0]
+	v.layoutDirty = false
 	v.pin = nil
 	v.userMoved = false
 	v.lastLoadStartKey = ""
@@ -492,10 +510,11 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 	}
 }
 
-// OnRowMeasured records a row's exact laid-out height and compensates scrollY
-// so neither rows above the viewport nor rows straddling the top edge ever
-// cause a visible jump.
-func (v *chatVirtualList) OnRowMeasured(key string, h core.Points, keepBottom bool) {
+// OnRowMeasured records a row's exact laid-out height. When deferAdjust is
+// true (user is actively wheel/touchpad scrolling or gliding), the height is
+// cached and layout/ScrollTo compensation is deferred until the scroll rests
+// so GTK momentum glide is never interrupted or dragged backward.
+func (v *chatVirtualList) OnRowMeasured(key string, h core.Points, keepBottom, deferAdjust bool) {
 	if key == "" || h <= 0 {
 		return
 	}
@@ -510,10 +529,15 @@ func (v *chatVirtualList) OnRowMeasured(key string, h core.Points, keepBottom bo
 	prevH := v.rowH[idx]
 	v.heights[key] = h
 	if math.Abs(float64(h-prevH)) < float64(vlistHeightEpsilon) {
-		// Even if height matched estimate, check if an active pin is now fully measured.
 		if v.pin != nil && v.viewportMeasuredLocked() {
 			v.pin = nil
 		}
+		v.mu.Unlock()
+		return
+	}
+
+	if deferAdjust && v.pin == nil {
+		v.layoutDirty = true
 		v.mu.Unlock()
 		return
 	}
@@ -524,8 +548,6 @@ func (v *chatVirtualList) OnRowMeasured(key string, h core.Points, keepBottom bo
 	if v.pin == nil && !keepBottom && v.viewportH > 0 {
 		topIdx := v.indexAtYLocked(v.scrollY)
 		if topIdx >= 0 && topIdx < len(v.offsets) {
-			// If the measured row straddles the top edge of the viewport, anchor to
-			// the first fully-visible row below it so nothing on screen shifts.
 			if idx == topIdx && v.offsets[topIdx] < v.scrollY && topIdx+1 < len(v.offsets) {
 				anchorIdx = topIdx + 1
 			} else if idx < topIdx {
@@ -538,6 +560,7 @@ func (v *chatVirtualList) OnRowMeasured(key string, h core.Points, keepBottom bo
 	}
 
 	v.rebuildLayoutLocked()
+	v.layoutDirty = false
 
 	if v.pin != nil {
 		if target, ok := v.targetForPinLocked(v.pin); ok {
@@ -573,9 +596,70 @@ func (v *chatVirtualList) OnRowMeasured(key string, h core.Points, keepBottom bo
 	}
 }
 
+// FlushDeferredLayout applies any row-height updates that were cached while
+// the user was actively scrolling, anchoring to the first fully-visible row so
+// the viewport stays visually motionless.
+func (v *chatVirtualList) FlushDeferredLayout(keepBottom bool) {
+	var scrollTo *core.Points
+
+	v.mu.Lock()
+	if !v.layoutDirty || len(v.msgs) == 0 {
+		v.layoutDirty = false
+		v.mu.Unlock()
+		return
+	}
+	v.layoutDirty = false
+
+	anchorIdx := -1
+	var anchorScreenY core.Points
+	if v.pin == nil && !keepBottom && v.viewportH > 0 {
+		topIdx := v.indexAtYLocked(v.scrollY)
+		if topIdx >= 0 && topIdx < len(v.offsets) {
+			if v.offsets[topIdx] < v.scrollY && topIdx+1 < len(v.offsets) {
+				anchorIdx = topIdx + 1
+			} else {
+				anchorIdx = topIdx
+			}
+			anchorScreenY = v.offsets[anchorIdx] - v.scrollY
+		}
+	}
+
+	v.rebuildLayoutLocked()
+
+	if v.pin != nil {
+		if target, ok := v.targetForPinLocked(v.pin); ok {
+			if math.Abs(float64(target-v.scrollY)) >= float64(vlistHeightEpsilon) {
+				if y, hasRef := v.issueScrollToLocked(target, false); hasRef {
+					scrollTo = &y
+				}
+			}
+		}
+	} else if keepBottom {
+		target := v.maxScrollYLocked()
+		if math.Abs(float64(target-v.scrollY)) >= float64(vlistHeightEpsilon) {
+			if y, hasRef := v.issueScrollToLocked(target, false); hasRef {
+				scrollTo = &y
+			}
+		}
+	} else if anchorIdx >= 0 && anchorIdx < len(v.offsets) {
+		newY := v.clampYLocked(v.offsets[anchorIdx] - anchorScreenY)
+		if math.Abs(float64(newY-v.scrollY)) >= float64(vlistHeightEpsilon) {
+			if y, hasRef := v.issueScrollToLocked(newY, false); hasRef {
+				scrollTo = &y
+			}
+		}
+	}
+	v.mu.Unlock()
+
+	v.publishWindow()
+	if scrollTo != nil && v.ref != nil {
+		v.ref.ScrollTo(core.Point{Y: *scrollTo}, false)
+	}
+}
+
 // OnPlatformScroll updates scrollY from a native core.ScrollEvent. Returns
-// isEcho=true when the event is simply the platform echoing our own
-// programmatic ScrollTo adjustment.
+// isEcho=true when the event is simply the platform echoing one of our own
+// programmatic ScrollTo adjustments.
 func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, firstVis, lastVis int, visOK bool) {
 	var loadMoreFn func()
 
@@ -583,14 +667,16 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 	if ev.Size.Height > 0 {
 		v.viewportH = ev.Size.Height
 	}
-	if v.hasExpectedY && math.Abs(float64(ev.Offset.Y-v.expectedY)) <= 2 {
-		v.hasExpectedY = false
+	if v.matchExpectedYLocked(ev.Offset.Y) {
 		isEcho = true
+		if len(v.expectedYs) == 0 {
+			v.scrollY = v.clampYLocked(ev.Offset.Y)
+		}
 	} else {
-		v.hasExpectedY = false
+		v.expectedYs = v.expectedYs[:0]
 		v.userMoved = true
+		v.scrollY = v.clampYLocked(ev.Offset.Y)
 	}
-	v.scrollY = v.clampYLocked(ev.Offset.Y)
 	firstVis, lastVis, visOK = v.viewableRangeLocked()
 
 	// Trigger OnLoadMoreAtStart when scrolled within 1.5 viewports of the top.

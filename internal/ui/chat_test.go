@@ -963,39 +963,51 @@ func TestPositionPreservedAcrossAppRestart(t *testing.T) {
 		t.Fatalf("launch 1 persisted ScrollAnchorID = %q, want $m12 (pos=%+v)", persisted.ScrollAnchorID, persisted)
 	}
 
-	// --- Launch 2: brand new Store & App with persisted ReadPosition ---
-	st2 := state.NewStore()
-	st2.WithLock(func(s *state.Store) {
-		s.Account.LoggedIn = true
-		s.Account.Verified = true
-		s.Account.UserID = "@me:example.org"
-		s.Rooms[rid] = &state.Room{ID: rid, Name: "Restart Room"}
-		s.SelectedRoom = rid
-		// Initial sync stub (1 message), followed by EnsureRoomLoaded hydrating all 40.
-		all := makeMsgs()
-		s.Timelines[rid] = []*state.Message{all[len(all)-1]}
-		s.ReadPositions[rid] = persisted
-	})
-	a2 := NewApp(config.Dirs{}, config.DefaultPreferences(), st2, nil)
-	app2 := nsgotest.Start(t, a2.Root, nsgotest.Size(1000, 640))
-	app2.Advance(0)
+	// --- Launches 2..5: repeated enter -> exit cycles must NOT drift ---
+	curPersisted := persisted
+	for launch := 2; launch <= 5; launch++ {
+		stN := state.NewStore()
+		stN.WithLock(func(s *state.Store) {
+			s.Account.LoggedIn = true
+			s.Account.Verified = true
+			s.Account.UserID = "@me:example.org"
+			s.Rooms[rid] = &state.Room{ID: rid, Name: "Restart Room"}
+			s.SelectedRoom = rid
+			// Initial sync stub (1 message), followed by EnsureRoomLoaded hydrating all 40.
+			all := makeMsgs()
+			s.Timelines[rid] = []*state.Message{all[len(all)-1]}
+			s.ReadPositions[rid] = curPersisted
+		})
+		aN := NewApp(config.Dirs{}, config.DefaultPreferences(), stN, nil)
+		appN := nsgotest.Start(t, aN.Root, nsgotest.Size(1000, 640))
+		appN.Advance(0)
 
-	// Simulate EnsureRoomLoaded hydrating the local DB messages.
-	st2.WithLock(func(s *state.Store) {
-		for _, m := range makeMsgs() {
-			s.UpsertMessageLocked(rid, m)
+		// Simulate EnsureRoomLoaded hydrating the local DB messages.
+		stN.WithLock(func(s *state.Store) {
+			for _, m := range makeMsgs() {
+				s.UpsertMessageLocked(rid, m)
+			}
+		})
+		aN.NotifyStateChanged()
+		appN.Advance(0)
+		appN.Advance(50 * time.Millisecond)
+
+		idxN, evN, offN, ok := aN.chatScroll.vlist.TopPosition()
+		if !ok {
+			t.Fatalf("launch %d: TopPosition() returned ok=false", launch)
 		}
-	})
-	a2.NotifyStateChanged()
-	app2.Advance(0)
-	app2.Advance(50 * time.Millisecond)
+		if idxN != 12 || evN != "$m12" {
+			t.Fatalf("launch %d: drifted to (%d, %q, offset %.1f), want (12, $m12) (persisted=%+v)", launch, idxN, evN, offN, curPersisted)
+		}
+		if diff := float32(offN) - persisted.ScrollAnchorOffset; diff < -1.0 || diff > 1.0 {
+			t.Fatalf("launch %d: sub-row offset drifted to %.1f, want %.1f", launch, offN, persisted.ScrollAnchorOffset)
+		}
 
-	idx2, ev2, off2, ok := a2.chatScroll.vlist.TopPosition()
-	if !ok {
-		t.Fatal("launch 2: TopPosition() returned ok=false")
-	}
-	if idx2 != 12 || ev2 != "$m12" {
-		t.Fatalf("launch 2: restored top = (%d, %q, offset %.1f), want (12, $m12) (persisted=%+v)", idx2, ev2, off2, persisted)
+		// Close and persist for the next launch.
+		aN.FlushReadPositions()
+		stN.WithRLock(func(s *state.Store) {
+			curPersisted = s.ReadPositions[rid]
+		})
 	}
 }
 
@@ -1025,7 +1037,7 @@ func TestStraddlingRowMeasurementCausesZeroJump(t *testing.T) {
 	v.mu.Unlock()
 
 	// Row 10 (straddling the top edge!) now measures much taller (180pt).
-	v.OnRowMeasured("$s10", 180, false)
+	v.OnRowMeasured("$s10", 180, false, false)
 
 	v.mu.Lock()
 	screenYAfter := v.offsets[11] - v.scrollY
