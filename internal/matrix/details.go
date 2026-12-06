@@ -4,9 +4,12 @@
 package matrix
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 
 	"maunium.net/go/mautrix"
@@ -513,4 +516,121 @@ func formatPowerRole(level int) string {
 	default:
 		return fmt.Sprintf("Member (%d)", level)
 	}
+}
+
+// FormatMessageLink returns a standard matrix.to permalink for an event in a room.
+func FormatMessageLink(roomID id.RoomID, eventID id.EventID) string {
+	if roomID == "" || eventID == "" || strings.HasPrefix(string(eventID), "~") {
+		return ""
+	}
+	escRoom := strings.ReplaceAll(url.PathEscape(string(roomID)), "%21", "!")
+	escEvent := url.PathEscape(string(eventID))
+	link := "https://matrix.to/#/" + escRoom + "/" + escEvent
+	if idx := strings.IndexByte(string(roomID), ':'); idx >= 0 && idx+1 < len(roomID) {
+		server := string(roomID[idx+1:])
+		if server != "" {
+			link += "?via=" + url.QueryEscape(server)
+		}
+	}
+	return link
+}
+
+// MessageSource holds inspectable metadata and pretty-printed event JSON for
+// the Message Properties / View Source dialog.
+type MessageSource struct {
+	EventID       id.EventID
+	RoomID        id.RoomID
+	Sender        id.UserID
+	SenderName    string
+	EventType     string
+	Timestamp     time.Time
+	Encrypted     bool
+	SessionID     id.SessionID
+	DecryptedJSON string
+	OriginalJSON  string
+	MatrixToLink  string
+}
+
+func decodeJSONForDisplay(raw []byte) any {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return nil
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return string(raw)
+	}
+	return v
+}
+
+func marshalPrettyJSON(v any) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return ""
+	}
+	return strings.TrimRight(buf.String(), "\n")
+}
+
+// GetMessageSource loads event metadata and pretty-printed JSON source for
+// roomID/eventID from the local cache or database.
+func (s *Service) GetMessageSource(ctx context.Context, roomID id.RoomID, eventID id.EventID) *MessageSource {
+	if s == nil || roomID == "" || eventID == "" {
+		return nil
+	}
+	s.mu.Lock()
+	ev := s.eventCache.GetByID(eventID)
+	s.mu.Unlock()
+	if ev == nil && s.client != nil && s.client.DB != nil {
+		ev, _ = s.client.DB.Event.GetByID(ctx, roomID, eventID)
+	}
+	if ev == nil {
+		return nil
+	}
+
+	evType := ev.Type
+	if ev.DecryptedType != "" {
+		evType = ev.DecryptedType
+	}
+	src := &MessageSource{
+		EventID:      ev.ID,
+		RoomID:       ev.RoomID,
+		Sender:       ev.Sender,
+		SenderName:   s.resolveMemberName(ev.RoomID, ev.Sender),
+		EventType:    evType,
+		Timestamp:    ev.Timestamp.Time,
+		Encrypted:    ev.Type == event.EventEncrypted.Type,
+		SessionID:    ev.MegolmSessionID,
+		MatrixToLink: FormatMessageLink(ev.RoomID, ev.ID),
+	}
+
+	// Build a clean full event envelope for OriginalJSON and (if encrypted) DecryptedJSON.
+	origEnv := map[string]any{
+		"event_id":         ev.ID,
+		"room_id":          ev.RoomID,
+		"sender":           ev.Sender,
+		"type":             ev.Type,
+		"origin_server_ts": ev.Timestamp.UnixMilli(),
+		"content":          decodeJSONForDisplay(ev.Content),
+	}
+	if len(ev.Unsigned) > 2 {
+		origEnv["unsigned"] = decodeJSONForDisplay(ev.Unsigned)
+	}
+	src.OriginalJSON = marshalPrettyJSON(origEnv)
+
+	if len(ev.Decrypted) > 0 {
+		decEnv := map[string]any{
+			"event_id":         ev.ID,
+			"room_id":          ev.RoomID,
+			"sender":           ev.Sender,
+			"type":             evType,
+			"origin_server_ts": ev.Timestamp.UnixMilli(),
+			"content":          decodeJSONForDisplay(ev.Decrypted),
+		}
+		src.DecryptedJSON = marshalPrettyJSON(decEnv)
+	}
+
+	return src
 }

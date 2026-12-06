@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"math"
@@ -18,6 +19,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
+	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
 
@@ -1539,6 +1541,294 @@ func (a *App) deleteMessageDialog(cx *core.Scope) core.Node {
 		Footer: []core.Node{
 			a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, closeDialog),
 			a.adwCompactButton(cx, func() string { return "Delete" }, adwButtonDestructive, confirmDelete),
+		},
+	})
+}
+
+func (a *App) openMessageProperties(m *state.Message) {
+	if m == nil {
+		return
+	}
+	var src *matrix.MessageSource
+	if a.matrix != nil && m.EventID != "" && m.RoomID != "" {
+		src = a.matrix.GetMessageSource(context.Background(), m.RoomID, m.EventID)
+	}
+	if src == nil {
+		fallback := map[string]any{
+			"event_id": m.EventID,
+			"room_id":  m.RoomID,
+			"sender":   m.Sender,
+			"type":     "m.room.message",
+			"content": map[string]any{
+				"msgtype": m.MsgType,
+				"body":    m.Body,
+			},
+		}
+		if m.FormattedBody != "" {
+			fallback["content"].(map[string]any)["formatted_body"] = m.FormattedBody
+		}
+		b, _ := json.MarshalIndent(fallback, "", "  ")
+		src = &matrix.MessageSource{
+			EventID:      m.EventID,
+			RoomID:       m.RoomID,
+			Sender:       m.Sender,
+			SenderName:   m.SenderName,
+			EventType:    "m.room.message",
+			Timestamp:    m.Timestamp,
+			OriginalJSON: string(b),
+			MatrixToLink: matrix.FormatMessageLink(m.RoomID, m.EventID),
+		}
+	}
+	a.msgPropsData.Set(src)
+}
+
+func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
+	sourceTab := core.NewSignal(cx, "decrypted") // "decrypted" or "original"
+
+	closeDialog := func() {
+		sourceTab.Set("decrypted")
+		a.msgPropsData.Set(nil)
+	}
+
+	activeJSON := func() string {
+		src := a.msgPropsData.Get()
+		if src == nil {
+			return ""
+		}
+		if src.DecryptedJSON != "" && sourceTab.Get() == "decrypted" {
+			return src.DecryptedJSON
+		}
+		return src.OriginalJSON
+	}
+
+	tabBtn := func(tabID, label string) core.Node {
+		return core.View{
+			Label:  label,
+			Role:   core.RoleTab,
+			OnPress: func(core.PressEvent) {
+				sourceTab.Set(tabID)
+			},
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				bg := core.Transparent
+				if sourceTab.Get() == tabID {
+					bg = p.ActiveBG
+				}
+				return core.Style{
+					Padding:      edgesXY(10, 4),
+					CornerRadius: 6,
+					Background:   bg,
+					Cursor:       core.CursorPointer,
+					Hover:        &core.Style{Background: p.HoverBG},
+				}
+			},
+			Children: []core.Node{
+				core.Text{
+					Content: label,
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						c := p.Subtext1
+						w := core.FontWeightMedium
+						if sourceTab.Get() == tabID {
+							c = p.Text
+							w = core.FontWeightSemibold
+						}
+						return core.Style{FontSize: 12, FontWeight: w, Color: c}
+					},
+				},
+			},
+		}
+	}
+
+	return a.adwPopup(cx, adwPopupSpec{
+		Open: func() bool { return a.msgPropsData.Get() != nil },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				closeDialog()
+			}
+		},
+		Title:  "Message Properties",
+		Label:  "Message Properties",
+		Width:  580,
+		Height: 560,
+		Body: []core.Node{
+			core.Scroll{
+				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{
+							Direction: core.Column,
+							Padding:   core.Edges{Left: 16, Top: 14, Right: 16, Bottom: 16},
+							Gap:       14,
+						},
+						Children: []core.Node{
+							a.adwPreferencesGroup(cx, "Details", "",
+								a.adwActionRow(cx, "Event ID", func() string {
+									if s := a.msgPropsData.Get(); s != nil {
+										return string(s.EventID)
+									}
+									return ""
+								}, core.Icon{
+									SVG: lucide.Copy(),
+									StyleFunc: func() core.Style { return core.Style{FontSize: 14, Color: a.palette().Subtext0} },
+								}, func() {
+									if s := a.msgPropsData.Get(); s != nil && s.EventID != "" {
+										cx.SetClipboard(string(s.EventID))
+										a.showToast("Copied event ID")
+									}
+								}),
+								a.adwActionRow(cx, "Room ID", func() string {
+									if s := a.msgPropsData.Get(); s != nil {
+										return string(s.RoomID)
+									}
+									return ""
+								}, core.Icon{
+									SVG: lucide.Copy(),
+									StyleFunc: func() core.Style { return core.Style{FontSize: 14, Color: a.palette().Subtext0} },
+								}, func() {
+									if s := a.msgPropsData.Get(); s != nil && s.RoomID != "" {
+										cx.SetClipboard(string(s.RoomID))
+										a.showToast("Copied room ID")
+									}
+								}),
+								a.adwActionRow(cx, "Sender", func() string {
+									if s := a.msgPropsData.Get(); s != nil {
+										if s.SenderName != "" && s.SenderName != string(s.Sender) {
+											return s.SenderName + " (" + string(s.Sender) + ")"
+										}
+										return string(s.Sender)
+									}
+									return ""
+								}, nil, nil),
+								a.adwActionRow(cx, "Timestamp", func() string {
+									if s := a.msgPropsData.Get(); s != nil && !s.Timestamp.IsZero() {
+										return s.Timestamp.Local().Format("2006-01-02 15:04:05")
+									}
+									return ""
+								}, nil, nil),
+								a.adwActionRow(cx, "Type", func() string {
+									if s := a.msgPropsData.Get(); s != nil {
+										if s.Encrypted {
+											return s.EventType + " (Encrypted)"
+										}
+										return s.EventType
+									}
+									return ""
+								}, nil, nil),
+							),
+							// Event Source JSON section
+							core.View{
+								Style: core.Style{Direction: core.Column, Gap: 8},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{
+											Direction:      core.Row,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifySpaceBetween,
+											Gap:            8,
+										},
+										Children: []core.Node{
+											core.Text{
+												Content: "Event Source",
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FontSize:   13,
+														FontWeight: core.FontWeightBold,
+														Color:      a.palette().Text,
+													}
+												},
+											},
+											core.Show{
+												When: func() bool {
+													s := a.msgPropsData.Get()
+													return s != nil && s.DecryptedJSON != ""
+												},
+												Then: func(*core.Scope) core.Node {
+													return core.View{
+														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+														Children: []core.Node{
+															tabBtn("decrypted", "Decrypted"),
+															tabBtn("original", "Original"),
+														},
+													}
+												},
+											},
+										},
+									},
+									core.View{
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											return core.Style{
+												CornerRadius: 10,
+												Background:   p.CardBG,
+												BorderWidth:  1,
+												BorderColor:  p.CardBorder,
+												Overflow:     core.Hidden,
+											}
+										},
+										Children: []core.Node{
+											core.Scroll{
+												Horizontal: true,
+												Style: core.Style{
+													Width: core.Pct(100),
+												},
+												Children: []core.Node{
+													core.View{
+														Selectable: true,
+														Style: core.Style{
+															Padding:    core.All(12),
+															FlexShrink: core.NoShrink,
+														},
+														Children: []core.Node{
+															core.Text{
+																ContentFunc: activeJSON,
+																Selectable:  core.SelectableOn,
+																StyleFunc: func() core.Style {
+																	p := a.palette()
+																	return core.Style{
+																		FontFamily:     "monospace",
+																		FontSize:       12,
+																		LineHeight:     18,
+																		Color:          p.Text,
+																		SelectionColor: p.SelectionBG,
+																	}
+																},
+															},
+														},
+													},
+												},
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Footer: []core.Node{
+			core.Show{
+				When: func() bool {
+					s := a.msgPropsData.Get()
+					return s != nil && s.MatrixToLink != ""
+				},
+				Then: func(*core.Scope) core.Node {
+					return a.adwCompactButton(cx, func() string { return "Copy Link" }, adwButtonRegular, func() {
+						if s := a.msgPropsData.Get(); s != nil && s.MatrixToLink != "" {
+							cx.SetClipboard(s.MatrixToLink)
+							a.showToast("Copied message link")
+						}
+					})
+				},
+			},
+			a.adwCompactButton(cx, func() string { return "Copy Source" }, adwButtonRegular, func() {
+				if j := activeJSON(); j != "" {
+					cx.SetClipboard(j)
+					a.showToast("Copied event source")
+				}
+			}),
+			a.adwCompactButton(cx, func() string { return "Close" }, adwButtonSuggested, closeDialog),
 		},
 	})
 }

@@ -47,3 +47,14 @@ func TestExtractEditNewContent(t *testing.T) {
 		t.Fatalf("unexpected edit content: body=%q fmt=%q type=%q", body, fmtBody, msgType)
 	}
 }
+
+func TestFormatMessageLink(t *testing.T) {
+	got := FormatMessageLink("!abc:example.org", "$evt123")
+	want := "https://matrix.to/#/!abc:example.org/$evt123?via=example.org"
+	if got != want {
+		t.Fatalf("FormatMessageLink = %q, want %q", got, want)
+	}
+	if pending := FormatMessageLink("!abc:example.org", "~hicli-1"); pending != "" {
+		t.Fatalf("expected empty link for pending local echo, got %q", pending)
+	}
+}

@@ -2406,3 +2406,55 @@ func TestSendingAndFailedMessageStates(t *testing.T) {
 		t.Fatalf("expected cancelled failed message to be removed from timeline")
 	}
 }
+
+func TestCopyMessageLinkAndPropertiesDialog(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!props:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "PropsRoom"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$evt99",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			MsgType:    "m.text",
+			Body:       "Inspect this message",
+			Timestamp:  t0,
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	app.RightClick("text:Inspect this message")
+	app.Advance(0)
+	if len(app.Query("label:Copy Message Link")) != 1 {
+		t.Fatalf("expected Copy Message Link in context menu")
+	}
+	if len(app.Query("label:Properties")) != 1 {
+		t.Fatalf("expected Properties in context menu")
+	}
+
+	app.Press("label:Properties")
+	app.Advance(0)
+	if len(app.Query("text:Message Properties")) != 1 {
+		t.Fatalf("expected Message Properties dialog to open")
+	}
+	if len(app.Query("text:$evt99")) == 0 {
+		t.Fatalf("expected Event ID '$evt99' in Message Properties dialog")
+	}
+	if len(app.Query("text:Event Source")) != 1 {
+		t.Fatalf("expected Event Source section in Message Properties dialog")
+	}
+	app.Press("text:Close")
+	app.Advance(0)
+	if a.msgPropsData.Get() != nil {
+		t.Fatalf("expected Close to dismiss Message Properties dialog")
+	}
+}

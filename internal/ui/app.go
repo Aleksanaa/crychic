@@ -108,6 +108,7 @@ type App struct {
 	settingsOpen    *core.Signal[bool]
 	downloadsOpen   *core.Signal[bool]
 	deleteTarget    *core.Signal[*state.Message]
+	msgPropsData    *core.Signal[*matrix.MessageSource]
 	lightbox        *core.Signal[*lightboxTarget]
 	detailsRoom     *core.Signal[id.RoomID]
 	detailsData     *core.Signal[*matrix.RoomDetails]
@@ -492,6 +493,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.downloadsOpen = core.NewSignal(cx, false)
 	a.deleteTarget = core.NewSignal[*state.Message](cx, nil)
+	a.msgPropsData = core.NewSignal[*matrix.MessageSource](cx, nil)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
 	a.detailsRoom = core.NewSignal[id.RoomID](cx, "")
 	a.detailsData = core.NewSignal[*matrix.RoomDetails](cx, nil)
@@ -579,6 +581,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.detailsDialog(cx),
 					a.userDetailsDialog(cx),
 					a.deleteMessageDialog(cx),
+					a.messagePropertiesDialog(cx),
 					a.imageLightboxDialog(cx),
 					a.toastOverlay(cx),
 				},

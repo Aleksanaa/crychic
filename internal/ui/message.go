@@ -20,6 +20,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
 
@@ -1084,6 +1085,35 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		},
 	}
 
+	copyMessageLinkMenuItem := core.Show{
+		When: func() bool {
+			m := msgAt()
+			return m != nil && matrix.FormatMessageLink(m.RoomID, m.EventID) != ""
+		},
+		Then: func(menuCx *core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.Link, "Copy Message Link", func() {
+				if m := msgAt(); m != nil {
+					if link := matrix.FormatMessageLink(m.RoomID, m.EventID); link != "" {
+						menuCx.SetClipboard(link)
+						a.showToast("Copied message link")
+					}
+				}
+			})
+		},
+	}
+
+	propertiesMenuItem := core.Show{
+		When: func() bool {
+			m := msgAt()
+			return m != nil && m.EventID != ""
+		},
+		Then: func(*core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.Info, "Properties", func() {
+				a.openMessageProperties(msgAt())
+			})
+		},
+	}
+
 	editedTooltip := func() string {
 		if m := msgAt(); m != nil && !m.EditedAt.IsZero() {
 			return "Edited at " + m.EditedAt.Local().Format("3:04 PM")
@@ -1720,6 +1750,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				}, func() {
 					a.startOrOpenAttachment(cx, msgAt())
 				}),
+				copyMessageLinkMenuItem,
+				propertiesMenuItem,
 				deleteMenuItem,
 			)
 		},
@@ -1916,6 +1948,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 						a.showToast("Copied file name")
 					}
 				}),
+				copyMessageLinkMenuItem,
+				propertiesMenuItem,
 				deleteMenuItem,
 			)
 		},
@@ -2326,6 +2360,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				})
 			},
 		},
+		copyMessageLinkMenuItem,
+		propertiesMenuItem,
 		deleteMenuItem,
 	)
 }
