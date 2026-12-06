@@ -127,7 +127,11 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		if formatted && strings.Contains(body, ":") {
 			packs = s.GetCustomEmojiPacks(ctx, roomID)
 		}
-		content := BuildTextContentWithEmotes(body, formatted, packs)
+		var members []state.Member
+		if formatted && strings.Contains(body, "@") {
+			members = s.roomMembersSnapshot(roomID)
+		}
+		content := BuildTextContentFull(body, formatted, packs, members)
 		content.MsgType = msgType
 		evt, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, nil, nil)
 		if err != nil {

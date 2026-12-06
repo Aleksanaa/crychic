@@ -873,6 +873,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 	suggest := core.NewSuggest(cx, core.SuggestOptions{
 		Triggers: []core.SuggestTrigger{
 			{Text: "/", AtStart: true},
+			{Text: "@"},
 		},
 	})
 	cx.OnKeyWith("ctrl+enter", core.KeyOptions{When: core.KeyAlways}, func() {
@@ -1341,10 +1342,14 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 				},
 			},
 			a.composerSuggestPopup(cx, suggest, func(trigger, query string) []composerSuggestItem {
-				if trigger == "/" {
+				switch trigger {
+				case "/":
 					return slashCommandSuggestItems(query)
+				case "@":
+					return a.mentionSuggestItems(a.selectedRoom.Get(), query)
+				default:
+					return nil
 				}
-				return nil
 			}),
 		},
 	}

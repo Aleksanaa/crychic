@@ -4,16 +4,20 @@
 package ui
 
 import (
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/matrix"
+	"crychic/internal/state"
 )
 
 // composerSuggestItem represents a single entry in the reusable composer
-// autocomplete popup (used for slash commands and future @user mentions).
+// autocomplete popup (used for slash commands and @user mentions).
 type composerSuggestItem struct {
 	ID          string
 	Label       string
@@ -21,6 +25,11 @@ type composerSuggestItem struct {
 	Description string
 	Insert      string
 	Icon        func() *core.SVG
+	// Optional avatar fields for user mention rows.
+	AvatarAbbr  string
+	AvatarMXC   id.ContentURIString
+	AvatarColor int
+	HasAvatar   bool
 }
 
 func slashCommandSuggestItems(query string) []composerSuggestItem {
@@ -41,6 +50,99 @@ func slashCommandSuggestItems(query string) []composerSuggestItem {
 			Description: cmd.Description,
 			Insert:      ins,
 			Icon:        lucide.Terminal,
+		})
+	}
+	return out
+}
+
+func (a *App) mentionSuggestItems(roomID id.RoomID, query string) []composerSuggestItem {
+	if roomID == "" {
+		return nil
+	}
+	var members []state.Member
+	a.store.WithRLock(func(st *state.Store) {
+		if ms := st.Members[roomID]; len(ms) > 0 {
+			members = append([]state.Member(nil), ms...)
+			return
+		}
+		// Fallback to recent senders in the timeline if full member list hasn't loaded yet.
+		seen := make(map[id.UserID]struct{})
+		tl := st.Timelines[roomID]
+		for i := len(tl) - 1; i >= 0; i-- {
+			m := tl[i]
+			if m == nil || m.Sender == "" {
+				continue
+			}
+			if _, dup := seen[m.Sender]; dup {
+				continue
+			}
+			seen[m.Sender] = struct{}{}
+			name := m.SenderName
+			if name == "" {
+				name = string(m.Sender)
+			}
+			members = append(members, state.Member{
+				UserID:      m.Sender,
+				DisplayName: name,
+				Abbr:        state.AbbrFor(name),
+				AvatarMXC:   m.SenderAvatarMXC,
+				ColorIndex:  m.SenderColorIdx,
+			})
+		}
+	})
+	if len(members) == 0 {
+		return nil
+	}
+
+	sort.Slice(members, func(i, j int) bool {
+		ni := strings.ToLower(members[i].DisplayName)
+		nj := strings.ToLower(members[j].DisplayName)
+		if ni != nj {
+			return ni < nj
+		}
+		return members[i].UserID < members[j].UserID
+	})
+
+	q := strings.ToLower(strings.TrimSpace(query))
+	var prefix, other []state.Member
+	for _, m := range members {
+		name := strings.ToLower(m.DisplayName)
+		uid := strings.ToLower(string(m.UserID))
+		local := strings.TrimPrefix(uid, "@")
+		if q == "" {
+			prefix = append(prefix, m)
+			continue
+		}
+		if strings.HasPrefix(name, q) || strings.HasPrefix(local, q) || strings.HasPrefix(uid, q) {
+			prefix = append(prefix, m)
+		} else if strings.Contains(name, q) || strings.Contains(uid, q) {
+			other = append(other, m)
+		}
+	}
+	matched := append(prefix, other...)
+	const maxMentionResults = 25
+	if len(matched) > maxMentionResults {
+		matched = matched[:maxMentionResults]
+	}
+	out := make([]composerSuggestItem, 0, len(matched))
+	for _, m := range matched {
+		name := m.DisplayName
+		if name == "" {
+			name = string(m.UserID)
+		}
+		abbr := m.Abbr
+		if abbr == "" {
+			abbr = state.AbbrFor(name)
+		}
+		out = append(out, composerSuggestItem{
+			ID:          "user:" + string(m.UserID),
+			Label:       name,
+			Description: string(m.UserID),
+			Insert:      string(m.UserID) + " ",
+			AvatarAbbr:  abbr,
+			AvatarMXC:   m.AvatarMXC,
+			AvatarColor: m.ColorIndex,
+			HasAvatar:   true,
 		})
 	}
 	return out
@@ -187,15 +289,31 @@ func (a *App) composerSuggestPopup(
 										},
 										Children: []core.Node{
 											core.Show{
-												When: func() bool { return itemFn().Icon != nil },
-												Then: func(*core.Scope) core.Node {
-													return core.Icon{
-														SVG: itemFn().Icon(),
-														StyleFunc: func() core.Style {
-															return core.Style{
-																FontSize:   14,
-																Color:      a.palette().Subtext1,
-																FlexShrink: core.NoShrink,
+												When: func() bool { return itemFn().HasAvatar },
+												Then: func(avCx *core.Scope) core.Node {
+													return a.adwAvatar(
+														avCx,
+														func() id.ContentURIString { return itemFn().AvatarMXC },
+														func() string { return itemFn().AvatarAbbr },
+														func() int { return itemFn().AvatarColor },
+														24,
+														999,
+														10,
+													)
+												},
+												Else: func(*core.Scope) core.Node {
+													return core.Show{
+														When: func() bool { return itemFn().Icon != nil },
+														Then: func(*core.Scope) core.Node {
+															return core.Icon{
+																SVG: itemFn().Icon(),
+																StyleFunc: func() core.Style {
+																	return core.Style{
+																		FontSize:   14,
+																		Color:      a.palette().Subtext1,
+																		FlexShrink: core.NoShrink,
+																	}
+																},
 															}
 														},
 													}

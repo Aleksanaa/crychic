@@ -2499,3 +2499,41 @@ func TestSlashCommandAutocompleteTabAndEnter(t *testing.T) {
 		t.Fatalf("expected popup to close after Enter selection")
 	}
 }
+
+func TestMentionAutocompleteWithAvatars(t *testing.T) {
+	rid := id.RoomID("!mention:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "MentionRoom"}
+		s.SelectedRoom = rid
+		s.Members[rid] = []state.Member{
+			{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "AL", ColorIndex: 1},
+			{UserID: "@bob:example.org", DisplayName: "Bob", Abbr: "BO", ColorIndex: 2},
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	app.Type("text:Message MentionRoom", "hi @")
+	app.Advance(0)
+	if len(app.Query("id:composer-suggest-popup")) != 1 {
+		t.Fatalf("expected composer-suggest-popup on '@'")
+	}
+	if len(app.Query("label:Alice")) != 1 || len(app.Query("label:Bob")) != 1 {
+		t.Fatalf("expected Alice and Bob in mention autocomplete popup")
+	}
+
+	// Tab to Bob, Enter inserts "@bob:example.org ".
+	app.Key("tab")
+	app.Advance(0)
+	app.Key("enter")
+	app.Advance(0)
+	if got := a.composerText.Get(); got != "hi @bob:example.org " {
+		t.Fatalf("expected composer text %q after @ mention select, got %q", "hi @bob:example.org ", got)
+	}
+}

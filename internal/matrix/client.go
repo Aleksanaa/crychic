@@ -900,6 +900,13 @@ func BuildTextContent(text string, formatted bool) *event.MessageEventContent {
 // rendering Markdown and expanding MSC2545 :shortcode: custom emojis into
 // <img data-mx-emoticon .../> tags when formatted is true.
 func BuildTextContentWithEmotes(text string, formatted bool, packs []state.CustomEmojiPack) *event.MessageEventContent {
+	return BuildTextContentFull(text, formatted, packs, nil)
+}
+
+// BuildTextContentFull constructs a Matrix m.text message payload, rendering
+// Markdown, expanding MSC2545 :shortcode: custom emojis, and converting
+// @user:server mentions into matrix.to HTML pills + m.mentions.user_ids.
+func BuildTextContentFull(text string, formatted bool, packs []state.CustomEmojiPack, members []state.Member) *event.MessageEventContent {
 	if !formatted {
 		return &event.MessageEventContent{
 			MsgType: event.MsgText,
@@ -909,8 +916,16 @@ func BuildTextContentWithEmotes(text string, formatted bool, packs []state.Custo
 	emotes := CustomEmojiMap(packs)
 	mdInput := text
 	var replacements []emotePlaceholder
-	if len(emotes) > 0 && strings.Contains(text, ":") {
-		mdInput, replacements = protectCustomEmotesForMarkdown(text, emotes)
+	if len(emotes) > 0 && strings.Contains(mdInput, ":") {
+		var emoteReps []emotePlaceholder
+		mdInput, emoteReps = protectCustomEmotesForMarkdown(mdInput, emotes)
+		replacements = append(replacements, emoteReps...)
+	}
+	var mentioned []id.UserID
+	if strings.Contains(mdInput, "@") {
+		var mentionReps []emotePlaceholder
+		mdInput, mentionReps, mentioned = protectUserMentionsForMarkdown(mdInput, members)
+		replacements = append(replacements, mentionReps...)
 	}
 	rendered := format.RenderMarkdown(mdInput, true, false)
 	if rendered.MsgType == "" {
@@ -926,11 +941,30 @@ func BuildTextContentWithEmotes(text string, formatted bool, packs []state.Custo
 			rendered.FormattedBody = restoreCustomEmotePlaceholders(escaped, replacements)
 		}
 	}
+	if len(mentioned) > 0 {
+		if rendered.Mentions == nil {
+			rendered.Mentions = &event.Mentions{}
+		}
+		rendered.Mentions.UserIDs = append(rendered.Mentions.UserIDs, mentioned...)
+	}
 	return &rendered
 }
 
-// SendText sends a text message into a room (with Markdown formatting and
-// MSC2545 custom emoji expansion unless formatted is false, e.g. Ctrl+Enter).
+func (s *Service) roomMembersSnapshot(roomID id.RoomID) []state.Member {
+	if s == nil || roomID == "" {
+		return nil
+	}
+	var out []state.Member
+	s.store.WithRLock(func(st *state.Store) {
+		if ms := st.Members[roomID]; len(ms) > 0 {
+			out = append([]state.Member(nil), ms...)
+		}
+	})
+	return out
+}
+
+// SendText sends a text message into a room (with Markdown formatting,
+// MSC2545 custom emoji expansion, and @user mention links unless formatted is false).
 func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, replyTo *state.ReplyRef, formatted bool) error {
 	text = strings.TrimSpace(text)
 	if text == "" || roomID == "" {
@@ -948,7 +982,11 @@ func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, r
 	if formatted && strings.Contains(text, ":") {
 		packs = s.GetCustomEmojiPacks(ctx, roomID)
 	}
-	content := BuildTextContentWithEmotes(text, formatted, packs)
+	var members []state.Member
+	if formatted && strings.Contains(text, "@") {
+		members = s.roomMembersSnapshot(roomID)
+	}
+	content := BuildTextContentFull(text, formatted, packs, members)
 	// Pass "" as the raw text argument so hicli.SendMessage preserves our
 	// pre-built content.Body, content.Format, and content.FormattedBody instead
 	// of re-rendering Markdown and overwriting them.
@@ -1186,7 +1224,11 @@ func (s *Service) EditMessage(ctx context.Context, roomID id.RoomID, targetEvent
 	if formatted && strings.Contains(newText, ":") {
 		packs = s.GetCustomEmojiPacks(ctx, roomID)
 	}
-	content := BuildTextContentWithEmotes(newText, formatted, packs)
+	var members []state.Member
+	if formatted && strings.Contains(newText, "@") {
+		members = s.roomMembersSnapshot(roomID)
+	}
+	content := BuildTextContentFull(newText, formatted, packs, members)
 	relatesTo := &event.RelatesTo{
 		Type:    event.RelReplace,
 		EventID: targetEventID,
