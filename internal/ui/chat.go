@@ -902,294 +902,292 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 			Padding:    core.Edges{Left: 18, Top: 6, Right: 18, Bottom: 16},
 		},
 		Children: []core.Node{
-			// Reply banner
-			core.Show{
-				When: func() bool { return a.replyTo.Get() != nil },
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						StyleFunc: func() core.Style {
-							p := a.palette()
-							return core.Style{
-								Direction:      core.Row,
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifySpaceBetween,
-								Padding:        edgesXY(14, 7),
-								Background:     p.SidebarBG,
-								BorderWidth:    1,
-								BorderColor:    p.CardBorder,
-								CornerRadii:    core.Corners{TopLeft: 12, TopRight: 12},
-							}
-						},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{
-									Direction:  core.Row,
-									AlignItems: core.AlignCenter,
-									Gap:        6,
-									FlexGrow:   1,
-									MinWidth:   core.Pt(0),
-								},
-								Children: []core.Node{
-									core.Text{
-										Content: "Replying to",
-										StyleFunc: func() core.Style {
-											return core.Style{
-												FlexShrink: core.NoShrink,
-												FontSize:   12.5,
-												Color:      a.palette().Subtext0,
-											}
-										},
-									},
-									core.Show{
-										When: func() bool {
-											r := a.replyTo.Get()
-											return r != nil && r.Sender != ""
-										},
-										Then: func(cx *core.Scope) core.Node {
-											return a.adwUserPill(cx, adwUserPillOptions{
-												UserID: func() id.UserID {
-													if r := a.replyTo.Get(); r != nil {
-														return r.Sender
-													}
-													return ""
-												},
-												FallbackName: func() string {
-													if r := a.replyTo.Get(); r != nil {
-														return r.SenderName
-													}
-													return ""
-												},
-												FallbackAbbr: func() string {
-													if r := a.replyTo.Get(); r != nil {
-														return r.SenderAbbr
-													}
-													return ""
-												},
-												FallbackMXC: func() id.ContentURIString {
-													if r := a.replyTo.Get(); r != nil {
-														return r.SenderAvatarMXC
-													}
-													return ""
-												},
-												FallbackColor: func() int {
-													if r := a.replyTo.Get(); r != nil {
-														return r.ColorIndex
-													}
-													return 0
-												},
-												LabelPrefix: "Replying to ",
-											})
-										},
-									},
-									a.adwReplySnippetContextMenu(
-										cx,
-										core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-										core.View{
-											Label:   "Jump to replied message",
-											Tooltip: a.tooltip("Jump to message"),
-											OnPress: func(core.PressEvent) {
-												if r := a.replyTo.Get(); r != nil && r.EventID != "" {
-													a.jumpToMessage(a.selectedRoom.Get(), r.EventID)
-												}
-											},
-											StyleFunc: func() core.Style {
-												return core.Style{
-													Width:        core.Pct(100),
-													Padding:      edgesXY(6, 2),
-													CornerRadius: 6,
-													Cursor:       core.CursorPointer,
-													Hover:        &core.Style{Background: a.palette().HoverBG},
-												}
-											},
-											Children: []core.Node{
-												core.Text{
-													ContentFunc: func() string {
-														r := a.replyTo.Get()
-														if r == nil {
-															return ""
-														}
-														return r.Snippet
-													},
-													MaxLines: 1,
-													StyleFunc: func() core.Style {
-														return core.Style{
-															FlexGrow: 1,
-															MinWidth: core.Pt(0),
-															FontSize: 12.5,
-															Color:    a.palette().Subtext0,
-														}
-													},
-												},
-											},
-										},
-										func() (*state.Message, bool) {
-											return a.resolveReplyTargetMessage(a.selectedRoom.Get(), a.replyTo.Get())
-										},
-									),
-								},
-							},
-							core.View{
-								Label:   "Cancel reply",
-								Tooltip: a.tooltip("Cancel reply"),
-								OnPress: func(core.PressEvent) { a.replyTo.Set(nil) },
-								StyleFunc: func() core.Style {
-									return core.Style{
-										Width:          core.Pt(22),
-										Height:         core.Pt(22),
-										CornerRadius:   6,
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
-										Cursor:         core.CursorPointer,
-										Hover:          &core.Style{Background: a.palette().HoverBG},
-									}
-								},
-								Children: []core.Node{
-									core.Icon{
-										SVG: lucide.X(),
-										StyleFunc: func() core.Style {
-											return core.Style{FontSize: 13, Color: a.palette().Subtext0}
-										},
-									},
-								},
-							},
-						},
-					}
-				},
-			},
-
-			// Editing banner
-			core.Show{
-				When: func() bool { return a.editingMsg.Get() != nil },
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						StyleFunc: func() core.Style {
-							p := a.palette()
-							return core.Style{
-								Direction:      core.Row,
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifySpaceBetween,
-								Padding:        edgesXY(14, 7),
-								Background:     p.SidebarBG,
-								BorderWidth:    1,
-								BorderColor:    p.CardBorder,
-								CornerRadii:    core.Corners{TopLeft: 12, TopRight: 12},
-							}
-						},
-						Children: []core.Node{
-							core.View{
-								Label:   "Jump to edited message",
-								Tooltip: a.tooltip("Jump to message"),
-								OnPress: func(core.PressEvent) {
-									if e := a.editingMsg.Get(); e != nil && e.EventID != "" {
-										a.jumpToMessage(a.selectedRoom.Get(), e.EventID)
-									}
-								},
-								StyleFunc: func() core.Style {
-									return core.Style{
-										FlexGrow:     1,
-										MinWidth:     core.Pt(0),
-										Direction:    core.Row,
-										AlignItems:   core.AlignCenter,
-										Gap:          6,
-										Padding:      edgesXY(6, 2),
-										CornerRadius: 6,
-										Cursor:       core.CursorPointer,
-										Hover:        &core.Style{Background: a.palette().HoverBG},
-									}
-								},
-								Children: []core.Node{
-									core.Icon{
-										SVG: lucide.Pencil(),
-										StyleFunc: func() core.Style {
-											return core.Style{FontSize: 13, Color: a.palette().Subtext0, FlexShrink: core.NoShrink}
-										},
-									},
-									core.Text{
-										ContentFunc: func() string {
-											e := a.editingMsg.Get()
-											if e == nil {
-												return ""
-											}
-											return "Editing message: " + strings.ReplaceAll(strings.TrimSpace(e.OrigBody), "\n", " ")
-										},
-										MaxLines: 1,
-										StyleFunc: func() core.Style {
-											return core.Style{
-												FlexGrow: 1,
-												FontSize: 12.5,
-												Color:    a.palette().Subtext0,
-											}
-										},
-									},
-								},
-							},
-							core.View{
-								Label:   "Cancel edit",
-								Tooltip: a.tooltip("Cancel edit (Esc)"),
-								OnPress: func(core.PressEvent) {
-									a.editingMsg.Set(nil)
-									a.composerText.Set("")
-									composerHeight.Set(composerMinH)
-								},
-								StyleFunc: func() core.Style {
-									return core.Style{
-										Width:          core.Pt(22),
-										Height:         core.Pt(22),
-										CornerRadius:   6,
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
-										Cursor:         core.CursorPointer,
-										Hover:          &core.Style{Background: a.palette().HoverBG},
-									}
-								},
-								Children: []core.Node{
-									core.Icon{
-										SVG: lucide.X(),
-										StyleFunc: func() core.Style {
-											return core.Style{FontSize: 13, Color: a.palette().Subtext0}
-										},
-									},
-								},
-							},
-						},
-					}
-				},
-			},
-
-			// Main composer card
+			// Unified Libadwaita composer card (Reply/Edit banner + uploads + single-row bar)
 			core.View{
 				StyleFunc: func() core.Style {
 					p := a.palette()
-					radii := core.Corners{TopLeft: 12, TopRight: 12, BottomLeft: 12, BottomRight: 12}
-					if a.replyTo.Get() != nil || a.editingMsg.Get() != nil {
-						radii.TopLeft = 0
-						radii.TopRight = 0
+					bc := p.CardBorder
+					if composerFocused.Get() {
+						bc = p.Blue
 					}
 					return core.Style{
-						FlexShrink:  core.NoShrink,
-						Background:  p.CardBG,
-						BorderWidth: 1,
-						BorderColor: p.CardBorder,
-						CornerRadii: radii,
-						Padding:     core.Edges{Left: 8, Top: 8, Right: 10, Bottom: 8},
-						Gap:         8,
+						FlexShrink:   core.NoShrink,
+						Background:   p.CardBG,
+						BorderWidth:  1,
+						BorderColor:  bc,
+						CornerRadius: 14,
+						Overflow:     core.Hidden,
 					}
 				},
 				Children: []core.Node{
+					// Reply banner (seamlessly integrated with 1px bottom hairline)
+					core.Show{
+						When: func() bool { return a.replyTo.Get() != nil },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Direction:      core.Row,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifySpaceBetween,
+										Padding:        edgesXY(12, 7),
+										Background:     p.SidebarBG,
+										Borders:        core.Edges{Bottom: 1},
+										BorderColor:    p.Hairline,
+									}
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{
+											Direction:  core.Row,
+											AlignItems: core.AlignCenter,
+											Gap:        6,
+											FlexGrow:   1,
+											MinWidth:   core.Pt(0),
+										},
+										Children: []core.Node{
+											core.Text{
+												Content: "Replying to",
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FlexShrink: core.NoShrink,
+														FontSize:   12.5,
+														Color:      a.palette().Subtext0,
+													}
+												},
+											},
+											core.Show{
+												When: func() bool {
+													r := a.replyTo.Get()
+													return r != nil && r.Sender != ""
+												},
+												Then: func(cx *core.Scope) core.Node {
+													return a.adwUserPill(cx, adwUserPillOptions{
+														UserID: func() id.UserID {
+															if r := a.replyTo.Get(); r != nil {
+																return r.Sender
+															}
+															return ""
+														},
+														FallbackName: func() string {
+															if r := a.replyTo.Get(); r != nil {
+																return r.SenderName
+															}
+															return ""
+														},
+														FallbackAbbr: func() string {
+															if r := a.replyTo.Get(); r != nil {
+																return r.SenderAbbr
+															}
+															return ""
+														},
+														FallbackMXC: func() id.ContentURIString {
+															if r := a.replyTo.Get(); r != nil {
+																return r.SenderAvatarMXC
+															}
+															return ""
+														},
+														FallbackColor: func() int {
+															if r := a.replyTo.Get(); r != nil {
+																return r.ColorIndex
+															}
+															return 0
+														},
+														LabelPrefix: "Replying to ",
+													})
+												},
+											},
+											a.adwReplySnippetContextMenu(
+												cx,
+												core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+												core.View{
+													Label:   "Jump to replied message",
+													Tooltip: a.tooltip("Jump to message"),
+													OnPress: func(core.PressEvent) {
+														if r := a.replyTo.Get(); r != nil && r.EventID != "" {
+															a.jumpToMessage(a.selectedRoom.Get(), r.EventID)
+														}
+													},
+													StyleFunc: func() core.Style {
+														return core.Style{
+															Width:        core.Pct(100),
+															Padding:      edgesXY(6, 2),
+															CornerRadius: 6,
+															Cursor:       core.CursorPointer,
+															Hover:        &core.Style{Background: a.palette().HoverBG},
+														}
+													},
+													Children: []core.Node{
+														core.Text{
+															ContentFunc: func() string {
+																r := a.replyTo.Get()
+																if r == nil {
+																	return ""
+																}
+																return r.Snippet
+															},
+															MaxLines: 1,
+															StyleFunc: func() core.Style {
+																return core.Style{
+																	FlexGrow: 1,
+																	MinWidth: core.Pt(0),
+																	FontSize: 12.5,
+																	Color:    a.palette().Subtext0,
+																}
+															},
+														},
+													},
+												},
+												func() (*state.Message, bool) {
+													return a.resolveReplyTargetMessage(a.selectedRoom.Get(), a.replyTo.Get())
+												},
+											),
+										},
+									},
+									core.View{
+										Label:   "Cancel reply",
+										Tooltip: a.tooltip("Cancel reply"),
+										OnPress: func(core.PressEvent) { a.replyTo.Set(nil) },
+										StyleFunc: func() core.Style {
+											return core.Style{
+												Width:          core.Pt(24),
+												Height:         core.Pt(24),
+												CornerRadius:   999,
+												AlignItems:     core.AlignCenter,
+												JustifyContent: core.JustifyCenter,
+												Cursor:         core.CursorPointer,
+												Hover:          &core.Style{Background: a.palette().HoverBG},
+											}
+										},
+										Children: []core.Node{
+											core.Icon{
+												SVG: lucide.X(),
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 13, Color: a.palette().Subtext0}
+												},
+											},
+										},
+									},
+								},
+							}
+						},
+					},
+
+					// Editing banner (seamlessly integrated with 1px bottom hairline)
+					core.Show{
+						When: func() bool { return a.editingMsg.Get() != nil },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Direction:      core.Row,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifySpaceBetween,
+										Padding:        edgesXY(12, 7),
+										Background:     p.SidebarBG,
+										Borders:        core.Edges{Bottom: 1},
+										BorderColor:    p.Hairline,
+									}
+								},
+								Children: []core.Node{
+									core.View{
+										Label:   "Jump to edited message",
+										Tooltip: a.tooltip("Jump to message"),
+										OnPress: func(core.PressEvent) {
+											if e := a.editingMsg.Get(); e != nil && e.EventID != "" {
+												a.jumpToMessage(a.selectedRoom.Get(), e.EventID)
+											}
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FlexGrow:     1,
+												MinWidth:     core.Pt(0),
+												Direction:    core.Row,
+												AlignItems:   core.AlignCenter,
+												Gap:          6,
+												Padding:      edgesXY(6, 2),
+												CornerRadius: 6,
+												Cursor:       core.CursorPointer,
+												Hover:        &core.Style{Background: a.palette().HoverBG},
+											}
+										},
+										Children: []core.Node{
+											core.Icon{
+												SVG: lucide.Pencil(),
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 13, Color: a.palette().Subtext0, FlexShrink: core.NoShrink}
+												},
+											},
+											core.Text{
+												ContentFunc: func() string {
+													e := a.editingMsg.Get()
+													if e == nil {
+														return ""
+													}
+													return "Editing message: " + strings.ReplaceAll(strings.TrimSpace(e.OrigBody), "\n", " ")
+												},
+												MaxLines: 1,
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FlexGrow: 1,
+														FontSize: 12.5,
+														Color:    a.palette().Subtext0,
+													}
+												},
+											},
+										},
+									},
+									core.View{
+										Label:   "Cancel edit",
+										Tooltip: a.tooltip("Cancel edit (Esc)"),
+										OnPress: func(core.PressEvent) {
+											a.editingMsg.Set(nil)
+											a.composerText.Set("")
+											composerHeight.Set(composerMinH)
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{
+												Width:          core.Pt(24),
+												Height:         core.Pt(24),
+												CornerRadius:   999,
+												AlignItems:     core.AlignCenter,
+												JustifyContent: core.JustifyCenter,
+												Cursor:         core.CursorPointer,
+												Hover:          &core.Style{Background: a.palette().HoverBG},
+											}
+										},
+										Children: []core.Node{
+											core.Icon{
+												SVG: lucide.X(),
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 13, Color: a.palette().Subtext0}
+												},
+											},
+										},
+									},
+								},
+							}
+						},
+					},
+
 					// Expanded upward area for active/pending file & image uploads
 					a.composerUploadsTray(cx),
-					// Upload + Emoji buttons + Multiline input + bottom-anchored Send pill
+
+					// Compact single-row bar: [Attach] [Multiline input] [Emoji] [Send]
 					core.View{
 						Style: core.Style{
 							Direction:  core.Row,
 							AlignItems: core.AlignEnd,
-							Gap:        6,
+							Padding:    edgesXY(8, 6),
+							Gap:        4,
 						},
 						Children: []core.Node{
-							// Single Upload button (handles both images and files)
+							// Attach file or image (.flat circular)
 							core.View{
 								Label:   "Upload",
-								Tooltip: a.tooltip("Upload"),
+								Tooltip: a.tooltip("Attach file or image"),
 								OnPress: func(core.PressEvent) { a.pickAndUploadFiles(cx) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
@@ -1197,7 +1195,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										Width:          core.Pt(32),
 										Height:         core.Pt(32),
 										FlexShrink:     core.NoShrink,
-										CornerRadius:   8,
+										CornerRadius:   999,
 										AlignItems:     core.AlignCenter,
 										JustifyContent: core.JustifyCenter,
 										Cursor:         core.CursorPointer,
@@ -1206,21 +1204,73 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								},
 								Children: []core.Node{
 									core.Icon{
-										SVG: lucide.Upload(),
+										SVG: lucide.Paperclip(),
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 16, Color: a.palette().Subtext1}
 										},
 									},
 								},
 							},
-							// Emojis & stickers picker button
+							// Multiline message input
+							core.Input{
+								Value:          a.composerText.Get,
+								Suggest:        suggest,
+								Multiline:      true,
+								SubmitBehavior: core.SubmitBehaviorSubmit,
+								ReturnKeyType:  core.ReturnKeySend,
+								PlaceholderFunc: func() string {
+									if r := currentRoom(); r.Name != "" {
+										return "Message " + r.Name
+									}
+									return "Write a message"
+								},
+								OnChange: func(s string) {
+									a.composerText.Set(s)
+									if s == "" {
+										composerHeight.Set(composerMinH)
+									}
+									if a.matrix != nil && a.selectedRoom.Get() != "" {
+										a.matrix.SetTyping(context.Background(), a.selectedRoom.Get(), len(s) > 0)
+									}
+								},
+								OnContentSizeChange: func(sz core.Size) {
+									if a.composerText.Get() == "" {
+										composerHeight.Set(composerMinH)
+										return
+									}
+									composerHeight.Set(composerHeightForContent(sz.Height))
+								},
+								OnFocus:  func() { composerFocused.Set(true) },
+								OnBlur:   func() { composerFocused.Set(false) },
+								OnSubmit: func(string) { sendCurrent(true) },
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									h := composerMinH
+									if a.composerText.Get() != "" {
+										h = composerHeight.Get()
+									}
+									return core.Style{
+										FlexGrow:          1,
+										FlexShrink:        core.Shrink(1),
+										MinWidth:          core.Pt(0),
+										Height:            core.Pt(h),
+										Padding:           core.Edges{Left: 4, Top: 6, Right: 4, Bottom: 6},
+										FontSize:          14,
+										LineHeight:        composerLineH,
+										TextAlignVertical: core.TextAlignVerticalTop,
+										Color:             p.Text,
+										SelectionColor:    p.SelectionBG,
+									}
+								},
+							},
+							// Emojis & stickers picker (.flat circular, right-anchored)
 							base.Popover{
 								Open: emojiPickerOpen.Get,
 								OnOpenChange: func(open bool, _ base.Reason) {
 									emojiPickerOpen.Set(open)
 								},
 								Placement:     core.PlaceTop,
-								Align:         core.AlignStart,
+								Align:         core.AlignEnd,
 								Offset:        8,
 								Margin:        8,
 								Label:         "Emojis & stickers",
@@ -1238,7 +1288,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										Width:          core.Pt(32),
 										Height:         core.Pt(32),
 										FlexShrink:     core.NoShrink,
-										CornerRadius:   8,
+										CornerRadius:   999,
 										Background:     bg,
 										AlignItems:     core.AlignCenter,
 										JustifyContent: core.JustifyCenter,
@@ -1296,58 +1346,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 									},
 								},
 							},
-							core.Input{
-								Value:          a.composerText.Get,
-								Suggest:        suggest,
-								Multiline:      true,
-								SubmitBehavior: core.SubmitBehaviorSubmit,
-								ReturnKeyType:  core.ReturnKeySend,
-								PlaceholderFunc: func() string {
-									if r := currentRoom(); r.Name != "" {
-										return "Message " + r.Name
-									}
-									return "Write a message"
-								},
-								OnChange: func(s string) {
-									a.composerText.Set(s)
-									if s == "" {
-										composerHeight.Set(composerMinH)
-									}
-									if a.matrix != nil && a.selectedRoom.Get() != "" {
-										a.matrix.SetTyping(context.Background(), a.selectedRoom.Get(), len(s) > 0)
-									}
-								},
-								OnContentSizeChange: func(sz core.Size) {
-									if a.composerText.Get() == "" {
-										composerHeight.Set(composerMinH)
-										return
-									}
-									composerHeight.Set(composerHeightForContent(sz.Height))
-								},
-								OnFocus:  func() { composerFocused.Set(true) },
-								OnBlur:   func() { composerFocused.Set(false) },
-								OnSubmit: func(string) { sendCurrent(true) },
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									h := composerMinH
-									if a.composerText.Get() != "" {
-										h = composerHeight.Get()
-									}
-									return core.Style{
-										FlexGrow:          1,
-										FlexShrink:        core.Shrink(1),
-										MinWidth:          core.Pt(0),
-										Height:            core.Pt(h),
-										Padding:           core.Edges{Top: 6, Bottom: 6},
-										FontSize:          14,
-										LineHeight:        composerLineH,
-										TextAlignVertical: core.TextAlignVerticalTop,
-										Color:             p.Text,
-										SelectionColor:    p.SelectionBG,
-									}
-								},
-							},
-							// Libadwaita .suggested-action pill Send / Save Edit button (anchored at bottom)
+							// Circular Send / Save Edit button (.suggested-action when active, calm .flat when empty)
 							core.View{
 								LabelFunc: func() string {
 									if a.editingMsg.Get() != nil {
@@ -1359,21 +1358,22 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								OnPress: func(core.PressEvent) { sendCurrent(true) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
-									bg := p.HoverBG
-									if canSend() {
-										bg = p.Blue
-									}
-									return core.Style{
+									active := canSend()
+									st := core.Style{
+										Width:          core.Pt(32),
 										Height:         core.Pt(32),
 										FlexShrink:     core.NoShrink,
-										Padding:        edgesXY(14, 0),
 										CornerRadius:   999,
-										Background:     bg,
-										Direction:      core.Row,
+										Background:     core.Transparent,
 										AlignItems:     core.AlignCenter,
 										JustifyContent: core.JustifyCenter,
-										Hover:          &core.Style{Opacity: core.Alpha(0.92)},
 									}
+									if active {
+										st.Background = p.Blue
+										st.Cursor = core.CursorPointer
+										st.Hover = &core.Style{Opacity: core.Alpha(0.90)}
+									}
+									return st
 								},
 								Children: []core.Node{
 									core.Show{
@@ -1400,7 +1400,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 													if canSend() {
 														c = p.AccentFG
 													}
-													return core.Style{FontSize: 14.5, Color: c}
+													return core.Style{FontSize: 15, Color: c}
 												},
 											}
 										},

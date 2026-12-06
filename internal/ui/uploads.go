@@ -358,6 +358,7 @@ func (a *App) composerUploadsTray(cx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{
 					FlexShrink: core.NoShrink,
+					Padding:    core.Edges{Left: 10, Top: 8, Right: 10},
 					Gap:        8,
 				},
 				Children: []core.Node{
