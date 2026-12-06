@@ -637,12 +637,14 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 							bg := p.PopoverBG
 							bw := core.Points(1)
 							bc := p.CardBorder
-							hover := &core.Style{Background: p.HoverBG}
+							hover := &core.Style{Background: p.Surface0}
+							active := &core.Style{Background: p.Surface1}
 							if hasUnread() {
 								bg = p.Blue
 								bw = 0
 								bc = core.Transparent
 								hover = &core.Style{Opacity: core.Alpha(0.92)}
+								active = &core.Style{Opacity: core.Alpha(0.84)}
 							}
 							return core.Style{
 								Height:         core.Pt(36),
@@ -658,7 +660,7 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 								Cursor:         core.CursorPointer,
 								Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 4}, Blur: 14, Color: p.ShadowColor}},
 								Hover:          hover,
-								Active:         &core.Style{Opacity: core.Alpha(0.84)},
+								Active:         active,
 							}
 						},
 						Children: []core.Node{
