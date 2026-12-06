@@ -870,6 +870,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 	composerFocused := core.NewSignal(cx, false)
 	composerHeight := core.NewSignal(cx, composerMinH)
 	emojiPickerOpen := core.NewSignal(cx, false)
+	dragOver := core.NewSignal(cx, false)
 	suggest := core.NewSuggest(cx, core.SuggestOptions{
 		Triggers: []core.SuggestTrigger{
 			{Text: "/", AtStart: true},
@@ -881,6 +882,15 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 		if composerFocused.Get() {
 			sendCurrent(false)
 		}
+	})
+	cx.OnKey("ctrl+v", func() {
+		if composerFocused.Get() || a.selectedRoom.Get() == "" {
+			return
+		}
+		if a.joinOpen.Get() || a.settingsOpen.Get() || a.deleteTarget.Get() != nil || a.saveEmojiTarget.Get() != nil || a.leaveRoomTarget.Get() != "" {
+			return
+		}
+		a.pasteClipboardMediaIfPresent(cx)
 	})
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() {
 		if !composerFocused.Get() || suggest.Open() {
@@ -897,17 +907,28 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 		}
 	})
 	return core.View{
+		TestID: "chat-composer",
+		OnFileDragEnter: func() {
+			dragOver.Set(true)
+		},
+		OnFileDragLeave: func() {
+			dragOver.Set(false)
+		},
+		OnFileDrop: func(uris []string) {
+			dragOver.Set(false)
+			a.enqueueDroppedURIs(cx, a.selectedRoom.Get(), uris)
+		},
 		Style: core.Style{
 			FlexShrink: core.NoShrink,
 			Padding:    core.Edges{Left: 18, Top: 6, Right: 18, Bottom: 16},
 		},
 		Children: []core.Node{
-			// Unified Libadwaita composer card (Reply/Edit banner + uploads + single-row bar)
+			// Unified Libadwaita composer card (Drop zone + Reply/Edit banner + uploads + single-row bar)
 			core.View{
 				StyleFunc: func() core.Style {
 					p := a.palette()
 					bc := p.CardBorder
-					if composerFocused.Get() {
+					if dragOver.Get() || composerFocused.Get() {
 						bc = p.Blue
 					}
 					return core.Style{
@@ -920,6 +941,55 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 					}
 				},
 				Children: []core.Node{
+					// Expanded drag-and-drop prompt when files are dragged over the composer
+					core.Show{
+						When: dragOver.Get,
+						Then: func(*core.Scope) core.Node {
+							return core.View{
+								TestID: "composer-drop-zone",
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										MinHeight:      core.Pt(96),
+										Padding:        edgesXY(16, 16),
+										Gap:            6,
+										Background:     p.SidebarBG,
+										Borders:        core.Edges{Bottom: 1},
+										BorderColor:    p.Hairline,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+									}
+								},
+								Children: []core.Node{
+									core.Icon{
+										SVG: lucide.Upload(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 22, Color: a.palette().Subtext1}
+										},
+									},
+									core.Text{
+										Content: "Drop files to upload",
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FontSize:   14,
+												FontWeight: core.FontWeightSemibold,
+												Color:      a.palette().Text,
+											}
+										},
+									},
+									core.Text{
+										Content: "Release to attach to this message",
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FontSize: 12,
+												Color:    a.palette().Subtext0,
+											}
+										},
+									},
+								},
+							}
+						},
+					},
 					// Reply banner (seamlessly integrated with 1px bottom hairline)
 					core.Show{
 						When: func() bool { return a.replyTo.Get() != nil },
@@ -1242,6 +1312,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								},
 								OnFocus:  func() { composerFocused.Set(true) },
 								OnBlur:   func() { composerFocused.Set(false) },
+								OnPaste:  func(pe core.PasteEvent) { a.handleComposerPaste(cx, pe) },
 								OnSubmit: func(string) { sendCurrent(true) },
 								StyleFunc: func() core.Style {
 									p := a.palette()

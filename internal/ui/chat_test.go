@@ -5,6 +5,8 @@ package ui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -3094,4 +3096,50 @@ func TestRoomContextMenuFavoriteAndLeave(t *testing.T) {
 	if got := a.leaveRoomTarget.Get(); got != rid {
 		t.Fatalf("expected leaveRoomTarget=%q, got %q", rid, got)
 	}
+}
+
+func TestComposerPasteAndFileDropEnqueueUploads(t *testing.T) {
+	rid := id.RoomID("!drop:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "DropRoom"}
+		s.SelectedRoom = rid
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// 1. Dropped file:// URI enqueues an upload with inferred image MIME.
+	tmpFile := filepath.Join(t.TempDir(), "photo.png")
+	if err := os.WriteFile(tmpFile, []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.enqueueDroppedURIs(nil, rid, []string{"file://" + tmpFile})
+	app.Advance(0)
+
+	// 2. Pasted clipboard image bytes enqueue a temporary image upload.
+	a.handleComposerPaste(nil, core.PasteEvent{
+		Files: []core.PastedFile{{
+			MIME: "image/png",
+			Data: []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'},
+		}},
+	})
+	app.Advance(0)
+
+	a.ulMu.RLock()
+	defer a.ulMu.RUnlock()
+	if len(a.uploads) != 2 {
+		t.Fatalf("expected 2 enqueued uploads (dropped + pasted), got %d", len(a.uploads))
+	}
+	if a.uploads[0].Filename != "photo.png" || !a.uploads[0].IsImage {
+		t.Fatalf("unexpected dropped upload: %+v", a.uploads[0])
+	}
+	if a.uploads[1].Filename != "pasted-image.png" || !a.uploads[1].IsImage || !a.uploads[1].Temporary {
+		t.Fatalf("unexpected pasted upload: %+v", a.uploads[1])
+	}
+	_ = os.Remove(a.uploads[1].Path)
 }

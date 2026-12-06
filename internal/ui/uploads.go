@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -84,6 +86,164 @@ func (a *App) pickAndUploadFiles(cx *core.Scope) {
 			return
 		}
 		a.enqueueUploads(cx, roomID, files)
+	})
+}
+
+func inferFileMIME(name, path, existing string, sample []byte) string {
+	if existing != "" {
+		return existing
+	}
+	if ext := filepath.Ext(name); ext != "" {
+		if m := mime.TypeByExtension(ext); m != "" {
+			return m
+		}
+	}
+	if ext := filepath.Ext(path); ext != "" {
+		if m := mime.TypeByExtension(ext); m != "" {
+			return m
+		}
+	}
+	if len(sample) > 0 {
+		return http.DetectContentType(sample)
+	}
+	return "application/octet-stream"
+}
+
+func extForMIME(mimeType string) string {
+	switch strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0])) {
+	case "image/png":
+		return ".png"
+	case "image/jpeg":
+		return ".jpg"
+	case "image/gif":
+		return ".gif"
+	case "image/webp":
+		return ".webp"
+	case "application/pdf":
+		return ".pdf"
+	case "text/plain":
+		return ".txt"
+	}
+	if exts, err := mime.ExtensionsByType(mimeType); err == nil && len(exts) > 0 {
+		return exts[0]
+	}
+	return ""
+}
+
+// enqueueDroppedURIs converts platform file: URLs (from drag-and-drop or
+// clipboard paste) into core.Files and starts uploading them into roomID.
+func (a *App) enqueueDroppedURIs(cx *core.Scope, roomID id.RoomID, uris []string) {
+	if roomID == "" || len(uris) == 0 {
+		return
+	}
+	var files []core.File
+	var skipped int
+	for _, raw := range uris {
+		f, err := core.FileFromURL(raw)
+		if err != nil || f.Path == "" {
+			skipped++
+			continue
+		}
+		if f.Name == "" {
+			f.Name = filepath.Base(f.Path)
+		}
+		f.MIME = inferFileMIME(f.Name, f.Path, f.MIME, nil)
+		files = append(files, f)
+	}
+	if len(files) == 0 {
+		if skipped > 0 {
+			a.showToast("Could not attach dropped item")
+		}
+		return
+	}
+	a.enqueueUploads(cx, roomID, files)
+}
+
+// enqueuePastedFiles writes clipboard file/image bytes to temporary files and
+// enqueues them for upload into roomID.
+func (a *App) enqueuePastedFiles(cx *core.Scope, roomID id.RoomID, pasted []core.PastedFile) {
+	if roomID == "" || len(pasted) == 0 {
+		return
+	}
+	var files []core.File
+	for idx, pf := range pasted {
+		if len(pf.Data) == 0 {
+			continue
+		}
+		mimeType := inferFileMIME(pf.Name, "", pf.MIME, pf.Data)
+		ext := filepath.Ext(pf.Name)
+		if ext == "" {
+			ext = extForMIME(mimeType)
+		}
+		name := strings.TrimSpace(pf.Name)
+		if name == "" {
+			base := "pasted-file"
+			if strings.HasPrefix(strings.ToLower(mimeType), "image/") {
+				base = "pasted-image"
+			}
+			if idx > 0 {
+				name = fmt.Sprintf("%s-%d%s", base, idx+1, ext)
+			} else {
+				name = base + ext
+			}
+		}
+		tmp, err := os.CreateTemp("", "crychic-paste-*"+ext)
+		if err != nil {
+			continue
+		}
+		tmpPath := tmp.Name()
+		if _, err := tmp.Write(pf.Data); err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+			continue
+		}
+		_ = tmp.Close()
+		files = append(files, core.File{
+			Path:      tmpPath,
+			Name:      name,
+			MIME:      mimeType,
+			Size:      int64(len(pf.Data)),
+			Temporary: true,
+		})
+	}
+	if len(files) > 0 {
+		a.enqueueUploads(cx, roomID, files)
+	}
+}
+
+func (a *App) handleComposerPaste(cx *core.Scope, pe core.PasteEvent) {
+	roomID := a.selectedRoom.Get()
+	if roomID == "" {
+		return
+	}
+	if len(pe.URIs) > 0 {
+		a.enqueueDroppedURIs(cx, roomID, pe.URIs)
+	}
+	if len(pe.Files) > 0 {
+		a.enqueuePastedFiles(cx, roomID, pe.Files)
+	}
+}
+
+func (a *App) pasteClipboardMediaIfPresent(cx *core.Scope) {
+	roomID := a.selectedRoom.Get()
+	if roomID == "" {
+		return
+	}
+	cx.ReadClipboardFiles(func(uris []string) {
+		if len(uris) > 0 {
+			a.enqueueDroppedURIs(cx, roomID, uris)
+			return
+		}
+		cx.ReadClipboardImage(func(img core.ClipboardImage, ok bool, err error) {
+			if err != nil || !ok || len(img.PNG) == 0 {
+				return
+			}
+			a.enqueuePastedFiles(cx, roomID, []core.PastedFile{{
+				Name: "pasted-image.png",
+				MIME: "image/png",
+				Data: img.PNG,
+			}})
+		})
 	})
 }
 
