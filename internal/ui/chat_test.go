@@ -1087,3 +1087,66 @@ func TestRestorePinSurvivesConcurrentTimelineUpdates(t *testing.T) {
 		t.Fatalf("after concurrent prepend: TopPosition = (%d, %q, %.1f, %v), want (30, $m30, 12.0, true)", idx, evID, off, ok)
 	}
 }
+
+func TestStartupShowsMessagesAtBottomNotBlankTopSpacer(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!startup:example.org")
+	base := time.Now().Add(-time.Hour)
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Startup Room"}
+		s.SelectedRoom = rid
+		// 1-message initial-sync stub (caught up at bottom).
+		s.Timelines[rid] = []*state.Message{{
+			EventID:    "$m49",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Timestamp:  base.Add(49 * time.Second),
+			Body:       "Message 49",
+		}}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$m49",
+			Timestamp: base.Add(49 * time.Second),
+		}
+	})
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	app.Advance(0)
+
+	// Simulate EnsureRoomLoaded hydrating 49 older messages.
+	st.WithLock(func(s *state.Store) {
+		for i := 0; i < 49; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("Message %d", i),
+			})
+		}
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+	app.Advance(20 * time.Millisecond)
+
+	cb, ok := a.chatScroll.ref.ContentBounds()
+	if !ok {
+		t.Fatal("expected valid ContentBounds on chat scroll view")
+	}
+	vb, ok := a.chatScroll.ref.Bounds()
+	if !ok {
+		t.Fatal("expected valid Bounds on chat scroll view")
+	}
+	scrollOffsetY := vb.Origin.Y - cb.Origin.Y
+	topSpacer := a.chatScroll.vlist.topSpacerSig.Get()
+	if scrollOffsetY < topSpacer {
+		t.Fatalf("platform scroll offset Y=%.1f is inside blank topSpacer (%.1f)!", scrollOffsetY, topSpacer)
+	}
+	if txt := app.Find("text:Message 49"); txt.Frame.Size.Width <= 0 {
+		t.Fatalf("expected latest message 'Message 49' to be visible on startup, got frame=%+v", txt.Frame)
+	}
+}

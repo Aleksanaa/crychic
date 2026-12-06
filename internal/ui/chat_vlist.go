@@ -80,6 +80,8 @@ type chatVirtualList struct {
 	topSpacerSig    *core.Signal[core.Points]
 	bottomSpacerSig *core.Signal[core.Points]
 	visibleItemsSig *core.Signal[[]visibleRow]
+	postFn          func(func())
+	syncSeq         uint64
 }
 
 func newChatVirtualList(ref *core.Ref) *chatVirtualList {
@@ -95,8 +97,28 @@ func (v *chatVirtualList) BindSignals(cx *core.Scope) {
 	v.topSpacerSig = core.NewSignal(cx, core.Points(0))
 	v.bottomSpacerSig = core.NewSignal(cx, core.Points(0))
 	v.visibleItemsSig = core.NewSignalFunc(cx, []visibleRow(nil), visibleRowsEqual)
+	v.postFn = cx.Post
 	v.mu.Unlock()
 	v.publishWindow()
+}
+
+func (v *chatVirtualList) scheduleSync() {
+	v.mu.Lock()
+	post := v.postFn
+	v.syncSeq++
+	seq := v.syncSeq
+	v.mu.Unlock()
+	if post == nil {
+		return
+	}
+	post(func() {
+		v.mu.Lock()
+		ok := v.syncSeq == seq
+		v.mu.Unlock()
+		if ok {
+			v.SyncScrollTo()
+		}
+	})
 }
 
 func (v *chatVirtualList) SetOnLoadMoreAtStart(fn func()) {
@@ -469,6 +491,7 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 	v.publishWindow()
 	if scrollTo != nil && v.ref != nil {
 		v.ref.ScrollTo(core.Point{Y: *scrollTo}, false)
+		v.scheduleSync()
 	}
 }
 
@@ -590,6 +613,7 @@ func (v *chatVirtualList) OnRowMeasured(key string, h core.Points, keepBottom bo
 	v.publishWindow()
 	if scrollTo != nil && v.ref != nil {
 		v.ref.ScrollTo(core.Point{Y: *scrollTo}, false)
+		v.scheduleSync()
 	}
 }
 
@@ -608,8 +632,13 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 		if len(v.expectedYs) == 0 {
 			v.scrollY = v.clampYLocked(ev.Offset.Y)
 		}
+	} else if v.pin != nil && ev.Offset.Y <= 1 && v.scrollY > 50 {
+		// GTK clamped an earlier ScrollTo to 0 before topSpacer laid out;
+		// ignore so the pending SyncScrollTo lands cleanly on the pinned target.
+		isEcho = true
 	} else {
 		v.expectedYs = v.expectedYs[:0]
+		v.syncSeq++
 		v.userMoved = true
 		v.scrollY = v.clampYLocked(ev.Offset.Y)
 	}
@@ -637,6 +666,7 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 func (v *chatVirtualList) ClearPin() {
 	v.mu.Lock()
 	v.pin = nil
+	v.syncSeq++
 	v.userMoved = true
 	v.mu.Unlock()
 }
@@ -677,6 +707,9 @@ func (v *chatVirtualList) ScrollToIndexAt(index int, viewPos float32, viewOffset
 	v.publishWindow()
 	if ok && v.ref != nil {
 		v.ref.ScrollTo(core.Point{Y: targetY}, animated)
+		if !animated {
+			v.scheduleSync()
+		}
 	}
 }
 
@@ -698,6 +731,9 @@ func (v *chatVirtualList) ScrollToEnd(animated bool) {
 	v.publishWindow()
 	if ok && v.ref != nil {
 		v.ref.ScrollTo(core.Point{Y: targetY}, animated)
+		if !animated {
+			v.scheduleSync()
+		}
 	}
 }
 
@@ -710,6 +746,9 @@ func (v *chatVirtualList) ScrollToY(y core.Points, animated bool) {
 	v.publishWindow()
 	if ok && v.ref != nil {
 		v.ref.ScrollTo(core.Point{Y: targetY}, animated)
+		if !animated {
+			v.scheduleSync()
+		}
 	}
 }
 

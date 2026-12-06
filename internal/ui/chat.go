@@ -154,6 +154,13 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		return out
 	}
 
+	a.chatScroll.vlist.BindSignals(cx)
+	a.chatScroll.vlist.SetOnLoadMoreAtStart(func() {
+		rid := a.selectedRoom.Get()
+		if rid != "" && a.matrix != nil {
+			go a.matrix.PaginateOlder(context.Background(), rid, a.chatScroll.WaitForMomentumEnd)
+		}
+	})
 	a.bindChatAutoFollowEffects(cx, timelineMemo)
 
 	typingText := func() string {
@@ -436,14 +443,6 @@ func (a *App) chatTimeline(
 	newMessagesCount func() int,
 	newMsgSenders func() []newMsgSender,
 ) core.Node {
-	a.chatScroll.vlist.BindSignals(cx)
-	a.chatScroll.vlist.SetOnLoadMoreAtStart(func() {
-		rid := a.selectedRoom.Get()
-		if rid != "" && a.matrix != nil {
-			go a.matrix.PaginateOlder(context.Background(), rid, a.chatScroll.WaitForMomentumEnd)
-		}
-	})
-
 	return core.View{
 		Style: core.Style{
 			FlexGrow:   1,
