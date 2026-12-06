@@ -780,7 +780,7 @@ func earliestTimelineRowID(msgs []*state.Message) (database.TimelineRowID, bool)
 // PaginateOlder loads older messages above the current earliest timeline entry.
 // If beforeCommit is non-nil, it is called after fetching and before mutating
 // the UI timeline so the UI can avoid prepending rows mid-momentum glide.
-func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
+func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID, beforeCommit func(context.Context)) {
 	if roomID == "" || !s.client.IsLoggedIn() {
 		return
 	}
@@ -815,6 +815,9 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
 	if err != nil {
 		s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("PaginateOlder failed")
 		return
+	}
+	if beforeCommit != nil {
+		beforeCommit(ctx)
 	}
 	if s.ingestPagination(roomID, resp) {
 		s.notify()
