@@ -185,14 +185,18 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 	return core.View{
 		StyleFunc: func() core.Style {
 			return core.Style{
+				Position:   core.Relative,
 				FlexGrow:   1,
 				Width:      core.Pct(100),
 				Height:     core.Pct(100),
 				Direction:  core.Column,
+				Overflow:   core.Hidden,
 				Background: a.palette().ViewBG,
 			}
 		},
 		Children: []core.Node{
+			a.setupBackdrop(),
+
 			// Flat AdwHeaderBar: Back button on step 2, theme toggle on the right
 			core.View{
 				Style: core.Style{
