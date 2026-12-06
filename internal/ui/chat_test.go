@@ -1150,3 +1150,105 @@ func TestStartupShowsMessagesAtBottomNotBlankTopSpacer(t *testing.T) {
 		t.Fatalf("expected latest message 'Message 49' to be visible on startup, got frame=%+v", txt.Frame)
 	}
 }
+
+func TestStalePrependScrollEventDoesNotTeleport(t *testing.T) {
+	rid := id.RoomID("!stale:example.org")
+	v := newChatVirtualList(nil)
+	v.OnViewportLayout(600, 600, false)
+
+	msgs := make([]*state.Message, 40)
+	for i := range msgs {
+		msgs[i] = &state.Message{
+			EventID: id.EventID(fmt.Sprintf("$m%d", 35+i)),
+			RoomID:  rid,
+			Body:    fmt.Sprintf("Msg %d", 35+i),
+		}
+	}
+	v.SetMessages(rid, msgs, false)
+	oldTotalH := v.totalH
+
+	// User scrolls to Y=240 on the initial 40-message layout.
+	v.OnPlatformScroll(core.ScrollEvent{
+		Offset:      core.Point{Y: 240},
+		ContentSize: core.Size{Width: 600, Height: oldTotalH},
+		Size:        core.Size{Width: 600, Height: 600},
+	})
+	_, topEvBefore, _, ok := v.TopPosition()
+	if !ok {
+		t.Fatal("expected valid TopPosition before prepend")
+	}
+
+	// PaginateOlder prepends 35 older messages.
+	prepended := make([]*state.Message, 75)
+	for i := 0; i < 35; i++ {
+		prepended[i] = &state.Message{
+			EventID: id.EventID(fmt.Sprintf("$m%d", i)),
+			RoomID:  rid,
+			Body:    fmt.Sprintf("Older %d", i),
+		}
+	}
+	copy(prepended[35:], msgs)
+	v.SetMessages(rid, prepended, false)
+	shiftedY := v.scrollY
+	if shiftedY <= 1000 {
+		t.Fatalf("expected scrollY to shift down after 35-message prepend, got %.1f", shiftedY)
+	}
+
+	// An in-flight GTK wheel event arrives from the OLD layout (ContentSize.Height == oldTotalH,
+	// Offset.Y == 220, i.e. -20px wheel delta from 240). Must NOT teleport v.scrollY to 220!
+	v.OnPlatformScroll(core.ScrollEvent{
+		Offset:      core.Point{Y: 220},
+		ContentSize: core.Size{Width: 600, Height: oldTotalH},
+		Size:        core.Size{Width: 600, Height: 600},
+	})
+
+	wantY := shiftedY - 20
+	if diff := v.scrollY - wantY; diff < -1 || diff > 1 {
+		t.Fatalf("stale pre-prepend scroll event teleported scrollY: got %.1f, want %.1f (topBefore=%s)", v.scrollY, wantY, topEvBefore)
+	}
+}
+
+func TestPublishWindowDoesNotSubscribeTimelineEffect(t *testing.T) {
+	rid := id.RoomID("!nosub:example.org")
+	var v *chatVirtualList
+	effectRuns := 0
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		v = newChatVirtualList(nil)
+		v.BindSignals(cx)
+		v.OnViewportLayout(600, 500, false)
+
+		msgs := make([]*state.Message, 40)
+		for i := range msgs {
+			msgs[i] = &state.Message{
+				EventID: id.EventID(fmt.Sprintf("$n%d", i)),
+				RoomID:  rid,
+				Body:    fmt.Sprintf("Row %d", i),
+			}
+		}
+
+		cx.Effect(func() {
+			effectRuns++
+			v.SetMessages(rid, msgs, false)
+		})
+		return core.View{}
+	}, nsgotest.Size(600, 500))
+	app.Advance(0)
+
+	if effectRuns != 1 {
+		t.Fatalf("expected effect to run once initially, got %d", effectRuns)
+	}
+
+	// Scrolling changes topSpacerSig, bottomSpacerSig, and visibleItemsSig.
+	// The effect MUST NOT re-run!
+	v.OnPlatformScroll(core.ScrollEvent{
+		Offset:      core.Point{Y: 1200},
+		ContentSize: core.Size{Width: 600, Height: v.totalH},
+		Size:        core.Size{Width: 600, Height: 500},
+	})
+	app.Advance(0)
+
+	if effectRuns != 1 {
+		t.Fatalf("publishWindow subscribed effect to its own output signals: effectRuns=%d, want 1", effectRuns)
+	}
+}

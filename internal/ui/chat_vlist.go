@@ -70,6 +70,15 @@ type chatVirtualList struct {
 	// adjustments never misclassify an earlier echo as a user scroll.
 	expectedYs []core.Points
 
+	// Stale-coordinate guard: while a prepend shifts v.scrollY via AnchorContent
+	// before GTK lays out the new content height, in-flight platform scroll
+	// events still report the pre-prepend ContentSize.Height and Offset.Y.
+	lastPlatformY       core.Points
+	lastPlatformContent core.Points
+	hasPlatformScroll   bool
+	prePrependContentH  core.Points
+	pendingPrependDelta core.Points
+
 	// Active restore/jump pin (survives splices until measured or cancelled by user)
 	pin *vlistPin
 
@@ -84,6 +93,8 @@ type chatVirtualList struct {
 	visibleItemsSig *core.Signal[[]visibleRow]
 	postFn          func(func())
 	syncSeq         uint64
+	needsSync       bool
+	targetTopSpacer core.Points
 }
 
 func newChatVirtualList(ref *core.Ref) *chatVirtualList {
@@ -107,6 +118,7 @@ func (v *chatVirtualList) BindSignals(cx *core.Scope) {
 func (v *chatVirtualList) scheduleSync() {
 	v.mu.Lock()
 	post := v.postFn
+	v.needsSync = true
 	v.syncSeq++
 	seq := v.syncSeq
 	v.mu.Unlock()
@@ -121,6 +133,18 @@ func (v *chatVirtualList) scheduleSync() {
 			v.SyncScrollTo()
 		}
 	})
+}
+
+// OnTopSpacerLayout is called from topSpacer's OnLayout callback. Once GTK
+// actually commits the target topSpacer height, re-sync any pending ScrollTo
+// that may have been clamped before the spacer laid out.
+func (v *chatVirtualList) OnTopSpacerLayout(laidOutH core.Points) {
+	v.mu.Lock()
+	shouldSync := v.needsSync && math.Abs(float64(laidOutH-v.targetTopSpacer)) <= 2
+	v.mu.Unlock()
+	if shouldSync {
+		v.scheduleSync()
+	}
 }
 
 func (v *chatVirtualList) SetOnLoadMoreAtStart(fn func()) {
@@ -377,6 +401,7 @@ func visibleRowsEqual(a, b []visibleRow) bool {
 func (v *chatVirtualList) publishWindow() {
 	v.mu.Lock()
 	topH, botH, rows := v.computeWindowLocked()
+	v.targetTopSpacer = topH
 	scrollY := v.scrollY
 	topSig := v.topSpacerSig
 	botSig := v.bottomSpacerSig
@@ -384,14 +409,23 @@ func (v *chatVirtualList) publishWindow() {
 	prof := v.prof
 	v.mu.Unlock()
 
-	prof.NoteWindow(float32(topH), float32(botH), float32(scrollY))
-	if topSig != nil && topSig.Get() != topH {
+	if prof != nil {
+		keys := make([]string, len(rows))
+		for i, r := range rows {
+			keys[i] = r.key
+		}
+		prof.NoteWindow(float32(topH), float32(botH), float32(scrollY), keys)
+	}
+	// IMPORTANT: Use GetUntracked() so publishWindow called inside
+	// OnTimelineChanged's cx.Effect never subscribes that effect to its own
+	// output signals (topSpacerSig, bottomSpacerSig, visibleItemsSig).
+	if topSig != nil && topSig.GetUntracked() != topH {
 		topSig.Set(topH)
 	}
-	if botSig != nil && botSig.Get() != botH {
+	if botSig != nil && botSig.GetUntracked() != botH {
 		botSig.Set(botH)
 	}
-	if vSig != nil && !visibleRowsEqual(vSig.Get(), rows) {
+	if vSig != nil && !visibleRowsEqual(vSig.GetUntracked(), rows) {
 		vSig.Set(rows)
 	}
 }
@@ -409,6 +443,13 @@ func (v *chatVirtualList) ResetForRoom(nextRoomID id.RoomID) {
 	v.totalH = 0
 	v.scrollY = 0
 	v.expectedYs = v.expectedYs[:0]
+	v.lastPlatformY = 0
+	v.lastPlatformContent = 0
+	v.hasPlatformScroll = false
+	v.prePrependContentH = 0
+	v.pendingPrependDelta = 0
+	v.needsSync = false
+	v.targetTopSpacer = 0
 	v.pin = nil
 	v.userMoved = false
 	v.lastLoadStartKey = ""
@@ -427,6 +468,7 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 
 	v.mu.Lock()
 	oldCount := len(v.msgs)
+	prevTotalH := v.totalH
 	sameRoom := v.roomID == roomID
 	if !sameRoom {
 		v.roomID = roomID
@@ -435,6 +477,12 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 		v.userMoved = false
 		v.lastLoadStartKey = ""
 		v.scrollY = 0
+		v.lastPlatformY = 0
+		v.lastPlatformContent = 0
+		v.hasPlatformScroll = false
+		v.prePrependContentH = 0
+		v.pendingPrependDelta = 0
+		v.needsSync = false
 	}
 
 	var anchorKey string
@@ -486,7 +534,13 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 		// update our internal scrollY tracker so TopPosition() & window stay exact.
 		if newIdx, ok := v.keyIndex[anchorKey]; ok {
 			newY := v.clampYLocked(v.offsets[newIdx] - anchorScreenY)
-			if math.Abs(float64(newY-v.scrollY)) >= float64(vlistHeightEpsilon) {
+			if shift := newY - v.scrollY; math.Abs(float64(shift)) >= float64(vlistHeightEpsilon) {
+				if math.Abs(float64(shift)) > 10 && prevTotalH > 0 {
+					if v.pendingPrependDelta == 0 {
+						v.prePrependContentH = prevTotalH
+					}
+					v.pendingPrependDelta += shift
+				}
 				v.scrollY = newY
 				v.recordExpectedYLocked(newY)
 			}
@@ -660,18 +714,24 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 		}
 	}
 	totalH := v.totalH
+	hasPost := v.postFn != nil
 	v.mu.Unlock()
 
 	prof.NoteRowLayout(string(roomID), key, idx, float32(originY), float32(h), float32(prevH))
 	v.publishWindow()
 	if scrollTo != nil && v.ref != nil {
-		prof.NoteScrollTo("OnRowMeasured", string(roomID), float32(*scrollTo), false, map[string]any{
-			"key":     key,
-			"idx":     idx,
-			"total_h": float32(totalH),
-		})
-		v.ref.ScrollTo(core.Point{Y: *scrollTo}, false)
-		v.scheduleSync()
+		if hasPost {
+			// Coalesce rapid OnRowMeasured layout callbacks into a single
+			// SyncScrollTo once the layout batch settles.
+			v.scheduleSync()
+		} else {
+			prof.NoteScrollTo("OnRowMeasured", string(roomID), float32(*scrollTo), false, map[string]any{
+				"key":     key,
+				"idx":     idx,
+				"total_h": float32(totalH),
+			})
+			v.ref.ScrollTo(core.Point{Y: *scrollTo}, false)
+		}
 	}
 }
 
@@ -686,24 +746,52 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 	prof := v.prof
 	expectedBefore := len(v.expectedYs)
 	clampedZero := false
+	stalePrepend := false
 	if ev.Size.Height > 0 {
 		v.viewportH = ev.Size.Height
 	}
-	if v.matchExpectedYLocked(ev.Offset.Y) {
-		isEcho = true
-		if len(v.expectedYs) == 0 {
+	if v.pendingPrependDelta != 0 && ev.ContentSize.Height > 0 {
+		distOld := math.Abs(float64(ev.ContentSize.Height - v.prePrependContentH))
+		distNew := math.Abs(float64(ev.ContentSize.Height - v.totalH))
+		if distOld+20 < distNew {
+			// In-flight GTK scroll event still using the pre-prepend layout.
+			// Apply only the user's relative wheel delta so we never teleport
+			// back to the old coordinate space or wipe topSpacer.
+			stalePrepend = true
+			if v.hasPlatformScroll {
+				delta := ev.Offset.Y - v.lastPlatformY
+				v.scrollY = v.clampYLocked(v.scrollY + delta)
+			}
+			v.lastPlatformY = ev.Offset.Y
+			v.lastPlatformContent = ev.ContentSize.Height
+			v.hasPlatformScroll = true
+			isEcho = true
+		} else {
+			v.pendingPrependDelta = 0
+			v.prePrependContentH = 0
+		}
+	}
+	if !stalePrepend {
+		v.lastPlatformY = ev.Offset.Y
+		v.lastPlatformContent = ev.ContentSize.Height
+		v.hasPlatformScroll = true
+		if v.matchExpectedYLocked(ev.Offset.Y) {
+			isEcho = true
+			if len(v.expectedYs) == 0 {
+				v.scrollY = v.clampYLocked(ev.Offset.Y)
+			}
+		} else if v.pin != nil && ev.Offset.Y <= 1 && v.scrollY > 50 {
+			// GTK clamped an earlier ScrollTo to 0 before topSpacer laid out;
+			// ignore so the pending SyncScrollTo lands cleanly on the pinned target.
+			isEcho = true
+			clampedZero = true
+		} else {
+			v.expectedYs = v.expectedYs[:0]
+			v.syncSeq++
+			v.needsSync = false
+			v.userMoved = true
 			v.scrollY = v.clampYLocked(ev.Offset.Y)
 		}
-	} else if v.pin != nil && ev.Offset.Y <= 1 && v.scrollY > 50 {
-		// GTK clamped an earlier ScrollTo to 0 before topSpacer laid out;
-		// ignore so the pending SyncScrollTo lands cleanly on the pinned target.
-		isEcho = true
-		clampedZero = true
-	} else {
-		v.expectedYs = v.expectedYs[:0]
-		v.syncSeq++
-		v.userMoved = true
-		v.scrollY = v.clampYLocked(ev.Offset.Y)
 	}
 	pinActive := v.pin != nil
 	var topEvID string
@@ -717,7 +805,7 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 	firstVis, lastVis, visOK = v.viewableRangeLocked()
 
 	var loadMoreKey string
-	if v.userMoved && v.onLoadMoreAtTop != nil && len(v.msgs) > 0 && v.viewportH > 0 {
+	if !stalePrepend && v.userMoved && v.onLoadMoreAtTop != nil && len(v.msgs) > 0 && v.viewportH > 0 {
 		if v.scrollY <= v.viewportH*vlistLoadMoreScreens {
 			earliestKey := v.keys[0]
 			if earliestKey != "" && earliestKey != v.lastLoadStartKey {
@@ -742,7 +830,9 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 		topOff,
 	)
 
-	v.publishWindow()
+	if !stalePrepend {
+		v.publishWindow()
+	}
 	if loadMoreFn != nil {
 		prof.Record(uiprof.ActorUI, "vlist.load_more_top", string(roomID), map[string]any{
 			"earliest_key": loadMoreKey,
@@ -759,6 +849,7 @@ func (v *chatVirtualList) ClearPin() {
 	v.mu.Lock()
 	v.pin = nil
 	v.syncSeq++
+	v.needsSync = false
 	v.userMoved = true
 	v.mu.Unlock()
 }
@@ -872,17 +963,34 @@ func (v *chatVirtualList) SyncScrollTo() {
 	v.mu.Lock()
 	roomID := v.roomID
 	prof := v.prof
+	v.needsSync = false
 	if len(v.msgs) == 0 {
 		v.mu.Unlock()
 		return
 	}
 	hadPin := v.pin != nil
+	var desired core.Points
+	hasDesired := false
 	if v.pin != nil {
 		if target, valid := v.targetForPinLocked(v.pin); valid {
-			targetY, ok = v.issueScrollToLocked(target, false)
+			desired = target
+			hasDesired = true
 		}
 	} else {
-		targetY, ok = v.issueScrollToLocked(v.scrollY, false)
+		desired = v.scrollY
+		hasDesired = true
+	}
+	if hasDesired {
+		desired = v.clampYLocked(desired)
+		// Skip redundant ScrollTo if GTK already confirmed this exact position
+		// at the current content height (avoids bumping applied count & marking
+		// the previous scroll echo stale).
+		alreadyThere := v.hasPlatformScroll &&
+			math.Abs(float64(v.lastPlatformY-desired)) <= 1.0 &&
+			math.Abs(float64(v.lastPlatformContent-v.totalH)) <= 2.0
+		if !alreadyThere {
+			targetY, ok = v.issueScrollToLocked(desired, false)
+		}
 	}
 	totalH := v.totalH
 	v.mu.Unlock()

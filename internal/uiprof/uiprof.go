@@ -227,8 +227,10 @@ func (r *Recorder) NoteSetMessages(room string, msgCount int, targetTop, targetB
 	r.geom.LastMutationAt = time.Now()
 }
 
-// NoteWindow updates target spacer heights whenever publishWindow runs.
-func (r *Recorder) NoteWindow(targetTop, targetBot, scrollY float32) {
+// NoteWindow updates target spacer heights whenever publishWindow runs and
+// prunes RowBounds to currently mounted visible keys so unmounted rows never
+// mask blank_viewport detection.
+func (r *Recorder) NoteWindow(targetTop, targetBot, scrollY float32, activeKeys []string) {
 	if r == nil {
 		return
 	}
@@ -237,6 +239,21 @@ func (r *Recorder) NoteWindow(targetTop, targetBot, scrollY float32) {
 	r.geom.TargetTopSpacerH = targetTop
 	r.geom.TargetBotSpacerH = targetBot
 	r.geom.LastScrollY = scrollY
+	if len(r.geom.RowBounds) > 0 {
+		if len(activeKeys) == 0 {
+			clear(r.geom.RowBounds)
+		} else {
+			keep := make(map[string]struct{}, len(activeKeys))
+			for _, k := range activeKeys {
+				keep[k] = struct{}{}
+			}
+			for k := range r.geom.RowBounds {
+				if _, ok := keep[k]; !ok {
+					delete(r.geom.RowBounds, k)
+				}
+			}
+		}
+	}
 }
 
 // NoteScrollTo checks whether ScrollTo was issued while GTK's laid-out
@@ -397,7 +414,7 @@ func (r *Recorder) NotePlatformScroll(room string, offsetY, contentH, viewportH 
 			"target_top_spacer":   round2(r.geom.TargetTopSpacerH),
 			"laid_out_top_spacer": round2(r.geom.LaidOutTopSpacerH),
 		})
-	} else if !isEcho && expectedCount > 0 && math.Abs(float64(offsetY-r.geom.LastScrollY)) > 8 {
+	} else if !isEcho && pinActive && expectedCount > 0 && math.Abs(float64(offsetY-r.geom.LastScrollY)) > 8 {
 		r.recordLocked(ActorAnomaly, "scroll_clamped", room, map[string]any{
 			"reported_y":          round2(offsetY),
 			"wanted_y":            round2(r.geom.LastScrollY),

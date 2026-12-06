@@ -489,6 +489,7 @@ func (a *App) chatTimeline(
 					core.View{
 						OnLayout: func(b core.Bounds) {
 							a.prof.NoteSpacerLayout(string(a.selectedRoom.Get()), "top", float32(b.Origin.Y), float32(b.Size.Height))
+							a.chatScroll.vlist.OnTopSpacerLayout(b.Size.Height)
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{
