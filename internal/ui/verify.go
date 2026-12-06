@@ -7,6 +7,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
@@ -342,4 +343,44 @@ func (a *App) verifyDeviceStep(
 			})
 		},
 	}
+}
+
+// verificationDialog shows verifications while the workspace is open, such as
+// requests from the user's other devices.
+func (a *App) verificationDialog(cx *core.Scope) core.Node {
+	verification := a.verificationMemo(cx)
+	inWorkspace := core.NewMemo(cx, func() bool {
+		_ = a.rev.Get()
+		var ok bool
+		a.store.WithRLock(func(st *state.Store) { ok = st.Account.LoggedIn && st.Account.Verified })
+		return ok
+	})
+	errMsg := core.NewSignal(cx, "")
+	return a.adwPopup(cx, adwPopupSpec{
+		Open: func() bool {
+			return inWorkspace.Get() && verification.Get().Phase != state.VerificationIdle
+		},
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if open || a.matrix == nil {
+				return
+			}
+			errMsg.Set("")
+			if verification.GetUntracked().Active() {
+				go func() { _ = a.matrix.CancelVerification(context.Background(), false) }()
+				return
+			}
+			a.matrix.DismissVerification()
+		},
+		Title: "Device Verification",
+		Width: 420,
+		Body: []core.Node{
+			core.View{
+				Style: core.Style{Padding: core.Edges{Left: 24, Right: 24, Top: 24, Bottom: 12}, Gap: 12},
+				Children: []core.Node{
+					a.verificationPanel(cx, verification, "Close", errMsg),
+					a.inlineError(errMsg),
+				},
+			},
+		},
+	})
 }

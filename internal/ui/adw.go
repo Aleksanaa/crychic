@@ -1246,3 +1246,31 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 		},
 	)
 }
+
+// inlineError reserves a fixed-height slot so appearing errors never shift the layout.
+func (a *App) inlineError(errMsg *core.Signal[string]) core.Node {
+	return core.View{
+		Style: core.Style{
+			MinHeight:      core.Pt(20),
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+		},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return errMsg.Get() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return core.Text{
+						ContentFunc: errMsg.Get,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:  12.5,
+								Color:     a.palette().Red,
+								TextAlign: core.TextAlignCenter,
+							}
+						},
+					}
+				},
+			},
+		},
+	}
+}
