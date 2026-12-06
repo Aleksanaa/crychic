@@ -980,45 +980,51 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 											})
 										},
 									},
-									core.View{
-										Label:   "Jump to replied message",
-										Tooltip: a.tooltip("Jump to message"),
-										OnPress: func(core.PressEvent) {
-											if r := a.replyTo.Get(); r != nil && r.EventID != "" {
-												a.jumpToMessage(a.selectedRoom.Get(), r.EventID)
-											}
-										},
-										StyleFunc: func() core.Style {
-											return core.Style{
-												FlexGrow:     1,
-												MinWidth:     core.Pt(0),
-												Padding:      edgesXY(6, 2),
-												CornerRadius: 6,
-												Cursor:       core.CursorPointer,
-												Hover:        &core.Style{Background: a.palette().HoverBG},
-											}
-										},
-										Children: []core.Node{
-											core.Text{
-												ContentFunc: func() string {
-													r := a.replyTo.Get()
-													if r == nil {
-														return ""
-													}
-													return r.Snippet
-												},
-												MaxLines: 1,
-												StyleFunc: func() core.Style {
-													return core.Style{
-														FlexGrow: 1,
-														MinWidth: core.Pt(0),
-														FontSize: 12.5,
-														Color:    a.palette().Subtext0,
-													}
+									a.adwReplySnippetContextMenu(
+										cx,
+										core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+										core.View{
+											Label:   "Jump to replied message",
+											Tooltip: a.tooltip("Jump to message"),
+											OnPress: func(core.PressEvent) {
+												if r := a.replyTo.Get(); r != nil && r.EventID != "" {
+													a.jumpToMessage(a.selectedRoom.Get(), r.EventID)
+												}
+											},
+											StyleFunc: func() core.Style {
+												return core.Style{
+													Width:        core.Pct(100),
+													Padding:      edgesXY(6, 2),
+													CornerRadius: 6,
+													Cursor:       core.CursorPointer,
+													Hover:        &core.Style{Background: a.palette().HoverBG},
+												}
+											},
+											Children: []core.Node{
+												core.Text{
+													ContentFunc: func() string {
+														r := a.replyTo.Get()
+														if r == nil {
+															return ""
+														}
+														return r.Snippet
+													},
+													MaxLines: 1,
+													StyleFunc: func() core.Style {
+														return core.Style{
+															FlexGrow: 1,
+															MinWidth: core.Pt(0),
+															FontSize: 12.5,
+															Color:    a.palette().Subtext0,
+														}
+													},
 												},
 											},
 										},
-									},
+										func() (*state.Message, bool) {
+											return a.resolveReplyTargetMessage(a.selectedRoom.Get(), a.replyTo.Get())
+										},
+									),
 								},
 							},
 							core.View{

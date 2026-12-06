@@ -842,6 +842,239 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 
 // messageRow builds a reusable virtualized list cell once and binds all fields
 // reactively so scrolling and history pagination never tear down rows or jump.
+func (a *App) selfUserID() id.UserID {
+	if a.store == nil {
+		return ""
+	}
+	var uid id.UserID
+	a.store.WithRLock(func(st *state.Store) {
+		uid = st.Account.UserID
+	})
+	return uid
+}
+
+func (a *App) canEditMessage(m *state.Message) bool {
+	if m == nil || m.IsRedacted || m.IsPending || m.EventID == "" {
+		return false
+	}
+	if isImageMessage(m) || isAttachmentMessage(m) {
+		return false
+	}
+	uid := a.selfUserID()
+	return uid != "" && m.Sender == uid
+}
+
+func (a *App) canDeleteMessage(m *state.Message) bool {
+	if m == nil || m.IsRedacted || m.IsPending || m.EventID == "" {
+		return false
+	}
+	uid := a.selfUserID()
+	if uid != "" && m.Sender == uid {
+		return true
+	}
+	return a.matrix != nil && a.matrix.CanRedactMessage(context.Background(), m.RoomID, m.Sender)
+}
+
+func (a *App) startReplyToMessage(m *state.Message) {
+	if m == nil {
+		return
+	}
+	snippet := formatRoomSubtitle(m.Body)
+	if runes := []rune(snippet); len(runes) > 80 {
+		snippet = string(runes[:80]) + "…"
+	}
+	a.editingMsg.Set(nil)
+	a.replyTo.Set(&state.ReplyRef{
+		EventID:         m.EventID,
+		Sender:          m.Sender,
+		SenderName:      m.SenderName,
+		SenderAbbr:      m.SenderAbbr,
+		SenderAvatarMXC: m.SenderAvatarMXC,
+		Snippet:         snippet,
+		ColorIndex:      m.SenderColorIdx,
+		Resolved:        true,
+	})
+}
+
+func (a *App) startEditMessage(m *state.Message) {
+	if !a.canEditMessage(m) {
+		return
+	}
+	a.replyTo.Set(nil)
+	a.editingMsg.Set(&state.EditRef{
+		EventID:  m.EventID,
+		RoomID:   m.RoomID,
+		OrigBody: m.Body,
+	})
+	a.composerText.Set(m.Body)
+}
+
+func (a *App) startDeleteMessage(m *state.Message) {
+	if !a.canDeleteMessage(m) {
+		return
+	}
+	cp := *m
+	a.deleteTarget.Set(&cp)
+}
+
+func (a *App) toggleMessageReaction(m *state.Message, key string) {
+	if m != nil && a.matrix != nil && key != "" {
+		roomID, evtID := m.RoomID, m.EventID
+		go func() {
+			if err := a.matrix.ToggleReaction(context.Background(), roomID, evtID, key); err != nil {
+				a.showToast("Failed to update reaction: " + err.Error())
+			}
+		}()
+	}
+}
+
+// resolveReplyTargetMessage resolves the replied-to message from the room's
+// timeline when loaded, or synthesizes a lightweight fallback from ref.
+// The second return value reports whether the full timeline message was found.
+func (a *App) resolveReplyTargetMessage(roomID id.RoomID, ref *state.ReplyRef) (*state.Message, bool) {
+	if ref == nil || ref.EventID == "" {
+		return nil, false
+	}
+	if a.rev != nil {
+		_ = a.rev.Get()
+	}
+	if roomID == "" && a.selectedRoom != nil {
+		roomID = a.selectedRoom.Get()
+	}
+	if a.store != nil && roomID != "" {
+		var found *state.Message
+		a.store.WithRLock(func(st *state.Store) {
+			tl := st.Timelines[roomID]
+			for i := len(tl) - 1; i >= 0; i-- {
+				if tl[i] != nil && tl[i].EventID == ref.EventID {
+					found = tl[i]
+					return
+				}
+			}
+		})
+		if found != nil {
+			return found, true
+		}
+	}
+	return &state.Message{
+		EventID:         ref.EventID,
+		RoomID:          roomID,
+		Sender:          ref.Sender,
+		SenderName:      ref.SenderName,
+		SenderAbbr:      ref.SenderAbbr,
+		SenderAvatarMXC: ref.SenderAvatarMXC,
+		SenderColorIdx:  ref.ColorIndex,
+		Body:            ref.Snippet,
+	}, false
+}
+
+// adwReplySnippetContextMenu wraps a reply snippet control with a message
+// context menu bound to the replied-to message's context.
+func (a *App) adwReplySnippetContextMenu(
+	cx *core.Scope,
+	style core.Style,
+	trigger core.Node,
+	resolveTarget func() (*state.Message, bool),
+) core.Node {
+	targetMsgAt := func() *state.Message {
+		m, _ := resolveTarget()
+		return m
+	}
+	return a.adwMessageContextMenu(
+		cx,
+		style,
+		nil,
+		trigger,
+		targetMsgAt,
+		func(key string) {
+			a.toggleMessageReaction(targetMsgAt(), key)
+		},
+		core.Show{
+			When: func() bool {
+				m := targetMsgAt()
+				return m != nil && m.EventID != ""
+			},
+			Then: func(*core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.ArrowUpRight, "Jump to Message", func() {
+					if m := targetMsgAt(); m != nil && m.EventID != "" {
+						a.jumpToMessage(m.RoomID, m.EventID)
+					}
+				})
+			},
+		},
+		a.adwContextMenuItem(lucide.Reply, "Reply", func() {
+			a.startReplyToMessage(targetMsgAt())
+		}),
+		core.Show{
+			When: func() bool {
+				m, full := resolveTarget()
+				return full && a.canEditMessage(m)
+			},
+			Then: func(*core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.Pencil, "Edit", func() {
+					if m, full := resolveTarget(); full {
+						a.startEditMessage(m)
+					}
+				})
+			},
+		},
+		core.Show{
+			When: func() bool {
+				m := targetMsgAt()
+				return m != nil && m.Body != ""
+			},
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.Copy, "Copy Text", func() {
+					if m := targetMsgAt(); m != nil && m.Body != "" {
+						menuCx.SetClipboard(m.Body)
+						a.showToast("Copied message")
+					}
+				})
+			},
+		},
+		core.Show{
+			When: func() bool {
+				m := targetMsgAt()
+				return m != nil && matrix.FormatMessageLink(m.RoomID, m.EventID) != ""
+			},
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.Link, "Copy Message Link", func() {
+					if m := targetMsgAt(); m != nil {
+						if link := matrix.FormatMessageLink(m.RoomID, m.EventID); link != "" {
+							menuCx.SetClipboard(link)
+							a.showToast("Copied message link")
+						}
+					}
+				})
+			},
+		},
+		core.Show{
+			When: func() bool {
+				m := targetMsgAt()
+				return m != nil && m.EventID != ""
+			},
+			Then: func(*core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.Info, "Properties", func() {
+					a.openMessageProperties(targetMsgAt())
+				})
+			},
+		},
+		core.Show{
+			When: func() bool {
+				return a.canDeleteMessage(targetMsgAt())
+			},
+			Then: func(*core.Scope) core.Node {
+				return core.Group{
+					a.adwContextMenuSeparator(),
+					a.adwContextMenuDestructiveItem(lucide.Trash, "Delete", func() {
+						a.startDeleteMessage(targetMsgAt())
+					}),
+				}
+			},
+		},
+	)
+}
+
 func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn func() int, highlighter textview.Highlighter) core.Node {
 	msgAt := func() *state.Message {
 		list := listFn()
@@ -855,58 +1088,10 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		return isCompactMessage(listFn(), indexFn())
 	}
 
-	selfUserID := func() id.UserID {
-		var uid id.UserID
-		a.store.WithRLock(func(st *state.Store) {
-			uid = st.Account.UserID
-		})
-		return uid
-	}
-
-	canEditMsg := func(m *state.Message) bool {
-		if m == nil || m.IsRedacted || m.IsPending || m.EventID == "" {
-			return false
-		}
-		if isImageMessage(m) || isAttachmentMessage(m) {
-			return false
-		}
-		uid := selfUserID()
-		return uid != "" && m.Sender == uid
-	}
-
-	canDeleteMsg := func(m *state.Message) bool {
-		if m == nil || m.IsRedacted || m.IsPending || m.EventID == "" {
-			return false
-		}
-		uid := selfUserID()
-		if uid != "" && m.Sender == uid {
-			return true
-		}
-		return a.matrix != nil && a.matrix.CanRedactMessage(context.Background(), m.RoomID, m.Sender)
-	}
-
-	editAction := func() {
-		m := msgAt()
-		if !canEditMsg(m) {
-			return
-		}
-		a.replyTo.Set(nil)
-		a.editingMsg.Set(&state.EditRef{
-			EventID:  m.EventID,
-			RoomID:   m.RoomID,
-			OrigBody: m.Body,
-		})
-		a.composerText.Set(m.Body)
-	}
-
-	deleteAction := func() {
-		m := msgAt()
-		if !canDeleteMsg(m) {
-			return
-		}
-		cp := *m
-		a.deleteTarget.Set(&cp)
-	}
+	canEditMsg := a.canEditMessage
+	canDeleteMsg := a.canDeleteMessage
+	editAction := func() { a.startEditMessage(msgAt()) }
+	deleteAction := func() { a.startDeleteMessage(msgAt()) }
 
 	retrySendAction := func() {
 		m := msgAt()
@@ -1209,38 +1394,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		}
 	}
 
-	replyAction := func() {
-		m := msgAt()
-		if m == nil {
-			return
-		}
-		snippet := formatRoomSubtitle(m.Body)
-		if runes := []rune(snippet); len(runes) > 80 {
-			snippet = string(runes[:80]) + "…"
-		}
-		a.editingMsg.Set(nil)
-		a.replyTo.Set(&state.ReplyRef{
-			EventID:         m.EventID,
-			Sender:          m.Sender,
-			SenderName:      m.SenderName,
-			SenderAbbr:      m.SenderAbbr,
-			SenderAvatarMXC: m.SenderAvatarMXC,
-			Snippet:         snippet,
-			ColorIndex:      m.SenderColorIdx,
-			Resolved:        true,
-		})
-	}
-	reactWith := func(key string) {
-		m := msgAt()
-		if m != nil && a.matrix != nil && key != "" {
-			roomID, evtID := m.RoomID, m.EventID
-			go func() {
-				if err := a.matrix.ToggleReaction(context.Background(), roomID, evtID, key); err != nil {
-					a.showToast("Failed to update reaction: " + err.Error())
-				}
-			}()
-		}
-	}
+	replyAction := func() { a.startReplyToMessage(msgAt()) }
+	reactWith := func(key string) { a.toggleMessageReaction(msgAt(), key) }
 	senderIDFn := func() id.UserID {
 		if m := msgAt(); m != nil {
 			return m.Sender
@@ -1352,48 +1507,58 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 							})
 						},
 					},
-					// Clickable replied-to snippet (jumps to the original message)
-					core.View{
-						Label:   "Jump to replied message",
-						Tooltip: a.tooltip("Jump to message"),
-						OnPress: func(core.PressEvent) {
-							if m := msgAt(); m != nil && m.ReplyTo != nil && m.ReplyTo.EventID != "" {
-								a.jumpToMessage(m.RoomID, m.ReplyTo.EventID)
-							}
-						},
-						StyleFunc: func() core.Style {
-							p := a.palette()
-							return core.Style{
-								FlexGrow:     1,
-								MinWidth:     core.Pt(0),
-								Direction:    core.Row,
-								AlignItems:   core.AlignCenter,
-								Padding:      edgesXY(6, 2),
-								CornerRadius: 6,
-								Cursor:       core.CursorPointer,
-								Hover:        &core.Style{Background: p.HoverBG},
-							}
-						},
-						Children: []core.Node{
-							core.Text{
-								ContentFunc: func() string {
-									if m := msgAt(); m != nil && m.ReplyTo != nil {
-										return m.ReplyTo.Snippet
-									}
-									return ""
-								},
-								MaxLines: 1,
-								StyleFunc: func() core.Style {
-									return core.Style{
-										FlexGrow: 1,
-										MinWidth: core.Pt(0),
-										FontSize: 12.5,
-										Color:    a.palette().Subtext0,
-									}
+					// Clickable replied-to snippet (left-click jumps to original message;
+					// right-click opens the replied-to message's context menu)
+					a.adwReplySnippetContextMenu(
+						cx,
+						core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+						core.View{
+							Label:   "Jump to replied message",
+							Tooltip: a.tooltip("Jump to message"),
+							OnPress: func(core.PressEvent) {
+								if m := msgAt(); m != nil && m.ReplyTo != nil && m.ReplyTo.EventID != "" {
+									a.jumpToMessage(m.RoomID, m.ReplyTo.EventID)
+								}
+							},
+							StyleFunc: func() core.Style {
+								p := a.palette()
+								return core.Style{
+									Width:        core.Pct(100),
+									Direction:    core.Row,
+									AlignItems:   core.AlignCenter,
+									Padding:      edgesXY(6, 2),
+									CornerRadius: 6,
+									Cursor:       core.CursorPointer,
+									Hover:        &core.Style{Background: p.HoverBG},
+								}
+							},
+							Children: []core.Node{
+								core.Text{
+									ContentFunc: func() string {
+										if m := msgAt(); m != nil && m.ReplyTo != nil {
+											return m.ReplyTo.Snippet
+										}
+										return ""
+									},
+									MaxLines: 1,
+									StyleFunc: func() core.Style {
+										return core.Style{
+											FlexGrow: 1,
+											MinWidth: core.Pt(0),
+											FontSize: 12.5,
+											Color:    a.palette().Subtext0,
+										}
+									},
 								},
 							},
 						},
-					},
+						func() (*state.Message, bool) {
+							if m := msgAt(); m != nil && m.ReplyTo != nil {
+								return a.resolveReplyTargetMessage(m.RoomID, m.ReplyTo)
+							}
+							return nil, false
+						},
+					),
 				},
 			}
 		},

@@ -2717,3 +2717,73 @@ func TestDetailsCreatorUnifiedUserPill(t *testing.T) {
 		t.Fatalf("expected clicking Creator pill to open User Details for @founder:example.org, got %q", got)
 	}
 }
+
+func TestReplySnippetContextMenuTargetsRepliedMessage(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!replyctx:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "ReplyCtxRoom"}
+		s.SelectedRoom = rid
+		// Original message is sent by @me (so Edit and Delete are available on $orig,
+		// whereas $rep is sent by @bob and is not editable by @me).
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$orig",
+			RoomID:     rid,
+			Sender:     "@me:example.org",
+			SenderName: "Me",
+			Body:       "My original message",
+			Timestamp:  t0,
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$rep",
+			RoomID:     rid,
+			Sender:     "@bob:example.org",
+			SenderName: "Bob",
+			Body:       "Bob's reply",
+			Timestamp:  t0.Add(time.Minute),
+			ReplyTo: &state.ReplyRef{
+				EventID:    "$orig",
+				Sender:     "@me:example.org",
+				SenderName: "Me",
+				SenderAbbr: "ME",
+				Snippet:    "My original message",
+				ColorIndex: 1,
+				Resolved:   true,
+			},
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Right-clicking the replied snippet opens the context menu for $orig (not $rep).
+	app.RightClick("label:Jump to replied message")
+	app.Advance(0)
+	if len(app.Query("label:Jump to Message")) != 1 {
+		t.Fatalf("expected Jump to Message in replied snippet context menu")
+	}
+	if len(app.Query("label:Edit")) != 1 {
+		t.Fatalf("expected Edit in replied snippet context menu (target is $orig sent by @me)")
+	}
+
+	// Clicking Reply in the replied snippet context menu replies to $orig, not $rep.
+	app.Press("label:Reply")
+	app.Advance(0)
+	if r := a.replyTo.Get(); r == nil || r.EventID != "$orig" {
+		t.Fatalf("expected Reply from replied snippet menu to target $orig, got %+v", r)
+	}
+
+	// Clicking Properties in the replied snippet context menu opens properties for $orig.
+	app.RightClick("id:chat-timeline-scroll >> label:Jump to replied message")
+	app.Advance(0)
+	app.Press("label:Properties")
+	app.Advance(0)
+	if p := a.msgPropsData.Get(); p == nil || p.EventID != "$orig" {
+		t.Fatalf("expected Properties from replied snippet menu to target $orig, got %+v", p)
+	}
+}
