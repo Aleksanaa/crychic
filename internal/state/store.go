@@ -307,3 +307,17 @@ func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {
 	s.Timelines[roomID] = list
 	s.TimelineRev[roomID]++
 }
+
+// MessageIndexLocked returns the timeline index of eventID in roomID, or -1 if not loaded.
+func (s *Store) MessageIndexLocked(roomID id.RoomID, eventID id.EventID) int {
+	if eventID == "" {
+		return -1
+	}
+	tl := s.Timelines[roomID]
+	for i := len(tl) - 1; i >= 0; i-- {
+		if tl[i] != nil && tl[i].EventID == eventID {
+			return i
+		}
+	}
+	return -1
+}

@@ -4,7 +4,9 @@
 package ui
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"maunium.net/go/mautrix/id"
@@ -164,5 +166,48 @@ func TestFormatRoomSubtitle(t *testing.T) {
 				t.Fatalf("formatRoomSubtitle(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestReplyClickableJumpsToMessage(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!test:example.org")
+	base := time.Now().Add(-time.Minute)
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@test:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
+		s.SelectedRoom = rid
+		for i := 0; i < 20; i++ {
+			msg := &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$ev%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("Message %d", i),
+			}
+			if i == 19 {
+				msg.ReplyTo = &state.ReplyRef{
+					EventID:    "$ev0",
+					Sender:     "@alice:example.org",
+					SenderName: "Alice",
+					Snippet:    "Message 0",
+					Resolved:   true,
+				}
+			}
+			s.Timelines[rid] = append(s.Timelines[rid], msg)
+		}
+	})
+	prefs := config.DefaultPreferences()
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Press("label:Jump to replied message")
+	app.Advance(0)
+
+	if got := a.highlightedEvent.Get(); got != "$ev0" {
+		t.Fatalf("highlightedEvent = %q, want $ev0", got)
 	}
 }

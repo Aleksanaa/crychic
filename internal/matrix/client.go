@@ -801,6 +801,57 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
 	}
 }
 
+// LoadMessageContext paginates older messages in roomID until targetEventID is
+// present in the room's loaded timeline or no older history remains.
+func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targetEventID id.EventID) bool {
+	if s == nil || s.client == nil || !s.client.IsLoggedIn() || roomID == "" || targetEventID == "" {
+		return false
+	}
+
+	const maxPages = 12
+	for page := 0; page < maxPages; page++ {
+		var found bool
+		var canPaginate bool
+		var minTimelineID database.TimelineRowID
+		s.store.WithRLock(func(st *state.Store) {
+			if st.MessageIndexLocked(roomID, targetEventID) >= 0 {
+				found = true
+				return
+			}
+			if r, ok := st.Rooms[roomID]; ok {
+				canPaginate = r.CanPaginate
+			}
+			for _, m := range st.Timelines[roomID] {
+				if m.TimelineRowID > 0 && (minTimelineID == 0 || m.TimelineRowID < minTimelineID) {
+					minTimelineID = m.TimelineRowID
+				}
+			}
+		})
+		if found {
+			return true
+		}
+		if minTimelineID > 0 && !canPaginate {
+			return false
+		}
+		resp, err := s.client.Paginate(ctx, roomID, minTimelineID, 50, false)
+		if err != nil {
+			return false
+		}
+		if s.ingestPagination(roomID, resp) {
+			s.notify()
+		}
+		if resp == nil || len(resp.Events) == 0 {
+			break
+		}
+	}
+
+	var found bool
+	s.store.WithRLock(func(st *state.Store) {
+		found = st.MessageIndexLocked(roomID, targetEventID) >= 0
+	})
+	return found
+}
+
 // SendText sends a text/markdown message with optimistic UI insertion.
 func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, replyTo *state.ReplyRef) error {
 	text = strings.TrimSpace(text)

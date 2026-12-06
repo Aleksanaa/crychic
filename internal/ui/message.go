@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -244,72 +245,98 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 							}
 						},
 					},
-					// Replied-to sender mini avatar
-					core.Show{
-						When: func() bool {
-							m := msgAt()
-							return m != nil && m.ReplyTo != nil && m.ReplyTo.Sender != ""
+					// Clickable replied-to preview (jumps to the original message)
+					core.View{
+						Label:   "Jump to replied message",
+						Tooltip: a.tooltip("Jump to message"),
+						OnPress: func(core.PressEvent) {
+							if m := msgAt(); m != nil && m.ReplyTo != nil && m.ReplyTo.EventID != "" {
+								a.jumpToMessage(m.RoomID, m.ReplyTo.EventID)
+							}
 						},
-						Then: func(cx *core.Scope) core.Node {
-							return a.adwAvatar(
-								cx,
-								func() id.ContentURIString {
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							return core.Style{
+								FlexGrow:     1,
+								MinWidth:     core.Pt(0),
+								Direction:    core.Row,
+								AlignItems:   core.AlignCenter,
+								Gap:          7,
+								Padding:      edgesXY(6, 2),
+								CornerRadius: 6,
+								Cursor:       core.CursorPointer,
+								Hover:        &core.Style{Background: p.HoverBG},
+							}
+						},
+						Children: []core.Node{
+							// Replied-to sender mini avatar
+							core.Show{
+								When: func() bool {
+									m := msgAt()
+									return m != nil && m.ReplyTo != nil && m.ReplyTo.Sender != ""
+								},
+								Then: func(cx *core.Scope) core.Node {
+									return a.adwAvatar(
+										cx,
+										func() id.ContentURIString {
+											if m := msgAt(); m != nil && m.ReplyTo != nil {
+												return m.ReplyTo.SenderAvatarMXC
+											}
+											return ""
+										},
+										func() string {
+											if m := msgAt(); m != nil && m.ReplyTo != nil && m.ReplyTo.SenderAbbr != "" {
+												return m.ReplyTo.SenderAbbr
+											}
+											return "?"
+										},
+										func() int {
+											if m := msgAt(); m != nil && m.ReplyTo != nil {
+												return m.ReplyTo.ColorIndex
+											}
+											return 0
+										},
+										16, 999, 9,
+									)
+								},
+							},
+							core.Text{
+								ContentFunc: func() string {
 									if m := msgAt(); m != nil && m.ReplyTo != nil {
-										return m.ReplyTo.SenderAvatarMXC
+										return m.ReplyTo.SenderName
 									}
 									return ""
 								},
-								func() string {
-									if m := msgAt(); m != nil && m.ReplyTo != nil && m.ReplyTo.SenderAbbr != "" {
-										return m.ReplyTo.SenderAbbr
-									}
-									return "?"
-								},
-								func() int {
+								MaxLines: 1,
+								StyleFunc: func() core.Style {
+									idx := 0
 									if m := msgAt(); m != nil && m.ReplyTo != nil {
-										return m.ReplyTo.ColorIndex
+										idx = m.ReplyTo.ColorIndex
 									}
-									return 0
+									return core.Style{
+										FontSize:   12.5,
+										FontWeight: core.FontWeightSemibold,
+										Color:      a.palette().UserColor(idx),
+									}
 								},
-								16, 999, 9,
-							)
-						},
-					},
-					core.Text{
-						ContentFunc: func() string {
-							if m := msgAt(); m != nil && m.ReplyTo != nil {
-								return m.ReplyTo.SenderName
-							}
-							return ""
-						},
-						MaxLines: 1,
-						StyleFunc: func() core.Style {
-							idx := 0
-							if m := msgAt(); m != nil && m.ReplyTo != nil {
-								idx = m.ReplyTo.ColorIndex
-							}
-							return core.Style{
-								FontSize:   12.5,
-								FontWeight: core.FontWeightSemibold,
-								Color:      a.palette().UserColor(idx),
-							}
-						},
-					},
-					core.Text{
-						ContentFunc: func() string {
-							if m := msgAt(); m != nil && m.ReplyTo != nil {
-								return m.ReplyTo.Snippet
-							}
-							return ""
-						},
-						MaxLines: 1,
-						StyleFunc: func() core.Style {
-							return core.Style{
-								FlexGrow: 1,
-								MinWidth: core.Pt(0),
-								FontSize: 12.5,
-								Color:    a.palette().Subtext0,
-							}
+							},
+							core.Text{
+								ContentFunc: func() string {
+									if m := msgAt(); m != nil && m.ReplyTo != nil {
+										return m.ReplyTo.Snippet
+									}
+									return ""
+								},
+								MaxLines: 1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FlexGrow: 1,
+										MinWidth: core.Pt(0),
+										FontSize: 12.5,
+										Color:    a.palette().Subtext0,
+									}
+								},
+							},
 						},
 					},
 				},
@@ -806,10 +833,20 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 	return core.View{
 		StyleFunc: func() core.Style {
 			p := a.palette()
+			bg := core.Transparent
+			if m := msgAt(); m != nil && m.EventID != "" && a.highlightedEvent != nil && a.highlightedEvent.Get() == m.EventID {
+				bg = p.ActiveBG
+			}
 			return core.Style{
-				Position: core.Relative,
-				Padding:  edgesXY(20, 6),
-				Hover:    &core.Style{Background: p.HoverBG},
+				Position:   core.Relative,
+				Padding:    edgesXY(20, 6),
+				Background: bg,
+				Hover:      &core.Style{Background: p.HoverBG},
+				Transition: core.Transition{
+					Duration:   220 * time.Millisecond,
+					Easing:     snappyCurve,
+					Properties: core.TransitionBackground,
+				},
 			}
 		},
 		Children: []core.Node{

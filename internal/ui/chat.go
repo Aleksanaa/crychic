@@ -318,6 +318,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 
 			// Virtualized Message Timeline (bottom-aligned like Telegram / Discord)
 			core.List{
+				Ref:           &a.chatListRef,
 				Style:         core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0), Padding: edgesXY(0, 10)},
 				Alignment:     core.ListAlignEnd,
 				EstimatedSize: 72,
@@ -392,21 +393,42 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 									}
 								},
 								Children: []core.Node{
-									core.Text{
-										ContentFunc: func() string {
-											r := a.replyTo.Get()
-											if r == nil {
-												return ""
+									core.View{
+										Label:   "Jump to replied message",
+										Tooltip: a.tooltip("Jump to message"),
+										OnPress: func(core.PressEvent) {
+											if r := a.replyTo.Get(); r != nil && r.EventID != "" {
+												a.jumpToMessage(a.selectedRoom.Get(), r.EventID)
 											}
-											return "Replying to " + r.SenderName + ": " + r.Snippet
 										},
-										MaxLines: 1,
 										StyleFunc: func() core.Style {
 											return core.Style{
-												FlexGrow: 1,
-												FontSize: 12.5,
-												Color:    a.palette().Subtext0,
+												FlexGrow:     1,
+												MinWidth:     core.Pt(0),
+												Padding:      edgesXY(6, 2),
+												CornerRadius: 6,
+												Cursor:       core.CursorPointer,
+												Hover:        &core.Style{Background: a.palette().HoverBG},
 											}
+										},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string {
+													r := a.replyTo.Get()
+													if r == nil {
+														return ""
+													}
+													return "Replying to " + r.SenderName + ": " + r.Snippet
+												},
+												MaxLines: 1,
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FlexGrow: 1,
+														FontSize: 12.5,
+														Color:    a.palette().Subtext0,
+													}
+												},
+											},
 										},
 									},
 									core.View{

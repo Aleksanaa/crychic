@@ -113,6 +113,11 @@ type App struct {
 	toastMu    sync.Mutex
 	toastTimer *time.Timer
 
+	chatListRef      core.Ref
+	highlightedEvent *core.Signal[id.EventID]
+	highlightMu      sync.Mutex
+	highlightTimer   *time.Timer
+
 	dlMu      sync.RWMutex
 	downloads []downloadItem
 	dlRev     *core.Signal[uint64]
@@ -369,6 +374,89 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	}
 }
 
+func (a *App) highlightMessage(eventID id.EventID) {
+	if eventID == "" || a.highlightedEvent == nil {
+		return
+	}
+	a.scopeMu.RLock()
+	cx := a.rootCx
+	a.scopeMu.RUnlock()
+
+	a.highlightedEvent.Set(eventID)
+
+	a.highlightMu.Lock()
+	if a.highlightTimer != nil {
+		a.highlightTimer.Stop()
+	}
+	a.highlightTimer = time.AfterFunc(1800*time.Millisecond, func() {
+		if cx != nil {
+			cx.Post(func() {
+				if a.highlightedEvent != nil && a.highlightedEvent.Get() == eventID {
+					a.highlightedEvent.Set("")
+				}
+			})
+		}
+	})
+	a.highlightMu.Unlock()
+}
+
+func (a *App) jumpToMessage(roomID id.RoomID, eventID id.EventID) {
+	if eventID == "" {
+		return
+	}
+	if roomID == "" && a.selectedRoom != nil {
+		roomID = a.selectedRoom.Get()
+	}
+	if roomID == "" {
+		return
+	}
+	if a.selectedRoom != nil && a.selectedRoom.Get() != roomID {
+		a.selectRoom(roomID)
+	}
+	if a.isCompact() && a.mobilePane != nil {
+		a.mobilePane.Set("chat")
+	}
+
+	scrollIfPresent := func() bool {
+		idx := -1
+		a.store.WithRLock(func(st *state.Store) {
+			idx = st.MessageIndexLocked(roomID, eventID)
+		})
+		if idx < 0 {
+			return false
+		}
+		a.chatListRef.ScrollToIndexAt(idx, 0.4, 0, true)
+		a.highlightMessage(eventID)
+		return true
+	}
+
+	if scrollIfPresent() {
+		return
+	}
+	if a.matrix == nil {
+		a.showToast("Original message not loaded")
+		return
+	}
+
+	a.scopeMu.RLock()
+	cx := a.rootCx
+	a.scopeMu.RUnlock()
+	go func() {
+		found := a.matrix.LoadMessageContext(context.Background(), roomID, eventID)
+		if cx == nil {
+			return
+		}
+		cx.Post(func() {
+			if found && a.selectedRoom != nil && a.selectedRoom.Get() == roomID {
+				if scrollIfPresent() {
+					return
+				}
+			}
+			a.showToast("Original message not found in history")
+		})
+	}()
+}
+
 func (a *App) showToast(msg string) {
 	a.scopeMu.RLock()
 	cx := a.rootCx
@@ -434,6 +522,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.memberQuery = core.NewSignal(cx, "")
 	a.composerText = core.NewSignal(cx, "")
 	a.replyTo = core.NewSignal[*state.ReplyRef](cx, nil)
+	a.highlightedEvent = core.NewSignal[id.EventID](cx, "")
 	a.toastText = core.NewSignal(cx, "")
 	a.dlRev = core.NewSignal(cx, uint64(0))
 	a.ulRev = core.NewSignal(cx, uint64(0))
