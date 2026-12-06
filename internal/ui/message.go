@@ -424,50 +424,81 @@ func rewriteBlocksLinks(blocks []textview.Block) []textview.Block {
 	return out
 }
 
+func splitLinkSegments(s string) []string {
+	runes := []rune(s)
+	const maxSeg = 14
+	if len(runes) <= maxSeg {
+		return []string{s}
+	}
+	var out []string
+	start := 0
+	for i := 0; i < len(runes); i++ {
+		r := runes[i]
+		isBreakAfter := r == '/' || r == '-' || r == '_' || r == '?' || r == '&' || r == '=' || r == '#' || r == '.' || r == ' ' || r == '\t'
+		if isBreakAfter {
+			for i+1 < len(runes) && runes[i+1] == '/' && r == '/' {
+				i++
+			}
+			out = append(out, string(runes[start:i+1]))
+			start = i + 1
+			continue
+		}
+		if i-start+1 >= maxSeg {
+			out = append(out, string(runes[start:i+1]))
+			start = i + 1
+		}
+	}
+	if start < len(runes) {
+		out = append(out, string(runes[start:]))
+	}
+	return out
+}
+
 func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 	if len(inlines) == 0 {
 		return inlines
 	}
-	out := make([]textview.Inline, len(inlines))
-	for i, in := range inlines {
+	out := make([]textview.Inline, 0, len(inlines))
+	for _, in := range inlines {
 		switch v := in.(type) {
 		case textview.Link:
 			label := inlinePlainText(v.Content)
 			if label == "" {
 				label = v.URL
 			}
-			out[i] = textview.Custom{
-				Name:       "link",
-				Text:       label,
-				Attributes: map[string]string{"url": v.URL},
-				Content:    v.Content,
+			for _, seg := range splitLinkSegments(label) {
+				out = append(out, textview.Custom{
+					Name:       "link",
+					Text:       seg,
+					Attributes: map[string]string{"url": v.URL},
+				})
 			}
 		case textview.Strong:
 			v.Content = rewriteInlinesLinks(v.Content)
-			out[i] = v
+			out = append(out, v)
 		case textview.Emphasis:
 			v.Content = rewriteInlinesLinks(v.Content)
-			out[i] = v
+			out = append(out, v)
 		case textview.Strikethrough:
 			v.Content = rewriteInlinesLinks(v.Content)
-			out[i] = v
+			out = append(out, v)
 		case textview.Underline:
 			v.Content = rewriteInlinesLinks(v.Content)
-			out[i] = v
+			out = append(out, v)
 		case textview.Mark:
 			v.Content = rewriteInlinesLinks(v.Content)
-			out[i] = v
+			out = append(out, v)
 		case textview.Superscript:
 			v.Content = rewriteInlinesLinks(v.Content)
-			out[i] = v
+			out = append(out, v)
 		case textview.Subscript:
 			v.Content = rewriteInlinesLinks(v.Content)
-			out[i] = v
+			out = append(out, v)
 		case textview.Small:
 			v.Content = rewriteInlinesLinks(v.Content)
-			out[i] = v
+			out = append(out, v)
 		default:
-			out[i] = in
+			out = append(out, in)
 		}
 	}
 	return out

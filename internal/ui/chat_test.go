@@ -1744,10 +1744,10 @@ func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
 	if got := doc.PlainText(); got != "Check *raw* https://example.org/docs." {
 		t.Fatalf("plainTextLinksDocument plain text = %q", got)
 	}
-	if n := app.Find("text:https://example.org/docs"); n.Frame.Size.Width <= 0 {
-		t.Fatalf("expected bare URL link to render")
+	if n := app.Find("text:org/"); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected bare URL link segments to render")
 	}
-	app.RightClick("text:https://example.org/docs")
+	app.RightClick("text:org/")
 	app.Advance(0)
 	if items := app.Query("text:Open https://example.org/docs"); len(items) != 1 {
 		t.Fatalf("expected right-click menu to show destination URL for bare link, got %d", len(items))
@@ -1758,6 +1758,7 @@ func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
 }
 
 func TestDetailsAboutRendersMarkdownAndLinks(t *testing.T) {
+	const longURL = "https://github.com/NixOS/.github/blob/master/CODE_OF_CONDUCT.md"
 	for _, isSpace := range []bool{false, true} {
 		name := "room"
 		if isSpace {
@@ -1770,7 +1771,7 @@ func TestDetailsAboutRendersMarkdownAndLinks(t *testing.T) {
 				s.Account.LoggedIn = true
 				s.Account.Verified = true
 				s.Account.UserID = "@me:example.org"
-				s.Rooms[rid] = &state.Room{ID: rid, Name: "Test " + name, IsSpace: isSpace, Topic: "See [docs](https://docs.example.org/guide) or https://status.example.org"}
+				s.Rooms[rid] = &state.Room{ID: rid, Name: "Test " + name, IsSpace: isSpace}
 				s.SelectedRoom = rid
 			})
 
@@ -1782,7 +1783,7 @@ func TestDetailsAboutRendersMarkdownAndLinks(t *testing.T) {
 				ID:      rid,
 				Name:    "Test " + name,
 				IsSpace: isSpace,
-				Topic:   "See [docs](https://docs.example.org/guide) or https://status.example.org",
+				Topic:   "See [docs](https://docs.example.org/guide) or (" + longURL + ")",
 			})
 			a.detailsRoom.Set(rid)
 			app.Advance(0)
@@ -1796,13 +1797,29 @@ func TestDetailsAboutRendersMarkdownAndLinks(t *testing.T) {
 				t.Fatalf("expected right-click Open URL item for markdown link in %s About, got %d", name, len(items))
 			}
 
-			if n := app.Find("label:Open https://status.example.org"); n.Frame.Size.Width <= 0 {
-				t.Fatalf("expected bare URL link in %s About", name)
+			// Verify the long bare URL wraps across multiple lines inside the About box
+			// instead of overflowing horizontally, and every segment opens the link menu.
+			segs := app.Query("label:" + formatLinkMenuOpenLabel(longURL))
+			if len(segs) < 2 {
+				t.Fatalf("expected long URL to split into wrap-able segments, got %d", len(segs))
 			}
-			app.RightClick("label:Open https://status.example.org")
+			minY, maxY := segs[0].WindowFrame().Origin.Y, segs[0].WindowFrame().Origin.Y
+			for _, seg := range segs {
+				y := seg.WindowFrame().Origin.Y
+				if y < minY {
+					minY = y
+				}
+				if y > maxY {
+					maxY = y
+				}
+			}
+			if maxY <= minY {
+				t.Fatalf("expected long URL in %s About to wrap across lines, all segments on Y=%.1f", name, minY)
+			}
+			app.RightClick("text:CODE_")
 			app.Advance(0)
-			if items := app.Query("text:Open https://status.example.org"); len(items) != 1 {
-				t.Fatalf("expected right-click Open URL item for bare link in %s About, got %d", name, len(items))
+			if items := app.Query("text:" + formatLinkMenuOpenLabel(longURL)); len(items) != 1 {
+				t.Fatalf("expected right-click Open URL item for long bare link in %s About, got %d", name, len(items))
 			}
 		})
 	}
