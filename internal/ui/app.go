@@ -115,6 +115,7 @@ type App struct {
 	sortAlpha         *core.Signal[bool]
 	favCollapsed      *core.Signal[bool]
 	roomCollapsed     *core.Signal[bool]
+	lowPrioCollapsed  *core.Signal[bool]
 	memberQuery       *core.Signal[string]
 	composerText      *core.Signal[string]
 	replyTo           *core.Signal[*state.ReplyRef]
@@ -531,6 +532,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.sortAlpha = core.NewSignal(cx, false)
 	a.favCollapsed = core.NewSignal(cx, false)
 	a.roomCollapsed = core.NewSignal(cx, false)
+	a.lowPrioCollapsed = core.NewSignal(cx, false)
 	a.memberQuery = core.NewSignal(cx, "")
 	a.composerText = core.NewSignal(cx, "")
 	a.replyTo = core.NewSignal[*state.ReplyRef](cx, nil)

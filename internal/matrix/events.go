@@ -15,6 +15,7 @@ import (
 	"go.mau.fi/util/ptr"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+	"maunium.net/go/mautrix/pushrules"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
@@ -96,6 +97,33 @@ func (s *Service) handleEvent(raw any) {
 			s.notify()
 		}
 	}
+}
+
+// isRoomMutedByPushRules reports whether global push rules silence notifications for roomID.
+func isRoomMutedByPushRules(rs *pushrules.PushRuleset, roomID id.RoomID) bool {
+	if rs == nil || roomID == "" {
+		return false
+	}
+	if rule, ok := rs.Room.Map[string(roomID)]; ok && rule != nil && rule.Enabled {
+		for _, act := range rule.Actions {
+			if act != nil && act.Action == pushrules.ActionNotify {
+				return false
+			}
+		}
+		return true
+	}
+	for _, rule := range rs.Override {
+		if rule == nil || !rule.Enabled || rule.RuleID != string(roomID) {
+			continue
+		}
+		for _, act := range rule.Actions {
+			if act != nil && act.Action == pushrules.ActionNotify {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func (s *Service) selfUserID() id.UserID {
@@ -288,13 +316,28 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			isLoaded := s.loadedRooms[roomID]
 			s.mu.Unlock()
 
-			// Apply account data (tags -> favourites / lowpriority)
+			// Apply account data (tags -> favourites / lowpriority, marked_unread)
 			if tagData, ok := sr.AccountData[event.AccountDataRoomTags]; ok && tagData != nil {
 				var tags event.TagEventContent
 				if err := json.Unmarshal(tagData.Content, &tags); err == nil {
 					if r, exists := st.Rooms[roomID]; exists {
 						_, r.IsFavourite = tags.Tags[event.RoomTagFavourite]
 						_, r.IsLowPriority = tags.Tags[event.RoomTagLowPriority]
+					}
+				}
+			}
+			if unreadData, ok := sr.AccountData[event.AccountDataMarkedUnread]; ok && unreadData != nil {
+				var mu event.MarkedUnreadEventContent
+				if err := json.Unmarshal(unreadData.Content, &mu); err == nil {
+					if r, exists := st.Rooms[roomID]; exists {
+						r.MarkedUnread = mu.Unread
+					}
+				}
+			}
+			if s.client != nil {
+				if rs := s.client.PushRules.Load(); rs != nil {
+					if r, exists := st.Rooms[roomID]; exists {
+						r.IsMuted = isRoomMutedByPushRules(rs, roomID)
 					}
 				}
 			}

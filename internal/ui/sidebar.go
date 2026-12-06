@@ -58,9 +58,24 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 		_ = a.rev.Get()
 		_ = a.selectedSpace.Get()
 		_, rooms := a.store.RoomsForSelectedSpace(a.onlyUnread.Get())
-		out := make([]state.Room, len(rooms))
-		for i, r := range rooms {
-			out[i] = *r
+		out := make([]state.Room, 0, len(rooms))
+		for _, r := range rooms {
+			if !r.IsLowPriority {
+				out = append(out, *r)
+			}
+		}
+		return sortRoomList(out)
+	}
+
+	lowPrioFn := func() []state.Room {
+		_ = a.rev.Get()
+		_ = a.selectedSpace.Get()
+		_, rooms := a.store.RoomsForSelectedSpace(a.onlyUnread.Get())
+		out := make([]state.Room, 0)
+		for _, r := range rooms {
+			if r.IsLowPriority {
+				out = append(out, *r)
+			}
 		}
 		return sortRoomList(out)
 	}
@@ -169,6 +184,27 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 									return core.Each(roomsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
 										return a.roomRow(cx, item)
 									})
+								},
+							},
+
+							// Low Priority section
+							core.Show{
+								When: func() bool { return len(lowPrioFn()) > 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Gap: 2},
+										Children: []core.Node{
+											a.sectionHeader(cx, "Low Priority", a.lowPrioCollapsed),
+											core.Show{
+												When: func() bool { return !a.lowPrioCollapsed.Get() },
+												Then: func(cx *core.Scope) core.Node {
+													return core.Each(lowPrioFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+														return a.roomRow(cx, item)
+													})
+												},
+											},
+										},
+									}
 								},
 							},
 						},
@@ -476,6 +512,8 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 											bg := p.Blue
 											if r.UnreadHighlights > 0 {
 												bg = p.Red
+											} else if r.IsMuted {
+												bg = p.Surface1
 											}
 											return core.Style{
 												MinWidth:       core.Pt(19),
@@ -499,8 +537,14 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 													return fmt.Sprintf("%d", unread)
 												},
 												StyleFunc: func() core.Style {
+													p := a.palette()
+													r := item()
+													fg := p.AccentFG
+													if r.IsMuted && r.UnreadHighlights == 0 {
+														fg = p.Subtext1
+													}
 													return core.Style{
-														Color:      a.palette().AccentFG,
+														Color:      fg,
 														FontSize:   11,
 														FontWeight: core.FontWeightBold,
 													}
@@ -511,16 +555,39 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 								},
 								Else: func(*core.Scope) core.Node {
 									return core.Show{
-										When: func() bool { return item().IsMuted },
+										When: func() bool { return item().MarkedUnread },
 										Then: func(*core.Scope) core.Node {
-											return core.Icon{
-												SVG: lucide.BellOff(),
+											return core.View{
 												StyleFunc: func() core.Style {
+													p := a.palette()
+													bg := p.Blue
+													if item().IsMuted {
+														bg = p.Overlay1
+													}
 													return core.Style{
-														FontSize:   12.5,
-														Color:      a.palette().Overlay1,
-														Opacity:    core.Alpha(0.6),
-														FlexShrink: core.NoShrink,
+														Width:        core.Pt(8),
+														Height:       core.Pt(8),
+														CornerRadius: 999,
+														Background:   bg,
+														FlexShrink:   core.NoShrink,
+													}
+												},
+											}
+										},
+										Else: func(*core.Scope) core.Node {
+											return core.Show{
+												When: func() bool { return item().IsMuted },
+												Then: func(*core.Scope) core.Node {
+													return core.Icon{
+														SVG: lucide.BellOff(),
+														StyleFunc: func() core.Style {
+															return core.Style{
+																FontSize:   12.5,
+																Color:      a.palette().Overlay1,
+																Opacity:    core.Alpha(0.6),
+																FlexShrink: core.NoShrink,
+															}
+														},
 													}
 												},
 											}
@@ -535,10 +602,16 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 		},
 	}
 
+	roomIDFn := func() id.RoomID { return item().ID }
 	return a.adwContextMenu(
 		core.Style{},
 		nil,
 		row,
+		a.adwRoomUnreadMenuItem(cx, roomIDFn),
+		a.adwRoomFavoriteMenuItem(cx, roomIDFn),
+		a.adwRoomLowPriorityMenuItem(cx, roomIDFn),
+		a.adwRoomMuteMenuItem(cx, roomIDFn),
+		a.adwContextMenuSeparator(),
 		a.adwContextMenuItem(lucide.Info, "Room Details", func() {
 			if rid := item().ID; rid != "" {
 				a.openDetails(cx, rid)
@@ -555,8 +628,6 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 				})
 			},
 		},
-		a.adwRoomFavoriteMenuItem(cx, func() id.RoomID { return item().ID }),
-		a.adwContextMenuSeparator(),
 		a.adwContextMenuItem(lucide.Copy, "Copy Room ID", func() {
 			if rid := item().ID; rid != "" {
 				cx.SetClipboard(string(rid))

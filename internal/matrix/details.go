@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -303,8 +304,17 @@ func (s *Service) SetRoomFavourite(ctx context.Context, roomID id.RoomID, fav bo
 	if s.client == nil || s.client.Client == nil || roomID == "" {
 		return fmt.Errorf("client unavailable")
 	}
+	var wasLowPriority bool
+	s.store.WithRLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			wasLowPriority = r.IsLowPriority
+		}
+	})
 	var err error
 	if fav {
+		if wasLowPriority {
+			_ = s.client.Client.RemoveTag(ctx, roomID, event.RoomTagLowPriority)
+		}
 		err = s.client.Client.AddTag(ctx, roomID, event.RoomTagFavourite, 0.5)
 	} else {
 		err = s.client.Client.RemoveTag(ctx, roomID, event.RoomTagFavourite)
@@ -315,8 +325,100 @@ func (s *Service) SetRoomFavourite(ctx context.Context, roomID id.RoomID, fav bo
 	s.store.WithLock(func(st *state.Store) {
 		if r := st.Rooms[roomID]; r != nil {
 			r.IsFavourite = fav
+			if fav {
+				r.IsLowPriority = false
+			}
 		}
 	})
+	s.notify()
+	return nil
+}
+
+// SetRoomLowPriority adds or removes the Matrix m.lowpriority tag on roomID.
+func (s *Service) SetRoomLowPriority(ctx context.Context, roomID id.RoomID, low bool) error {
+	if s.client == nil || s.client.Client == nil || roomID == "" {
+		return fmt.Errorf("client unavailable")
+	}
+	var wasFav bool
+	s.store.WithRLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			wasFav = r.IsFavourite
+		}
+	})
+	var err error
+	if low {
+		if wasFav {
+			_ = s.client.Client.RemoveTag(ctx, roomID, event.RoomTagFavourite)
+		}
+		err = s.client.Client.AddTag(ctx, roomID, event.RoomTagLowPriority, 0.5)
+	} else {
+		err = s.client.Client.RemoveTag(ctx, roomID, event.RoomTagLowPriority)
+	}
+	if err != nil {
+		return err
+	}
+	s.store.WithLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			r.IsLowPriority = low
+			if low {
+				r.IsFavourite = false
+			}
+		}
+	})
+	s.notify()
+	return nil
+}
+
+// SetRoomMuted mutes or unmutes notifications for roomID via Matrix room push rules.
+func (s *Service) SetRoomMuted(ctx context.Context, roomID id.RoomID, muted bool) error {
+	if s.client == nil || s.client.API == nil || roomID == "" {
+		return fmt.Errorf("client unavailable")
+	}
+	if _, err := s.client.API.MuteRoom(ctx, &jsoncmd.MuteRoomParams{
+		RoomID: roomID,
+		Muted:  muted,
+	}); err != nil {
+		return err
+	}
+	s.store.WithLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			r.IsMuted = muted
+		}
+	})
+	s.notify()
+	return nil
+}
+
+// SetRoomMarkedUnread sets or clears the room's m.marked_unread flag (and marks
+// the latest message read when clearing).
+func (s *Service) SetRoomMarkedUnread(ctx context.Context, roomID id.RoomID, unread bool) error {
+	if s.client == nil || s.client.Client == nil || roomID == "" {
+		return fmt.Errorf("client unavailable")
+	}
+	if err := s.client.Client.SetRoomAccountData(ctx, roomID, event.AccountDataMarkedUnread.Type, &event.MarkedUnreadEventContent{
+		Unread: unread,
+	}); err != nil {
+		return err
+	}
+	var latestEventID id.EventID
+	s.store.WithLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			r.MarkedUnread = unread
+			if !unread {
+				r.UnreadMessages = 0
+				r.UnreadNotifs = 0
+				r.UnreadHighlights = 0
+			}
+		}
+		if !unread {
+			if tl := st.Timelines[roomID]; len(tl) > 0 {
+				latestEventID = tl[len(tl)-1].EventID
+			}
+		}
+	})
+	if !unread && latestEventID != "" {
+		go s.MarkRead(context.Background(), roomID, latestEventID)
+	}
 	s.notify()
 	return nil
 }

@@ -83,6 +83,194 @@ func (a *App) adwRoomFavoriteMenuItem(cx *core.Scope, roomID func() id.RoomID) c
 	}
 }
 
+func (a *App) isRoomLowPriority(roomID id.RoomID) bool {
+	if roomID == "" || a.store == nil {
+		return false
+	}
+	_ = a.rev.Get()
+	var low bool
+	a.store.WithRLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			low = r.IsLowPriority
+		}
+	})
+	return low
+}
+
+func (a *App) toggleRoomLowPriority(cx *core.Scope, roomID id.RoomID) {
+	if roomID == "" || a.store == nil {
+		return
+	}
+	next := !a.isRoomLowPriority(roomID)
+	if a.matrix == nil {
+		a.store.WithLock(func(st *state.Store) {
+			if r := st.Rooms[roomID]; r != nil {
+				r.IsLowPriority = next
+				if next {
+					r.IsFavourite = false
+				}
+			}
+		})
+		a.NotifyStateChanged()
+		return
+	}
+	go func() {
+		err := a.matrix.SetRoomLowPriority(context.Background(), roomID, next)
+		cx.Post(func() {
+			if err != nil {
+				a.showToast("Could not update low priority: " + err.Error())
+				return
+			}
+			if next {
+				a.showToast("Moved to low priority")
+			} else {
+				a.showToast("Removed from low priority")
+			}
+		})
+	}()
+}
+
+func (a *App) adwRoomLowPriorityMenuItem(cx *core.Scope, roomID func() id.RoomID) core.Node {
+	return core.Show{
+		When: func() bool { return a.isRoomLowPriority(roomID()) },
+		Then: func(cx *core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.ArrowUp, "Remove from Low Priority", func() {
+				a.toggleRoomLowPriority(cx, roomID())
+			})
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.ArrowDown, "Low Priority", func() {
+				a.toggleRoomLowPriority(cx, roomID())
+			})
+		},
+	}
+}
+
+func (a *App) isRoomMuted(roomID id.RoomID) bool {
+	if roomID == "" || a.store == nil {
+		return false
+	}
+	_ = a.rev.Get()
+	var muted bool
+	a.store.WithRLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			muted = r.IsMuted
+		}
+	})
+	return muted
+}
+
+func (a *App) toggleRoomMuted(cx *core.Scope, roomID id.RoomID) {
+	if roomID == "" || a.store == nil {
+		return
+	}
+	next := !a.isRoomMuted(roomID)
+	if a.matrix == nil {
+		a.store.WithLock(func(st *state.Store) {
+			if r := st.Rooms[roomID]; r != nil {
+				r.IsMuted = next
+			}
+		})
+		a.NotifyStateChanged()
+		return
+	}
+	go func() {
+		err := a.matrix.SetRoomMuted(context.Background(), roomID, next)
+		cx.Post(func() {
+			if err != nil {
+				a.showToast("Could not update notifications: " + err.Error())
+				return
+			}
+			if next {
+				a.showToast("Room muted")
+			} else {
+				a.showToast("Notifications enabled")
+			}
+		})
+	}()
+}
+
+func (a *App) adwRoomMuteMenuItem(cx *core.Scope, roomID func() id.RoomID) core.Node {
+	return core.Show{
+		When: func() bool { return a.isRoomMuted(roomID()) },
+		Then: func(cx *core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.Bell, "Unmute Notifications", func() {
+				a.toggleRoomMuted(cx, roomID())
+			})
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.BellOff, "Mute Notifications", func() {
+				a.toggleRoomMuted(cx, roomID())
+			})
+		},
+	}
+}
+
+func (a *App) isRoomUnread(roomID id.RoomID) bool {
+	if roomID == "" || a.store == nil {
+		return false
+	}
+	_ = a.rev.Get()
+	var unread bool
+	a.store.WithRLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			unread = r.MarkedUnread || r.UnreadMessages > 0 || r.UnreadNotifs > 0
+		}
+	})
+	return unread
+}
+
+func (a *App) toggleRoomUnread(cx *core.Scope, roomID id.RoomID) {
+	if roomID == "" || a.store == nil {
+		return
+	}
+	next := !a.isRoomUnread(roomID)
+	if a.matrix == nil {
+		a.store.WithLock(func(st *state.Store) {
+			if r := st.Rooms[roomID]; r != nil {
+				r.MarkedUnread = next
+				if !next {
+					r.UnreadMessages = 0
+					r.UnreadNotifs = 0
+					r.UnreadHighlights = 0
+				}
+			}
+		})
+		a.NotifyStateChanged()
+		return
+	}
+	go func() {
+		err := a.matrix.SetRoomMarkedUnread(context.Background(), roomID, next)
+		cx.Post(func() {
+			if err != nil {
+				a.showToast("Could not update read state: " + err.Error())
+				return
+			}
+			if next {
+				a.showToast("Marked as unread")
+			} else {
+				a.showToast("Marked as read")
+			}
+		})
+	}()
+}
+
+func (a *App) adwRoomUnreadMenuItem(cx *core.Scope, roomID func() id.RoomID) core.Node {
+	return core.Show{
+		When: func() bool { return a.isRoomUnread(roomID()) },
+		Then: func(cx *core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.MailOpen, "Mark as Read", func() {
+				a.toggleRoomUnread(cx, roomID())
+			})
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.Mail, "Mark as Unread", func() {
+				a.toggleRoomUnread(cx, roomID())
+			})
+		},
+	}
+}
+
 // adwButtonKind selects a Libadwaita button style class.
 type adwButtonKind uint8
 
