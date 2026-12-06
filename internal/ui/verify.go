@@ -94,6 +94,28 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 				a.verificationSpinner(),
 				a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonFlat, cancel(false)),
 			)
+		case state.VerificationShowQR:
+			actions := []core.Node{}
+			if verification.GetUntracked().EmojiAvailable {
+				actions = append(actions, a.adwCompactButton(cx, func() string { return "Compare Emoji Instead" }, adwButtonRegular, func() {
+					run(a.matrix.StartEmojiVerification)
+				}))
+			}
+			actions = append(actions, a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonFlat, cancel(false)))
+			return a.verificationStep(cx, "Scan the Code",
+				func() string { return "Scan this code with " + otherDevice() + "." },
+				a.qrCodeView(verification.GetUntracked().QRCode, "Verification code", 240),
+				actions...,
+			)
+		case state.VerificationConfirmScan:
+			return a.verificationStep(cx, "Confirm Scan",
+				func() string { return "Does " + otherDevice() + " show that the code was scanned?" },
+				nil,
+				a.adwPillButton(cx, func() string { return "Yes" }, adwButtonSuggested, func() {
+					run(a.matrix.ConfirmQRScan)
+				}),
+				a.adwCompactButton(cx, func() string { return "No" }, adwButtonFlat, cancel(true)),
+			)
 		case state.VerificationCompare:
 			return a.verificationStep(cx, "Compare Emoji",
 				func() string {

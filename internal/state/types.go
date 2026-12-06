@@ -4,6 +4,7 @@
 package state
 
 import (
+	"bytes"
 	"slices"
 	"time"
 
@@ -228,6 +229,11 @@ const (
 	VerificationIncoming
 	// VerificationWaiting: waiting for the other device to accept or to send its emoji.
 	VerificationWaiting
+	// VerificationShowQR: the other device can scan the QR code shown here.
+	VerificationShowQR
+	// VerificationConfirmScan: the other device scanned the QR code; the user
+	// confirms that it reports success.
+	VerificationConfirmScan
 	// VerificationCompare: the user compares the emoji (or numbers) on both devices.
 	VerificationCompare
 	// VerificationConfirmed: the user confirmed a match; waiting for the other device.
@@ -252,6 +258,10 @@ type Verification struct {
 	// DeviceID and DeviceName identify the other device once it is known.
 	DeviceID   id.DeviceID
 	DeviceName string
+	// QRCode is the payload to show in VerificationShowQR.
+	QRCode []byte
+	// EmojiAvailable is false when the other device can only scan the QR code.
+	EmojiAvailable bool
 	// Emojis is empty when the other device only supports decimals.
 	Emojis   []SASEmoji
 	Decimals []int
@@ -264,6 +274,7 @@ func (v Verification) Equal(o Verification) bool {
 	return v.TxnID == o.TxnID && v.Phase == o.Phase && v.Incoming == o.Incoming &&
 		v.DeviceID == o.DeviceID &&
 		v.DeviceName == o.DeviceName && v.CancelReason == o.CancelReason &&
+		bytes.Equal(v.QRCode, o.QRCode) && v.EmojiAvailable == o.EmojiAvailable &&
 		slices.Equal(v.Emojis, o.Emojis) && slices.Equal(v.Decimals, o.Decimals)
 }
 
