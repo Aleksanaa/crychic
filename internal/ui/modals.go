@@ -1306,40 +1306,97 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 								},
 							},
 							core.View{
-								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+								Label:   "Jump to message",
+								Tooltip: a.tooltip("Jump to message in chat"),
+								OnPress: func(core.PressEvent) {
+									t := a.lightbox.Get()
+									if t == nil || t.EventID == "" {
+										return
+									}
+									rid, eid := t.RoomID, t.EventID
+									closeLightbox()
+									a.jumpToMessage(rid, eid)
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FlexGrow:     1,
+										MinWidth:     core.Pt(0),
+										Direction:    core.Row,
+										AlignItems:   core.AlignCenter,
+										Gap:          10,
+										Padding:      edgesXY(8, 4),
+										CornerRadius: 8,
+										Cursor:       core.CursorPointer,
+										Hover:        &core.Style{Background: a.palette().HoverBG},
+									}
+								},
 								Children: []core.Node{
 									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8},
+										Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
 										Children: []core.Node{
-											core.Text{
-												ContentFunc: func() string {
-													if t := a.lightbox.Get(); t != nil {
-														return t.SenderName
-													}
-													return ""
-												},
-												MaxLines: 1,
-												StyleFunc: func() core.Style {
-													idx := 0
-													if t := a.lightbox.Get(); t != nil {
-														idx = t.SenderColorIdx
-													}
-													return core.Style{
-														FontSize:   13,
-														FontWeight: core.FontWeightBold,
-														Color:      a.palette().UserColor(idx),
-													}
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8},
+												Children: []core.Node{
+													core.Text{
+														ContentFunc: func() string {
+															if t := a.lightbox.Get(); t != nil {
+																return t.SenderName
+															}
+															return ""
+														},
+														MaxLines: 1,
+														StyleFunc: func() core.Style {
+															idx := 0
+															if t := a.lightbox.Get(); t != nil {
+																idx = t.SenderColorIdx
+															}
+															return core.Style{
+																FontSize:   13,
+																FontWeight: core.FontWeightBold,
+																Color:      a.palette().UserColor(idx),
+															}
+														},
+													},
+													core.Text{
+														ContentFunc: func() string {
+															if t := a.lightbox.Get(); t != nil && !t.Timestamp.IsZero() {
+																return t.Timestamp.Local().Format("Jan 2, 3:04 PM")
+															}
+															return ""
+														},
+														StyleFunc: func() core.Style {
+															return core.Style{FontSize: 11.5, Color: a.palette().Overlay1}
+														},
+													},
 												},
 											},
-											core.Text{
-												ContentFunc: func() string {
-													if t := a.lightbox.Get(); t != nil && !t.Timestamp.IsZero() {
-														return t.Timestamp.Local().Format("Jan 2, 3:04 PM")
+											core.Show{
+												When: func() bool {
+													t := a.lightbox.Get()
+													if t == nil {
+														return false
 													}
-													return ""
+													body := strings.TrimSpace(t.Caption)
+													return body != "" && body != strings.TrimSpace(t.Filename)
 												},
-												StyleFunc: func() core.Style {
-													return core.Style{FontSize: 11.5, Color: a.palette().Overlay1}
+												Then: func(cx *core.Scope) core.Node {
+													return core.Text{
+														ContentFunc: func() string {
+															if t := a.lightbox.Get(); t != nil {
+																return strings.TrimSpace(t.Caption)
+															}
+															return ""
+														},
+														MaxLines: 3,
+														StyleFunc: func() core.Style {
+															p := a.palette()
+															return core.Style{
+																FontSize:   13,
+																LineHeight: 19,
+																Color:      p.Text,
+															}
+														},
+													}
 												},
 											},
 										},
@@ -1347,31 +1404,13 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 									core.Show{
 										When: func() bool {
 											t := a.lightbox.Get()
-											if t == nil {
-												return false
-											}
-											body := strings.TrimSpace(t.Caption)
-											return body != "" && body != strings.TrimSpace(t.Filename)
+											return t != nil && t.EventID != ""
 										},
 										Then: func(cx *core.Scope) core.Node {
-											return core.Text{
-												ContentFunc: func() string {
-													if t := a.lightbox.Get(); t != nil {
-														return strings.TrimSpace(t.Caption)
-													}
-													return ""
-												},
-												Selectable: core.SelectableOn,
-												MaxLines:   3,
+											return core.Icon{
+												SVG: lucide.ArrowUpRight(),
 												StyleFunc: func() core.Style {
-													p := a.palette()
-													return core.Style{
-														FontSize:       13,
-														LineHeight:     19,
-														Color:          p.Text,
-														SelectionColor: p.SelectionBG,
-														Cursor:         core.CursorText,
-													}
+													return core.Style{FontSize: 15, Color: a.palette().Subtext0}
 												},
 											}
 										},

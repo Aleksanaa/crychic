@@ -211,3 +211,42 @@ func TestReplyClickableJumpsToMessage(t *testing.T) {
 		t.Fatalf("highlightedEvent = %q, want $ev0", got)
 	}
 }
+
+func TestLightboxMessageClickableJumpsToMessage(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!test:example.org")
+	imgMsg := &state.Message{
+		EventID:    "$img1",
+		RoomID:     rid,
+		MsgType:    "m.image",
+		MediaMXC:   "mxc://ex/1",
+		Body:       "Sunset photo",
+		Sender:     "@alice:example.org",
+		SenderName: "Alice",
+		Timestamp:  time.Now(),
+	}
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@test:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
+		s.SelectedRoom = rid
+		s.Timelines[rid] = []*state.Message{imgMsg}
+	})
+	prefs := config.DefaultPreferences()
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 700))
+	a.lightbox.Set(lightboxTargetFromMessage(imgMsg))
+	app.Advance(0)
+
+	app.Press("label:Jump to message")
+	app.Advance(0)
+
+	if a.lightbox.Get() != nil {
+		t.Fatalf("expected lightbox to close after clicking message")
+	}
+	if got := a.highlightedEvent.Get(); got != "$img1" {
+		t.Fatalf("highlightedEvent = %q, want $img1", got)
+	}
+}
