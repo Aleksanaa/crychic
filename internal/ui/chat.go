@@ -159,7 +159,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 	a.chatScroll.vlist.SetOnLoadMoreAtStart(func() {
 		rid := a.selectedRoom.Get()
 		if rid != "" && a.matrix != nil {
-			go a.matrix.PaginateOlder(context.Background(), rid, a.chatScroll.WaitForMomentumEnd)
+			go a.matrix.PaginateOlder(context.Background(), rid)
 		}
 	})
 	a.bindChatAutoFollowEffects(cx, timelineMemo)
@@ -469,12 +469,6 @@ func (a *App) chatTimeline(
 				},
 				OnScrollDragStart: func(core.ScrollEvent) {
 					a.chatScroll.OnDragStart(a.selectedRoom.Get())
-				},
-				OnMomentumStart: func(core.ScrollEvent) {
-					a.chatScroll.OnMomentumStart()
-				},
-				OnMomentumEnd: func(core.ScrollEvent) {
-					a.chatScroll.OnMomentumEnd()
 				},
 				OnScrollEnd: func(core.ScrollEvent) {
 					a.chatScroll.OnScrollEnd()

@@ -4,7 +4,6 @@
 package ui
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -817,43 +816,23 @@ func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 	}
 }
 
-func TestWaitForMomentumEnd(t *testing.T) {
-	st := state.NewStore()
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
-
-	// Idle: returns immediately.
-	start := time.Now()
-	a.chatScroll.WaitForMomentumEnd(context.Background())
-	if time.Since(start) > 50*time.Millisecond {
-		t.Fatalf("WaitForMomentumEnd blocked when not in momentum")
-	}
-
-	// Active momentum glide: blocks until OnMomentumEnd fires.
-	a.chatScroll.OnMomentumStart()
-	done := make(chan struct{})
-	go func() {
-		a.chatScroll.WaitForMomentumEnd(context.Background())
-		close(done)
-	}()
-	select {
-	case <-done:
-		t.Fatal("WaitForMomentumEnd returned while momentum was still active")
-	case <-time.After(20 * time.Millisecond):
-	}
-	a.chatScroll.OnMomentumEnd()
-	select {
-	case <-done:
-	case <-time.After(100 * time.Millisecond):
-		t.Fatal("WaitForMomentumEnd did not unblock after OnMomentumEnd")
-	}
-}
-
-func TestFlushSyncPreservesCachedAnchorAfterRefTeardown(t *testing.T) {
+func TestFlushSyncPreservesAnchorAfterRefTeardown(t *testing.T) {
 	st := state.NewStore()
 	rid := id.RoomID("!exit:example.org")
 	base := time.Now().Add(-time.Hour)
+	msgs := make([]*state.Message, 30)
 	st.WithLock(func(s *state.Store) {
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Exit Room"}
+		for i := range msgs {
+			msgs[i] = &state.Message{
+				EventID:   id.EventID(fmt.Sprintf("$m%d", i)),
+				RoomID:    rid,
+				Sender:    "@alice:example.org",
+				Timestamp: base.Add(time.Duration(i) * time.Second),
+				Body:      fmt.Sprintf("Msg %d", i),
+			}
+			s.UpsertMessageLocked(rid, msgs[i])
+		}
 		s.ReadPositions[rid] = state.ReadPosition{
 			EventID:   "$m29",
 			Timestamp: base.Add(29 * time.Second),
@@ -861,15 +840,15 @@ func TestFlushSyncPreservesCachedAnchorAfterRefTeardown(t *testing.T) {
 	})
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
 
-	// Simulate scrolled-up state with a cached top-visible anchor while the UI
-	// Tree has already been torn down (a.chatScroll.ref is zero / unmounted).
+	// Populate vlist while UI Tree is unmounted (a.chatScroll.ref is zero).
+	a.chatScroll.vlist.OnViewportLayout(600, 400, false)
+	a.chatScroll.vlist.SetMessages(rid, msgs, false)
+	a.chatScroll.vlist.ScrollToIndexAt(12, 0, -17.5, false)
 	a.chatScroll.mu.Lock()
 	a.chatScroll.roomID = rid
 	a.chatScroll.roomGen = 1
 	a.chatScroll.restored = true
 	a.chatScroll.followBottom = false
-	a.chatScroll.cachedAnchorID = "$m12"
-	a.chatScroll.cachedAnchorOffset = 17.5
 	a.chatScroll.mu.Unlock()
 
 	a.FlushReadPositions()
@@ -878,7 +857,7 @@ func TestFlushSyncPreservesCachedAnchorAfterRefTeardown(t *testing.T) {
 	st.WithRLock(func(s *state.Store) {
 		pos = s.ReadPositions[rid]
 	})
-	if pos.ScrollAnchorID != "$m12" || pos.ScrollAnchorOffset != 17.5 {
+	if pos.ScrollAnchorID != "$m12" || pos.ScrollAnchorOffset < 17 || pos.ScrollAnchorOffset > 18 {
 		t.Fatalf("after FlushSync: anchor=(%q, %.1f), want ($m12, 17.5)", pos.ScrollAnchorID, pos.ScrollAnchorOffset)
 	}
 }
