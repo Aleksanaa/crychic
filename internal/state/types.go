@@ -122,6 +122,16 @@ type EditRef struct {
 	OrigBody string
 }
 
+// PinnedMessage represents a pinned event in a room's m.room.pinned_events list.
+type PinnedMessage struct {
+	EventID    id.EventID
+	Sender     id.UserID
+	SenderName string
+	Snippet    string
+	Timestamp  time.Time
+	Resolved   bool
+}
+
 // Receipt represents a user's latest read receipt on an event.
 type Receipt struct {
 	UserID     id.UserID

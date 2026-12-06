@@ -166,6 +166,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 	redactionTargets := make(map[id.RoomID]map[id.EventID]redactionInfo)
 	editUpdates := make(map[id.RoomID][]*database.Event)
 	missingPreviewRows := make(map[database.EventRowID]id.RoomID)
+	pinnedUpdateRooms := make(map[id.RoomID]struct{})
 	addTarget := func(m map[id.RoomID]map[id.EventID]struct{}, roomID id.RoomID, evtID id.EventID) {
 		if roomID == "" || evtID == "" {
 			return
@@ -256,6 +257,8 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 							reason: gjson.GetBytes(ev.Content, "reason").Str,
 						}
 					}
+				case event.StatePinnedEvents:
+					pinnedUpdateRooms[roomID] = struct{}{}
 				case event.EventMessage:
 					isReplace := ev.RelationType == event.RelReplace
 					if !isReplace {
@@ -404,6 +407,13 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 
 	if len(missingPreviewRows) > 0 {
 		s.resolveMissingRoomPreviews(missingPreviewRows)
+	}
+	if len(pinnedUpdateRooms) > 0 {
+		pCtx, pCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		for rid := range pinnedUpdateRooms {
+			s.LoadRoomPinnedMessages(pCtx, rid)
+		}
+		pCancel()
 	}
 
 	if len(reactionTargets) > 0 || len(redactionTargets) > 0 {

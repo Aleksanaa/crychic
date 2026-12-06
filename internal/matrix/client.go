@@ -729,6 +729,7 @@ func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 		s.ingestRoomState(roomID, evts)
 		s.notify()
 	}
+	s.LoadRoomPinnedMessages(ctx, roomID)
 
 	// 2. Paginate timeline (hicli serves from local matrix.db first) and, only if
 	// hicli hasn't fetched this room's full member list yet, fetch members in parallel.

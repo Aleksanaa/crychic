@@ -134,6 +134,11 @@ type App struct {
 	userDetailsID   *core.Signal[id.UserID]
 	userDetailsData *core.Signal[*matrix.UserDetails]
 	saveEmojiTarget *core.Signal[*saveEmojiTarget]
+	pinnedOpen      *core.Signal[bool]
+
+	dismissedPinMu  sync.Mutex
+	dismissedPin    map[id.RoomID]id.EventID
+	dismissedPinRev *core.Signal[uint64]
 
 	// Optional hook used in UI tests when a.matrix is nil.
 	reactionDetailsFn func(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails
@@ -526,6 +531,9 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.userDetailsID = core.NewSignal[id.UserID](cx, "")
 	a.userDetailsData = core.NewSignal[*matrix.UserDetails](cx, nil)
 	a.saveEmojiTarget = core.NewSignal[*saveEmojiTarget](cx, nil)
+	a.pinnedOpen = core.NewSignal(cx, false)
+	a.dismissedPin = make(map[id.RoomID]id.EventID)
+	a.dismissedPinRev = core.NewSignal[uint64](cx, 0)
 
 	a.scopeMu.Lock()
 	a.rootCx = cx
@@ -606,6 +614,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.downloadsDialog(cx),
 					a.attachmentsDialog(cx),
 					a.detailsDialog(cx),
+					a.pinnedMessagesDialog(cx),
 					a.leaveRoomDialog(cx),
 					a.deleteMessageDialog(cx),
 					a.messagePropertiesDialog(cx),

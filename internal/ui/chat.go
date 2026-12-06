@@ -312,6 +312,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			a.chatHeaderBar(cx, currentRoom),
+			a.pinnedMessageBar(cx),
 			a.chatTimeline(cx, currentRoom, timelineMemo, messagesFn, newMessagesCount, newMsgSenders),
 			a.chatTypingStrip(typingText),
 			a.chatComposer(cx, currentRoom, canSend, sendCurrent),
@@ -334,6 +335,320 @@ func (a *App) bindChatAutoFollowEffects(cx *core.Scope, timelineMemo *core.Memo[
 			a.chatScroll.OnFocusRegained(cx, rid)
 		}
 	})
+}
+
+func (a *App) roomPinnedMessages(roomID id.RoomID) []state.PinnedMessage {
+	if roomID == "" || a.store == nil {
+		return nil
+	}
+	if a.rev != nil {
+		_ = a.rev.Get()
+	}
+	var out []state.PinnedMessage
+	a.store.WithRLock(func(st *state.Store) {
+		if ps := st.PinnedMessages[roomID]; len(ps) > 0 {
+			out = append([]state.PinnedMessage(nil), ps...)
+		}
+	})
+	return out
+}
+
+func (a *App) isMessagePinned(roomID id.RoomID, eventID id.EventID) bool {
+	if roomID == "" || eventID == "" {
+		return false
+	}
+	for _, p := range a.roomPinnedMessages(roomID) {
+		if p.EventID == eventID {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) canPinInRoom(roomID id.RoomID) bool {
+	if roomID == "" {
+		return false
+	}
+	if a.matrix == nil {
+		return true
+	}
+	return a.matrix.CanPinMessages(context.Background(), roomID)
+}
+
+func (a *App) togglePinMessage(cx *core.Scope, roomID id.RoomID, eventID id.EventID) {
+	if roomID == "" || eventID == "" {
+		return
+	}
+	pinned := a.isMessagePinned(roomID, eventID)
+	if a.matrix == nil {
+		a.store.WithLock(func(st *state.Store) {
+			if pinned {
+				list := st.PinnedMessages[roomID]
+				out := list[:0]
+				for _, p := range list {
+					if p.EventID != eventID {
+						out = append(out, p)
+					}
+				}
+				if len(out) == 0 {
+					delete(st.PinnedMessages, roomID)
+				} else {
+					st.PinnedMessages[roomID] = out
+				}
+				return
+			}
+			pm := state.PinnedMessage{EventID: eventID, Snippet: "Message", Resolved: true}
+			for _, m := range st.Timelines[roomID] {
+				if m != nil && m.EventID == eventID {
+					pm.Sender = m.Sender
+					pm.SenderName = m.SenderName
+					pm.Snippet = formatRoomSubtitle(m.Body)
+					pm.Timestamp = m.Timestamp
+					break
+				}
+			}
+			st.PinnedMessages[roomID] = append([]state.PinnedMessage{pm}, st.PinnedMessages[roomID]...)
+		})
+		a.NotifyStateChanged()
+		return
+	}
+	go func() {
+		var err error
+		if pinned {
+			err = a.matrix.UnpinMessage(context.Background(), roomID, eventID)
+		} else {
+			err = a.matrix.PinMessage(context.Background(), roomID, eventID)
+		}
+		cx.Post(func() {
+			if err != nil {
+				a.showToast("Could not update pinned message: " + err.Error())
+				return
+			}
+			if pinned {
+				a.showToast("Message unpinned")
+			} else {
+				a.showToast("Message pinned")
+			}
+		})
+	}()
+}
+
+// pinnedMessageBar renders a Telegram-style pinned message strip directly below
+// the room header bar. Clicking jumps to the displayed pinned message (and
+// cycles through multiple pins); the Pin button opens the full list dialog;
+// the X button hides the bar locally until a new message is pinned.
+func (a *App) pinnedMessageBar(cx *core.Scope) core.Node {
+	pinIdx := core.NewSignal(cx, 0)
+
+	cx.Effect(func() {
+		_ = a.selectedRoom.Get()
+		cx.Untrack(func() {
+			pinIdx.Set(0)
+		})
+	})
+
+	visiblePins := func() []state.PinnedMessage {
+		rid := a.selectedRoom.Get()
+		pins := a.roomPinnedMessages(rid)
+		if len(pins) == 0 {
+			return nil
+		}
+		if a.dismissedPinRev != nil {
+			_ = a.dismissedPinRev.Get()
+		}
+		a.dismissedPinMu.Lock()
+		dismissedTop := a.dismissedPin[rid]
+		a.dismissedPinMu.Unlock()
+		if dismissedTop != "" && dismissedTop == pins[0].EventID {
+			return nil
+		}
+		return pins
+	}
+
+	currentPin := func() (state.PinnedMessage, int, int) {
+		pins := visiblePins()
+		if len(pins) == 0 {
+			return state.PinnedMessage{}, 0, 0
+		}
+		idx := pinIdx.Get()
+		if idx < 0 || idx >= len(pins) {
+			idx = 0
+		}
+		return pins[idx], idx, len(pins)
+	}
+
+	return core.Show{
+		When: func() bool { return len(visiblePins()) > 0 },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "pinned-message-bar",
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						FlexShrink:  core.NoShrink,
+						Direction:   core.Row,
+						AlignItems:  core.AlignCenter,
+						Padding:     core.Edges{Left: 16, Top: 6, Right: 10, Bottom: 6},
+						Gap:         10,
+						Background:  p.ViewBG,
+						Borders:     core.Edges{Bottom: 1},
+						BorderColor: p.Hairline,
+					}
+				},
+				Children: []core.Node{
+					// Left Telegram-style vertical accent indicator (segmented when multiple pins)
+					core.Dynamic(func(*core.Scope) core.Node {
+						_, idx, total := currentPin()
+						segs := total
+						if segs < 1 {
+							segs = 1
+						}
+						if segs > 4 {
+							segs = 4
+						}
+						activeSeg := idx % segs
+						bars := make([]core.Node, 0, segs)
+						for i := 0; i < segs; i++ {
+							isActive := i == activeSeg
+							bars = append(bars, core.View{
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									bg := p.Surface2
+									if isActive {
+										bg = p.Blue
+									}
+									return core.Style{
+										Width:        core.Pt(3),
+										FlexGrow:     1,
+										CornerRadius: 999,
+										Background:   bg,
+									}
+								},
+							})
+						}
+						return core.View{
+							Style: core.Style{
+								Width:      core.Pt(3),
+								Height:     core.Pt(32),
+								Gap:        2,
+								FlexShrink: core.NoShrink,
+							},
+							Children: bars,
+						}
+					}),
+					// Clickable title + snippet area
+					core.View{
+						Label:   "Jump to pinned message",
+						Tooltip: a.tooltip("Jump to pinned message"),
+						OnPress: func(core.PressEvent) {
+							pm, idx, total := currentPin()
+							if pm.EventID == "" {
+								return
+							}
+							a.jumpToMessage(a.selectedRoom.Get(), pm.EventID)
+							if total > 1 {
+								pinIdx.Set((idx + 1) % total)
+							}
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FlexGrow:     1,
+								FlexShrink:   core.Shrink(1),
+								MinWidth:     core.Pt(0),
+								Gap:          1,
+								Padding:      edgesXY(4, 2),
+								CornerRadius: 6,
+								Cursor:       core.CursorPointer,
+								Hover:        &core.Style{Background: a.palette().HoverBG},
+							}
+						},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string {
+									_, idx, total := currentPin()
+									if total > 1 {
+										return fmt.Sprintf("Pinned message · %d of %d", idx+1, total)
+									}
+									return "Pinned message"
+								},
+								MaxLines: 1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize:   12.5,
+										FontWeight: core.FontWeightBold,
+										Color:      a.palette().Text,
+									}
+								},
+							},
+							core.Text{
+								ContentFunc: func() string {
+									pm, _, _ := currentPin()
+									if pm.SenderName != "" && pm.Snippet != "" {
+										return pm.SenderName + ": " + pm.Snippet
+									}
+									return pm.Snippet
+								},
+								MaxLines: 1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize: 12.5,
+										Color:    a.palette().Subtext0,
+									}
+								},
+							},
+						},
+					},
+					// View all pinned messages button (when > 1 pinned)
+					core.Show{
+						When: func() bool {
+							_, _, total := currentPin()
+							return total > 1
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return a.adwIconButton(cx, lucide.Pin, "All pinned messages", nil, func() {
+								a.pinnedOpen.Set(true)
+							})
+						},
+					},
+					// Dismiss pinned bar locally
+					core.View{
+						Label:   "Hide pinned message",
+						Tooltip: a.tooltip("Hide pinned message"),
+						OnPress: func(core.PressEvent) {
+							rid := a.selectedRoom.Get()
+							pins := a.roomPinnedMessages(rid)
+							if rid != "" && len(pins) > 0 {
+								a.dismissedPinMu.Lock()
+								a.dismissedPin[rid] = pins[0].EventID
+								a.dismissedPinMu.Unlock()
+								a.dismissedPinRev.Update(func(v uint64) uint64 { return v + 1 })
+							}
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Width:          core.Pt(28),
+								Height:         core.Pt(28),
+								FlexShrink:     core.NoShrink,
+								CornerRadius:   7,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								Cursor:         core.CursorPointer,
+								Hover:          &core.Style{Background: a.palette().HoverBG},
+							}
+						},
+						Children: []core.Node{
+							core.Icon{
+								SVG: lucide.X(),
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 15, Color: a.palette().Subtext0}
+								},
+							},
+						},
+					},
+				},
+			}
+		},
+	}
 }
 
 func (a *App) chatHeaderBar(cx *core.Scope, currentRoom func() state.Room) core.Node {

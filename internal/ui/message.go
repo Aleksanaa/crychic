@@ -1381,6 +1381,35 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		},
 	}
 
+	pinMenuItem := core.Show{
+		When: func() bool {
+			m := msgAt()
+			return m != nil && !m.IsRedacted && !m.IsPending && m.EventID != "" && a.canPinInRoom(m.RoomID)
+		},
+		Then: func(menuCx *core.Scope) core.Node {
+			return core.Show{
+				When: func() bool {
+					m := msgAt()
+					return m != nil && a.isMessagePinned(m.RoomID, m.EventID)
+				},
+				Then: func(*core.Scope) core.Node {
+					return a.adwContextMenuItem(lucide.PinOff, "Unpin", func() {
+						if m := msgAt(); m != nil {
+							a.togglePinMessage(menuCx, m.RoomID, m.EventID)
+						}
+					})
+				},
+				Else: func(*core.Scope) core.Node {
+					return a.adwContextMenuItem(lucide.Pin, "Pin", func() {
+						if m := msgAt(); m != nil {
+							a.togglePinMessage(menuCx, m.RoomID, m.EventID)
+						}
+					})
+				},
+			}
+		},
+	}
+
 	editedTooltip := func() string {
 		if m := msgAt(); m != nil && !m.EditedAt.IsZero() {
 			return "Edited at " + m.EditedAt.Local().Format("3:04 PM")
@@ -2734,6 +2763,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			},
 		},
 		copyMessageLinkMenuItem,
+		pinMenuItem,
 		propertiesMenuItem,
 		deleteMenuItem,
 	)

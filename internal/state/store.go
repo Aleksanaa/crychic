@@ -49,23 +49,27 @@ type Store struct {
 	// Per-room latest read receipt per user (single source of truth; each user
 	// can appear on at most one message in a room's main timeline).
 	ReadReceipts map[id.RoomID]map[id.UserID]Receipt
+
+	// Per-room pinned messages (most recently pinned first).
+	PinnedMessages map[id.RoomID][]PinnedMessage
 }
 
 // NewStore creates an initialized empty state store.
 func NewStore() *Store {
 	s := &Store{
-		SpaceEdges:    make(map[id.RoomID][]id.RoomID),
-		Rooms:         make(map[id.RoomID]*Room),
-		Timelines:     make(map[id.RoomID][]*Message),
-		TimelineRev:   make(map[id.RoomID]uint64),
-		Members:       make(map[id.RoomID][]Member),
-		MembersRev:    make(map[id.RoomID]uint64),
-		Typing:        make(map[id.RoomID][]string),
-		Presence:      make(map[id.UserID]PresenceState),
-		Drafts:        make(map[id.RoomID]string),
-		ReadPositions: make(map[id.RoomID]ReadPosition),
-		ReadReceipts:  make(map[id.RoomID]map[id.UserID]Receipt),
-		SelectedSpace: SpaceIDHome,
+		SpaceEdges:     make(map[id.RoomID][]id.RoomID),
+		Rooms:          make(map[id.RoomID]*Room),
+		Timelines:      make(map[id.RoomID][]*Message),
+		TimelineRev:    make(map[id.RoomID]uint64),
+		Members:        make(map[id.RoomID][]Member),
+		MembersRev:     make(map[id.RoomID]uint64),
+		Typing:         make(map[id.RoomID][]string),
+		Presence:       make(map[id.UserID]PresenceState),
+		Drafts:         make(map[id.RoomID]string),
+		ReadPositions:  make(map[id.RoomID]ReadPosition),
+		ReadReceipts:   make(map[id.RoomID]map[id.UserID]Receipt),
+		PinnedMessages: make(map[id.RoomID][]PinnedMessage),
+		SelectedSpace:  SpaceIDHome,
 	}
 	s.RebuildSpacesLocked()
 	return s
@@ -120,6 +124,7 @@ func (s *Store) Clear() {
 	s.SpaceEdges = make(map[id.RoomID][]id.RoomID)
 	s.ReadPositions = make(map[id.RoomID]ReadPosition)
 	s.ReadReceipts = make(map[id.RoomID]map[id.UserID]Receipt)
+	s.PinnedMessages = make(map[id.RoomID][]PinnedMessage)
 	s.SelectedRoom = ""
 	s.SelectedSpace = SpaceIDHome
 	s.RebuildSpacesLocked()
