@@ -217,6 +217,48 @@ type AccountState struct {
 	SyncError       string
 }
 
+// VerificationPhase is the step an interactive device verification is in.
+type VerificationPhase uint8
+
+const (
+	VerificationIdle VerificationPhase = iota
+	// VerificationIncoming: another device asked to verify; waiting for the user to accept.
+	VerificationIncoming
+	// VerificationWaiting: waiting for the other device to accept or to send its emoji.
+	VerificationWaiting
+	// VerificationCompare: the user compares the emoji (or numbers) on both devices.
+	VerificationCompare
+	// VerificationConfirmed: the user confirmed a match; waiting for the other device.
+	VerificationConfirmed
+	VerificationCancelled
+)
+
+// SASEmoji is one of the short authentication string emoji with its spec name.
+type SASEmoji struct {
+	Emoji       string
+	Description string
+}
+
+// Verification is the single interactive verification shown to the user.
+type Verification struct {
+	TxnID    id.VerificationTransactionID
+	Phase    VerificationPhase
+	Incoming bool
+	// DeviceID and DeviceName identify the other device once it is known.
+	DeviceID   id.DeviceID
+	DeviceName string
+	// Emojis is empty when the other device only supports decimals.
+	Emojis   []SASEmoji
+	Decimals []int
+	// CancelReason is a user-facing sentence, set in VerificationCancelled.
+	CancelReason string
+}
+
+// Active reports whether a verification is in progress and needs the user's attention.
+func (v Verification) Active() bool {
+	return v.Phase != VerificationIdle && v.Phase != VerificationCancelled
+}
+
 // SearchHit represents a local FTS or room message search result.
 type SearchHit struct {
 	RoomID     id.RoomID
