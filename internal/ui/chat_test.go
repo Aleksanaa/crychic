@@ -2537,3 +2537,51 @@ func TestMentionAutocompleteWithAvatars(t *testing.T) {
 		t.Fatalf("expected composer text %q after @ mention select, got %q", "hi @bob:example.org ", got)
 	}
 }
+
+func TestUserMentionPillRendersAndInteractive(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!mentionpill:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "PillRoom"}
+		s.SelectedRoom = rid
+		s.Members[rid] = []state.Member{
+			{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "AL", ColorIndex: 1},
+		}
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:       "$mp1",
+			RoomID:        rid,
+			Sender:        "@bob:example.org",
+			SenderName:    "Bob",
+			Body:          "Hey Alice!",
+			FormattedBody: `Hey <a href="https://matrix.to/#/@alice:example.org">Alice</a>!`,
+			Timestamp:     t0,
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Mention pill renders with avatar + name and is right-clickable like a user avatar.
+	if pills := app.Query("label:Mention Alice"); len(pills) != 1 {
+		t.Fatalf("expected 1 Mention Alice pill, got %d", len(pills))
+	}
+	app.RightClick("label:Mention Alice")
+	app.Advance(0)
+	if len(app.Query("label:User Details")) != 1 || len(app.Query("label:Copy User ID")) != 1 {
+		t.Fatalf("expected user context menu when right-clicking mention pill")
+	}
+
+	// Left-clicking the mention pill opens User Details for @alice:example.org.
+	app.Key("escape")
+	app.Advance(0)
+	app.Press("label:Mention Alice")
+	app.Advance(0)
+	if got := a.userDetailsID.Get(); got != "@alice:example.org" {
+		t.Fatalf("expected clicking mention pill to open User Details for @alice:example.org, got %q", got)
+	}
+}

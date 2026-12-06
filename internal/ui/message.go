@@ -473,6 +473,17 @@ func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 			if label == "" {
 				label = v.URL
 			}
+			if uid, ok := matrix.ParseMatrixUserLink(v.URL); ok {
+				out = append(out, textview.Custom{
+					Name: "mx_mention",
+					Text: label,
+					Attributes: map[string]string{
+						"user_id": string(uid),
+						"label":   label,
+					},
+				})
+				continue
+			}
 			for _, seg := range splitLinkSegments(label) {
 				out = append(out, textview.Custom{
 					Name:       "link",
@@ -655,6 +666,122 @@ func (a *App) messageTextViewStyle(part textview.Part, m *state.Message) core.St
 }
 
 func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *state.Message, reactWith func(string), extraMenuItems ...core.Node) core.Span {
+	if c.Name == "mx_mention" {
+		uid := id.UserID(c.Attributes["user_id"])
+		fallbackLabel := strings.TrimSpace(c.Attributes["label"])
+		if fallbackLabel == "" {
+			fallbackLabel = string(uid)
+		}
+		roomIDFn := func() id.RoomID {
+			if msgAt != nil {
+				if m := msgAt(); m != nil && m.RoomID != "" {
+					return m.RoomID
+				}
+			}
+			return a.selectedRoom.Get()
+		}
+		resolveMember := func() (name, abbr string, mxc id.ContentURIString, colorIdx int) {
+			_ = a.rev.Get()
+			rid := roomIDFn()
+			name = fallbackLabel
+			colorIdx = state.ColorIndexFor(string(uid))
+			a.store.WithRLock(func(st *state.Store) {
+				for _, m := range st.Members[rid] {
+					if m.UserID == uid {
+						if m.DisplayName != "" {
+							name = m.DisplayName
+						}
+						mxc = m.AvatarMXC
+						colorIdx = m.ColorIndex
+						abbr = m.Abbr
+						return
+					}
+				}
+				if rid != "" {
+					tl := st.Timelines[rid]
+					for i := len(tl) - 1; i >= 0; i-- {
+						if msg := tl[i]; msg != nil && msg.Sender == uid {
+							if msg.SenderName != "" {
+								name = msg.SenderName
+							}
+							mxc = msg.SenderAvatarMXC
+							colorIdx = msg.SenderColorIdx
+							abbr = msg.SenderAbbr
+							return
+						}
+					}
+				}
+			})
+			if abbr == "" {
+				abbr = state.AbbrFor(name)
+			}
+			return name, abbr, mxc, colorIdx
+		}
+
+		pill := core.View{
+			LabelFunc: func() string {
+				name, _, _, _ := resolveMember()
+				return "Mention " + name
+			},
+			Tooltip: a.tooltip(string(uid)),
+			Role:    core.RoleButton,
+			OnPress: func(core.PressEvent) {
+				if uid != "" {
+					a.openUserDetails(cx, uid, roomIDFn())
+				}
+			},
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				return core.Style{
+					Direction:    core.Row,
+					AlignItems:   core.AlignCenter,
+					Gap:          4,
+					Padding:      core.Edges{Left: 3, Top: 1, Right: 7, Bottom: 1},
+					CornerRadius: 999,
+					Background:   p.Surface0,
+					Cursor:       core.CursorPointer,
+					Hover:        &core.Style{Background: p.Surface1},
+				}
+			},
+			Children: []core.Node{
+				a.adwAvatar(
+					cx,
+					func() id.ContentURIString { _, _, mxc, _ := resolveMember(); return mxc },
+					func() string { _, abbr, _, _ := resolveMember(); return abbr },
+					func() int { _, _, _, idx := resolveMember(); return idx },
+					16,
+					999,
+					8,
+				),
+				core.Text{
+					ContentFunc: func() string {
+						name, _, _, _ := resolveMember()
+						return name
+					},
+					MaxLines: 1,
+					StyleFunc: func() core.Style {
+						return core.Style{
+							FontSize:   13,
+							FontWeight: core.FontWeightSemibold,
+							Color:      a.palette().Text,
+						}
+					},
+				},
+			},
+		}
+		wrapped := a.adwUserContextMenu(
+			cx,
+			core.Style{MaxWidth: core.Pct(100)},
+			func() id.UserID { return uid },
+			roomIDFn,
+			pill,
+		)
+		return core.Span{
+			Content:    fallbackLabel,
+			Style:      core.Style{VerticalAlign: core.VerticalAlignMiddle},
+			Attachment: wrapped,
+		}
+	}
 	if c.Name == "mx_emoticon" {
 		mxc := id.ContentURIString(c.Attributes["src"])
 		alt := c.Attributes["alt"]
