@@ -88,5 +88,33 @@ func TestReadPositionTracking(t *testing.T) {
 		if cnt, idx := s.UnreadCountAfterReadLocked(rid); cnt != 3 || idx != 0 {
 			t.Fatalf("timestamp fallback: got (%d, %d), want (3, 0)", cnt, idx)
 		}
+
+		// Own messages and pending local echoes must never count as unread.
+		s.Account.UserID = "@me:example.org"
+		s.ReadPositions[rid] = state.ReadPosition{EventID: "$4", Timestamp: m4.Timestamp}
+		pendingOwn := &state.Message{
+			EventID:   "~txn1",
+			Sender:    "@me:example.org",
+			Timestamp: base.Add(4 * time.Second),
+			Body:      "my reply",
+			IsPending: true,
+		}
+		s.UpsertMessageLocked(rid, pendingOwn)
+		if s.AdvanceReadPositionLocked(rid, pendingOwn) {
+			t.Fatal("expected pending message not to be stored as read position")
+		}
+		if cnt, _ := s.UnreadCountAfterReadLocked(rid); cnt != 0 {
+			t.Fatalf("pending own reply counted as unread: got %d, want 0", cnt)
+		}
+		confirmedOwn := &state.Message{
+			EventID:   "$5",
+			Sender:    "@me:example.org",
+			Timestamp: base.Add(5 * time.Second),
+			Body:      "my reply",
+		}
+		s.UpsertMessageLocked(rid, confirmedOwn)
+		if cnt, _ := s.UnreadCountAfterReadLocked(rid); cnt != 0 {
+			t.Fatalf("confirmed own reply counted as unread: got %d, want 0", cnt)
+		}
 	})
 }

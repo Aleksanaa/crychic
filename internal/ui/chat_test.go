@@ -433,7 +433,7 @@ func TestRecentUnreadSenders(t *testing.T) {
 			SenderName: string(s),
 		})
 	}
-	got := recentUnreadSenders(msgs, 1, maxNewMsgAvatars)
+	got := recentUnreadSenders(msgs, 1, "@self:ex", maxNewMsgAvatars)
 	if len(got) != maxNewMsgAvatars {
 		t.Fatalf("len(got) = %d, want %d", len(got), maxNewMsgAvatars)
 	}

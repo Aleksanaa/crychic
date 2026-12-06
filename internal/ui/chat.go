@@ -24,7 +24,7 @@ type newMsgSender struct {
 	ColorIndex int
 }
 
-func recentUnreadSenders(msgs []*state.Message, lastReadIdx int, limit int) []newMsgSender {
+func recentUnreadSenders(msgs []*state.Message, lastReadIdx int, selfID id.UserID, limit int) []newMsgSender {
 	if len(msgs) == 0 || limit <= 0 {
 		return nil
 	}
@@ -39,7 +39,7 @@ func recentUnreadSenders(msgs []*state.Message, lastReadIdx int, limit int) []ne
 	out := make([]newMsgSender, 0, limit)
 	for i := len(msgs) - 1; i >= start && len(out) < limit; i-- {
 		m := msgs[i]
-		if m == nil || m.Sender == "" {
+		if m == nil || m.IsPending || m.Sender == "" || (selfID != "" && m.Sender == selfID) {
 			continue
 		}
 		if _, dup := seen[m.Sender]; dup {
@@ -149,7 +149,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 			if count <= 0 {
 				return
 			}
-			out = recentUnreadSenders(st.Timelines[rid], lastReadIdx, maxNewMsgAvatars)
+			out = recentUnreadSenders(st.Timelines[rid], lastReadIdx, st.Account.UserID, maxNewMsgAvatars)
 		})
 		return out
 	}

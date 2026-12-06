@@ -328,13 +328,38 @@ func (s *Store) MessageIndexLocked(roomID id.RoomID, eventID id.EventID) int {
 }
 
 // UnreadCountAfterReadLocked returns the number of newer messages after the room's
-// saved last read position, along with the timeline index of the last read message
-// (-1 if the last read message is older than the loaded timeline window).
+// saved last read position, along with the timeline index of the effective last read
+// message (-1 if older than the loaded timeline window). Own messages and pending
+// local echoes are never counted as unread.
 func (s *Store) UnreadCountAfterReadLocked(roomID id.RoomID) (count int, lastReadIdx int) {
 	tl := s.Timelines[roomID]
 	if len(tl) == 0 {
 		return 0, -1
 	}
+
+	selfID := s.Account.UserID
+	countAfter := func(idx int) (int, int) {
+		effectiveIdx := idx
+		for i := idx + 1; i < len(tl); i++ {
+			m := tl[i]
+			if m == nil {
+				continue
+			}
+			if selfID != "" && m.Sender == selfID {
+				effectiveIdx = i
+			}
+		}
+		unread := 0
+		for i := effectiveIdx + 1; i < len(tl); i++ {
+			m := tl[i]
+			if m == nil || m.IsPending {
+				continue
+			}
+			unread++
+		}
+		return unread, effectiveIdx
+	}
+
 	pos, hasPos := s.ReadPositions[roomID]
 	if !hasPos || pos.EventID == "" {
 		if r, ok := s.Rooms[roomID]; ok && r.UnreadMessages > 0 {
@@ -348,36 +373,34 @@ func (s *Store) UnreadCountAfterReadLocked(roomID id.RoomID) (count int, lastRea
 	}
 
 	if idx := s.MessageIndexLocked(roomID, pos.EventID); idx >= 0 {
-		return len(tl) - 1 - idx, idx
+		return countAfter(idx)
 	}
 
 	// Saved event is outside the currently loaded timeline window; fall back to timestamp.
 	if !pos.Timestamp.IsZero() {
 		lastIdx := -1
-		newer := 0
 		for i, m := range tl {
-			if m == nil {
+			if m == nil || m.IsPending {
 				continue
 			}
-			if m.Timestamp.After(pos.Timestamp) {
-				newer++
-			} else {
+			if !m.Timestamp.After(pos.Timestamp) {
 				lastIdx = i
 			}
 		}
-		if r, ok := s.Rooms[roomID]; ok && r.UnreadMessages > newer {
-			newer = r.UnreadMessages
+		unread, effectiveIdx := countAfter(lastIdx)
+		if r, ok := s.Rooms[roomID]; ok && effectiveIdx == lastIdx && r.UnreadMessages > unread {
+			unread = r.UnreadMessages
 		}
-		return newer, lastIdx
+		return unread, effectiveIdx
 	}
 
 	return 0, len(tl) - 1
 }
 
 // AdvanceReadPositionLocked monotonically moves the room's last read position forward
-// to msg. It never moves the read marker backward when scrolling up into history.
+// to msg. It ignores pending local echoes and never moves backward when scrolling up.
 func (s *Store) AdvanceReadPositionLocked(roomID id.RoomID, msg *Message) bool {
-	if roomID == "" || msg == nil || msg.EventID == "" {
+	if roomID == "" || msg == nil || msg.EventID == "" || msg.IsPending || strings.HasPrefix(string(msg.EventID), "~") {
 		return false
 	}
 	if cur, ok := s.ReadPositions[roomID]; ok && cur.EventID != "" {
