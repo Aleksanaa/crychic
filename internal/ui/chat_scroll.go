@@ -433,6 +433,11 @@ func (c *chatScrollController) OnFocusRegained(cx *core.Scope, rid id.RoomID) {
 // updates followBottom + read watermark + debounced top-anchor persistence.
 func (c *chatScrollController) OnScroll(cx *core.Scope, roomID id.RoomID, msgs []*state.Message, ev core.ScrollEvent) {
 	if ev.Stale {
+		c.prof.Record(uiprof.ActorPlatform, "platform.scroll_stale", string(roomID), map[string]any{
+			"offset_y":   float32(ev.Offset.Y),
+			"content_h":  float32(ev.ContentSize.Height),
+			"viewport_h": float32(ev.Size.Height),
+		})
 		return
 	}
 	isEcho, _, lastVis, visOK := c.vlist.OnPlatformScroll(ev)
@@ -497,16 +502,20 @@ func (c *chatScrollController) OnScroll(cx *core.Scope, roomID id.RoomID, msgs [
 // does not rebase v.glide, which otherwise snaps offset back on the next tick.
 func (c *chatScrollController) OnMomentumStart() {
 	c.mu.Lock()
+	rid := c.roomID
 	if c.momentumDone == nil {
 		c.momentumDone = make(chan struct{})
 	}
 	c.mu.Unlock()
+	c.prof.Record(uiprof.ActorUser, "user.momentum_start", string(rid), nil)
 }
 
 func (c *chatScrollController) OnMomentumEnd() {
 	c.mu.Lock()
+	rid := c.roomID
 	c.endMomentumLocked()
 	c.mu.Unlock()
+	c.prof.Record(uiprof.ActorUser, "user.momentum_end", string(rid), nil)
 }
 
 func (c *chatScrollController) WaitForMomentumEnd(ctx context.Context) {
@@ -537,6 +546,14 @@ func (c *chatScrollController) OnDragStart(roomID id.RoomID) {
 		c.roomID = roomID
 	}
 	c.mu.Unlock()
+}
+
+func (c *chatScrollController) OnDragEnd(roomID id.RoomID, ev core.ScrollEvent) {
+	c.prof.Record(uiprof.ActorUser, "user.drag_end", string(roomID), map[string]any{
+		"offset_y":  float32(ev.Offset.Y),
+		"content_h": float32(ev.ContentSize.Height),
+		"stale":     ev.Stale,
+	})
 }
 
 // OnScrollEnd clears dragging, snapshots the top-visible anchor, and flushes to SQLite.

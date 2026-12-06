@@ -1398,3 +1398,54 @@ func TestFastScrollbarDragDownDoesNotChaseBottomSpacer(t *testing.T) {
 		t.Fatalf("fast scrollbar drag left viewport inside blank topSpacer: actualY=%.1f topSpacer=%.1f", actualY, topSpacer)
 	}
 }
+
+func TestPrependAtTopZeroOffsetIssuesScrollTo(t *testing.T) {
+	rid := id.RoomID("!prepend0:example.org")
+	var ref core.Ref
+	v := newChatVirtualList(&ref)
+	makeMsgs := func(prefix string, start, count int) []*state.Message {
+		out := make([]*state.Message, count)
+		for i := 0; i < count; i++ {
+			out[i] = &state.Message{EventID: id.EventID(fmt.Sprintf("$%s%d", prefix, start+i)), RoomID: rid, Body: "msg"}
+		}
+		return out
+	}
+
+	initial := makeMsgs("m", 100, 50)
+	v.OnViewportLayout(800, 600, false)
+	v.SetMessages(rid, initial, false)
+
+	// User drags to Y = 0 (top edge, topSpacer = 0).
+	v.OnPlatformScroll(core.ScrollEvent{
+		Offset:      core.Point{Y: 0},
+		Size:        core.Size{Width: 800, Height: 600},
+		ContentSize: core.Size{Width: 800, Height: v.totalH},
+	})
+
+	// Prepending older messages at Y = 0 must issue an explicit ScrollTo
+	// (needsSync = true, hasPrependGuard = false) instead of relying on
+	// AnchorContent, which leaves GTK stuck at Y = 0 staring at topSpacer.
+	prepended := append(makeMsgs("old", 0, 35), initial...)
+	v.SetMessages(rid, prepended, false)
+	v.mu.Lock()
+	gotSyncAtZero, gotGuardAtZero := v.needsSync, v.hasPrependGuard
+	v.mu.Unlock()
+	if !gotSyncAtZero || gotGuardAtZero {
+		t.Fatalf("prepend at Y=0 did not issue explicit ScrollTo: needsSync=%v hasPrependGuard=%v", gotSyncAtZero, gotGuardAtZero)
+	}
+
+	// Mid-list (Y well below topSpacer) must still use AnchorContent (no ScrollTo).
+	v.OnPlatformScroll(core.ScrollEvent{
+		Offset:      core.Point{Y: 2000},
+		Size:        core.Size{Width: 800, Height: 600},
+		ContentSize: core.Size{Width: 800, Height: v.totalH},
+	})
+	moreOld := append(makeMsgs("older", 0, 20), prepended...)
+	v.SetMessages(rid, moreOld, false)
+	v.mu.Lock()
+	gotSyncMid, gotGuardMid := v.needsSync, v.hasPrependGuard
+	v.mu.Unlock()
+	if gotSyncMid || !gotGuardMid {
+		t.Fatalf("mid-list prepend should use AnchorContent, not ScrollTo: needsSync=%v hasPrependGuard=%v", gotSyncMid, gotGuardMid)
+	}
+}

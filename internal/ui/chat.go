@@ -470,6 +470,9 @@ func (a *App) chatTimeline(
 				OnScrollDragStart: func(core.ScrollEvent) {
 					a.chatScroll.OnDragStart(a.selectedRoom.Get())
 				},
+				OnScrollDragEnd: func(ev core.ScrollEvent) {
+					a.chatScroll.OnDragEnd(a.selectedRoom.Get(), ev)
+				},
 				OnMomentumStart: func(core.ScrollEvent) {
 					a.chatScroll.OnMomentumStart()
 				},

@@ -423,6 +423,10 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 	}
 	v.rebuildLayoutLocked()
 
+	var anchorShift core.Points
+	prevTargetTopSpacer := v.targetTopSpacer
+	lastPlatY, hasPlat := v.lastPlatformY, v.hasPlatformScroll
+
 	if v.pin != nil {
 		if target, ok := v.targetForPinLocked(v.pin); ok {
 			if y, hasRef := v.issueScrollToLocked(target, false); hasRef {
@@ -440,7 +444,8 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 		if newIdx, ok := v.keyIndex[anchorKey]; ok {
 			newY := v.clampYLocked(v.offsets[newIdx] - anchorScreenY)
 			if shift := newY - v.scrollY; math.Abs(float64(shift)) >= float64(vlistHeightEpsilon) {
-				if v.hasPlatformScroll && v.lastPlatformY < v.targetTopSpacer && v.targetTopSpacer > 0 {
+				anchorShift = shift
+				if v.hasPlatformScroll && v.lastPlatformY <= v.targetTopSpacer+1 {
 					if y, hasRef := v.issueScrollToLocked(newY, false); hasRef {
 						scrollTo = &y
 					}
@@ -456,7 +461,7 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 	} else {
 		v.scrollY = v.clampYLocked(v.scrollY)
 	}
-	prof, totalH, curY, hasPin := v.prof, v.totalH, v.scrollY, v.pin != nil
+	prof, totalH, curY, hasPin, prependGuard := v.prof, v.totalH, v.scrollY, v.pin != nil, v.hasPrependGuard
 	topH, botH, rows := v.computeWindowLocked()
 	v.mu.Unlock()
 
@@ -469,9 +474,12 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 		prof.Record(uiprof.ActorUI, "vlist.set_messages", string(roomID), map[string]any{
 			"old_count": oldCount, "new_count": len(msgs), "same_room": sameRoom,
 			"keep_bottom": keepBottom, "has_pin": hasPin, "total_h": float32(totalH),
-			"top_spacer": float32(topH), "bot_spacer": float32(botH),
-			"vis_first": visFirst, "vis_last": visLast, "vis_count": len(rows),
-			"scroll_y": float32(curY), "will_scroll": scrollTo != nil,
+			"top_spacer": float32(topH), "prev_top_spacer": float32(prevTargetTopSpacer),
+			"bot_spacer": float32(botH), "vis_first": visFirst, "vis_last": visLast,
+			"vis_count": len(rows), "scroll_y": float32(curY), "will_scroll": scrollTo != nil,
+			"has_anchor": hasAnchor, "anchor_key": anchorKey, "anchor_screen_y": float32(anchorScreenY),
+			"anchor_shift": float32(anchorShift), "has_platform_scroll": hasPlat,
+			"last_platform_y": float32(lastPlatY), "prepend_guard": prependGuard,
 		})
 	}
 
@@ -679,7 +687,11 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 	v.mu.Unlock()
 
 	prof.NotePlatformScroll(string(roomID), float32(ev.Offset.Y), float32(ev.ContentSize.Height), float32(ev.Size.Height), isEcho, clampedZero, pinActive, expectedQueued, topEvID, topOff)
-	if !stalePrepend {
+	if stalePrepend {
+		prof.Record(uiprof.ActorPlatform, "platform.scroll_stale_prepend", string(roomID), map[string]any{
+			"offset_y": float32(ev.Offset.Y), "content_h": float32(ev.ContentSize.Height),
+		})
+	} else {
 		v.publishWindow()
 	}
 	if loadMoreFn != nil {
