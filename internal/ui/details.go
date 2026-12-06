@@ -544,6 +544,65 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							sections = append(sections, a.adwPreferencesGroup(cx, "Details", "", metaRows...))
 						}
 
+						// Custom emoji & sticker packs published in this room
+						if a.matrix != nil && !d.IsSpace {
+							if packs := a.matrix.GetRoomEmotePacks(context.Background(), d.ID); len(packs) > 0 {
+								packRows := make([]core.Node, 0, len(packs))
+								for _, pk := range packs {
+									pack := pk
+									watched := core.NewSignal(cx, pack.Watched)
+									toggling := core.NewSignal(cx, false)
+									sub := fmt.Sprintf("%d items", pack.Count)
+									if pack.Count == 1 {
+										sub = "1 item"
+									}
+									packRows = append(packRows, a.adwActionRow(
+										cx,
+										pack.Name,
+										func() string {
+											if watched.Get() {
+												return sub + " · Watched globally"
+											}
+											return sub
+										},
+										a.adwCompactButton(cx, func() string {
+											if toggling.Get() {
+												return "Updating..."
+											}
+											if watched.Get() {
+												return "Unwatch"
+											}
+											return "Watch Globally"
+										}, adwButtonRegular, func() {
+											if toggling.Get() || a.matrix == nil {
+												return
+											}
+											next := !watched.Get()
+											toggling.Set(true)
+											go func() {
+												err := a.matrix.SetRoomPackWatched(context.Background(), d.ID, pack.StateKey, next)
+												cx.Post(func() {
+													toggling.Set(false)
+													if err != nil {
+														a.showToast("Could not update pack: " + err.Error())
+														return
+													}
+													watched.Set(next)
+													if next {
+														a.showToast("Watching " + pack.Name + " globally")
+													} else {
+														a.showToast("Stopped watching " + pack.Name)
+													}
+												})
+											}()
+										}),
+										nil,
+									))
+								}
+								sections = append(sections, a.adwPreferencesGroup(cx, "Custom Emoji Packs", "", packRows...))
+							}
+						}
+
 						return core.View{
 							Style:    core.Style{Padding: core.All(16), Gap: 16},
 							Children: sections,

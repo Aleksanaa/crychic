@@ -880,3 +880,116 @@ func (s *Service) SubscribeToRoomPack(ctx context.Context, ref ImageSourcePackRe
 	}
 	return nil
 }
+
+// RoomEmotePackStatus describes an MSC2545 pack published in a room and whether
+// it is currently watched globally by the user.
+type RoomEmotePackStatus struct {
+	StateKey string
+	Name     string
+	Count    int
+	Watched  bool
+}
+
+// GetRoomEmotePacks returns the MSC2545 image packs published in roomID along
+// with whether each pack is currently watched globally.
+func (s *Service) GetRoomEmotePacks(ctx context.Context, roomID id.RoomID) []RoomEmotePackStatus {
+	if s == nil || s.client == nil || s.client.DB == nil || roomID == "" || s.client.Account == nil {
+		return nil
+	}
+	uid := s.client.Account.UserID
+	watched := make(map[string]bool)
+	for _, evType := range []event.Type{accountDataImagePackRooms, accountDataEmoteRooms} {
+		if ad, err := s.client.DB.AccountData.GetGlobal(ctx, uid, evType); err == nil && ad != nil && len(ad.Content) > 0 {
+			for rid, keys := range ParseImagePackRooms(ad.Content) {
+				if rid == roomID {
+					for _, k := range keys {
+						watched[k] = true
+					}
+				}
+			}
+		}
+	}
+
+	evts, err := s.client.DB.CurrentState.GetAllExceptMembers(ctx, roomID)
+	if err != nil {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var out []RoomEmotePackStatus
+	for _, evt := range evts {
+		if evt == nil || (evt.Type != stateImagePack.Type && evt.Type != stateRoomEmotes.Type) {
+			continue
+		}
+		stateKey := ""
+		if evt.StateKey != nil {
+			stateKey = *evt.StateKey
+		}
+		if seen[stateKey] {
+			continue
+		}
+		seen[stateKey] = true
+		p := ParseImagePackForUsage(evt.Content, "room:"+string(roomID)+":"+stateKey, "", "")
+		if p == nil || len(p.Emojis) == 0 {
+			continue
+		}
+		name := p.Name
+		if name == "" {
+			if stateKey != "" {
+				name = stateKey
+			} else {
+				name = "Room Emoji Pack"
+			}
+		}
+		out = append(out, RoomEmotePackStatus{
+			StateKey: stateKey,
+			Name:     name,
+			Count:    len(p.Emojis),
+			Watched:  watched[stateKey],
+		})
+	}
+	return out
+}
+
+// SetRoomPackWatched enables or disables global watching of (roomID, stateKey)
+// in m.image_pack.rooms and im.ponies.emote_rooms account data.
+func (s *Service) SetRoomPackWatched(ctx context.Context, roomID id.RoomID, stateKey string, watched bool) error {
+	if watched {
+		return s.SubscribeToRoomPack(ctx, ImageSourcePackRef{RoomID: roomID, StateKey: stateKey})
+	}
+	if s == nil || s.client == nil || s.client.Client == nil || s.client.DB == nil || s.client.Account == nil {
+		return fmt.Errorf("client unavailable")
+	}
+	uid := s.client.Account.UserID
+	removeFrom := func(evType event.Type, existing json.RawMessage) error {
+		doc := make(map[string]any)
+		if len(existing) > 0 {
+			_ = json.Unmarshal(existing, &doc)
+		}
+		rooms, _ := doc["rooms"].(map[string]any)
+		if rooms == nil {
+			return nil
+		}
+		if roomPacks, ok := rooms[string(roomID)].(map[string]any); ok {
+			delete(roomPacks, stateKey)
+			if len(roomPacks) == 0 {
+				delete(rooms, string(roomID))
+			} else {
+				rooms[string(roomID)] = roomPacks
+			}
+			doc["rooms"] = rooms
+			return s.client.Client.SetAccountData(ctx, evType.Type, doc)
+		}
+		return nil
+	}
+	if adLegacy, err := s.client.DB.AccountData.GetGlobal(ctx, uid, accountDataEmoteRooms); err == nil && adLegacy != nil && len(adLegacy.Content) > 0 {
+		if err := removeFrom(accountDataEmoteRooms, adLegacy.Content); err != nil {
+			return fmt.Errorf("update im.ponies.emote_rooms: %w", err)
+		}
+	}
+	if adStable, err := s.client.DB.AccountData.GetGlobal(ctx, uid, accountDataImagePackRooms); err == nil && adStable != nil && len(adStable.Content) > 0 {
+		if err := removeFrom(accountDataImagePackRooms, adStable.Content); err != nil {
+			return fmt.Errorf("update m.image_pack.rooms: %w", err)
+		}
+	}
+	return nil
+}
