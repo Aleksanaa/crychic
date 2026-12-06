@@ -486,47 +486,51 @@ func (a *App) chatTimeline(
 							return a.adwStatusPage(emptyCx, lucide.MessageCircle, "No Messages", "Messages in this room will appear here.")
 						},
 					},
+					// Content wrapper with MinHeight = totalH (no bottomSpacer!)
+					// so fast scrollbar drags past the overscan rows anchor on
+					// this wrapper (Origin.Y == 0) instead of chasing a moving
+					// bottomSpacer into blank space via AnchorContent.
 					core.View{
-						OnLayout: func(b core.Bounds) {
-							a.prof.NoteSpacerLayout(string(a.selectedRoom.Get()), "top", float32(b.Origin.Y), float32(b.Size.Height))
-							a.chatScroll.vlist.OnTopSpacerLayout(b.Size.Height)
-						},
 						StyleFunc: func() core.Style {
 							return core.Style{
 								Width:      core.Pct(100),
-								Height:     core.Pt(a.chatScroll.vlist.topSpacerSig.Get()),
+								MinHeight:  core.Pt(a.chatScroll.vlist.totalHSig.Get()),
+								Direction:  core.Column,
 								FlexShrink: core.NoShrink,
 							}
 						},
-					},
-					core.Each(
-						func() []visibleRow { return a.chatScroll.vlist.visibleItemsSig.Get() },
-						func(r visibleRow) string { return r.key },
-						func(rowCx *core.Scope, itemFn func() visibleRow, _ func() int) core.Node {
-							return core.View{
+						Children: []core.Node{
+							core.View{
 								OnLayout: func(b core.Bounds) {
-									a.chatScroll.OnRowMeasured(itemFn().key, b.Origin.Y, b.Size.Height)
+									a.prof.NoteSpacerLayout(string(a.selectedRoom.Get()), "top", float32(b.Origin.Y), float32(b.Size.Height))
+									a.chatScroll.vlist.OnTopSpacerLayout(b.Size.Height)
 								},
-								Style: core.Style{
-									Width:      core.Pct(100),
-									FlexShrink: core.NoShrink,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Width:      core.Pct(100),
+										Height:     core.Pt(a.chatScroll.vlist.topSpacerSig.Get()),
+										FlexShrink: core.NoShrink,
+									}
 								},
-								Children: []core.Node{
-									a.messageRow(rowCx, messagesFn, func() int { return itemFn().index }),
+							},
+							core.Each(
+								func() []visibleRow { return a.chatScroll.vlist.visibleItemsSig.Get() },
+								func(r visibleRow) string { return r.key },
+								func(rowCx *core.Scope, itemFn func() visibleRow, _ func() int) core.Node {
+									return core.View{
+										OnLayout: func(b core.Bounds) {
+											a.chatScroll.OnRowMeasured(itemFn().key, b.Origin.Y, b.Size.Height)
+										},
+										Style: core.Style{
+											Width:      core.Pct(100),
+											FlexShrink: core.NoShrink,
+										},
+										Children: []core.Node{
+											a.messageRow(rowCx, messagesFn, func() int { return itemFn().index }),
+										},
+									}
 								},
-							}
-						},
-					),
-					core.View{
-						OnLayout: func(b core.Bounds) {
-							a.prof.NoteSpacerLayout(string(a.selectedRoom.Get()), "bottom", float32(b.Origin.Y), float32(b.Size.Height))
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Width:      core.Pct(100),
-								Height:     core.Pt(a.chatScroll.vlist.bottomSpacerSig.Get()),
-								FlexShrink: core.NoShrink,
-							}
+							),
 						},
 					},
 				},

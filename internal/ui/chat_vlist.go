@@ -83,7 +83,7 @@ type chatVirtualList struct {
 	onLoadMoreAtTop  func()
 
 	topSpacerSig    *core.Signal[core.Points]
-	bottomSpacerSig *core.Signal[core.Points]
+	totalHSig       *core.Signal[core.Points]
 	visibleItemsSig *core.Signal[[]visibleRow]
 	postFn          func(func())
 	syncSeq         uint64
@@ -102,7 +102,7 @@ func newChatVirtualList(ref *core.Ref) *chatVirtualList {
 func (v *chatVirtualList) BindSignals(cx *core.Scope) {
 	v.mu.Lock()
 	v.topSpacerSig = core.NewSignal(cx, core.Points(0))
-	v.bottomSpacerSig = core.NewSignal(cx, core.Points(0))
+	v.totalHSig = core.NewSignal(cx, core.Points(0))
 	v.visibleItemsSig = core.NewSignalFunc(cx, []visibleRow(nil), visibleRowsEqual)
 	v.postFn = cx.Post
 	v.mu.Unlock()
@@ -302,7 +302,7 @@ func (v *chatVirtualList) publishWindow() {
 	v.mu.Lock()
 	topH, botH, rows := v.computeWindowLocked()
 	v.targetTopSpacer = topH
-	scrollY, topSig, botSig, vSig, prof := v.scrollY, v.topSpacerSig, v.bottomSpacerSig, v.visibleItemsSig, v.prof
+	scrollY, totalH, topSig, totalSig, vSig, prof := v.scrollY, v.totalH, v.topSpacerSig, v.totalHSig, v.visibleItemsSig, v.prof
 	v.mu.Unlock()
 
 	if prof != nil {
@@ -317,8 +317,8 @@ func (v *chatVirtualList) publishWindow() {
 	if topSig != nil && topSig.GetUntracked() != topH {
 		topSig.Set(topH)
 	}
-	if botSig != nil && botSig.GetUntracked() != botH {
-		botSig.Set(botH)
+	if totalSig != nil && totalSig.GetUntracked() != totalH {
+		totalSig.Set(totalH)
 	}
 	if vSig != nil && !visibleRowsEqual(vSig.GetUntracked(), rows) {
 		vSig.Set(rows)

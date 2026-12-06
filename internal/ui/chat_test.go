@@ -1336,3 +1336,65 @@ func TestClickingSameRoomTwiceKeepsChatVisible(t *testing.T) {
 		t.Fatalf("clicking active room twice blanked the chat view: frame=%+v", txt.Frame)
 	}
 }
+
+func TestFastScrollbarDragDownDoesNotChaseBottomSpacer(t *testing.T) {
+	rid := id.RoomID("!fastdrag:example.org")
+	st := state.NewStore()
+	base := time.Now().Add(-time.Hour)
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "FastDrag"}
+		s.SelectedRoom = rid
+		for i := 0; i < 200; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$fd%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("DragMsg %d", i),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:            "$fd199",
+			ScrollAnchorID:     "$fd0",
+			ScrollAnchorOffset: 0,
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	app.Advance(0)
+	app.Advance(20 * time.Millisecond)
+
+	// Jump 5,000px downward in a single scrollbar drag step (far past the
+	// currently mounted overscan rows!). Without bottomSpacer, AnchorContent
+	// must NOT push the viewport past the newly mounted rows into blank space.
+	_, contentH, _ := a.chatScroll.vlist.Metrics()
+	jumpY := core.Points(5000)
+	if jumpY > contentH-700 {
+		jumpY = contentH - 700
+	}
+	a.chatScroll.ref.ScrollTo(core.Point{Y: jumpY}, false)
+	app.Advance(0)
+	app.Advance(20 * time.Millisecond)
+
+	cb, ok := a.chatScroll.ref.ContentBounds()
+	if !ok {
+		t.Fatal("expected valid ContentBounds")
+	}
+	vb, ok := a.chatScroll.ref.Bounds()
+	if !ok {
+		t.Fatal("expected valid Bounds")
+	}
+	actualY := vb.Origin.Y - cb.Origin.Y
+	if diff := actualY - jumpY; diff < -100 || diff > 100 {
+		t.Fatalf("fast scrollbar drag chased spacer: landed at Y=%.1f, want ~%.1f", actualY, jumpY)
+	}
+	topSpacer := a.chatScroll.vlist.topSpacerSig.GetUntracked()
+	if actualY < topSpacer {
+		t.Fatalf("fast scrollbar drag left viewport inside blank topSpacer: actualY=%.1f topSpacer=%.1f", actualY, topSpacer)
+	}
+}
