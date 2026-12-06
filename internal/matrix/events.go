@@ -597,7 +597,9 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	msg.IsSticker = evtType == event.EventSticker.Type
 	rawBody := gjson.GetBytes(raw, "body").Str
 	msg.Body = rawBody
-	msg.FormattedBody = gjson.GetBytes(raw, "formatted_body").Str
+	if gjson.GetBytes(raw, "format").Str == string(event.FormatHTML) {
+		msg.FormattedBody = gjson.GetBytes(raw, "formatted_body").Str
+	}
 	msg.MediaFilename = gjson.GetBytes(raw, "filename").Str
 	if urlStr := gjson.GetBytes(raw, "url").Str; urlStr != "" {
 		msg.MediaMXC = id.ContentURIString(urlStr)
@@ -620,6 +622,9 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	if replyID := ev.GetReplyTo(); replyID != "" {
 		if trimmed := event.TrimReplyFallbackText(rawBody); trimmed != "" {
 			msg.Body = trimmed
+		}
+		if msg.FormattedBody != "" {
+			msg.FormattedBody = strings.TrimSpace(event.TrimReplyFallbackHTML(msg.FormattedBody))
 		}
 		s.mu.Lock()
 		targetEvt := s.eventCache.GetByID(replyID)

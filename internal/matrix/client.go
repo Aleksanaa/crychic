@@ -21,6 +21,7 @@ import (
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/format"
 	"maunium.net/go/mautrix/id"
 
 	"go.mau.fi/gomuks/pkg/hicli"
@@ -887,7 +888,29 @@ func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targ
 }
 
 // SendText sends a text/markdown message with optimistic UI insertion.
-func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, replyTo *state.ReplyRef) error {
+// BuildTextContent constructs a Matrix m.text message payload, rendering
+// Markdown to org.matrix.custom.html when formatted is true (and leaving plain
+// messages unformatted if no Markdown syntax was present).
+func BuildTextContent(text string, formatted bool) *event.MessageEventContent {
+	if !formatted {
+		return &event.MessageEventContent{
+			MsgType: event.MsgText,
+			Body:    text,
+		}
+	}
+	rendered := format.RenderMarkdown(text, true, false)
+	if rendered.MsgType == "" {
+		rendered.MsgType = event.MsgText
+	}
+	if rendered.Body == "" {
+		rendered.Body = text
+	}
+	return &rendered
+}
+
+// SendText sends a text message into a room (with Markdown formatting unless
+// formatted is false, e.g. Ctrl+Enter "Send without format").
+func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, replyTo *state.ReplyRef, formatted bool) error {
 	text = strings.TrimSpace(text)
 	if text == "" || roomID == "" {
 		return nil
@@ -900,10 +923,7 @@ func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, r
 		}
 	}
 
-	content := &event.MessageEventContent{
-		MsgType: event.MsgText,
-		Body:    text,
-	}
+	content := BuildTextContent(text, formatted)
 	evt, err := s.client.SendMessage(ctx, roomID, content, nil, text, relatesTo, nil, nil)
 	if err != nil {
 		return err

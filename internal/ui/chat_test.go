@@ -1678,3 +1678,50 @@ func TestCompactMessageRenderingAndNoInlineActionButtons(t *testing.T) {
 		t.Fatalf("expected message context menu Reply item after right-clicking header area, got %d", len(replies))
 	}
 }
+
+func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!markdown:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Markdown"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:       "$md1",
+			RoomID:        rid,
+			Sender:        "@alice:example.org",
+			SenderName:    "Alice",
+			Body:          "**bold** and `inline`",
+			FormattedBody: "<p><strong>bold</strong> and <code>inline</code></p>",
+			Timestamp:     t0,
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$md2",
+			RoomID:     rid,
+			Sender:     "@bob:example.org",
+			SenderName: "Bob",
+			Body:       "Check *raw* https://example.org/docs.",
+			Timestamp:  t0.Add(time.Minute),
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Formatted HTML renders rendered text ("bold and inline"), not raw "**bold**".
+	if n := app.Find("text:bold and inline"); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected formatted message to render via TextView")
+	}
+	// Plain text with URL keeps raw *raw* untouched while rendering the URL cleanly.
+	doc := plainTextLinksDocument("Check *raw* https://example.org/docs.")
+	if got := doc.PlainText(); got != "Check *raw* https://example.org/docs." {
+		t.Fatalf("plainTextLinksDocument plain text = %q", got)
+	}
+	if n := app.Find("text:Check *raw* https://example.org/docs."); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected plain text message with URL to render")
+	}
+}

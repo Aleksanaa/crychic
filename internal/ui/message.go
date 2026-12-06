@@ -7,9 +7,12 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
@@ -186,9 +189,194 @@ func isCompactMessage(msgs []*state.Message, idx int) bool {
 	return compact
 }
 
+var plainURLRe = regexp.MustCompile(`https?://[^\s<>]+`)
+
+func isFormattedMessage(m *state.Message) bool {
+	return m != nil && !m.IsRedacted && m.DecryptionError == "" && m.FormattedBody != ""
+}
+
+func plainTextHasURL(body string) bool {
+	return strings.Contains(body, "http://") || strings.Contains(body, "https://")
+}
+
+func usesRichMessageBody(m *state.Message) bool {
+	if m == nil || m.IsRedacted || m.DecryptionError != "" {
+		return false
+	}
+	return m.FormattedBody != "" || plainTextHasURL(m.Body)
+}
+
+// plainTextLinksDocument turns a plain-text message containing http(s) URLs into
+// a textview.Document with clickable links without interpreting Markdown syntax.
+func plainTextLinksDocument(body string) textview.Document {
+	lines := strings.Split(body, "\n")
+	inlines := make([]textview.Inline, 0, len(lines)*2)
+	for li, line := range lines {
+		if li > 0 {
+			inlines = append(inlines, textview.Break{})
+		}
+		if line == "" {
+			continue
+		}
+		matches := plainURLRe.FindAllStringIndex(line, -1)
+		if len(matches) == 0 {
+			inlines = append(inlines, textview.Text{Text: line})
+			continue
+		}
+		pos := 0
+		for _, loc := range matches {
+			start, end := loc[0], loc[1]
+			// Trim trailing sentence punctuation that is not part of the URL.
+			for end > start {
+				ch := line[end-1]
+				if ch == '.' || ch == ',' || ch == ';' || ch == ':' || ch == '!' || ch == '?' || ch == ')' || ch == ']' {
+					end--
+				} else {
+					break
+				}
+			}
+			if start > pos {
+				inlines = append(inlines, textview.Text{Text: line[pos:start]})
+			}
+			if end > start {
+				u := line[start:end]
+				inlines = append(inlines, textview.Link{
+					URL:     u,
+					Content: []textview.Inline{textview.Text{Text: u}},
+				})
+			}
+			pos = end
+		}
+		if pos < len(line) {
+			inlines = append(inlines, textview.Text{Text: line[pos:]})
+		}
+	}
+	return textview.Document{
+		Blocks: []textview.Block{textview.Paragraph{Content: inlines}},
+	}
+}
+
+func (a *App) messageTextViewStyle(part textview.Part, m *state.Message) core.Style {
+	p := a.palette()
+	textColor := p.Text
+	if m != nil {
+		if m.IsRedacted || m.DecryptionError != "" {
+			textColor = p.Overlay1
+		} else if m.IsPending {
+			textColor = p.Subtext0
+		}
+	}
+	codeBase := core.Style{
+		FontFamily:   "monospace",
+		FontSize:     13,
+		LineHeight:   19,
+		Background:   p.HoverBG,
+		CornerRadius: 4,
+		Color:        textColor,
+	}
+	switch part {
+	case textview.PartRoot:
+		return core.Style{
+			FlexGrow:       1,
+			MinWidth:       core.Pt(0),
+			FontSize:       14,
+			LineHeight:     21,
+			Color:          textColor,
+			Gap:            6,
+			SelectionColor: p.SelectionBG,
+		}
+	case textview.PartHeading:
+		return core.Style{FontWeight: core.FontWeightSemibold, Color: textColor, Margin: core.Edges{Top: 4}}
+	case textview.PartHeading1:
+		return core.Style{FontSize: 19, LineHeight: 25, FontWeight: core.FontWeightBold}
+	case textview.PartHeading2:
+		return core.Style{FontSize: 17, LineHeight: 23, FontWeight: core.FontWeightBold}
+	case textview.PartHeading3:
+		return core.Style{FontSize: 15.5, LineHeight: 22, FontWeight: core.FontWeightSemibold}
+	case textview.PartHeading4:
+		return core.Style{FontSize: 14.5, LineHeight: 21, FontWeight: core.FontWeightSemibold}
+	case textview.PartHeading5:
+		return core.Style{FontSize: 14, LineHeight: 21, FontWeight: core.FontWeightSemibold}
+	case textview.PartHeading6:
+		return core.Style{FontSize: 14, LineHeight: 21, FontWeight: core.FontWeightSemibold, Color: p.Subtext0}
+	case textview.PartBlockquote:
+		return core.Style{
+			Gap:          4,
+			Padding:      core.Edges{Left: 10},
+			Borders:      core.Edges{Left: 3},
+			BorderColors: core.EdgeColors{Left: p.Surface1},
+			Color:        p.Subtext1,
+		}
+	case textview.PartList:
+		return core.Style{Gap: 3}
+	case textview.PartListItem:
+		return core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 6}
+	case textview.PartListMarker:
+		return core.Style{Color: p.Subtext0, MinWidth: core.Pt(14)}
+	case textview.PartListItemContent:
+		return core.Style{Gap: 3, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
+	case textview.PartCodeBlock:
+		return core.Style{
+			Background:   p.CardBG,
+			CornerRadius: 8,
+			BorderWidth:  1,
+			BorderColor:  p.CardBorder,
+		}
+	case textview.PartCodeBlockHeader:
+		return core.Style{Direction: core.Row, Gap: 4, Padding: core.All(4), Top: core.Pt(0), Right: core.Pt(0)}
+	case textview.PartCodeBlockAction:
+		return core.Style{
+			FontSize:     11.5,
+			Padding:      edgesXY(8, 2),
+			CornerRadius: 5,
+			Background:   p.HoverBG,
+			Color:        p.Subtext1,
+			Hover:        &core.Style{Color: p.Text},
+		}
+	case textview.PartCodeBlockScroll:
+		return core.Style{Padding: edgesXY(12, 10)}
+	case textview.PartCodeBlockCode:
+		return core.Style{FontFamily: "monospace", FontSize: 13, LineHeight: 19, Color: textColor}
+	case textview.PartCode:
+		return codeBase
+	case textview.PartKeyboard:
+		return codeBase.Merge(core.Style{Background: p.CardBG, BorderWidth: 1, BorderColor: p.CardBorder})
+	case textview.PartStrong:
+		return core.Style{FontWeight: core.FontWeightBold}
+	case textview.PartEmphasis:
+		return core.Style{FontStyle: core.FontStyleItalic}
+	case textview.PartStrikethrough:
+		return core.Style{TextDecoration: core.TextDecorationLineThrough}
+	case textview.PartUnderline:
+		return core.Style{TextDecoration: core.TextDecorationUnderline}
+	case textview.PartMark:
+		return core.Style{Background: p.SelectionBG}
+	case textview.PartLink:
+		return core.Style{
+			Color:          p.Blue,
+			TextDecoration: core.TextDecorationUnderline,
+			Cursor:         core.CursorPointer,
+		}
+	case textview.PartTable:
+		return core.Style{BorderWidth: 1, BorderColor: p.CardBorder, CornerRadius: 8, Overflow: core.Hidden}
+	case textview.PartTableRow:
+		return core.Style{Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: p.Hairline}}
+	case textview.PartTableHead:
+		return core.Style{Background: p.CardBG, Borders: core.Edges{}}
+	case textview.PartTableCell:
+		return core.Style{Padding: edgesXY(10, 6)}
+	case textview.PartTableHeaderCell:
+		return core.Style{FontWeight: core.FontWeightSemibold}
+	case textview.PartRule:
+		return core.Style{Height: core.Pt(1), Background: p.Hairline, Margin: edgesXY(0, 6)}
+	default:
+		return core.Style{}
+	}
+}
+
 // messageRow builds a reusable virtualized list cell once and binds all fields
 // reactively so scrolling and history pagination never tear down rows or jump.
-func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn func() int) core.Node {
+func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn func() int, highlighter textview.Highlighter) core.Node {
 	msgAt := func() *state.Message {
 		list := listFn()
 		idx := indexFn()
@@ -1063,45 +1251,73 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 									core.Show{
 										When: func() bool { return showMessageBodyText(msgAt()) },
 										Then: func(cx *core.Scope) core.Node {
-											return core.View{
-												Selectable: true,
-												OnTextSelection: func(sel core.TextSelection) {
-													selectedText.Set(sel.Text)
-												},
-												Style: core.Style{
-													FlexGrow: 1,
-													MinWidth: core.Pt(0),
-													Cursor:   core.CursorText,
-												},
-												Children: []core.Node{
-													core.Text{
-														ContentFunc: func() string {
-															if m := msgAt(); m != nil {
-																return m.Body
+											return core.Show{
+												When: func() bool { return usesRichMessageBody(msgAt()) },
+												Then: func(cx *core.Scope) core.Node {
+													return textview.TextView{
+														DocumentFunc: func() textview.Document {
+															m := msgAt()
+															if m == nil {
+																return textview.Document{}
 															}
-															return ""
+															if isFormattedMessage(m) {
+																return textview.ParseHTML(m.FormattedBody)
+															}
+															return plainTextLinksDocument(m.Body)
 														},
-														Selectable: core.SelectableOn,
-														StyleFunc: func() core.Style {
-															p := a.palette()
-															c := p.Text
-															if m := msgAt(); m != nil {
-																if m.IsRedacted || m.DecryptionError != "" {
-																	c = p.Overlay1
-																} else if m.IsPending {
-																	c = p.Subtext0
-																}
-															}
-															return core.Style{
-																FlexGrow:       1,
-																FontSize:       14,
-																LineHeight:     21,
-																Color:          c,
-																SelectionColor: p.SelectionBG,
-																Cursor:         core.CursorText,
-															}
+														Selectable: true,
+														OnTextSelection: func(sel core.TextSelection) {
+															selectedText.Set(sel.Text)
 														},
-													},
+														OpenLinks:   true,
+														Highlighter: highlighter,
+														StyleOf: func(part textview.Part) core.Style {
+															return a.messageTextViewStyle(part, msgAt())
+														},
+													}
+												},
+												Else: func(cx *core.Scope) core.Node {
+													return core.View{
+														Selectable: true,
+														OnTextSelection: func(sel core.TextSelection) {
+															selectedText.Set(sel.Text)
+														},
+														Style: core.Style{
+															FlexGrow: 1,
+															MinWidth: core.Pt(0),
+															Cursor:   core.CursorText,
+														},
+														Children: []core.Node{
+															core.Text{
+																ContentFunc: func() string {
+																	if m := msgAt(); m != nil {
+																		return m.Body
+																	}
+																	return ""
+																},
+																Selectable: core.SelectableOn,
+																StyleFunc: func() core.Style {
+																	p := a.palette()
+																	c := p.Text
+																	if m := msgAt(); m != nil {
+																		if m.IsRedacted || m.DecryptionError != "" {
+																			c = p.Overlay1
+																		} else if m.IsPending {
+																			c = p.Subtext0
+																		}
+																	}
+																	return core.Style{
+																		FlexGrow:       1,
+																		FontSize:       14,
+																		LineHeight:     21,
+																		Color:          c,
+																		SelectionColor: p.SelectionBG,
+																		Cursor:         core.CursorText,
+																	}
+																},
+															},
+														},
+													}
 												},
 											}
 										},

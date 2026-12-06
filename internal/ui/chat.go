@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base/textview/highlight"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
@@ -196,7 +197,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		return total > 0 || strings.TrimSpace(a.composerText.Get()) != ""
 	}
 
-	sendCurrent := func() {
+	sendCurrent := func(formatted bool) {
 		rid := a.selectedRoom.Get()
 		text := strings.TrimSpace(a.composerText.Get())
 		if rid == "" || a.matrix == nil {
@@ -221,13 +222,14 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		a.prof.Record(uiprof.ActorUser, "user.send_message", string(rid), map[string]any{
 			"has_text":     text != "",
 			"upload_count": len(uploads),
+			"formatted":    formatted,
 		})
 		a.chatScroll.ScrollToBottomAndMarkRead(cx, rid, true)
 		go func() {
 			ctx := context.Background()
 			switch len(uploads) {
 			case 0:
-				if err := a.matrix.SendText(ctx, rid, text, reply); err != nil {
+				if err := a.matrix.SendText(ctx, rid, text, reply, formatted); err != nil {
 					a.showToast("Failed to send: " + err.Error())
 				}
 			case 1:
@@ -246,7 +248,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 					}
 				}
 				if text != "" {
-					if err := a.matrix.SendText(ctx, rid, text, nil); err != nil {
+					if err := a.matrix.SendText(ctx, rid, text, nil, formatted); err != nil {
 						a.showToast("Failed to send: " + err.Error())
 					}
 				}
@@ -450,6 +452,7 @@ func (a *App) chatTimeline(
 	newMessagesCount func() int,
 	newMsgSenders func() []newMsgSender,
 ) core.Node {
+	highlighter := highlight.New(cx)
 	return core.View{
 		Style: core.Style{
 			FlexGrow:   1,
@@ -577,7 +580,7 @@ func (a *App) chatTimeline(
 											FlexShrink: core.NoShrink,
 										},
 										Children: []core.Node{
-											a.messageRow(rowCx, messagesFn, func() int { return itemFn().index }),
+											a.messageRow(rowCx, messagesFn, func() int { return itemFn().index }, highlighter),
 										},
 									}
 								},
@@ -740,7 +743,13 @@ func (a *App) chatTypingStrip(typingText func() string) core.Node {
 	}
 }
 
-func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSend func() bool, sendCurrent func()) core.Node {
+func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSend func() bool, sendCurrent func(formatted bool)) core.Node {
+	composerFocused := core.NewSignal(cx, false)
+	cx.OnKeyWith("ctrl+enter", core.KeyOptions{When: core.KeyAlways}, func() {
+		if composerFocused.Get() {
+			sendCurrent(false)
+		}
+	})
 	return core.View{
 		Style: core.Style{
 			FlexShrink: core.NoShrink,
@@ -906,7 +915,9 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										a.matrix.SetTyping(context.Background(), a.selectedRoom.Get(), len(s) > 0)
 									}
 								},
-								OnSubmit: func(string) { sendCurrent() },
+								OnFocus:  func() { composerFocused.Set(true) },
+								OnBlur:   func() { composerFocused.Set(false) },
+								OnSubmit: func(string) { sendCurrent(true) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
 									return core.Style{
@@ -927,8 +938,8 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 							// Libadwaita .suggested-action pill Send button (anchored at bottom)
 							core.View{
 								Label:   "Send message",
-								Tooltip: a.tooltip("Send message"),
-								OnPress: func(core.PressEvent) { sendCurrent() },
+								Tooltip: a.tooltip("Send message (Ctrl+Enter without format)"),
+								OnPress: func(core.PressEvent) { sendCurrent(true) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
 									bg := p.HoverBG
