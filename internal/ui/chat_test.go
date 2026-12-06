@@ -1865,3 +1865,43 @@ func TestLongSenderNameEllipsizesWithoutPushingTimestamp(t *testing.T) {
 		t.Fatalf("expected sender name MaxLines=1 Ellipsize=EllipsizeTail, got MaxLines=%d Ellipsize=%v", nameView.MaxLines, nameView.Ellipsize)
 	}
 }
+
+func TestCustomMXCReactionPillDoesNotRenderRawURI(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!customreact:example.org")
+	mxc := "mxc://mozilla.org/ea2a87a56756fd6f056f99552be8c2b8ada8ac771990715536090071040"
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "React"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$cr1",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Body:       "hello",
+			Timestamp:  t0,
+			Reactions: []state.Reaction{
+				{Key: mxc, Count: 4},
+				{Key: "👍", Count: 2},
+			},
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	if raw := app.Query("text:" + mxc); len(raw) != 0 {
+		t.Fatalf("custom reaction must not render raw mxc URI string")
+	}
+	if cnt := app.Find("text:4"); cnt.Frame.Size.Width <= 0 {
+		t.Fatalf("expected custom reaction count '4' to render")
+	}
+	if std := app.Find("text:👍 2"); std.Frame.Size.Width <= 0 {
+		t.Fatalf("expected standard emoji reaction '👍 2' to render")
+	}
+}

@@ -32,6 +32,10 @@ func isImageMessage(m *state.Message) bool {
 	return m != nil && !m.IsRedacted && m.MediaMXC != "" && (m.MsgType == string(event.MsgImage) || m.IsSticker)
 }
 
+func isMXCReactionKey(key string) bool {
+	return strings.HasPrefix(key, "mxc://") && len(key) > len("mxc://")
+}
+
 func isAttachmentMessage(m *state.Message) bool {
 	if m == nil || m.IsRedacted || m.MediaMXC == "" {
 		return false
@@ -969,6 +973,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		},
 	}
 
+	const customReactionMaxEdge = 64
 	reactionsRow := core.Show{
 		When: func() bool {
 			m := msgAt()
@@ -984,6 +989,39 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				},
 				Children: []core.Node{
 					core.Each(reactionsFn, func(r state.Reaction) string { return r.Key }, func(cx *core.Scope, item func() state.Reaction, _ func() int) core.Node {
+						isCustom := func() bool { return isMXCReactionKey(item().Key) }
+						res := core.NewResource(
+							cx,
+							func() (id.ContentURIString, bool) {
+								r := item()
+								if !isMXCReactionKey(r.Key) || a.matrix == nil {
+									return "", false
+								}
+								mxc := id.ContentURIString(r.Key)
+								if a.matrix.Media().PeekImage(mxc, customReactionMaxEdge) != nil {
+									return "", false
+								}
+								return mxc, true
+							},
+							func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
+								return a.matrix.Media().FetchImage(ctx, mxc, nil, customReactionMaxEdge)
+							},
+						)
+						currentPixels := func() *image.RGBA {
+							r := item()
+							if !isMXCReactionKey(r.Key) || a.matrix == nil {
+								return nil
+							}
+							mxc := id.ContentURIString(r.Key)
+							if rgba := a.matrix.Media().PeekImage(mxc, customReactionMaxEdge); rgba != nil {
+								return rgba
+							}
+							if rgba, ok := res.Get(); ok && rgba != nil {
+								return rgba
+							}
+							return nil
+						}
+
 						return core.View{
 							OnPress: func(core.PressEvent) {
 								m := msgAt()
@@ -1017,9 +1055,66 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 								}
 							},
 							Children: []core.Node{
+								core.Show{
+									When: isCustom,
+									Then: func(cx *core.Scope) core.Node {
+										return core.View{
+											Style: core.Style{
+												Width:          core.Pt(18),
+												Height:         core.Pt(18),
+												AlignItems:     core.AlignCenter,
+												JustifyContent: core.JustifyCenter,
+											},
+											Children: []core.Node{
+												core.Show{
+													When: func() bool { return currentPixels() != nil },
+													Then: func(cx *core.Scope) core.Node {
+														return core.Image{
+															SourceFunc: func() core.ImageSource {
+																rgba := currentPixels()
+																if rgba == nil {
+																	return core.ImageSource{}
+																}
+																return core.ImageSource{Pixels: rgba, Version: 1}
+															},
+															ResizeMode: core.Contain,
+															Style: core.Style{
+																Width:  core.Pct(100),
+																Height: core.Pct(100),
+															},
+														}
+													},
+													Else: func(cx *core.Scope) core.Node {
+														return core.Show{
+															When: func() bool { return res.Loading() },
+															Then: func(cx *core.Scope) core.Node {
+																return nsui.Spinner{
+																	Size:      12,
+																	LineWidth: 1.5,
+																	Tint:      func() core.Color { return a.palette().Overlay1 },
+																}
+															},
+															Else: func(cx *core.Scope) core.Node {
+																return core.Icon{
+																	SVG: lucide.Image(),
+																	StyleFunc: func() core.Style {
+																		return core.Style{FontSize: 13, Color: a.palette().Overlay0}
+																	},
+																}
+															},
+														}
+													},
+												},
+											},
+										}
+									},
+								},
 								core.Text{
 									ContentFunc: func() string {
 										r := item()
+										if isMXCReactionKey(r.Key) {
+											return fmt.Sprintf("%d", r.Count)
+										}
 										return fmt.Sprintf("%s %d", r.Key, r.Count)
 									},
 									StyleFunc: func() core.Style {
