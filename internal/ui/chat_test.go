@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"go.mau.fi/gomuks/pkg/hicli/database"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
@@ -664,5 +665,84 @@ func TestHydrationWaitsForSavedAnchor(t *testing.T) {
 	}
 	if txt := app.Find("text:14 new messages"); txt.Frame.Size.Width <= 0 {
 		t.Fatalf("expected '14 new messages' pill after hydration, got frame=%+v", txt.Frame)
+	}
+}
+
+func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!pag:example.org")
+	base := time.Now().Add(-2 * time.Hour)
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Pag Room"}
+		s.SelectedRoom = rid
+		// Initial 30 messages: indices 0..29 (IDs $m40..$m69).
+		for i := 40; i < 70; i++ {
+			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{
+				EventID:       id.EventID(fmt.Sprintf("$m%d", i)),
+				TimelineRowID: database.TimelineRowID(i - 50), // -10 .. +19
+				RoomID:        rid,
+				Sender:        "@alice:example.org",
+				SenderName:    "Alice",
+				Timestamp:     base.Add(time.Duration(i) * time.Second),
+				Body:          fmt.Sprintf("Message %d", i),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$m69",
+			Timestamp: base.Add(69 * time.Second),
+		}
+	})
+	prefs := config.DefaultPreferences()
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	app.Advance(0)
+	app.Advance(0) // let initial room restore settle
+
+	// Scroll up to message $m45 (index 5).
+	a.chatScroll.OnDragStart(rid)
+	a.chatScroll.ref.ScrollToIndexAt(5, 0, 0, false)
+	app.Advance(0)
+	a.chatScroll.OnScrollEnd()
+
+	posBefore, ok := a.chatScroll.ref.ListPosition()
+	if !ok {
+		t.Fatal("expected valid ListPosition before pagination")
+	}
+	var keyBefore id.EventID
+	st.WithRLock(func(s *state.Store) {
+		keyBefore = s.Timelines[rid][posBefore.Index].EventID
+	})
+
+	// Prepend 40 older messages ($m0..$m39, TimelineRowID -50..-11).
+	st.WithLock(func(s *state.Store) {
+		for i := 0; i < 40; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:       id.EventID(fmt.Sprintf("$m%d", i)),
+				TimelineRowID: database.TimelineRowID(i - 50),
+				RoomID:        rid,
+				Sender:        "@alice:example.org",
+				SenderName:    "Alice",
+				Timestamp:     base.Add(time.Duration(i) * time.Second),
+				Body:          fmt.Sprintf("Message %d", i),
+			})
+		}
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+
+	posAfter, ok := a.chatScroll.ref.ListPosition()
+	if !ok {
+		t.Fatal("expected valid ListPosition after pagination")
+	}
+	var keyAfter id.EventID
+	st.WithRLock(func(s *state.Store) {
+		keyAfter = s.Timelines[rid][posAfter.Index].EventID
+	})
+	if keyAfter != keyBefore {
+		t.Fatalf("pagination jumped viewport: before=%s (idx %d) after=%s (idx %d)", keyBefore, posBefore.Index, keyAfter, posAfter.Index)
 	}
 }

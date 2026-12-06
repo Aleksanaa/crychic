@@ -449,6 +449,14 @@ func (c *chatScrollController) applyRoomRestore(
 	c.mode = modeFollowBottom
 	c.clearRestoreGuardLocked()
 	c.mu.Unlock()
+	cx.Post(func() {
+		c.mu.Lock()
+		ok := c.roomID == rid && c.mode == modeFollowBottom && !c.userInteracted && !c.isUserActiveLocked()
+		c.mu.Unlock()
+		if ok {
+			c.ref.ScrollToEnd(false)
+		}
+	})
 	if !hasPos && latest != nil && c.isChatFocused(cx, rid) {
 		c.markRoomReadUpTo(rid, latest, true)
 	}

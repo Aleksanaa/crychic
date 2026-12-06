@@ -448,7 +448,6 @@ func (a *App) chatTimeline(
 			core.List{
 				Ref:           &a.chatScroll.ref,
 				Style:         core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0), Padding: edgesXY(0, 10)},
-				Alignment:     core.ListAlignEnd,
 				EstimatedSize: 72,
 				Count:         func() int { return len(messagesFn()) },
 				Key: func(i int) any {
