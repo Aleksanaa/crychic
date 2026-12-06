@@ -203,18 +203,19 @@ type Member struct {
 
 // AccountState summarizes the authenticated Matrix session.
 type AccountState struct {
-	Initialized     bool
-	LoggedIn        bool
-	Verified        bool
-	HasCrossSigning bool
-	HasSSSS         bool
-	UserID          id.UserID
-	DeviceID        id.DeviceID
-	HomeserverURL   string
-	DisplayName     string
-	AvatarMXC       id.ContentURIString
-	SyncStatus      string
-	SyncError       string
+	Initialized         bool
+	LoggedIn            bool
+	Verified            bool
+	VerificationChecked bool
+	HasCrossSigning     bool
+	HasSSSS             bool
+	UserID              id.UserID
+	DeviceID            id.DeviceID
+	HomeserverURL       string
+	DisplayName         string
+	AvatarMXC           id.ContentURIString
+	SyncStatus          string
+	SyncError           string
 }
 
 // VerificationPhase is the step an interactive device verification is in.
@@ -230,6 +231,9 @@ const (
 	VerificationCompare
 	// VerificationConfirmed: the user confirmed a match; waiting for the other device.
 	VerificationConfirmed
+	// VerificationFinishing: this device was verified and now fetches its keys
+	// from the other device.
+	VerificationFinishing
 	VerificationCancelled
 )
 

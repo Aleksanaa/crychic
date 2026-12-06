@@ -378,7 +378,14 @@ func (c *verificationCallbacks) VerificationCancelled(_ context.Context, txnID i
 }
 
 func (c *verificationCallbacks) VerificationDone(_ context.Context, txnID id.VerificationTransactionID, _ event.VerificationMethod) {
-	c.svc().updateVerification(txnID, func(v *state.Verification) { *v = state.Verification{} })
+	s := c.svc()
+	if s.client.VerificationState.IsVerified {
+		s.updateVerification(txnID, func(v *state.Verification) { *v = state.Verification{} })
+		return
+	}
+	if s.updateVerification(txnID, func(v *state.Verification) { v.Phase = state.VerificationFinishing }) {
+		go s.finishSelfVerificationInto(txnID)
+	}
 }
 
 func (s *Service) resolveVerificationDeviceName(ctx context.Context, txnID id.VerificationTransactionID, userID id.UserID, deviceID id.DeviceID) {

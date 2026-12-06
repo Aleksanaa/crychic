@@ -5,10 +5,12 @@ package matrix
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"testing"
 
 	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/crypto/olm"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -74,5 +76,32 @@ func TestToDevicePollFilterExcludesAllRooms(t *testing.T) {
 	// Servers validate room IDs in the room filter and reject wildcards.
 	if len(f.Room.NotRooms) != 0 {
 		t.Fatalf("room filter must not use not_rooms: %v", f.Room.NotRooms)
+	}
+}
+
+func TestCrossSigningSecretAcceptsUnpaddedBase64(t *testing.T) {
+	key, err := olm.NewPKSigning()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := olm.NewPKSigning()
+	if err != nil {
+		t.Fatal(err)
+	}
+	matches := matchesSigningKey(key.PublicKey())
+	for name, secret := range map[string]string{
+		"padded":   base64.StdEncoding.EncodeToString(key.Seed()),
+		"unpadded": base64.RawStdEncoding.EncodeToString(key.Seed()),
+	} {
+		seed, err := decodeSecret(secret)
+		if err != nil || !matches(seed) {
+			t.Fatalf("%s seed for the published key was rejected: %v", name, err)
+		}
+	}
+	if matchesSigningKey(other.PublicKey())(key.Seed()) {
+		t.Fatal("seed for a different key was accepted")
+	}
+	if _, err := decodeSecret("not base64!"); err == nil {
+		t.Fatal("malformed secret was accepted")
 	}
 }
