@@ -10,6 +10,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/state"
 )
 
 // snappyCurve is a fast-out exponential cubic Bézier (snappy launch, crisp settle).
@@ -618,5 +620,214 @@ func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func()
 				a.showToast("Copied user ID")
 			}
 		}),
+	)
+}
+
+// adwUserPillOptions configures an interactive Libadwaita user pill (avatar + name).
+type adwUserPillOptions struct {
+	UserID        func() id.UserID
+	RoomID        func() id.RoomID
+	FallbackName  func() string
+	FallbackAbbr  func() string
+	FallbackMXC   func() id.ContentURIString
+	FallbackColor func() int
+	LabelPrefix   string
+	TestID        string
+}
+
+// adwUserPill renders a unified interactive user pill with a 16pt avatar and
+// display name. Left-click opens User Details; right-click opens the shared
+// user context menu (User Details, Direct Chat, Mention, Copy User ID).
+func (a *App) adwUserPill(cx *core.Scope, opts adwUserPillOptions) core.Node {
+	userIDFn := opts.UserID
+	if userIDFn == nil {
+		userIDFn = func() id.UserID { return "" }
+	}
+	roomIDFn := opts.RoomID
+	if roomIDFn == nil {
+		roomIDFn = func() id.RoomID {
+			if a.selectedRoom != nil {
+				return a.selectedRoom.Get()
+			}
+			return ""
+		}
+	}
+
+	resolveUser := func() (uid id.UserID, name, abbr string, mxc id.ContentURIString, colorIdx int) {
+		if a.rev != nil {
+			_ = a.rev.Get()
+		}
+		uid = userIDFn()
+		rid := roomIDFn()
+		if opts.FallbackName != nil {
+			name = opts.FallbackName()
+		}
+		if opts.FallbackAbbr != nil {
+			abbr = opts.FallbackAbbr()
+		}
+		if opts.FallbackMXC != nil {
+			mxc = opts.FallbackMXC()
+		}
+		if opts.FallbackColor != nil {
+			colorIdx = opts.FallbackColor()
+		} else {
+			colorIdx = state.ColorIndexFor(string(uid))
+		}
+
+		if a.store != nil && uid != "" {
+			a.store.WithRLock(func(st *state.Store) {
+				if rid != "" {
+					for _, m := range st.Members[rid] {
+						if m.UserID == uid {
+							if m.DisplayName != "" {
+								name = m.DisplayName
+							}
+							if m.AvatarMXC != "" {
+								mxc = m.AvatarMXC
+							}
+							colorIdx = m.ColorIndex
+							if m.Abbr != "" {
+								abbr = m.Abbr
+							}
+							return
+						}
+					}
+					tl := st.Timelines[rid]
+					for i := len(tl) - 1; i >= 0; i-- {
+						if msg := tl[i]; msg != nil && msg.Sender == uid {
+							if msg.SenderName != "" {
+								name = msg.SenderName
+							}
+							if msg.SenderAvatarMXC != "" {
+								mxc = msg.SenderAvatarMXC
+							}
+							colorIdx = msg.SenderColorIdx
+							if msg.SenderAbbr != "" {
+								abbr = msg.SenderAbbr
+							}
+							return
+						}
+					}
+				}
+				if st.Account.UserID == uid {
+					if (name == "" || name == string(uid)) && st.Account.DisplayName != "" {
+						name = st.Account.DisplayName
+					}
+					if mxc == "" && st.Account.AvatarMXC != "" {
+						mxc = st.Account.AvatarMXC
+					}
+				}
+				if name == "" || name == string(uid) || mxc == "" {
+					for _, members := range st.Members {
+						for _, m := range members {
+							if m.UserID == uid {
+								if (name == "" || name == string(uid)) && m.DisplayName != "" {
+									name = m.DisplayName
+								}
+								if mxc == "" && m.AvatarMXC != "" {
+									mxc = m.AvatarMXC
+								}
+								if abbr == "" && m.Abbr != "" {
+									abbr = m.Abbr
+								}
+								return
+							}
+						}
+					}
+				}
+			})
+		}
+
+		if name == "" {
+			name = string(uid)
+		}
+		if abbr == "" {
+			abbr = state.AbbrFor(name)
+		}
+		return uid, name, abbr, mxc, colorIdx
+	}
+
+	const (
+		userPillMaxWidth     = core.Points(160)
+		userPillTextMaxWidth = core.Points(130)
+	)
+
+	pill := core.View{
+		TestID: opts.TestID,
+		LabelFunc: func() string {
+			_, name, _, _, _ := resolveUser()
+			if opts.LabelPrefix != "" {
+				return opts.LabelPrefix + name
+			}
+			return name
+		},
+		Tooltip: a.tooltipFunc(func() string {
+			uid, name, _, _, _ := resolveUser()
+			if name != "" && uid != "" && name != string(uid) {
+				return name + "\n" + string(uid)
+			}
+			return string(uid)
+		}),
+		Role: core.RoleButton,
+		OnPress: func(core.PressEvent) {
+			if uid := userIDFn(); uid != "" {
+				a.openUserDetails(cx, uid, roomIDFn())
+			}
+		},
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          4,
+				MaxWidth:     core.Pt(userPillMaxWidth),
+				Padding:      core.Edges{Left: 3, Top: 1, Right: 7, Bottom: 1},
+				CornerRadius: 999,
+				Overflow:     core.Hidden,
+				Background:   p.Surface0,
+				Cursor:       core.CursorPointer,
+				Hover:        &core.Style{Background: p.Surface1},
+			}
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{FlexShrink: core.NoShrink},
+				Children: []core.Node{
+					a.adwAvatar(
+						cx,
+						func() id.ContentURIString { _, _, _, mxc, _ := resolveUser(); return mxc },
+						func() string { _, _, abbr, _, _ := resolveUser(); return abbr },
+						func() int { _, _, _, _, idx := resolveUser(); return idx },
+						16,
+						999,
+						8,
+					),
+				},
+			},
+			core.Text{
+				ContentFunc: func() string {
+					_, name, _, _, _ := resolveUser()
+					return name
+				},
+				MaxLines: 1,
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FlexShrink: core.Shrink(1),
+						MinWidth:   core.Pt(0),
+						MaxWidth:   core.Pt(userPillTextMaxWidth),
+						FontSize:   13,
+						FontWeight: core.FontWeightSemibold,
+						Color:      a.palette().Text,
+					}
+				},
+			},
+		},
+	}
+	return a.adwUserContextMenu(
+		cx,
+		core.Style{MaxWidth: core.Pt(userPillMaxWidth), FlexShrink: core.NoShrink},
+		userIDFn,
+		roomIDFn,
+		pill,
 	)
 }

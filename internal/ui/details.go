@@ -410,8 +410,24 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							metaRows = append(metaRows, a.adwActionRow(cx, "Members", func() string { return memText }, nil, nil))
 						}
 						if d.Creator != "" {
-							creator := string(d.Creator)
-							metaRows = append(metaRows, a.adwActionRow(cx, "Creator", func() string { return creator }, nil, nil))
+							creatorID := d.Creator
+							creatorName := d.CreatorName
+							creatorMXC := d.CreatorAvatarMXC
+							roomID := d.ID
+							metaRows = append(metaRows, a.adwActionRow(
+								cx,
+								"Creator",
+								nil,
+								a.adwUserPill(cx, adwUserPillOptions{
+									UserID:       func() id.UserID { return creatorID },
+									RoomID:       func() id.RoomID { return roomID },
+									FallbackName: func() string { return creatorName },
+									FallbackMXC:  func() id.ContentURIString { return creatorMXC },
+									LabelPrefix:  "Creator ",
+									TestID:       "details-creator-pill",
+								}),
+								nil,
+							))
 						}
 						if !d.CreatedAt.IsZero() {
 							created := d.CreatedAt.Local().Format("Jan 2, 2006")

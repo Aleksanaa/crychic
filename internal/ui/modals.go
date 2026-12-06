@@ -1691,15 +1691,36 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 										a.showToast("Copied room ID")
 									}
 								}),
-								a.adwActionRow(cx, "Sender", func() string {
-									if s := a.msgPropsData.Get(); s != nil {
-										if s.SenderName != "" && s.SenderName != string(s.Sender) {
-											return s.SenderName + " (" + string(s.Sender) + ")"
-										}
-										return string(s.Sender)
-									}
-									return ""
-								}, nil, nil),
+								a.adwActionRow(cx, "Sender", nil, core.Show{
+									When: func() bool {
+										s := a.msgPropsData.Get()
+										return s != nil && s.Sender != ""
+									},
+									Then: func(cx *core.Scope) core.Node {
+										return a.adwUserPill(cx, adwUserPillOptions{
+											UserID: func() id.UserID {
+												if s := a.msgPropsData.Get(); s != nil {
+													return s.Sender
+												}
+												return ""
+											},
+											RoomID: func() id.RoomID {
+												if s := a.msgPropsData.Get(); s != nil {
+													return s.RoomID
+												}
+												return a.selectedRoom.Get()
+											},
+											FallbackName: func() string {
+												if s := a.msgPropsData.Get(); s != nil {
+													return s.SenderName
+												}
+												return ""
+											},
+											LabelPrefix: "Sender ",
+											TestID:      "msg-props-sender-pill",
+										})
+									},
+								}, nil),
 								a.adwActionRow(cx, "Timestamp", func() string {
 									if s := a.msgPropsData.Get(); s != nil && !s.Timestamp.IsZero() {
 										return s.Timestamp.Local().Format("2006-01-02 15:04:05")

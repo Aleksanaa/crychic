@@ -921,39 +921,102 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 						},
 						Children: []core.Node{
 							core.View{
-								Label:   "Jump to replied message",
-								Tooltip: a.tooltip("Jump to message"),
-								OnPress: func(core.PressEvent) {
-									if r := a.replyTo.Get(); r != nil && r.EventID != "" {
-										a.jumpToMessage(a.selectedRoom.Get(), r.EventID)
-									}
-								},
-								StyleFunc: func() core.Style {
-									return core.Style{
-										FlexGrow:     1,
-										MinWidth:     core.Pt(0),
-										Padding:      edgesXY(6, 2),
-										CornerRadius: 6,
-										Cursor:       core.CursorPointer,
-										Hover:        &core.Style{Background: a.palette().HoverBG},
-									}
+								Style: core.Style{
+									Direction:  core.Row,
+									AlignItems: core.AlignCenter,
+									Gap:        6,
+									FlexGrow:   1,
+									MinWidth:   core.Pt(0),
 								},
 								Children: []core.Node{
 									core.Text{
-										ContentFunc: func() string {
-											r := a.replyTo.Get()
-											if r == nil {
-												return ""
-											}
-											return "Replying to " + r.SenderName + ": " + r.Snippet
-										},
-										MaxLines: 1,
+										Content: "Replying to",
 										StyleFunc: func() core.Style {
 											return core.Style{
-												FlexGrow: 1,
-												FontSize: 12.5,
-												Color:    a.palette().Subtext0,
+												FlexShrink: core.NoShrink,
+												FontSize:   12.5,
+												Color:      a.palette().Subtext0,
 											}
+										},
+									},
+									core.Show{
+										When: func() bool {
+											r := a.replyTo.Get()
+											return r != nil && r.Sender != ""
+										},
+										Then: func(cx *core.Scope) core.Node {
+											return a.adwUserPill(cx, adwUserPillOptions{
+												UserID: func() id.UserID {
+													if r := a.replyTo.Get(); r != nil {
+														return r.Sender
+													}
+													return ""
+												},
+												FallbackName: func() string {
+													if r := a.replyTo.Get(); r != nil {
+														return r.SenderName
+													}
+													return ""
+												},
+												FallbackAbbr: func() string {
+													if r := a.replyTo.Get(); r != nil {
+														return r.SenderAbbr
+													}
+													return ""
+												},
+												FallbackMXC: func() id.ContentURIString {
+													if r := a.replyTo.Get(); r != nil {
+														return r.SenderAvatarMXC
+													}
+													return ""
+												},
+												FallbackColor: func() int {
+													if r := a.replyTo.Get(); r != nil {
+														return r.ColorIndex
+													}
+													return 0
+												},
+												LabelPrefix: "Replying to ",
+											})
+										},
+									},
+									core.View{
+										Label:   "Jump to replied message",
+										Tooltip: a.tooltip("Jump to message"),
+										OnPress: func(core.PressEvent) {
+											if r := a.replyTo.Get(); r != nil && r.EventID != "" {
+												a.jumpToMessage(a.selectedRoom.Get(), r.EventID)
+											}
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FlexGrow:     1,
+												MinWidth:     core.Pt(0),
+												Padding:      edgesXY(6, 2),
+												CornerRadius: 6,
+												Cursor:       core.CursorPointer,
+												Hover:        &core.Style{Background: a.palette().HoverBG},
+											}
+										},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string {
+													r := a.replyTo.Get()
+													if r == nil {
+														return ""
+													}
+													return r.Snippet
+												},
+												MaxLines: 1,
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FlexGrow: 1,
+														MinWidth: core.Pt(0),
+														FontSize: 12.5,
+														Color:    a.palette().Subtext0,
+													}
+												},
+											},
 										},
 									},
 								},

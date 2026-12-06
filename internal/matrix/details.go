@@ -47,6 +47,8 @@ type RoomDetails struct {
 	Federated         bool
 	HasFederateFlag   bool
 	Creator           id.UserID
+	CreatorName       string
+	CreatorAvatarMXC  id.ContentURIString
 	CreatedAt         time.Time
 	YourRole          string
 
@@ -263,6 +265,13 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 		})
 	}
 
+	if d.Creator != "" {
+		if ud := s.GetUserDetails(ctx, d.Creator, roomID); ud != nil {
+			d.CreatorName = ud.DisplayName
+			d.CreatorAvatarMXC = ud.AvatarMXC
+		}
+	}
+
 	if d.Name == "" {
 		if d.CanonicalAlias != "" {
 			d.Name = string(d.CanonicalAlias)
@@ -397,6 +406,20 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 			}
 		}
 		s.mu.Unlock()
+	}
+
+	if (d.DisplayName == "" || d.AvatarMXC == "") && roomID != "" && s.client != nil && s.client.DB != nil {
+		if evt, err := s.client.DB.CurrentState.Get(ctx, roomID, event.StateMember, string(userID)); err == nil && evt != nil && len(evt.Content) > 0 {
+			var mc event.MemberEventContent
+			if json.Unmarshal(evt.Content, &mc) == nil {
+				if d.DisplayName == "" && mc.Displayname != "" {
+					d.DisplayName = mc.Displayname
+				}
+				if d.AvatarMXC == "" && mc.AvatarURL != "" {
+					d.AvatarMXC = mc.AvatarURL
+				}
+			}
+		}
 	}
 
 	if d.DisplayName == "" {

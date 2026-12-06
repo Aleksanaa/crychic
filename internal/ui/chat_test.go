@@ -2585,3 +2585,135 @@ func TestUserMentionPillRendersAndInteractive(t *testing.T) {
 		t.Fatalf("expected clicking mention pill to open User Details for @alice:example.org, got %q", got)
 	}
 }
+
+func TestReplyPreviewUnifiedUserPill(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!replypill:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "ReplyPillRoom"}
+		s.SelectedRoom = rid
+		s.Members[rid] = []state.Member{
+			{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "AL", ColorIndex: 1},
+		}
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$orig",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Body:       "Original message body",
+			Timestamp:  t0,
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$rep",
+			RoomID:     rid,
+			Sender:     "@bob:example.org",
+			SenderName: "Bob",
+			Body:       "Reply text",
+			Timestamp:  t0.Add(time.Minute),
+			ReplyTo: &state.ReplyRef{
+				EventID:    "$orig",
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				SenderAbbr: "AL",
+				Snippet:    "Original message body",
+				ColorIndex: 1,
+				Resolved:   true,
+			},
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Replied user pill is separate from the jump-to-message snippet control.
+	if len(app.Query("label:Replied user Alice")) != 1 {
+		t.Fatalf("expected 1 Replied user Alice pill")
+	}
+	if len(app.Query("label:Jump to replied message")) != 1 {
+		t.Fatalf("expected 1 Jump to replied message control")
+	}
+
+	// Clicking the replied snippet jumps to the original message without opening User Details.
+	app.Press("label:Jump to replied message")
+	app.Advance(0)
+	if got := a.userDetailsID.Get(); got != "" {
+		t.Fatalf("clicking replied snippet should not open User Details, got %q", got)
+	}
+	if got := a.highlightedEvent.Get(); got != "$orig" {
+		t.Fatalf("expected clicking replied snippet to highlight $orig, got %q", got)
+	}
+
+	// Right-clicking the replied user pill opens the user context menu.
+	app.RightClick("label:Replied user Alice")
+	app.Advance(0)
+	if len(app.Query("label:User Details")) != 1 || len(app.Query("label:Copy User ID")) != 1 {
+		t.Fatalf("expected user context menu when right-clicking replied user pill")
+	}
+	app.Key("escape")
+	app.Advance(0)
+
+	// Left-clicking the replied user pill opens User Details for @alice:example.org.
+	app.Press("label:Replied user Alice")
+	app.Advance(0)
+	if got := a.userDetailsID.Get(); got != "@alice:example.org" {
+		t.Fatalf("expected clicking replied user pill to open User Details for @alice:example.org, got %q", got)
+	}
+}
+
+func TestDetailsCreatorUnifiedUserPill(t *testing.T) {
+	rid := id.RoomID("!creatorpill:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "CreatorRoom"}
+		s.SelectedRoom = rid
+		s.Members[rid] = []state.Member{
+			{UserID: "@founder:example.org", DisplayName: "Justin Chen a.k.a. StarryReverie", Abbr: "JC", ColorIndex: 3},
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	a.detailsRoom.Set(rid)
+	a.detailsData.Set(&matrix.RoomDetails{
+		ID:          rid,
+		Name:        "CreatorRoom",
+		Abbr:        "CR",
+		Creator:     "@founder:example.org",
+		CreatorName: "Justin Chen a.k.a. StarryReverie",
+	})
+	app.Advance(0)
+
+	pills := app.Query("id:details-creator-pill")
+	if len(pills) != 1 {
+		t.Fatalf("expected Creator user pill in Room Details")
+	}
+	if w := pills[0].Bounds().Size.Width; w > 160.5 {
+		t.Fatalf("expected long user pill width to be capped at 160pt, got %.1f", w)
+	}
+
+	// Right-clicking the Creator pill opens the user context menu.
+	app.RightClick("id:details-creator-pill")
+	app.Advance(0)
+	if len(app.Query("label:User Details")) != 1 || len(app.Query("label:Copy User ID")) != 1 {
+		t.Fatalf("expected user context menu when right-clicking Creator pill")
+	}
+	app.Key("escape")
+	app.Advance(0)
+
+	// Left-clicking the Creator pill opens User Details for @founder:example.org.
+	app.Press("id:details-creator-pill")
+	app.Advance(0)
+	if got := a.userDetailsID.Get(); got != "@founder:example.org" {
+		t.Fatalf("expected clicking Creator pill to open User Details for @founder:example.org, got %q", got)
+	}
+}
