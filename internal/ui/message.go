@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -254,6 +255,222 @@ func plainTextLinksDocument(body string) textview.Document {
 	return textview.Document{
 		Blocks: []textview.Block{textview.Paragraph{Content: inlines}},
 	}
+}
+
+func isSafeExternalURL(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "mailto":
+		return true
+	default:
+		return false
+	}
+}
+
+func truncateRunes(s string, maxLen int) string {
+	r := []rune(s)
+	if len(r) <= maxLen {
+		return s
+	}
+	if maxLen <= 1 {
+		return "…"
+	}
+	return string(r[:maxLen-1]) + "…"
+}
+
+// formatLinkHoverTooltip returns a clear security tooltip showing the exact
+// destination site and URL that clicking the link will open.
+func formatLinkHoverTooltip(rawURL string) string {
+	trimmed := strings.TrimSpace(rawURL)
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme == "" {
+		return truncateRunes(trimmed, 100)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme == "http" || scheme == "https") && u.Host != "" {
+		cleanOrigin := u.Scheme + "://" + u.Host
+		if trimmed == cleanOrigin || trimmed == cleanOrigin+"/" {
+			return "Open " + trimmed
+		}
+		return "Open " + u.Host + "\n" + truncateRunes(trimmed, 100)
+	}
+	return "Open " + truncateRunes(trimmed, 100)
+}
+
+func formatLinkMenuOpenLabel(rawURL string) string {
+	return "Open " + truncateRunes(strings.TrimSpace(rawURL), 48)
+}
+
+func inlinePlainText(inlines []textview.Inline) string {
+	var b strings.Builder
+	var walk func(items []textview.Inline)
+	walk = func(items []textview.Inline) {
+		for _, item := range items {
+			switch v := item.(type) {
+			case textview.Text:
+				b.WriteString(v.Text)
+			case textview.Code:
+				b.WriteString(v.Code)
+			case textview.Keyboard:
+				b.WriteString(v.Text)
+			case textview.Math:
+				b.WriteString(v.TeX)
+			case textview.Break:
+				b.WriteByte(' ')
+			case textview.Strong:
+				walk(v.Content)
+			case textview.Emphasis:
+				walk(v.Content)
+			case textview.Strikethrough:
+				walk(v.Content)
+			case textview.Underline:
+				walk(v.Content)
+			case textview.Mark:
+				walk(v.Content)
+			case textview.Superscript:
+				walk(v.Content)
+			case textview.Subscript:
+				walk(v.Content)
+			case textview.Small:
+				walk(v.Content)
+			case textview.Link:
+				walk(v.Content)
+			case textview.Custom:
+				if len(v.Content) > 0 {
+					walk(v.Content)
+				} else {
+					b.WriteString(v.Text)
+				}
+			}
+		}
+	}
+	walk(inlines)
+	return b.String()
+}
+
+// rewriteDocumentLinks converts every textview.Link (from both bare URLs and
+// Matrix HTML/Markdown links) into a Custom "link" node so each link renders
+// with a destination-URL hover tooltip and right-click menu.
+func rewriteDocumentLinks(doc textview.Document) textview.Document {
+	doc.Blocks = rewriteBlocksLinks(doc.Blocks)
+	if len(doc.Footnotes) > 0 {
+		out := make([]textview.Footnote, len(doc.Footnotes))
+		for i, fn := range doc.Footnotes {
+			fn.Children = rewriteBlocksLinks(fn.Children)
+			out[i] = fn
+		}
+		doc.Footnotes = out
+	}
+	return doc
+}
+
+func rewriteBlocksLinks(blocks []textview.Block) []textview.Block {
+	if len(blocks) == 0 {
+		return blocks
+	}
+	out := make([]textview.Block, len(blocks))
+	for i, blk := range blocks {
+		switch b := blk.(type) {
+		case textview.Paragraph:
+			b.Content = rewriteInlinesLinks(b.Content)
+			out[i] = b
+		case textview.Heading:
+			b.Content = rewriteInlinesLinks(b.Content)
+			out[i] = b
+		case textview.Blockquote:
+			b.Children = rewriteBlocksLinks(b.Children)
+			out[i] = b
+		case textview.List:
+			items := make([]textview.ListItem, len(b.Items))
+			for j, it := range b.Items {
+				it.Children = rewriteBlocksLinks(it.Children)
+				items[j] = it
+			}
+			b.Items = items
+			out[i] = b
+		case textview.Table:
+			head := make([]textview.TableCell, len(b.Head))
+			for j, c := range b.Head {
+				c.Content = rewriteInlinesLinks(c.Content)
+				head[j] = c
+			}
+			b.Head = head
+			rows := make([][]textview.TableCell, len(b.Rows))
+			for rIdx, row := range b.Rows {
+				rOut := make([]textview.TableCell, len(row))
+				for cIdx, c := range row {
+					c.Content = rewriteInlinesLinks(c.Content)
+					rOut[cIdx] = c
+				}
+				rows[rIdx] = rOut
+			}
+			b.Rows = rows
+			out[i] = b
+		case textview.Details:
+			b.Summary = rewriteInlinesLinks(b.Summary)
+			b.Children = rewriteBlocksLinks(b.Children)
+			out[i] = b
+		case textview.Custom:
+			b.Children = rewriteBlocksLinks(b.Children)
+			b.Content = rewriteInlinesLinks(b.Content)
+			out[i] = b
+		default:
+			out[i] = blk
+		}
+	}
+	return out
+}
+
+func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
+	if len(inlines) == 0 {
+		return inlines
+	}
+	out := make([]textview.Inline, len(inlines))
+	for i, in := range inlines {
+		switch v := in.(type) {
+		case textview.Link:
+			label := inlinePlainText(v.Content)
+			if label == "" {
+				label = v.URL
+			}
+			out[i] = textview.Custom{
+				Name:       "link",
+				Text:       label,
+				Attributes: map[string]string{"url": v.URL},
+				Content:    v.Content,
+			}
+		case textview.Strong:
+			v.Content = rewriteInlinesLinks(v.Content)
+			out[i] = v
+		case textview.Emphasis:
+			v.Content = rewriteInlinesLinks(v.Content)
+			out[i] = v
+		case textview.Strikethrough:
+			v.Content = rewriteInlinesLinks(v.Content)
+			out[i] = v
+		case textview.Underline:
+			v.Content = rewriteInlinesLinks(v.Content)
+			out[i] = v
+		case textview.Mark:
+			v.Content = rewriteInlinesLinks(v.Content)
+			out[i] = v
+		case textview.Superscript:
+			v.Content = rewriteInlinesLinks(v.Content)
+			out[i] = v
+		case textview.Subscript:
+			v.Content = rewriteInlinesLinks(v.Content)
+			out[i] = v
+		case textview.Small:
+			v.Content = rewriteInlinesLinks(v.Content)
+			out[i] = v
+		default:
+			out[i] = in
+		}
+	}
+	return out
 }
 
 func (a *App) messageTextViewStyle(part textview.Part, m *state.Message) core.Style {
@@ -1261,9 +1478,75 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 																return textview.Document{}
 															}
 															if isFormattedMessage(m) {
-																return textview.ParseHTML(m.FormattedBody)
+																return rewriteDocumentLinks(textview.ParseHTML(m.FormattedBody))
 															}
-															return plainTextLinksDocument(m.Body)
+															return rewriteDocumentLinks(plainTextLinksDocument(m.Body))
+														},
+														CustomSpan: func(c textview.Custom) core.Span {
+															if c.Name != "link" {
+																return core.Span{Content: c.Text}
+															}
+															rawURL := c.Attributes["url"]
+															label := c.Text
+															if label == "" {
+																label = rawURL
+															}
+															safe := isSafeExternalURL(rawURL)
+															openLink := func() {
+																if safe {
+																	cx.OpenURL(rawURL, nil)
+																}
+															}
+															menuItems := make([]core.Node, 0, 5)
+															if safe {
+																menuItems = append(menuItems, a.adwContextMenuItem(lucide.ExternalLink, formatLinkMenuOpenLabel(rawURL), openLink))
+															}
+															menuItems = append(menuItems,
+																a.adwContextMenuItem(lucide.Copy, "Copy Link", func() {
+																	if rawURL != "" {
+																		cx.SetClipboard(rawURL)
+																		a.showToast("Copied link")
+																	}
+																}),
+																a.adwContextMenuSeparator(),
+																a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+																a.adwContextMenuItem(lucide.ThumbsUp, "React 👍", reactAction),
+															)
+															return core.Span{
+																Content: label,
+																Style:   core.Style{VerticalAlign: core.VerticalAlignBaseline},
+																Attachment: a.adwContextMenu(
+																	core.Style{MaxWidth: core.Pct(100)},
+																	nil,
+																	core.View{
+																		Label:   formatLinkMenuOpenLabel(rawURL),
+																		Tooltip: a.tooltip(formatLinkHoverTooltip(rawURL)),
+																		OnPress: func(core.PressEvent) { openLink() },
+																		StyleFunc: func() core.Style {
+																			return core.Style{
+																				MaxWidth: core.Pct(100),
+																				Cursor:   core.CursorPointer,
+																				Hover:    &core.Style{Opacity: core.Alpha(0.82)},
+																			}
+																		},
+																		Children: []core.Node{
+																			core.Text{
+																				Content: label,
+																				StyleFunc: func() core.Style {
+																					return core.Style{
+																						FontSize:       14,
+																						LineHeight:     21,
+																						Color:          a.palette().Blue,
+																						TextDecoration: core.TextDecorationUnderline,
+																						Cursor:         core.CursorPointer,
+																					}
+																				},
+																			},
+																		},
+																	},
+																	menuItems...,
+																),
+															}
 														},
 														Selectable: true,
 														OnTextSelection: func(sel core.TextSelection) {

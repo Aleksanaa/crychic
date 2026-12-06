@@ -1694,8 +1694,8 @@ func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
 			RoomID:        rid,
 			Sender:        "@alice:example.org",
 			SenderName:    "Alice",
-			Body:          "**bold** and `inline`",
-			FormattedBody: "<p><strong>bold</strong> and <code>inline</code></p>",
+			Body:          "**bold** and [google.com](https://evil.test/login)",
+			FormattedBody: `<p><strong>bold</strong> and <a href="https://evil.test/login">google.com</a></p>`,
 			Timestamp:     t0,
 		})
 		s.UpsertMessageLocked(rid, &state.Message{
@@ -1708,20 +1708,50 @@ func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
 		})
 	})
 
+	// Verify hover tooltip text clearly states destination host + URL.
+	if tip := formatLinkHoverTooltip("https://evil.test/login"); tip != "Open evil.test\nhttps://evil.test/login" {
+		t.Fatalf("unexpected link tooltip = %q", tip)
+	}
+	if tip := formatLinkHoverTooltip("https://example.org"); tip != "Open https://example.org" {
+		t.Fatalf("unexpected origin link tooltip = %q", tip)
+	}
+
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
-	// Formatted HTML renders rendered text ("bold and inline"), not raw "**bold**".
-	if n := app.Find("text:bold and inline"); n.Frame.Size.Width <= 0 {
-		t.Fatalf("expected formatted message to render via TextView")
+	// Markdown link renders its label inline, and right-clicking it shows the real destination URL.
+	if n := app.Find("text:google.com"); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected markdown link label to render")
 	}
-	// Plain text with URL keeps raw *raw* untouched while rendering the URL cleanly.
+	if items := app.Query("text:Open https://evil.test/login"); len(items) != 0 {
+		t.Fatalf("expected link menu closed before right-click, got %d", len(items))
+	}
+	app.RightClick("text:google.com")
+	app.Advance(0)
+	if items := app.Query("text:Open https://evil.test/login"); len(items) != 1 {
+		t.Fatalf("expected right-click menu to show destination URL for markdown link, got %d", len(items))
+	}
+	app.Press("text:Open https://evil.test/login")
+	app.Advance(0)
+	if len(app.OpenedURLs) != 1 || app.OpenedURLs[0] != "https://evil.test/login" {
+		t.Fatalf("expected OpenedURLs=[https://evil.test/login], got %v", app.OpenedURLs)
+	}
+
+	// Plain text with bare URL keeps raw *raw* untouched and renders clickable bare URL with context menu.
 	doc := plainTextLinksDocument("Check *raw* https://example.org/docs.")
 	if got := doc.PlainText(); got != "Check *raw* https://example.org/docs." {
 		t.Fatalf("plainTextLinksDocument plain text = %q", got)
 	}
-	if n := app.Find("text:Check *raw* https://example.org/docs."); n.Frame.Size.Width <= 0 {
-		t.Fatalf("expected plain text message with URL to render")
+	if n := app.Find("text:https://example.org/docs"); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected bare URL link to render")
+	}
+	app.RightClick("text:https://example.org/docs")
+	app.Advance(0)
+	if items := app.Query("text:Open https://example.org/docs"); len(items) != 1 {
+		t.Fatalf("expected right-click menu to show destination URL for bare link, got %d", len(items))
+	}
+	if items := app.Query("text:Copy Link"); len(items) != 1 {
+		t.Fatalf("expected Copy Link menu item, got %d", len(items))
 	}
 }
