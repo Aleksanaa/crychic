@@ -727,13 +727,18 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			Resolved:        true,
 		})
 	}
-	reactAction := func() {
+	reactWith := func(key string) {
 		m := msgAt()
-		if m != nil && a.matrix != nil {
+		if m != nil && a.matrix != nil && key != "" {
 			roomID, evtID := m.RoomID, m.EventID
 			go func() {
-				_ = a.matrix.ToggleReaction(context.Background(), roomID, evtID, "👍")
+				_ = a.matrix.ToggleReaction(context.Background(), roomID, evtID, key)
 			}()
+		}
+	}
+	openMoreReactions := func() {
+		if m := msgAt(); m != nil && m.EventID != "" && a.reactionTarget != nil {
+			a.reactionTarget.Set(&reactionTarget{RoomID: m.RoomID, EventID: m.EventID})
 		}
 	}
 	senderIDFn := func() id.UserID {
@@ -1261,6 +1266,10 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 						},
 					},
 				},
+				a.messageReactionMenuBar(cx, msgAt, reactWith, openMoreReactions),
+				a.adwContextMenuSeparator(),
+				a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+				a.adwContextMenuSeparator(),
 				a.adwContextMenuItem(lucide.Maximize2, "View Image", func() {
 					if m := msgAt(); isImageMessage(m) {
 						a.lightbox.Set(lightboxTargetFromMessage(m))
@@ -1274,9 +1283,6 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				}, func() {
 					a.startOrOpenAttachment(cx, msgAt())
 				}),
-				a.adwContextMenuSeparator(),
-				a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
-				a.adwContextMenuItem(lucide.ThumbsUp, "React 👍", reactAction),
 			)
 		},
 	}
@@ -1453,6 +1459,10 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				core.Style{AlignSelf: core.AlignStart},
 				nil,
 				card,
+				a.messageReactionMenuBar(cx, msgAt, reactWith, openMoreReactions),
+				a.adwContextMenuSeparator(),
+				a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+				a.adwContextMenuSeparator(),
 				a.adwContextMenuItemFunc(lucide.Download, func() string {
 					if isSaved() {
 						return "Open in Another App"
@@ -1467,9 +1477,6 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 						a.showToast("Copied file name")
 					}
 				}),
-				a.adwContextMenuSeparator(),
-				a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
-				a.adwContextMenuItem(lucide.ThumbsUp, "React 👍", reactAction),
 			)
 		},
 	}
@@ -1684,8 +1691,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 														},
 														CustomSpan: func(c textview.Custom) core.Span {
 															return a.linkCustomSpan(cx, c,
+																a.messageReactionMenuBar(cx, msgAt, reactWith, openMoreReactions),
+																a.adwContextMenuSeparator(),
 																a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
-																a.adwContextMenuItem(lucide.ThumbsUp, "React 👍", reactAction),
 															)
 														},
 														Selectable: true,
@@ -1764,13 +1772,16 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			}
 		},
 		rowView,
+		a.messageReactionMenuBar(cx, msgAt, reactWith, openMoreReactions),
+		a.adwContextMenuSeparator(),
+		a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
 		core.Show{
 			When: func() bool {
 				m := msgAt()
 				return m != nil && m.Body != ""
 			},
 			Then: func(cx *core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.Copy, "Copy", func() {
+				return a.adwContextMenuItem(lucide.Copy, "Copy Text", func() {
 					sel := menuSelection.Get()
 					if sel == "" {
 						sel = selectedText.Get()
@@ -1787,7 +1798,5 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				})
 			},
 		},
-		a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
-		a.adwContextMenuItem(lucide.ThumbsUp, "React 👍", reactAction),
 	)
 }

@@ -2004,3 +2004,51 @@ func TestComposerHeightQuantizesSingleLineAndMultiline(t *testing.T) {
 		t.Errorf("clamped max height = %.1f, want %.1f", got, composerMaxH)
 	}
 }
+
+func TestMessageContextMenuReactionGridAndPicker(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!reactmenu:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "ReactMenu"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$rm1",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Body:       "React to me",
+			Timestamp:  t0,
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	app.RightClick("text:React to me")
+	app.Advance(0)
+
+	// 7 quick reactions + "More reactions" button must appear at top of menu.
+	for _, em := range []string{"👍", "👎", "😄", "🎉", "😕", "❤️", "🚀"} {
+		if items := app.Query("label:React " + em); len(items) != 1 {
+			t.Fatalf("expected quick reaction %s in context menu, got %d", em, len(items))
+		}
+	}
+	if more := app.Query("label:More reactions"); len(more) != 1 {
+		t.Fatalf("expected More reactions button in context menu, got %d", len(more))
+	}
+	if old := app.Query("text:React 👍"); len(old) != 0 {
+		t.Fatalf("expected old text 'React 👍' menu item to be removed")
+	}
+
+	// Clicking More reactions opens the full Unicode EmojiPicker dialog.
+	app.Press("label:More reactions")
+	app.Advance(0)
+	if dlg := app.Find("text:Add Reaction"); dlg.Frame.Size.Width <= 0 {
+		t.Fatalf("expected Add Reaction dialog to open after clicking More reactions")
+	}
+}

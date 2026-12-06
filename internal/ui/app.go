@@ -107,6 +107,7 @@ type App struct {
 	settingsOpen    *core.Signal[bool]
 	downloadsOpen   *core.Signal[bool]
 	lightbox        *core.Signal[*lightboxTarget]
+	reactionTarget  *core.Signal[*reactionTarget]
 	detailsRoom     *core.Signal[id.RoomID]
 	detailsData     *core.Signal[*matrix.RoomDetails]
 	userDetailsID   *core.Signal[id.UserID]
@@ -485,6 +486,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.downloadsOpen = core.NewSignal(cx, false)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
+	a.reactionTarget = core.NewSignal[*reactionTarget](cx, nil)
 	a.detailsRoom = core.NewSignal[id.RoomID](cx, "")
 	a.detailsData = core.NewSignal[*matrix.RoomDetails](cx, nil)
 	a.userDetailsID = core.NewSignal[id.UserID](cx, "")
@@ -567,6 +569,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.detailsDialog(cx),
 					a.userDetailsDialog(cx),
 					a.imageLightboxDialog(cx),
+					a.reactionPickerDialog(cx),
 					a.toastOverlay(cx),
 				},
 			},
