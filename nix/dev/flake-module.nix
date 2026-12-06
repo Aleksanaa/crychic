@@ -1,0 +1,60 @@
+{ inputs, ... }:
+{
+  imports = [
+    inputs.treefmt-nix.flakeModule
+    inputs.git-hooks.flakeModule
+  ];
+
+  perSystem =
+    { config, pkgs, ... }:
+    let
+      inherit (config.packages) crychic;
+    in
+    {
+      treefmt = {
+        projectRootFile = "flake.nix";
+        programs = {
+          nixfmt.enable = true;
+          gofmt.enable = true;
+        };
+        settings.global.excludes = [
+          "refs/**"
+          "draft/**"
+          ".direnv/**"
+          "result/**"
+          "flake.lock"
+        ];
+      };
+
+      pre-commit.settings.hooks.treefmt = {
+        enable = true;
+        package = config.treefmt.build.wrapper;
+      };
+
+      devShells.default = pkgs.mkShell {
+        packages =
+          with pkgs;
+          [
+            go
+            gopls
+            gotools
+            golangci-lint
+            pkg-config
+            git
+            config.treefmt.build.wrapper
+          ]
+          ++ crychic.runtimeLibs
+          ++ config.pre-commit.settings.enabledPackages;
+
+        CGO_ENABLED = "0";
+        GOTOOLCHAIN = "auto";
+
+        shellHook = ''
+          ${config.pre-commit.installationScript}
+        ''
+        + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+          export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath crychic.runtimeLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        '';
+      };
+    };
+}
