@@ -15,75 +15,101 @@ import (
 )
 
 const (
-	autoFollowMaxUnread = 8
-	atBottomThreshold   = core.Points(8)
-	upwardScrollGrace   = 1200 * time.Millisecond
-	scrollAnimDuration  = 170 * time.Millisecond
-	scrollAnimFrameStep = 16 * time.Millisecond
+	autoFollowMaxUnread  = 8
+	atBottomThreshold    = core.Points(8)
+	upwardScrollGrace    = 1200 * time.Millisecond
+	restoreGuardDuration = 250 * time.Millisecond
+	momentumWaitTimeout  = 1500 * time.Millisecond
+	scrollAnimDuration   = 170 * time.Millisecond
+	scrollAnimFrameStep  = 16 * time.Millisecond
+	scrollSaveDebounce   = 400 * time.Millisecond
+	minHydrationMsgCount = 5
 )
 
-type scrollMode uint8
+// scrollPhase is the explicit 4-state lifecycle of the chat timeline viewport.
+type scrollPhase uint8
 
 const (
-	modeFollowBottom scrollMode = iota // At the bottom; live <8 messages auto-follow with animation
-	modeScrolledUp                     // Scrolled away from bottom; never auto-follow
-	modeRestoring                      // Waiting to apply saved anchor / read position once
-	modeAnimating                      // Playing snappyCurve scroll-to-bottom animation
+	// phasePendingRestore: room was just opened or switched to; waiting for
+	// layout and (if needed) history hydration to execute the ONE-SHOT restore.
+	phasePendingRestore scrollPhase = iota
+	// phaseFollowBottom: viewport rests at the bottom; focused rooms auto-follow
+	// live messages (< autoFollowMaxUnread) with snappyCurve animation.
+	phaseFollowBottom
+	// phaseScrolledUp: user is reading older history or anchored at >= 8 unread;
+	// never auto-follows and continuously tracks the top-visible ScrollAnchor.
+	phaseScrolledUp
+	// phaseAnimatingToBottom: playing snappyCurve scroll-to-bottom animation;
+	// any user drag or upward scroll cancels it immediately.
+	phaseAnimatingToBottom
 )
 
-// chatScrollController encapsulates the chat timeline's scroll state machine,
-// viewport anchor restoration, monotonic read-position persistence, and
-// user-priority auto-follow animations.
+// chatScrollController implements the chat timeline's scroll & read-position
+// state machine, modeled after Telegram Desktop's one-shot ScrollTopState:
+//
+//   - Anchors scrolled-up position to the top-visible item + sub-row pixel
+//     offset (`core.List.ListPosition()`), restored via
+//     `ScrollToIndexAt(idx, 0, -offset, false)`.
+//   - Executes room restoration strictly once per room visit (`roomGen`) after
+//     the list has a real viewport height and its target anchor is loaded.
+//   - Distinguishes genuine user upward scroll from layout/measurement/prepend
+//     offset shifts via the `ΔdistFromBottom` invariant.
+//   - Never fights active user input (drag, upward scroll, momentum glide).
 type chatScrollController struct {
 	app *App
 	ref core.Ref
 
 	mu sync.Mutex
 
-	roomID             id.RoomID
-	mode               scrollMode
-	restored           bool
+	roomID     id.RoomID
+	roomGen    uint64 // incremented on every room switch
+	restoreGen uint64 // incremented to invalidate in-flight restore/hydration callbacks
+	phase      scrollPhase
+
+	// User-intent tracking
 	userInteracted     bool
-	userScrolling      bool
+	userDragging       bool
 	inMomentum         bool
 	momentumDone       chan struct{}
 	lastUpwardScrollAt time.Time
 	lastSeenTailID     id.EventID
-	lastMaxVisibleIdx  int
 
-	// Scroll viewport metrics reported by OnScroll
+	// Cached top-visible anchor while scrolled up (survives Tree teardown on app exit)
+	lastAnchorID     id.EventID
+	lastAnchorOffset float32
+
+	// Viewport metrics reported by OnScroll
 	metricsValid bool
 	offsetY      core.Points
 	contentH     core.Points
 	viewportH    core.Points
 
+	// Viewport readiness (defer one-shot restore until first non-zero OnLayout)
+	viewportReady bool
+	pendingSnap   *timelineSnapshot
+
 	// Active downward animation & async jump cancellation
-	animGen       uint64
-	animLastY     core.Points
-	animCancel    chan struct{}
-	jumpSeq       uint64
-	anchorLoading id.RoomID
+	animGen          uint64
+	animLastY        core.Points
+	animCancel       chan struct{}
+	jumpSeq          uint64
+	anchorLoadingGen uint64
 
-	// Pending startup/switch restore target (re-applied on first real layout
-	// or if EnsureRoomLoaded splices before the initial restore settles).
-	viewportReady    bool
-	pendingAnchorID  id.EventID
-	pendingScrollEnd bool
-
-	// Restoring guard timer (suppresses transient viewability callbacks right after ScrollToIndexAt)
-	restoreGuardRoom  id.RoomID
+	// Post-restore guard (suppresses transient scroll/viewability callbacks right
+	// after ScrollToIndexAt settles)
+	restoreGuardGen   uint64
 	restoreGuardTimer *time.Timer
 
 	// Debounced SQLite persistence queue
 	pendingSave map[id.RoomID]state.ReadPosition
 	saveTimer   *time.Timer
+	saveWG      sync.WaitGroup
 }
 
 func newChatScrollController(app *App) *chatScrollController {
 	return &chatScrollController{
-		app:               app,
-		mode:              modeRestoring,
-		lastMaxVisibleIdx: -1,
+		app:   app,
+		phase: phasePendingRestore,
 	}
 }
 
@@ -114,6 +140,31 @@ func evalCubicBezier(c core.Curve, t float64) float64 {
 		}
 	}
 	return sampleY((lo + hi) * 0.5)
+}
+
+func scrollDistFromBottom(contentH, viewportH, offsetY core.Points) core.Points {
+	d := contentH - viewportH - offsetY
+	if d < 0 {
+		return 0
+	}
+	return d
+}
+
+// isUserUpwardScroll returns true iff an OnScroll update represents genuine
+// upward user scrolling rather than a row above the viewport measuring shorter
+// (where contentH and offsetY decrease by the same delta, leaving
+// distFromBottom unchanged) or a new message arriving at the bottom (where
+// offsetY does not decrease).
+func isUserUpwardScroll(ev core.ScrollEvent, prevY, prevContentH, prevViewportH core.Points, wasValid bool) bool {
+	if !wasValid {
+		return false
+	}
+	if ev.Offset.Y >= prevY-1 {
+		return false
+	}
+	prevDist := scrollDistFromBottom(prevContentH, prevViewportH, prevY)
+	curDist := scrollDistFromBottom(ev.ContentSize.Height, ev.Size.Height, ev.Offset.Y)
+	return curDist > prevDist+1
 }
 
 func (c *chatScrollController) rootScope(fallback *core.Scope) *core.Scope {
@@ -148,130 +199,244 @@ func (c *chatScrollController) cancelAnimLocked() {
 		c.animCancel = nil
 	}
 	c.animGen++
-	if c.mode == modeAnimating {
-		c.mode = modeScrolledUp
+	if c.phase == phaseAnimatingToBottom {
+		c.phase = phaseScrolledUp
 	}
 }
 
-func (c *chatScrollController) beginRestoreGuardLocked(roomID id.RoomID) {
-	c.restoreGuardRoom = roomID
+func (c *chatScrollController) beginRestoreGuardLocked(gen uint64) {
+	c.restoreGuardGen = gen
 	if c.restoreGuardTimer != nil {
 		c.restoreGuardTimer.Stop()
 	}
-	c.restoreGuardTimer = time.AfterFunc(500*time.Millisecond, func() {
+	c.restoreGuardTimer = time.AfterFunc(restoreGuardDuration, func() {
 		c.mu.Lock()
-		if c.restoreGuardRoom == roomID {
-			c.restoreGuardRoom = ""
-			if c.viewportReady {
-				c.pendingAnchorID = ""
-				c.pendingScrollEnd = false
-			}
+		if c.restoreGuardGen == gen {
+			c.restoreGuardGen = 0
 		}
 		c.mu.Unlock()
 	})
 }
 
 func (c *chatScrollController) clearRestoreGuardLocked() {
-	c.restoreGuardRoom = ""
-	c.pendingAnchorID = ""
-	c.pendingScrollEnd = false
+	c.restoreGuardGen = 0
 	if c.restoreGuardTimer != nil {
 		c.restoreGuardTimer.Stop()
 		c.restoreGuardTimer = nil
 	}
 }
 
-func (c *chatScrollController) isUserActiveLocked() bool {
-	return c.userScrolling || (!c.lastUpwardScrollAt.IsZero() && time.Since(c.lastUpwardScrollAt) < upwardScrollGrace)
+func (c *chatScrollController) isRestoreGuardedLocked() bool {
+	return c.restoreGuardGen != 0 && c.restoreGuardGen == c.roomGen
 }
 
-// SnapshotAndLeaveRoom saves the leaving room's exact viewport anchor and
-// prepares the controller for nextRoomID.
+func (c *chatScrollController) isUserUpwardGraceLocked() bool {
+	return !c.lastUpwardScrollAt.IsZero() && time.Since(c.lastUpwardScrollAt) < upwardScrollGrace
+}
+
+func (c *chatScrollController) isUserActiveLocked() bool {
+	return c.userDragging || c.isUserUpwardGraceLocked()
+}
+
+func (c *chatScrollController) endMomentumLocked() {
+	c.inMomentum = false
+	if c.momentumDone != nil {
+		close(c.momentumDone)
+		c.momentumDone = nil
+	}
+}
+
+func (c *chatScrollController) resetForRoomLocked(nextRoomID id.RoomID) {
+	c.cancelAnimLocked()
+	c.clearRestoreGuardLocked()
+	c.endMomentumLocked()
+	c.roomGen++
+	c.restoreGen++
+	c.roomID = nextRoomID
+	c.phase = phasePendingRestore
+	c.userInteracted = false
+	c.userDragging = false
+	c.lastUpwardScrollAt = time.Time{}
+	c.lastSeenTailID = ""
+	c.lastAnchorID = ""
+	c.lastAnchorOffset = 0
+	c.metricsValid = false
+	c.offsetY = 0
+	c.contentH = 0
+	c.viewportH = 0
+	c.pendingSnap = nil
+	c.anchorLoadingGen = 0
+	c.jumpSeq++
+	if nextRoomID != "" {
+		c.beginRestoreGuardLocked(c.roomGen)
+	}
+}
+
+// SnapshotAndLeaveRoom saves the leaving room's exact top-visible viewport
+// anchor and resets the state machine for nextRoomID.
 func (c *chatScrollController) SnapshotAndLeaveRoom(prevRoomID, nextRoomID id.RoomID) {
 	if prevRoomID != "" {
 		c.snapshotRoomAnchor(prevRoomID, false)
 		c.FlushAsync()
 	}
-
 	c.mu.Lock()
-	c.cancelAnimLocked()
-	c.clearRestoreGuardLocked()
-	c.roomID = nextRoomID
-	c.mode = modeRestoring
-	c.restored = false
-	c.userInteracted = false
-	c.userScrolling = false
-	c.endMomentumLocked()
-	c.lastUpwardScrollAt = time.Time{}
-	c.lastSeenTailID = ""
-	c.lastMaxVisibleIdx = -1
-	c.metricsValid = false
-	c.offsetY = 0
-	c.contentH = 0
-	c.viewportH = 0
-	c.anchorLoading = ""
-	c.jumpSeq++
-	if nextRoomID != "" {
-		c.beginRestoreGuardLocked(nextRoomID)
-	}
+	c.resetForRoomLocked(nextRoomID)
 	c.mu.Unlock()
 }
 
+// readLiveTopAnchor reads the current top-visible message and sub-row pixel
+// offset from core.List.ListPosition(). Returns ("", 0, false) if the list is
+// unmounted, empty, or the top row is a pending local echo.
+func (c *chatScrollController) readLiveTopAnchor(roomID id.RoomID) (id.EventID, float32, bool) {
+	lp, ok := c.ref.ListPosition()
+	if !ok || lp.Index < 0 {
+		return "", 0, false
+	}
+	var anchorID id.EventID
+	c.app.store.WithRLock(func(st *state.Store) {
+		tl := st.Timelines[roomID]
+		if lp.Index >= len(tl) {
+			return
+		}
+		if m := tl[lp.Index]; m != nil && !m.IsPending && m.EventID != "" {
+			anchorID = m.EventID
+		}
+	})
+	if anchorID == "" {
+		return "", 0, false
+	}
+	return anchorID, float32(lp.Offset), true
+}
+
+// refreshLiveAnchor updates the in-memory cached top-visible anchor while the
+// user is scrolled up so it remains accurate even if the Tree is torn down
+// before FlushSync runs on app exit.
+func (c *chatScrollController) refreshLiveAnchor(roomID id.RoomID) (id.EventID, float32, bool) {
+	c.mu.Lock()
+	canRead := c.roomID == roomID && c.phase == phaseScrolledUp && !c.isRestoreGuardedLocked()
+	c.mu.Unlock()
+	if !canRead {
+		return "", 0, false
+	}
+	anchorID, offset, ok := c.readLiveTopAnchor(roomID)
+	if !ok {
+		return "", 0, false
+	}
+	c.mu.Lock()
+	if c.roomID == roomID && c.phase == phaseScrolledUp {
+		c.lastAnchorID = anchorID
+		c.lastAnchorOffset = offset
+	}
+	c.mu.Unlock()
+	return anchorID, offset, true
+}
+
+// snapshotRoomAnchor persists the current room's viewport state:
+//   - phaseFollowBottom -> clears ScrollAnchor ("", 0)
+//   - phaseScrolledUp   -> saves live ListPosition() if not restore-guarded,
+//     falling back to the cached (lastAnchorID, lastAnchorOffset).
+//   - phasePendingRestore -> no-op (never clobber a saved anchor before restore).
 func (c *chatScrollController) snapshotRoomAnchor(roomID id.RoomID, queueOnly bool) {
 	c.mu.Lock()
-	if c.roomID != roomID || !c.restored {
+	if c.roomID != roomID || c.phase == phasePendingRestore {
 		c.mu.Unlock()
 		return
 	}
-	mode := c.mode
-	maxVis := c.lastMaxVisibleIdx
+	phase := c.phase
+	guarded := c.isRestoreGuardedLocked()
+	cachedID := c.lastAnchorID
+	cachedOff := c.lastAnchorOffset
 	c.mu.Unlock()
 
 	var anchorID id.EventID
+	var anchorOff float32
+
+	switch phase {
+	case phaseFollowBottom, phaseAnimatingToBottom:
+		anchorID = ""
+		anchorOff = 0
+	case phaseScrolledUp:
+		if !guarded {
+			if liveID, liveOff, ok := c.readLiveTopAnchor(roomID); ok {
+				anchorID = liveID
+				anchorOff = liveOff
+				c.mu.Lock()
+				if c.roomID == roomID && c.phase == phaseScrolledUp {
+					c.lastAnchorID = liveID
+					c.lastAnchorOffset = liveOff
+				}
+				c.mu.Unlock()
+			}
+		}
+		if anchorID == "" && cachedID != "" {
+			anchorID = cachedID
+			anchorOff = cachedOff
+		}
+		if anchorID == "" {
+			return
+		}
+	}
+
 	var pos state.ReadPosition
 	var changed bool
 	c.app.store.WithLock(func(st *state.Store) {
-		tl := st.Timelines[roomID]
-		if len(tl) == 0 {
-			return
-		}
-		if mode == modeFollowBottom {
-			anchorID = ""
-		} else if maxVis >= 0 && maxVis < len(tl)-1 {
-			if m := tl[maxVis]; m != nil && !m.IsPending && m.EventID != "" {
-				anchorID = m.EventID
-			}
-		} else if lp, ok := c.ref.ListPosition(); ok && lp.Index >= 0 && lp.Index < len(tl)-1 {
-			if m := tl[lp.Index]; m != nil && !m.IsPending && m.EventID != "" {
-				anchorID = m.EventID
-			}
-		}
-		if st.SetScrollAnchorLocked(roomID, anchorID) {
+		if st.SetScrollAnchorLocked(roomID, anchorID, anchorOff) {
 			pos = st.ReadPositions[roomID]
 			changed = true
 		}
 	})
-	if changed {
-		if queueOnly {
-			c.mu.Lock()
-			if c.pendingSave == nil {
-				c.pendingSave = make(map[id.RoomID]state.ReadPosition)
-			}
-			c.pendingSave[roomID] = pos
-			c.mu.Unlock()
-		} else {
-			c.queueSave(roomID, pos, true)
+	if !changed {
+		return
+	}
+	if queueOnly {
+		c.mu.Lock()
+		if c.pendingSave == nil {
+			c.pendingSave = make(map[id.RoomID]state.ReadPosition)
+		}
+		c.pendingSave[roomID] = pos
+		c.mu.Unlock()
+	} else {
+		c.queueSave(roomID, pos, true)
+	}
+}
+
+// OnLayout marks the list viewport as ready (non-zero height) and kicks off any
+// deferred one-shot room restore.
+func (c *chatScrollController) OnLayout(cx *core.Scope, b core.Bounds) {
+	if b.Size.Height <= 0 {
+		return
+	}
+	c.mu.Lock()
+	wasReady := c.viewportReady
+	c.viewportReady = true
+	snap := c.pendingSnap
+	c.pendingSnap = nil
+	pending := c.phase == phasePendingRestore
+	c.mu.Unlock()
+
+	if !wasReady && pending && snap != nil {
+		postCx := c.rootScope(cx)
+		if postCx != nil {
+			s := *snap
+			postCx.Post(func() {
+				c.mu.Lock()
+				stillPending := c.phase == phasePendingRestore
+				c.mu.Unlock()
+				if stillPending {
+					c.OnTimelineChanged(postCx, s)
+				}
+			})
 		}
 	}
 }
 
-// OnTimelineChanged handles initial room restoration (waiting for hydration when
-// needed) and live incoming messages while obeying user priority.
+// OnTimelineChanged drives:
+//   - Phase 1 (phasePendingRestore): one-shot room restoration once layout and
+//     target anchor / initial history are ready.
+//   - Phase 2 (phaseFollowBottom): live incoming message auto-follow (< 8) or
+//     boundary anchor (>= 8), always yielding to active user input.
 func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSnapshot) {
-	if snap.roomID == "" {
-		return
-	}
-	if len(snap.msgs) == 0 {
+	if snap.roomID == "" || len(snap.msgs) == 0 {
 		return
 	}
 
@@ -280,33 +445,30 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 
 	c.mu.Lock()
 	if c.roomID != rid {
-		c.cancelAnimLocked()
-		c.clearRestoreGuardLocked()
-		c.roomID = rid
-		c.mode = modeRestoring
-		c.restored = false
-		c.userInteracted = false
-		c.lastSeenTailID = ""
-		c.lastMaxVisibleIdx = -1
-		c.metricsValid = false
+		c.resetForRoomLocked(rid)
 	}
-	restored := c.restored
+	gen := c.roomGen
+	phase := c.phase
 	userInteracted := c.userInteracted
 	userActive := c.isUserActiveLocked()
-	mode := c.mode
 	prevTailID := c.lastSeenTailID
+	vpReady := c.viewportReady
+	if phase == phasePendingRestore && !vpReady {
+		cp := snap
+		c.pendingSnap = &cp
+	}
 	c.mu.Unlock()
 
-	// Phase 1: Initial room restoration.
-	if !restored {
+	// Phase 1: One-shot initial room restoration.
+	if phase == phasePendingRestore {
+		if !vpReady {
+			return
+		}
 		if userInteracted || userActive {
 			c.mu.Lock()
-			if c.roomID == rid {
-				c.restored = true
+			if c.roomGen == gen && c.phase == phasePendingRestore {
+				c.phase = phaseScrolledUp
 				c.lastSeenTailID = tailID
-				if c.mode == modeRestoring {
-					c.mode = modeScrolledUp
-				}
 			}
 			c.mu.Unlock()
 			return
@@ -321,16 +483,16 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 			anchorIdx = st.MessageIndexLocked(rid, pos.ScrollAnchorID)
 		})
 
-		// If we have a saved scrolled-up anchor that isn't in the loaded timeline yet,
-		// hydrate older history from local DB / server until it appears (unless the
-		// user already took over scrolling).
+		// If a saved scrolled-up anchor isn't in the loaded timeline yet, hydrate
+		// older history from local DB / server until it appears.
 		if pos.ScrollAnchorID != "" && anchorIdx < 0 && c.app.matrix != nil {
 			c.mu.Lock()
-			alreadyLoading := c.anchorLoading == rid
-			if !alreadyLoading && c.roomID == rid {
-				c.anchorLoading = rid
-				c.beginRestoreGuardLocked(rid)
+			alreadyLoading := c.anchorLoadingGen == gen
+			if !alreadyLoading && c.roomGen == gen && c.phase == phasePendingRestore {
+				c.anchorLoadingGen = gen
+				c.beginRestoreGuardLocked(gen)
 			}
+			rgen := c.restoreGen
 			c.mu.Unlock()
 			if !alreadyLoading {
 				anchorTarget := pos.ScrollAnchorID
@@ -342,10 +504,11 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 					}
 					postCx.Post(func() {
 						c.mu.Lock()
-						if c.anchorLoading == rid {
-							c.anchorLoading = ""
+						if c.anchorLoadingGen == gen {
+							c.anchorLoadingGen = 0
 						}
-						stillWaiting := c.roomID == rid && !c.restored && !c.userInteracted && !c.isUserActiveLocked()
+						stillWaiting := c.roomGen == gen && c.restoreGen == rgen &&
+							c.phase == phasePendingRestore && !c.userInteracted && !c.isUserActiveLocked()
 						c.mu.Unlock()
 						if !stillWaiting {
 							return
@@ -364,34 +527,25 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 						})
 						if !found || curAnchorIdx < 0 {
 							latestPos.ScrollAnchorID = ""
+							latestPos.ScrollAnchorOffset = 0
 							curAnchorIdx = -1
 						}
-						c.mu.Lock()
-						if c.roomID != rid || c.restored || c.userInteracted || c.isUserActiveLocked() {
-							c.mu.Unlock()
-							return
-						}
-						c.restored = true
-						if latest != nil {
-							c.lastSeenTailID = latest.EventID
-						}
-						c.mu.Unlock()
-						c.applyRoomRestore(postCx, rid, latestPos, latestHas, curAnchorIdx, curUnread, curLastRead, latest)
+						c.commitOneShotRestore(postCx, gen, rgen, rid, latestPos, latestHas, curAnchorIdx, curUnread, curLastRead, latest)
 					})
 				}()
 			}
 			return
 		}
 
-		// If the room only has a tiny initial-sync preview stub (< 5 msgs) and our
-		// saved anchor/read event isn't in it yet, wait for EnsureRoomLoaded to hydrate.
-		if hasPos && len(snap.msgs) < 5 {
+		// If only a tiny initial-sync preview stub is loaded (< 5 msgs) and our
+		// saved anchor/read event isn't in it yet, wait for EnsureRoomLoaded.
+		if hasPos && len(snap.msgs) < minHydrationMsgCount {
 			needAnchor := pos.ScrollAnchorID != "" && anchorIdx < 0
 			needRead := pos.EventID != "" && lastReadIdx < 0
 			if needAnchor || needRead {
 				c.mu.Lock()
-				if c.roomID == rid {
-					c.beginRestoreGuardLocked(rid)
+				if c.roomGen == gen {
+					c.beginRestoreGuardLocked(gen)
 				}
 				c.mu.Unlock()
 				return
@@ -399,27 +553,10 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 		}
 
 		c.mu.Lock()
-		if c.roomID != rid || c.userInteracted || c.isUserActiveLocked() {
-			c.mu.Unlock()
-			return
-		}
-		c.restored = true
-		c.lastSeenTailID = tailID
+		rgen := c.restoreGen
 		c.mu.Unlock()
-
-		c.applyRoomRestore(cx, rid, pos, hasPos, anchorIdx, unread, lastReadIdx, snap.msgs[len(snap.msgs)-1])
+		c.commitOneShotRestore(cx, gen, rgen, rid, pos, hasPos, anchorIdx, unread, lastReadIdx, snap.msgs[len(snap.msgs)-1])
 		return
-	}
-
-	// If EnsureRoomLoaded spliced older messages while our initial restore pin
-	// was still settling, re-apply the pending restore target at its new index.
-	c.mu.Lock()
-	pendAnchor := c.pendingAnchorID
-	pendEnd := c.pendingScrollEnd
-	pendUserBusy := c.userInteracted || c.isUserActiveLocked()
-	c.mu.Unlock()
-	if !pendUserBusy && (pendAnchor != "" || pendEnd) {
-		c.reapplyPendingRestore(cx, rid, pendAnchor, pendEnd)
 	}
 
 	// Phase 2: Live new message(s) appended to the tail of the open room.
@@ -427,16 +564,16 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 		return
 	}
 	c.mu.Lock()
-	if c.roomID != rid {
+	if c.roomGen != gen {
 		c.mu.Unlock()
 		return
 	}
 	c.lastSeenTailID = tailID
-	mode = c.mode
+	phase = c.phase
 	userActive = c.isUserActiveLocked()
 	c.mu.Unlock()
 
-	if mode != modeFollowBottom || userActive || !c.isChatFocused(cx, rid) {
+	if phase != phaseFollowBottom || userActive || !c.isChatFocused(cx, rid) {
 		return
 	}
 
@@ -447,25 +584,29 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 	if unread == 0 {
 		return
 	}
+	postCx := c.rootScope(cx)
+	if postCx == nil {
+		return
+	}
 	if unread < autoFollowMaxUnread {
-		cx.Post(func() {
+		postCx.Post(func() {
 			c.mu.Lock()
-			ok := c.roomID == rid && c.mode == modeFollowBottom && !c.isUserActiveLocked()
+			ok := c.roomGen == gen && c.phase == phaseFollowBottom && !c.isUserActiveLocked()
 			c.mu.Unlock()
-			if ok && c.isChatFocused(cx, rid) {
-				c.ScrollToBottomAndMarkRead(cx, rid, true)
+			if ok && c.isChatFocused(postCx, rid) {
+				c.ScrollToBottomAndMarkRead(postCx, rid, true)
 			}
 		})
 	} else if lastReadIdx >= 0 {
 		c.mu.Lock()
-		if c.roomID == rid {
-			c.mode = modeScrolledUp
-			c.beginRestoreGuardLocked(rid)
+		if c.roomGen == gen {
+			c.phase = phaseScrolledUp
+			c.beginRestoreGuardLocked(gen)
 		}
 		c.mu.Unlock()
-		cx.Post(func() {
+		postCx.Post(func() {
 			c.mu.Lock()
-			ok := c.roomID == rid && !c.isUserActiveLocked()
+			ok := c.roomGen == gen && !c.isUserActiveLocked()
 			c.mu.Unlock()
 			if ok {
 				c.ref.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
@@ -474,82 +615,101 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 	}
 }
 
-func (c *chatScrollController) applyRoomRestore(
+// commitOneShotRestore transitions out of phasePendingRestore exactly once for
+// (gen, rgen) and dispatches the scroll command on the next UI tick (after
+// core.List has committed the new timeline slice).
+func (c *chatScrollController) commitOneShotRestore(
 	cx *core.Scope,
+	gen, rgen uint64,
 	rid id.RoomID,
 	pos state.ReadPosition,
 	hasPos bool,
-	anchorIdx int,
-	unread int,
-	lastReadIdx int,
+	anchorIdx, unread, lastReadIdx int,
 	latest *state.Message,
 ) {
-	// 1. User left this room scrolled up reading older history -> restore exact viewport.
-	if pos.ScrollAnchorID != "" && anchorIdx >= 0 {
-		c.mu.Lock()
-		c.mode = modeScrolledUp
-		c.pendingAnchorID = pos.ScrollAnchorID
-		c.pendingScrollEnd = false
-		c.beginRestoreGuardLocked(rid)
+	c.mu.Lock()
+	if c.roomGen != gen || c.restoreGen != rgen || c.phase != phasePendingRestore || c.userInteracted || c.isUserActiveLocked() {
 		c.mu.Unlock()
-		c.reapplyPendingRestore(cx, rid, pos.ScrollAnchorID, false)
 		return
 	}
-
-	// 2. User was at the bottom and >= 8 new messages arrived -> anchor at last read boundary.
-	if unread >= autoFollowMaxUnread && lastReadIdx >= 0 {
-		var anchorID id.EventID
-		c.app.store.WithRLock(func(st *state.Store) {
-			if tl := st.Timelines[rid]; lastReadIdx < len(tl) && tl[lastReadIdx] != nil {
-				anchorID = tl[lastReadIdx].EventID
-			}
-		})
-		c.mu.Lock()
-		c.mode = modeScrolledUp
-		c.pendingAnchorID = anchorID
-		c.pendingScrollEnd = false
-		c.beginRestoreGuardLocked(rid)
-		c.mu.Unlock()
-		c.reapplyPendingRestore(cx, rid, anchorID, false)
-		return
+	if latest != nil {
+		c.lastSeenTailID = latest.EventID
 	}
 
-	// 3. User was at the bottom and 1..7 new messages arrived -> auto-follow with animation if focused.
-	if unread > 0 && unread < autoFollowMaxUnread {
+	// Decide target phase synchronously so OnTimelineChanged never re-enters Phase 1.
+	type restoreKind uint8
+	const (
+		restoreSavedAnchor restoreKind = iota
+		restoreUnreadBoundary
+		restoreAutoFollow
+		restoreBottom
+	)
+	var kind restoreKind
+	switch {
+	case pos.ScrollAnchorID != "" && anchorIdx >= 0:
+		kind = restoreSavedAnchor
+		c.phase = phaseScrolledUp
+		c.lastAnchorID = pos.ScrollAnchorID
+		c.lastAnchorOffset = pos.ScrollAnchorOffset
+		c.beginRestoreGuardLocked(gen)
+	case unread >= autoFollowMaxUnread && lastReadIdx >= 0:
+		kind = restoreUnreadBoundary
+		c.phase = phaseScrolledUp
+		c.beginRestoreGuardLocked(gen)
+	case unread > 0 && unread < autoFollowMaxUnread:
 		if c.isChatFocused(cx, rid) {
-			c.mu.Lock()
-			c.mode = modeFollowBottom
+			kind = restoreAutoFollow
+			c.phase = phaseFollowBottom
 			c.clearRestoreGuardLocked()
-			c.mu.Unlock()
-			c.ScrollToBottomAndMarkRead(cx, rid, true)
 		} else if lastReadIdx >= 0 {
-			var anchorID id.EventID
+			kind = restoreUnreadBoundary
+			c.phase = phaseScrolledUp
+			c.beginRestoreGuardLocked(gen)
+		} else {
+			kind = restoreBottom
+			c.phase = phaseFollowBottom
+			c.clearRestoreGuardLocked()
+		}
+	default:
+		kind = restoreBottom
+		c.phase = phaseFollowBottom
+		c.clearRestoreGuardLocked()
+	}
+	c.mu.Unlock()
+
+	run := func() {
+		c.mu.Lock()
+		stillValid := c.roomGen == gen && c.restoreGen == rgen && !c.userInteracted && !c.isUserActiveLocked()
+		c.mu.Unlock()
+		if !stillValid {
+			return
+		}
+		switch kind {
+		case restoreSavedAnchor:
+			// Re-resolve index in case older/newer items arrived before Post ran.
+			idx := anchorIdx
 			c.app.store.WithRLock(func(st *state.Store) {
-				if tl := st.Timelines[rid]; lastReadIdx < len(tl) && tl[lastReadIdx] != nil {
-					anchorID = tl[lastReadIdx].EventID
+				if cur := st.MessageIndexLocked(rid, pos.ScrollAnchorID); cur >= 0 {
+					idx = cur
 				}
 			})
-			c.mu.Lock()
-			c.mode = modeScrolledUp
-			c.pendingAnchorID = anchorID
-			c.pendingScrollEnd = false
-			c.beginRestoreGuardLocked(rid)
-			c.mu.Unlock()
-			c.reapplyPendingRestore(cx, rid, anchorID, false)
+			c.ref.ScrollToIndexAt(idx, 0, -core.Points(pos.ScrollAnchorOffset), false)
+		case restoreUnreadBoundary:
+			c.ref.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
+		case restoreAutoFollow:
+			c.ScrollToBottomAndMarkRead(cx, rid, true)
+		case restoreBottom:
+			c.ref.ScrollToEnd(false)
+			if !hasPos && latest != nil && c.isChatFocused(cx, rid) {
+				c.markRoomReadUpTo(rid, latest, true)
+			}
 		}
-		return
 	}
 
-	// 4. Caught up at bottom (0 unread).
-	c.mu.Lock()
-	c.mode = modeFollowBottom
-	c.pendingAnchorID = ""
-	c.pendingScrollEnd = true
-	c.beginRestoreGuardLocked(rid)
-	c.mu.Unlock()
-	c.reapplyPendingRestore(cx, rid, "", true)
-	if !hasPos && latest != nil && c.isChatFocused(cx, rid) {
-		c.markRoomReadUpTo(rid, latest, true)
+	if postCx := c.rootScope(cx); postCx != nil {
+		postCx.Post(run)
+	} else {
+		run()
 	}
 }
 
@@ -559,7 +719,8 @@ func (c *chatScrollController) OnFocusRegained(cx *core.Scope, rid id.RoomID) {
 		return
 	}
 	c.mu.Lock()
-	ok := c.roomID == rid && c.restored && c.mode == modeFollowBottom && !c.isUserActiveLocked()
+	gen := c.roomGen
+	ok := c.roomID == rid && c.phase == phaseFollowBottom && !c.isUserActiveLocked()
 	c.mu.Unlock()
 	if !ok {
 		return
@@ -572,25 +733,29 @@ func (c *chatScrollController) OnFocusRegained(cx *core.Scope, rid id.RoomID) {
 	if unread == 0 {
 		return
 	}
+	postCx := c.rootScope(cx)
+	if postCx == nil {
+		return
+	}
 	if unread < autoFollowMaxUnread {
-		cx.Post(func() {
+		postCx.Post(func() {
 			c.mu.Lock()
-			stillOK := c.roomID == rid && c.mode == modeFollowBottom && !c.isUserActiveLocked()
+			stillOK := c.roomGen == gen && c.phase == phaseFollowBottom && !c.isUserActiveLocked()
 			c.mu.Unlock()
-			if stillOK && c.isChatFocused(cx, rid) {
-				c.ScrollToBottomAndMarkRead(cx, rid, true)
+			if stillOK && c.isChatFocused(postCx, rid) {
+				c.ScrollToBottomAndMarkRead(postCx, rid, true)
 			}
 		})
 	} else if lastReadIdx >= 0 {
 		c.mu.Lock()
-		if c.roomID == rid {
-			c.mode = modeScrolledUp
-			c.beginRestoreGuardLocked(rid)
+		if c.roomGen == gen {
+			c.phase = phaseScrolledUp
+			c.beginRestoreGuardLocked(gen)
 		}
 		c.mu.Unlock()
-		cx.Post(func() {
+		postCx.Post(func() {
 			c.mu.Lock()
-			stillOK := c.roomID == rid && !c.isUserActiveLocked()
+			stillOK := c.roomGen == gen && !c.isUserActiveLocked()
 			c.mu.Unlock()
 			if stillOK {
 				c.ref.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
@@ -599,48 +764,66 @@ func (c *chatScrollController) OnFocusRegained(cx *core.Scope, rid id.RoomID) {
 	}
 }
 
-// OnScroll processes native scroll events, detecting upward wheel/touchpad
-// scrolls to immediately yield any automatic transition to the user.
+// OnScroll processes native scroll events, distinguishing genuine upward user
+// scrolls from row-measurement/prepend adjustments via ΔdistFromBottom.
 func (c *chatScrollController) OnScroll(roomID id.RoomID, ev core.ScrollEvent) {
 	if ev.Stale {
 		return
 	}
 	var reachedBottom bool
+	var trackAnchor bool
+
 	c.mu.Lock()
 	prevY := c.offsetY
+	prevContentH := c.contentH
+	prevViewportH := c.viewportH
 	wasValid := c.metricsValid
+
 	c.offsetY = ev.Offset.Y
 	c.contentH = ev.ContentSize.Height
 	c.viewportH = ev.Size.Height
 	c.metricsValid = true
 
-	scrolledUp := false
-	if c.mode == modeAnimating && ev.Offset.Y < c.animLastY-2 {
-		c.cancelAnimLocked()
-		scrolledUp = true
-	} else if c.mode != modeAnimating && wasValid && ev.Offset.Y < prevY-1 {
-		scrolledUp = true
-	}
+	distFromBottom := scrollDistFromBottom(ev.ContentSize.Height, ev.Size.Height, ev.Offset.Y)
+	userUp := isUserUpwardScroll(ev, prevY, prevContentH, prevViewportH, wasValid)
 
-	if scrolledUp {
-		c.mode = modeScrolledUp
-		c.restored = true
+	if c.phase == phaseAnimatingToBottom {
+		if userUp || (ev.Offset.Y < c.animLastY-2 && wasValid && distFromBottom > scrollDistFromBottom(prevContentH, prevViewportH, prevY)+1) {
+			c.cancelAnimLocked()
+			c.phase = phaseScrolledUp
+			c.userInteracted = true
+			c.restoreGen++
+			c.lastUpwardScrollAt = time.Now()
+			c.jumpSeq++
+			c.clearRestoreGuardLocked()
+		}
+	} else if userUp && !c.isRestoreGuardedLocked() {
+		c.phase = phaseScrolledUp
 		c.userInteracted = true
+		c.restoreGen++
 		c.lastUpwardScrollAt = time.Now()
 		c.jumpSeq++
 		c.clearRestoreGuardLocked()
-	} else if c.mode != modeAnimating && c.mode != modeRestoring && c.restoreGuardRoom != roomID {
-		maxOffset := ev.ContentSize.Height - ev.Size.Height
-		if maxOffset <= 0 || (maxOffset-ev.Offset.Y) <= atBottomThreshold {
-			if c.mode != modeFollowBottom {
-				reachedBottom = true
+	} else if c.phase != phasePendingRestore && !c.isRestoreGuardedLocked() {
+		if distFromBottom <= atBottomThreshold {
+			if !c.isUserUpwardGraceLocked() {
+				if c.phase != phaseFollowBottom {
+					reachedBottom = true
+				}
+				c.phase = phaseFollowBottom
+				c.lastAnchorID = ""
+				c.lastAnchorOffset = 0
 			}
-			c.mode = modeFollowBottom
 		} else {
-			c.mode = modeScrolledUp
+			c.phase = phaseScrolledUp
 		}
 	}
+	trackAnchor = c.roomID == roomID && c.phase == phaseScrolledUp && !c.isRestoreGuardedLocked()
 	c.mu.Unlock()
+
+	if trackAnchor {
+		c.refreshLiveAnchor(roomID)
+	}
 
 	if reachedBottom && roomID != "" {
 		var latest *state.Message
@@ -655,68 +838,6 @@ func (c *chatScrollController) OnScroll(roomID id.RoomID, ev core.ScrollEvent) {
 	}
 }
 
-func (c *chatScrollController) endMomentumLocked() {
-	c.inMomentum = false
-	if c.momentumDone != nil {
-		close(c.momentumDone)
-		c.momentumDone = nil
-	}
-}
-
-// OnLayout tracks when the list has a real non-zero viewport height and
-// re-applies any pending initial restore target once layout is ready.
-func (c *chatScrollController) OnLayout(cx *core.Scope, b core.Bounds) {
-	if b.Size.Height <= 0 {
-		return
-	}
-	c.mu.Lock()
-	wasReady := c.viewportReady
-	c.viewportReady = true
-	rid := c.roomID
-	anchorID := c.pendingAnchorID
-	scrollEnd := c.pendingScrollEnd
-	userBusy := c.userInteracted || c.isUserActiveLocked()
-	c.mu.Unlock()
-
-	if wasReady || userBusy || rid == "" || (anchorID == "" && !scrollEnd) {
-		return
-	}
-	c.reapplyPendingRestore(cx, rid, anchorID, scrollEnd)
-}
-
-func (c *chatScrollController) reapplyPendingRestore(cx *core.Scope, rid id.RoomID, anchorID id.EventID, scrollEnd bool) {
-	postCx := c.rootScope(cx)
-	if postCx == nil {
-		return
-	}
-	if anchorID != "" {
-		idx := -1
-		c.app.store.WithRLock(func(st *state.Store) {
-			idx = st.MessageIndexLocked(rid, anchorID)
-		})
-		if idx >= 0 {
-			postCx.Post(func() {
-				c.mu.Lock()
-				ok := c.roomID == rid && c.pendingAnchorID == anchorID && !c.userInteracted && !c.isUserActiveLocked()
-				c.mu.Unlock()
-				if ok {
-					c.ref.ScrollToIndexAt(idx, 1.0, 0, false)
-				}
-			})
-		}
-		return
-	}
-	if scrollEnd {
-		postCx.Post(func() {
-			c.mu.Lock()
-			ok := c.roomID == rid && c.pendingScrollEnd && c.mode == modeFollowBottom && !c.userInteracted && !c.isUserActiveLocked()
-			c.mu.Unlock()
-			if ok {
-				c.ref.ScrollToEnd(false)
-			}
-		})
-	}
-}
 // OnMomentumStart records that a touchpad momentum glide is in flight.
 func (c *chatScrollController) OnMomentumStart() {
 	c.mu.Lock()
@@ -745,7 +866,7 @@ func (c *chatScrollController) WaitForMomentumEnd(ctx context.Context) {
 	if ch == nil {
 		return
 	}
-	timer := time.NewTimer(600 * time.Millisecond)
+	timer := time.NewTimer(momentumWaitTimeout)
 	defer timer.Stop()
 	select {
 	case <-ch:
@@ -760,21 +881,24 @@ func (c *chatScrollController) OnDragStart(roomID id.RoomID) {
 	c.cancelAnimLocked()
 	c.clearRestoreGuardLocked()
 	c.endMomentumLocked()
-	c.userScrolling = true
+	c.userDragging = true
 	c.userInteracted = true
-	c.restored = true
+	c.restoreGen++
 	c.jumpSeq++
 	if c.roomID == "" && roomID != "" {
 		c.roomID = roomID
 	}
+	if c.phase == phasePendingRestore {
+		c.phase = phaseScrolledUp
+	}
 	c.mu.Unlock()
 }
 
-// OnScrollEnd clears the drag/momentum flags, snapshots the current viewport
-// anchor, and flushes pending read/anchor writes to SQLite.
+// OnScrollEnd clears drag/momentum flags, snapshots the exact top-visible
+// viewport anchor, and flushes pending writes to SQLite.
 func (c *chatScrollController) OnScrollEnd() {
 	c.mu.Lock()
-	c.userScrolling = false
+	c.userDragging = false
 	c.endMomentumLocked()
 	rid := c.roomID
 	c.mu.Unlock()
@@ -784,8 +908,8 @@ func (c *chatScrollController) OnScrollEnd() {
 	c.FlushAsync()
 }
 
-// OnViewableItemsChange advances the monotonic read watermark and records the
-// scrolled-up viewport anchor without ever fighting the user's scroll mode.
+// OnViewableItemsChange advances the monotonic read watermark and debounces
+// saving the top-visible ScrollAnchor while scrolled up.
 func (c *chatScrollController) OnViewableItemsChange(cx *core.Scope, rid id.RoomID, msgs []*state.Message, vi core.ViewableItems) {
 	if rid == "" || len(msgs) == 0 {
 		return
@@ -801,24 +925,23 @@ func (c *chatScrollController) OnViewableItemsChange(cx *core.Scope, rid id.Room
 	}
 
 	c.mu.Lock()
-	c.lastMaxVisibleIdx = maxIdx
-	guarded := c.restoreGuardRoom == rid || c.mode == modeRestoring
-	mode := c.mode
+	guarded := c.isRestoreGuardedLocked() || c.phase == phasePendingRestore
+	phase := c.phase
 	c.mu.Unlock()
 
 	if guarded || !c.isChatFocused(cx, rid) {
 		return
 	}
 
-	atBottom := mode == modeFollowBottom && maxIdx >= len(msgs)-1
+	atBottom := phase == phaseFollowBottom && maxIdx >= len(msgs)-1
 	c.markRoomReadUpTo(rid, msgs[maxIdx], atBottom)
 
-	if mode == modeScrolledUp && maxIdx < len(msgs)-1 {
-		if m := msgs[maxIdx]; m != nil && !m.IsPending && m.EventID != "" {
+	if phase == phaseScrolledUp {
+		if anchorID, anchorOff, ok := c.refreshLiveAnchor(rid); ok {
 			var pos state.ReadPosition
 			var changed bool
 			c.app.store.WithLock(func(st *state.Store) {
-				if st.SetScrollAnchorLocked(rid, m.EventID) {
+				if st.SetScrollAnchorLocked(rid, anchorID, anchorOff) {
 					pos = st.ReadPositions[rid]
 					changed = true
 				}
@@ -839,7 +962,9 @@ func (c *chatScrollController) ScrollToBottomAndMarkRead(cx *core.Scope, roomID 
 	c.mu.Lock()
 	c.clearRestoreGuardLocked()
 	c.lastUpwardScrollAt = time.Time{}
-	c.restored = true
+	c.lastAnchorID = ""
+	c.lastAnchorOffset = 0
+	c.restoreGen++
 	c.mu.Unlock()
 
 	if animated {
@@ -847,7 +972,7 @@ func (c *chatScrollController) ScrollToBottomAndMarkRead(cx *core.Scope, roomID 
 	} else {
 		c.mu.Lock()
 		c.cancelAnimLocked()
-		c.mode = modeFollowBottom
+		c.phase = phaseFollowBottom
 		c.mu.Unlock()
 		c.ref.ScrollToEnd(false)
 	}
@@ -876,7 +1001,7 @@ func (c *chatScrollController) animateToBottom(cx *core.Scope) {
 
 	if postCx == nil || postCx.Env().ReduceMotion() {
 		c.mu.Lock()
-		c.mode = modeFollowBottom
+		c.phase = phaseFollowBottom
 		c.mu.Unlock()
 		c.ref.ScrollToEnd(false)
 		return
@@ -884,7 +1009,7 @@ func (c *chatScrollController) animateToBottom(cx *core.Scope) {
 
 	if !metricsValid {
 		c.mu.Lock()
-		c.mode = modeFollowBottom
+		c.phase = phaseFollowBottom
 		c.mu.Unlock()
 		c.ref.ScrollToEnd(true)
 		return
@@ -900,7 +1025,7 @@ func (c *chatScrollController) animateToBottom(cx *core.Scope) {
 	targetY := contentH - viewportH
 	if targetY <= 0 || targetY-startY <= 1 {
 		c.mu.Lock()
-		c.mode = modeFollowBottom
+		c.phase = phaseFollowBottom
 		c.mu.Unlock()
 		c.ref.ScrollToEnd(true)
 		return
@@ -909,7 +1034,7 @@ func (c *chatScrollController) animateToBottom(cx *core.Scope) {
 	c.mu.Lock()
 	cancel := make(chan struct{})
 	c.animCancel = cancel
-	c.mode = modeAnimating
+	c.phase = phaseAnimatingToBottom
 	c.animGen++
 	gen := c.animGen
 	c.animLastY = startY
@@ -923,8 +1048,8 @@ func (c *chatScrollController) animateToBottom(cx *core.Scope) {
 			c.mu.Lock()
 			if c.animCancel == cancel {
 				c.animCancel = nil
-				if c.mode == modeAnimating {
-					c.mode = modeFollowBottom
+				if c.phase == phaseAnimatingToBottom {
+					c.phase = phaseFollowBottom
 				}
 			}
 			c.mu.Unlock()
@@ -946,7 +1071,7 @@ func (c *chatScrollController) animateToBottom(cx *core.Scope) {
 					c.mu.Unlock()
 					postCx.Post(func() {
 						c.mu.Lock()
-						ok := c.animGen == gen && (c.mode == modeAnimating || c.mode == modeFollowBottom)
+						ok := c.animGen == gen && (c.phase == phaseAnimatingToBottom || c.phase == phaseFollowBottom)
 						c.mu.Unlock()
 						if ok {
 							c.ref.ScrollToEnd(false)
@@ -965,7 +1090,7 @@ func (c *chatScrollController) animateToBottom(cx *core.Scope) {
 				c.mu.Unlock()
 				postCx.Post(func() {
 					c.mu.Lock()
-					ok := c.mode == modeAnimating && c.animGen == gen
+					ok := c.phase == phaseAnimatingToBottom && c.animGen == gen
 					c.mu.Unlock()
 					if ok {
 						c.ref.ScrollTo(core.Point{Y: y}, false)
@@ -999,7 +1124,7 @@ func (c *chatScrollController) JumpToMessage(roomID id.RoomID, eventID id.EventI
 	c.cancelAnimLocked()
 	c.clearRestoreGuardLocked()
 	c.userInteracted = true
-	c.restored = true
+	c.restoreGen++
 	c.jumpSeq++
 	seq := c.jumpSeq
 	c.mu.Unlock()
@@ -1016,9 +1141,11 @@ func (c *chatScrollController) JumpToMessage(roomID id.RoomID, eventID id.EventI
 		}
 		c.mu.Lock()
 		if idx >= lastIdx {
-			c.mode = modeFollowBottom
+			c.phase = phaseFollowBottom
+			c.lastAnchorID = ""
+			c.lastAnchorOffset = 0
 		} else {
-			c.mode = modeScrolledUp
+			c.phase = phaseScrolledUp
 		}
 		c.mu.Unlock()
 		c.ref.ScrollToIndexAt(idx, 0.4, 0, true)
@@ -1064,7 +1191,7 @@ func (c *chatScrollController) markRoomReadUpTo(roomID id.RoomID, msg *state.Mes
 	c.app.store.WithLock(func(st *state.Store) {
 		advanced = st.AdvanceReadPositionLocked(roomID, msg)
 		if atBottom {
-			anchorCleared = st.SetScrollAnchorLocked(roomID, "")
+			anchorCleared = st.SetScrollAnchorLocked(roomID, "", 0)
 			if r, ok := st.Rooms[roomID]; ok && (r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread) {
 				r.UnreadMessages = 0
 				r.UnreadNotifs = 0
@@ -1104,14 +1231,18 @@ func (c *chatScrollController) queueSave(roomID id.RoomID, pos state.ReadPositio
 		}
 		batch := c.pendingSave
 		c.pendingSave = nil
+		c.saveWG.Add(1)
 		c.mu.Unlock()
-		go c.writeBatch(batch)
+		go func() {
+			defer c.saveWG.Done()
+			c.writeBatch(batch)
+		}()
 		return
 	}
 	if c.saveTimer != nil {
 		c.saveTimer.Stop()
 	}
-	c.saveTimer = time.AfterFunc(400*time.Millisecond, func() {
+	c.saveTimer = time.AfterFunc(scrollSaveDebounce, func() {
 		c.FlushAsync()
 	})
 	c.mu.Unlock()
@@ -1133,12 +1264,17 @@ func (c *chatScrollController) FlushAsync() {
 	}
 	batch := c.pendingSave
 	c.pendingSave = nil
+	c.saveWG.Add(1)
 	c.mu.Unlock()
-	go c.writeBatch(batch)
+	go func() {
+		defer c.saveWG.Done()
+		c.writeBatch(batch)
+	}()
 }
 
-// FlushSync snapshots the active room's viewport anchor and synchronously
-// persists all pending read positions to SQLite (used on app shutdown).
+// FlushSync snapshots the active room's viewport anchor (falling back to the
+// cached top-visible anchor if the UI Tree has already been torn down) and
+// synchronously persists all pending read positions to SQLite.
 func (c *chatScrollController) FlushSync() {
 	c.mu.Lock()
 	rid := c.roomID
@@ -1160,6 +1296,7 @@ func (c *chatScrollController) FlushSync() {
 	batch := c.pendingSave
 	c.pendingSave = nil
 	c.mu.Unlock()
+	c.saveWG.Wait()
 	c.writeBatch(batch)
 }
 

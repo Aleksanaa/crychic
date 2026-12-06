@@ -473,7 +473,7 @@ func (s *Service) ingestSingleEvent(roomID id.RoomID, ev *database.Event) {
 		st.UpsertMessageLocked(roomID, msg)
 		if !msg.IsPending && st.Account.UserID != "" && msg.Sender == st.Account.UserID {
 			if st.AdvanceReadPositionLocked(roomID, msg) {
-				st.SetScrollAnchorLocked(roomID, "")
+				st.SetScrollAnchorLocked(roomID, "", 0)
 				savePos = st.ReadPositions[roomID]
 				saveRead = true
 			}

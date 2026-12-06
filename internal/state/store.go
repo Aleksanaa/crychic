@@ -424,20 +424,29 @@ func (s *Store) AdvanceReadPositionLocked(roomID id.RoomID, msg *Message) bool {
 	return true
 }
 
-// SetScrollAnchorLocked updates the room's saved viewport anchor (empty means at bottom).
-// Pending local echoes are ignored. Returns true if the stored anchor changed.
-func (s *Store) SetScrollAnchorLocked(roomID id.RoomID, anchorID id.EventID) bool {
+// SetScrollAnchorLocked updates the room's saved top-visible viewport anchor
+// (empty anchorID means at bottom). Pending local echoes are ignored.
+// Returns true if the stored anchor changed meaningfully.
+func (s *Store) SetScrollAnchorLocked(roomID id.RoomID, anchorID id.EventID, offset float32) bool {
 	if roomID == "" {
 		return false
 	}
 	if anchorID != "" && strings.HasPrefix(string(anchorID), "~") {
 		return false
 	}
+	if anchorID == "" {
+		offset = 0
+	}
 	cur := s.ReadPositions[roomID]
-	if cur.ScrollAnchorID == anchorID {
+	diff := cur.ScrollAnchorOffset - offset
+	if diff < 0 {
+		diff = -diff
+	}
+	if cur.ScrollAnchorID == anchorID && diff < 1.0 {
 		return false
 	}
 	cur.ScrollAnchorID = anchorID
+	cur.ScrollAnchorOffset = offset
 	s.ReadPositions[roomID] = cur
 	return true
 }

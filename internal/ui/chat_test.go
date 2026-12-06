@@ -385,7 +385,7 @@ func TestScrolledUpDoesNotAutoFollow(t *testing.T) {
 
 	// Simulate user scrolled up reading history.
 	a.chatScroll.mu.Lock()
-	a.chatScroll.mode = modeScrolledUp
+	a.chatScroll.phase = phaseScrolledUp
 	a.chatScroll.mu.Unlock()
 
 	// Two new messages arrive while scrolled up.
@@ -500,8 +500,8 @@ func TestUpwardWheelScrollCancelsAutoFollow(t *testing.T) {
 
 	a.chatScroll.mu.Lock()
 	a.chatScroll.roomID = rid
-	a.chatScroll.restored = true
-	a.chatScroll.mode = modeFollowBottom
+	a.chatScroll.roomGen = 1
+	a.chatScroll.phase = phaseFollowBottom
 	a.chatScroll.mu.Unlock()
 
 	// Start at bottom of a 2000pt list in a 600pt viewport (maxOffset = 1400).
@@ -511,28 +511,66 @@ func TestUpwardWheelScrollCancelsAutoFollow(t *testing.T) {
 		Size:        core.Size{Width: 600, Height: 600},
 	})
 	a.chatScroll.mu.Lock()
-	modeAtBottom := a.chatScroll.mode
+	phaseAtBottom := a.chatScroll.phase
 	a.chatScroll.mu.Unlock()
-	if modeAtBottom != modeFollowBottom {
-		t.Fatalf("mode = %v, want modeFollowBottom at y=1400", modeAtBottom)
+	if phaseAtBottom != phaseFollowBottom {
+		t.Fatalf("phase = %v, want phaseFollowBottom at y=1400", phaseAtBottom)
 	}
 
 	// Single upward wheel tick (even a small 20pt move) must immediately switch
-	// to modeScrolledUp and engage the upward-scroll grace window.
+	// to phaseScrolledUp and engage the upward-scroll grace window.
 	a.chatScroll.OnScroll(rid, core.ScrollEvent{
 		Offset:      core.Point{Y: 1380},
 		ContentSize: core.Size{Width: 600, Height: 2000},
 		Size:        core.Size{Width: 600, Height: 600},
 	})
 	a.chatScroll.mu.Lock()
-	modeAfterUp := a.chatScroll.mode
+	phaseAfterUp := a.chatScroll.phase
 	active := a.chatScroll.isUserActiveLocked()
 	a.chatScroll.mu.Unlock()
-	if modeAfterUp != modeScrolledUp {
-		t.Fatalf("mode = %v, want modeScrolledUp immediately after upward wheel scroll", modeAfterUp)
+	if phaseAfterUp != phaseScrolledUp {
+		t.Fatalf("phase = %v, want phaseScrolledUp immediately after upward wheel scroll", phaseAfterUp)
 	}
 	if !active {
 		t.Fatal("expected isUserActiveLocked=true during upward wheel scroll grace window")
+	}
+}
+
+func TestMeasurementShrinkDoesNotTriggerScrolledUp(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!measure:example.org")
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+
+	a.chatScroll.mu.Lock()
+	a.chatScroll.roomID = rid
+	a.chatScroll.roomGen = 1
+	a.chatScroll.phase = phaseFollowBottom
+	a.chatScroll.mu.Unlock()
+
+	// Start at bottom: contentH=2000, viewportH=600, offsetY=1400 (distFromBottom=0).
+	a.chatScroll.OnScroll(rid, core.ScrollEvent{
+		Offset:      core.Point{Y: 1400},
+		ContentSize: core.Size{Width: 600, Height: 2000},
+		Size:        core.Size{Width: 600, Height: 600},
+	})
+
+	// A row above the viewport measures 36pt shorter than EstimatedSize:
+	// nsgo shifts BOTH contentH and offsetY down by 36pt (distFromBottom stays 0).
+	a.chatScroll.OnScroll(rid, core.ScrollEvent{
+		Offset:      core.Point{Y: 1364},
+		ContentSize: core.Size{Width: 600, Height: 1964},
+		Size:        core.Size{Width: 600, Height: 600},
+	})
+
+	a.chatScroll.mu.Lock()
+	phase := a.chatScroll.phase
+	active := a.chatScroll.isUserActiveLocked()
+	a.chatScroll.mu.Unlock()
+	if phase != phaseFollowBottom {
+		t.Fatalf("row measurement shrink falsely flipped phase to %v, want phaseFollowBottom", phase)
+	}
+	if active {
+		t.Fatal("row measurement shrink falsely triggered user upward grace window")
 	}
 }
 
@@ -579,12 +617,12 @@ func TestScrollAnchorRestoredAcrossRoomSwitch(t *testing.T) {
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
 
-	// Room A must restore in modeScrolledUp at $a10 (not jump to bottom).
+	// Room A must restore in phaseScrolledUp at $a10 (not jump to bottom).
 	a.chatScroll.mu.Lock()
-	modeA := a.chatScroll.mode
+	phaseA := a.chatScroll.phase
 	a.chatScroll.mu.Unlock()
-	if modeA != modeScrolledUp {
-		t.Fatalf("room A mode = %v, want modeScrolledUp for saved ScrollAnchorID", modeA)
+	if phaseA != phaseScrolledUp {
+		t.Fatalf("room A phase = %v, want phaseScrolledUp for saved ScrollAnchorID", phaseA)
 	}
 
 	// Switch to Room B and back to Room A -> ScrollAnchorID $a10 must persist.
@@ -633,12 +671,12 @@ func TestHydrationWaitsForSavedAnchor(t *testing.T) {
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
 
-	// Controller must wait for hydration instead of prematurely marking restored on 1-msg stub.
+	// Controller must wait for hydration instead of prematurely leaving phasePendingRestore on 1-msg stub.
 	a.chatScroll.mu.Lock()
-	restoredBefore := a.chatScroll.restored
+	phaseBefore := a.chatScroll.phase
 	a.chatScroll.mu.Unlock()
-	if restoredBefore {
-		t.Fatal("expected controller to wait for EnsureRoomLoaded hydration before finalizing restore")
+	if phaseBefore != phasePendingRestore {
+		t.Fatalf("expected controller to stay in phasePendingRestore during hydration, got %v", phaseBefore)
 	}
 
 	// Simulate EnsureRoomLoaded hydrating the 29 earlier messages.
@@ -658,11 +696,10 @@ func TestHydrationWaitsForSavedAnchor(t *testing.T) {
 	app.Advance(0)
 
 	a.chatScroll.mu.Lock()
-	restoredAfter := a.chatScroll.restored
-	modeAfter := a.chatScroll.mode
+	phaseAfter := a.chatScroll.phase
 	a.chatScroll.mu.Unlock()
-	if !restoredAfter || modeAfter != modeScrolledUp {
-		t.Fatalf("after hydration: restored=%v mode=%v, want true and modeScrolledUp", restoredAfter, modeAfter)
+	if phaseAfter != phaseScrolledUp {
+		t.Fatalf("after hydration: phase=%v, want phaseScrolledUp", phaseAfter)
 	}
 	if txt := app.Find("text:14 new messages"); txt.Frame.Size.Width <= 0 {
 		t.Fatalf("expected '14 new messages' pill after hydration, got frame=%+v", txt.Frame)
@@ -829,5 +866,39 @@ func TestWaitForMomentumEnd(t *testing.T) {
 	case <-done:
 	case <-time.After(100 * time.Millisecond):
 		t.Fatal("WaitForMomentumEnd did not unblock after OnMomentumEnd")
+	}
+}
+
+func TestFlushSyncPreservesCachedAnchorAfterRefTeardown(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!exit:example.org")
+	base := time.Now().Add(-time.Hour)
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Exit Room"}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$m29",
+			Timestamp: base.Add(29 * time.Second),
+		}
+	})
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+
+	// Simulate scrolled-up state with a cached top-visible anchor while the UI
+	// Tree has already been torn down (a.chatScroll.ref is zero / unmounted).
+	a.chatScroll.mu.Lock()
+	a.chatScroll.roomID = rid
+	a.chatScroll.roomGen = 1
+	a.chatScroll.phase = phaseScrolledUp
+	a.chatScroll.lastAnchorID = "$m12"
+	a.chatScroll.lastAnchorOffset = 17.5
+	a.chatScroll.mu.Unlock()
+
+	a.FlushReadPositions()
+
+	var pos state.ReadPosition
+	st.WithRLock(func(s *state.Store) {
+		pos = s.ReadPositions[rid]
+	})
+	if pos.ScrollAnchorID != "$m12" || pos.ScrollAnchorOffset != 17.5 {
+		t.Fatalf("after FlushSync: anchor=(%q, %.1f), want ($m12, 17.5)", pos.ScrollAnchorID, pos.ScrollAnchorOffset)
 	}
 }

@@ -20,20 +20,27 @@ func ensureReadPositionSchema(ctx context.Context, db *sql.DB) error {
 	}
 	const schema = `
 		CREATE TABLE IF NOT EXISTS crychic_read_positions (
-			room_id             TEXT PRIMARY KEY,
-			last_read_event     TEXT NOT NULL,
-			last_read_ts        INTEGER NOT NULL,
-			scroll_anchor_event TEXT NOT NULL DEFAULT '',
-			updated_at          INTEGER NOT NULL
+			room_id              TEXT PRIMARY KEY,
+			last_read_event      TEXT NOT NULL,
+			last_read_ts         INTEGER NOT NULL,
+			scroll_anchor_event  TEXT NOT NULL DEFAULT '',
+			scroll_anchor_offset REAL NOT NULL DEFAULT 0,
+			updated_at           INTEGER NOT NULL
 		);
 	`
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return err
 	}
-	// Migrate tables created before scroll_anchor_event was added.
-	if _, err := db.ExecContext(ctx, `ALTER TABLE crychic_read_positions ADD COLUMN scroll_anchor_event TEXT NOT NULL DEFAULT ''`); err != nil {
-		if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
-			return err
+	// Migrate tables created before scroll_anchor_event / scroll_anchor_offset were added.
+	migrations := []string{
+		`ALTER TABLE crychic_read_positions ADD COLUMN scroll_anchor_event TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE crychic_read_positions ADD COLUMN scroll_anchor_offset REAL NOT NULL DEFAULT 0`,
+	}
+	for _, stmt := range migrations {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+				return err
+			}
 		}
 	}
 	return nil
@@ -50,14 +57,15 @@ func saveReadPositionDB(ctx context.Context, db *sql.DB, roomID id.RoomID, pos s
 	now := time.Now().UnixMilli()
 	_, err := db.ExecContext(
 		ctx,
-		`INSERT INTO crychic_read_positions (room_id, last_read_event, last_read_ts, scroll_anchor_event, updated_at)
-		 VALUES (?, ?, ?, ?, ?)
+		`INSERT INTO crychic_read_positions (room_id, last_read_event, last_read_ts, scroll_anchor_event, scroll_anchor_offset, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(room_id) DO UPDATE SET
 		   last_read_event = excluded.last_read_event,
 		   last_read_ts = excluded.last_read_ts,
 		   scroll_anchor_event = excluded.scroll_anchor_event,
+		   scroll_anchor_offset = excluded.scroll_anchor_offset,
 		   updated_at = excluded.updated_at`,
-		string(roomID), string(pos.EventID), tsMs, string(pos.ScrollAnchorID), now,
+		string(roomID), string(pos.EventID), tsMs, string(pos.ScrollAnchorID), float64(pos.ScrollAnchorOffset), now,
 	)
 	return err
 }
@@ -66,7 +74,7 @@ func loadReadPositionsDB(ctx context.Context, db *sql.DB) (map[id.RoomID]state.R
 	if db == nil {
 		return nil, nil
 	}
-	rows, err := db.QueryContext(ctx, `SELECT room_id, last_read_event, last_read_ts, scroll_anchor_event FROM crychic_read_positions`)
+	rows, err := db.QueryContext(ctx, `SELECT room_id, last_read_event, last_read_ts, scroll_anchor_event, scroll_anchor_offset FROM crychic_read_positions`)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +84,8 @@ func loadReadPositionsDB(ctx context.Context, db *sql.DB) (map[id.RoomID]state.R
 	for rows.Next() {
 		var roomStr, eventStr, anchorStr string
 		var tsMs int64
-		if err := rows.Scan(&roomStr, &eventStr, &tsMs, &anchorStr); err != nil {
+		var anchorOffset float64
+		if err := rows.Scan(&roomStr, &eventStr, &tsMs, &anchorStr, &anchorOffset); err != nil {
 			return nil, err
 		}
 		if roomStr == "" || (eventStr == "" && anchorStr == "") {
@@ -87,9 +96,10 @@ func loadReadPositionsDB(ctx context.Context, db *sql.DB) (map[id.RoomID]state.R
 			ts = time.UnixMilli(tsMs)
 		}
 		out[id.RoomID(roomStr)] = state.ReadPosition{
-			EventID:        id.EventID(eventStr),
-			Timestamp:      ts,
-			ScrollAnchorID: id.EventID(anchorStr),
+			EventID:            id.EventID(eventStr),
+			Timestamp:          ts,
+			ScrollAnchorID:     id.EventID(anchorStr),
+			ScrollAnchorOffset: float32(anchorOffset),
 		}
 	}
 	if err := rows.Err(); err != nil {
