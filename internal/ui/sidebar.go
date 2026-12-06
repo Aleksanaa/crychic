@@ -5,6 +5,7 @@ package ui
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -680,14 +681,92 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 		}
 	}
 
+	profileChip := core.View{
+		Tooltip: a.tooltip("Edit profile & account"),
+		OnPress: func(core.PressEvent) { a.openSettingsTab("profile") },
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          10,
+				Padding:      core.Edges{Left: 4, Top: 4, Right: 8, Bottom: 4},
+				CornerRadius: 8,
+				FlexGrow:     1,
+				MinWidth:     core.Pt(0),
+				Hover:        &core.Style{Background: a.palette().HoverBG},
+			}
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{
+					Width:    core.Pt(34),
+					Height:   core.Pt(34),
+					Position: core.Relative,
+				},
+				Children: []core.Node{
+					a.adwAvatar(
+						cx,
+						avatarMXC,
+						func() string { return state.AbbrFor(displayName()) },
+						func() int { return state.ColorIndexFor(userID()) },
+						34, 999, 13.5,
+					),
+					core.View{
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							return core.Style{
+								Position:     core.Absolute,
+								Right:        core.Pt(-1),
+								Bottom:       core.Pt(-1),
+								Width:        core.Pt(10),
+								Height:       core.Pt(10),
+								CornerRadius: 999,
+								Background:   syncColor(),
+								BorderWidth:  2,
+								BorderColor:  p.RailBG,
+							}
+						},
+					},
+				},
+			},
+			core.View{
+				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: displayName,
+						MaxLines:    1,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:   13.5,
+								FontWeight: core.FontWeightBold,
+								Color:      a.palette().Text,
+							}
+						},
+					},
+					core.Text{
+						ContentFunc: userID,
+						MaxLines:    1,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize: 11.5,
+								Color:    a.palette().Overlay1,
+							}
+						},
+					},
+				},
+			},
+		},
+	}
+
 	return core.View{
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
-				Height:         core.Pt(58),
+				Height:         core.Pt(60),
 				Direction:      core.Row,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifySpaceBetween,
+				Gap:            4,
 				Padding:        edgesXY(10, 0),
 				Background:     p.RailBG,
 				Borders:        core.Edges{Top: 1},
@@ -695,85 +774,43 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			// Profile chip
-			core.View{
-				OnPress: func(core.PressEvent) { a.settingsOpen.Set(true) },
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Direction:    core.Row,
-						AlignItems:   core.AlignCenter,
-						Gap:          10,
-						Padding:      core.Edges{Left: 4, Top: 4, Right: 8, Bottom: 4},
-						CornerRadius: 8,
-						FlexGrow:     1,
-						MinWidth:     core.Pt(0),
-						Hover:        &core.Style{Background: a.palette().HoverBG},
+			// Profile chip with quick account context menu
+			a.adwContextMenu(
+				core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+				nil,
+				profileChip,
+				a.adwContextMenuItem(lucide.User, "Edit Profile", func() {
+					a.openSettingsTab("profile")
+				}),
+				a.adwContextMenuItem(lucide.Shield, "Devices & Security", func() {
+					a.openSettingsTab("devices")
+				}),
+				a.adwContextMenuItem(lucide.Settings, "Preferences", func() {
+					a.openSettingsTab("general")
+				}),
+				a.adwContextMenuSeparator(),
+				a.adwContextMenuItem(lucide.SunMoon, "Switch Color Scheme", func() {
+					a.toggleTheme(cx)
+				}),
+				a.adwContextMenuItem(lucide.Copy, "Copy Matrix ID", func() {
+					if uid := userID(); uid != "" {
+						cx.SetClipboard(uid)
+						a.showToast("Copied Matrix ID")
 					}
-				},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{
-							Width:    core.Pt(32),
-							Height:   core.Pt(32),
-							Position: core.Relative,
-						},
-						Children: []core.Node{
-							a.adwAvatar(
-								cx,
-								avatarMXC,
-								func() string { return state.AbbrFor(displayName()) },
-								func() int { return state.ColorIndexFor(userID()) },
-								32, 999, 13,
-							),
-							core.View{
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									return core.Style{
-										Position:     core.Absolute,
-										Right:        core.Pt(-1),
-										Bottom:       core.Pt(-1),
-										Width:        core.Pt(10),
-										Height:       core.Pt(10),
-										CornerRadius: 999,
-										Background:   syncColor(),
-										BorderWidth:  2,
-										BorderColor:  p.RailBG,
-									}
-								},
-							},
-						},
-					},
-					core.View{
-						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							core.Text{
-								ContentFunc: displayName,
-								MaxLines:    1,
-								StyleFunc: func() core.Style {
-									return core.Style{
-										FontSize:   13,
-										FontWeight: core.FontWeightBold,
-										Color:      a.palette().Text,
-									}
-								},
-							},
-							core.Text{
-								ContentFunc: userID,
-								MaxLines:    1,
-								StyleFunc: func() core.Style {
-									return core.Style{
-										FontSize: 11,
-										Color:    a.palette().Overlay1,
-									}
-								},
-							},
-						},
-					},
-				},
-			},
-			// Action buttons: Unread filter, Theme toggle, Downloads manager
+				}),
+				a.adwContextMenuSeparator(),
+				a.adwContextMenuDestructiveItem(lucide.LogOut, "Log Out", func() {
+					if a.matrix != nil {
+						go func() {
+							_ = a.matrix.Logout(context.Background())
+							a.showToast("Logged out")
+						}()
+					}
+				}),
+			),
+			// Action buttons: Unread filter, Downloads manager, Settings
 			core.View{
-				Style: core.Style{Direction: core.Row, Gap: 2},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					a.adwIconButton(cx, lucide.ListFilter, "Unread rooms only", a.onlyUnread.Get, func() {
 						next := !a.onlyUnread.Get()
@@ -783,9 +820,6 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 						} else {
 							a.showToast("Showing all rooms")
 						}
-					}),
-					a.adwIconButton(cx, lucide.SunMoon, "Switch color scheme", nil, func() {
-						a.toggleTheme(cx)
 					}),
 					// Downloads manager button (shows live ProgressRing while downloading)
 					core.View{
@@ -847,6 +881,9 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 							},
 						},
 					},
+					a.adwIconButton(cx, lucide.Settings, "Account & Settings", a.settingsOpen.Get, func() {
+						a.openSettingsTab("general")
+					}),
 				},
 			},
 		},

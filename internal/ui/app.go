@@ -126,6 +126,7 @@ type App struct {
 	joinOpen         *core.Signal[bool]
 	joinTarget       *core.Signal[string]
 	settingsOpen     *core.Signal[bool]
+	settingsTab      *core.Signal[string]
 	downloadsOpen    *core.Signal[bool]
 	deleteTarget     *core.Signal[*state.Message]
 	leaveRoomTarget  *core.Signal[id.RoomID]
@@ -548,6 +549,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.joinOpen = core.NewSignal(cx, false)
 	a.joinTarget = core.NewSignal(cx, "")
 	a.settingsOpen = core.NewSignal(cx, false)
+	a.settingsTab = core.NewSignal(cx, "profile")
 	a.downloadsOpen = core.NewSignal(cx, false)
 	a.deleteTarget = core.NewSignal[*state.Message](cx, nil)
 	a.leaveRoomTarget = core.NewSignal[id.RoomID](cx, "")
