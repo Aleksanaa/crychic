@@ -1325,3 +1325,35 @@ func TestPaginateOlderAtExactZeroDoesNotBlankViewport(t *testing.T) {
 		t.Fatalf("expected anchored message 'ZeroMsg 36' to remain visible, got frame=%+v", txt.Frame)
 	}
 }
+
+func TestClickingSameRoomTwiceKeepsChatVisible(t *testing.T) {
+	rid := id.RoomID("!same:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "SameRoom"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$m1",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Timestamp:  time.Now(),
+			Body:       "Still visible after double click",
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	app.Advance(0)
+
+	// Re-selecting the already active room must not wipe vlist.
+	a.selectRoom(rid)
+	app.Advance(0)
+
+	if txt := app.Find("text:Still visible after double click"); txt.Frame.Size.Width <= 0 {
+		t.Fatalf("clicking active room twice blanked the chat view: frame=%+v", txt.Frame)
+	}
+}

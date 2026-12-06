@@ -345,6 +345,12 @@ func (a *App) selectRoom(roomID id.RoomID) {
 		"from_room": string(prev),
 		"to_room":   string(roomID),
 	})
+	if prev == roomID {
+		if a.isCompact() {
+			a.mobilePane.Set("chat")
+		}
+		return
+	}
 	if prev != "" {
 		draft := a.composerText.Get()
 		a.store.WithLock(func(st *state.Store) {
