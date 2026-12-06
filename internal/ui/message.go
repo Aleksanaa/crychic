@@ -958,35 +958,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row cor
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 										Children: []core.Node{
-											a.msgHoverAction(cx, lucide.ThumbsUp, "React", func() {
-												m := msgAt()
-												if m != nil && a.matrix != nil {
-													roomID, evtID := m.RoomID, m.EventID
-													go func() {
-														_ = a.matrix.ToggleReaction(context.Background(), roomID, evtID, "👍")
-													}()
-												}
-											}),
-											a.msgHoverAction(cx, lucide.Reply, "Reply", func() {
-												m := msgAt()
-												if m == nil {
-													return
-												}
-												snippet := formatRoomSubtitle(m.Body)
-												if runes := []rune(snippet); len(runes) > 80 {
-													snippet = string(runes[:80]) + "…"
-												}
-												a.replyTo.Set(&state.ReplyRef{
-													EventID:         m.EventID,
-													Sender:          m.Sender,
-													SenderName:      m.SenderName,
-													SenderAbbr:      m.SenderAbbr,
-													SenderAvatarMXC: m.SenderAvatarMXC,
-													Snippet:         snippet,
-													ColorIndex:      m.SenderColorIdx,
-													Resolved:        true,
-												})
-											}),
+											a.msgHoverAction(cx, lucide.ThumbsUp, "React", reactAction),
+											a.msgHoverAction(cx, lucide.Reply, "Reply", replyAction),
 											core.Text{
 												ContentFunc: func() string {
 													if m := msgAt(); m != nil {
