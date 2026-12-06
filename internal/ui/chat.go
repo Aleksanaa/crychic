@@ -469,6 +469,12 @@ func (a *App) chatTimeline(
 				OnScrollDragStart: func(core.ScrollEvent) {
 					a.chatScroll.OnDragStart(a.selectedRoom.Get())
 				},
+				OnMomentumStart: func(core.ScrollEvent) {
+					a.chatScroll.OnMomentumStart()
+				},
+				OnMomentumEnd: func(core.ScrollEvent) {
+					a.chatScroll.OnMomentumEnd()
+				},
 				OnViewableItemsChange: func(vi core.ViewableItems) {
 					a.chatScroll.OnViewableItemsChange(cx, a.selectedRoom.Get(), timelineMemo.Get().msgs, vi)
 				},
@@ -478,7 +484,7 @@ func (a *App) chatTimeline(
 				OnLoadMoreAtStart: func() {
 					rid := a.selectedRoom.Get()
 					if rid != "" && a.matrix != nil {
-						go a.matrix.PaginateOlder(context.Background(), rid)
+						go a.matrix.PaginateOlder(context.Background(), rid, a.chatScroll.WaitForMomentumEnd)
 					}
 				},
 				LoadMoreAtStartThreshold: 1.5,

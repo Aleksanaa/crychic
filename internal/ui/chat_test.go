@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -744,5 +745,89 @@ func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 	})
 	if keyAfter != keyBefore {
 		t.Fatalf("pagination jumped viewport: before=%s (idx %d) after=%s (idx %d)", keyBefore, posBefore.Index, keyAfter, posAfter.Index)
+	}
+
+	// Simulate 3 subsequent history loads while scrolling up with varied row heights.
+	for page := 1; page <= 3; page++ {
+		// Scroll up near the top of the currently loaded list.
+		a.chatScroll.ref.ScrollToIndexAt(4, 0, 0, false)
+		app.Advance(0)
+
+		pb, ok := a.chatScroll.ref.ListPosition()
+		if !ok {
+			t.Fatalf("page %d: expected valid ListPosition before", page)
+		}
+		var kb id.EventID
+		st.WithRLock(func(s *state.Store) {
+			kb = s.Timelines[rid][pb.Index].EventID
+		})
+
+		baseIdx := -page * 40
+		st.WithLock(func(s *state.Store) {
+			for i := 0; i < 40; i++ {
+				rowID := baseIdx + i - 50
+				msg := &state.Message{
+					EventID:       id.EventID(fmt.Sprintf("$p%d_%d", page, i)),
+					TimelineRowID: database.TimelineRowID(rowID),
+					RoomID:        rid,
+					Sender:        "@alice:example.org",
+					SenderName:    "Alice",
+					Timestamp:     base.Add(time.Duration(rowID) * time.Second),
+					Body:          fmt.Sprintf("Older page %d msg %d", page, i),
+				}
+				if i%3 == 0 {
+					msg.MsgType = "m.image"
+					msg.MediaMXC = "mxc://ex/img"
+					msg.MediaWidth = 800
+					msg.MediaHeight = 600
+				}
+				s.UpsertMessageLocked(rid, msg)
+			}
+		})
+		a.NotifyStateChanged()
+		app.Advance(0)
+
+		pa, ok := a.chatScroll.ref.ListPosition()
+		if !ok {
+			t.Fatalf("page %d: expected valid ListPosition after", page)
+		}
+		var ka id.EventID
+		st.WithRLock(func(s *state.Store) {
+			ka = s.Timelines[rid][pa.Index].EventID
+		})
+		if ka != kb {
+			t.Fatalf("page %d: pagination jumped viewport: before=%s (idx %d) after=%s (idx %d)", page, kb, pb.Index, ka, pa.Index)
+		}
+	}
+}
+
+func TestWaitForMomentumEnd(t *testing.T) {
+	st := state.NewStore()
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+
+	// Idle: returns immediately.
+	start := time.Now()
+	a.chatScroll.WaitForMomentumEnd(context.Background())
+	if time.Since(start) > 50*time.Millisecond {
+		t.Fatalf("WaitForMomentumEnd blocked when not in momentum")
+	}
+
+	// Active momentum glide: blocks until OnMomentumEnd fires.
+	a.chatScroll.OnMomentumStart()
+	done := make(chan struct{})
+	go func() {
+		a.chatScroll.WaitForMomentumEnd(context.Background())
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("WaitForMomentumEnd returned while momentum was still active")
+	case <-time.After(20 * time.Millisecond):
+	}
+	a.chatScroll.OnMomentumEnd()
+	select {
+	case <-done:
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("WaitForMomentumEnd did not unblock after OnMomentumEnd")
 	}
 }

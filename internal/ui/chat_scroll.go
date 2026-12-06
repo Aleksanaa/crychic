@@ -45,6 +45,8 @@ type chatScrollController struct {
 	restored           bool
 	userInteracted     bool
 	userScrolling      bool
+	inMomentum         bool
+	momentumDone       chan struct{}
 	lastUpwardScrollAt time.Time
 	lastSeenTailID     id.EventID
 	lastMaxVisibleIdx  int
@@ -186,6 +188,7 @@ func (c *chatScrollController) SnapshotAndLeaveRoom(prevRoomID, nextRoomID id.Ro
 	c.restored = false
 	c.userInteracted = false
 	c.userScrolling = false
+	c.endMomentumLocked()
 	c.lastUpwardScrollAt = time.Time{}
 	c.lastSeenTailID = ""
 	c.lastMaxVisibleIdx = -1
@@ -564,11 +567,57 @@ func (c *chatScrollController) OnScroll(roomID id.RoomID, ev core.ScrollEvent) {
 	}
 }
 
+func (c *chatScrollController) endMomentumLocked() {
+	c.inMomentum = false
+	if c.momentumDone != nil {
+		close(c.momentumDone)
+		c.momentumDone = nil
+	}
+}
+
+// OnMomentumStart records that a touchpad momentum glide is in flight.
+func (c *chatScrollController) OnMomentumStart() {
+	c.mu.Lock()
+	if !c.inMomentum {
+		c.inMomentum = true
+		c.momentumDone = make(chan struct{})
+	}
+	c.mu.Unlock()
+}
+
+// OnMomentumEnd records that touchpad momentum glide has finished.
+func (c *chatScrollController) OnMomentumEnd() {
+	c.mu.Lock()
+	c.endMomentumLocked()
+	c.mu.Unlock()
+}
+
+// WaitForMomentumEnd blocks until any active touchpad momentum glide finishes
+// (or until ctx/timeout elapses). Prepending older history while a Linux
+// touchpad glide is active would otherwise be overwritten by the next glide
+// frame, jumping the viewport into early history.
+func (c *chatScrollController) WaitForMomentumEnd(ctx context.Context) {
+	c.mu.Lock()
+	ch := c.momentumDone
+	c.mu.Unlock()
+	if ch == nil {
+		return
+	}
+	timer := time.NewTimer(600 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ch:
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+}
+
 // OnDragStart immediately cancels any automatic scroll when the user begins dragging.
 func (c *chatScrollController) OnDragStart(roomID id.RoomID) {
 	c.mu.Lock()
 	c.cancelAnimLocked()
 	c.clearRestoreGuardLocked()
+	c.endMomentumLocked()
 	c.userScrolling = true
 	c.userInteracted = true
 	c.restored = true
@@ -579,10 +628,11 @@ func (c *chatScrollController) OnDragStart(roomID id.RoomID) {
 	c.mu.Unlock()
 }
 
-// OnScrollEnd clears the drag flag and flushes pending read/anchor writes to SQLite.
+// OnScrollEnd clears the drag/momentum flags and flushes pending read/anchor writes to SQLite.
 func (c *chatScrollController) OnScrollEnd() {
 	c.mu.Lock()
 	c.userScrolling = false
+	c.endMomentumLocked()
 	c.mu.Unlock()
 	c.FlushAsync()
 }
