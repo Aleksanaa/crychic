@@ -117,3 +117,21 @@ func TestVerificationDialogInWorkspace(t *testing.T) {
 	app.Settle()
 	app.WaitForGone("text:Verification Request", time.Second)
 }
+
+func TestVerifyDeviceShowsQRCode(t *testing.T) {
+	app := startUnverified(t, nsgotest.Size(360, 720), func(s *state.Store) {
+		s.Verification = state.Verification{
+			TxnID:          "txn",
+			Phase:          state.VerificationShowQR,
+			DeviceName:     "Phone",
+			QRCode:         []byte("MATRIX\x02\x02\x00\x03txn0123456789abcdef"),
+			EmojiAvailable: true,
+		}
+	})
+	app.Find("text:Scan this code with Phone.")
+	code := app.Find("label:Verification code").Frame
+	if code.Size.Width <= 0 || code.Origin.X < 0 || code.Origin.X+code.Size.Width > 360 {
+		t.Fatalf("QR code does not fit the window: %+v", code)
+	}
+	app.Find("text:Compare Emoji Instead")
+}

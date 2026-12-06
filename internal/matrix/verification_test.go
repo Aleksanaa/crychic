@@ -105,3 +105,12 @@ func TestCrossSigningSecretAcceptsUnpaddedBase64(t *testing.T) {
 		t.Fatal("malformed secret was accepted")
 	}
 }
+
+func TestQRCodeScannedAsksForConfirmation(t *testing.T) {
+	s := &Service{store: state.NewStore()}
+	s.setVerification(state.Verification{TxnID: "t", Phase: state.VerificationShowQR, QRCode: []byte("MATRIX")})
+	(*verificationCallbacks)(s).QRCodeScanned(context.Background(), "t")
+	if v := s.currentVerification(); v.Phase != state.VerificationConfirmScan {
+		t.Fatalf("after scan: %+v", v)
+	}
+}

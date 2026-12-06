@@ -45,7 +45,7 @@ type verifier struct {
 // sync starts, because it briefly replaces the client's syncer.
 func (s *Service) initVerification(ctx context.Context) error {
 	v := &verifier{router: mautrix.NewDefaultSyncer()}
-	v.helper = verificationhelper.NewVerificationHelper(s.client.Client, s.client.Crypto, nil, (*verificationCallbacks)(s), false, false, true)
+	v.helper = verificationhelper.NewVerificationHelper(s.client.Client, s.client.Crypto, nil, (*verificationCallbacks)(s), true, false, true)
 
 	// The helper registers its handlers on client.Syncer, which hicli's syncer
 	// does not support. Register them on a private router instead; hicli and the
@@ -245,15 +245,52 @@ func (s *Service) ConfirmVerification(ctx context.Context) error {
 	return nil
 }
 
+// StartEmojiVerification switches from the QR code to comparing emoji.
+func (s *Service) StartEmojiVerification(ctx context.Context) error {
+	v := s.currentVerification()
+	if v.Phase != state.VerificationShowQR || !v.EmojiAvailable {
+		return errors.New("emoji comparison is not available")
+	}
+	if err := s.verifier.helper.StartSAS(ctx, v.TxnID); err != nil {
+		return err
+	}
+	s.updateVerification(v.TxnID, func(v *state.Verification) {
+		if v.Phase == state.VerificationShowQR {
+			v.Phase = state.VerificationWaiting
+		}
+	})
+	return nil
+}
+
+// ConfirmQRScan tells the other device that it reported a successful scan.
+func (s *Service) ConfirmQRScan(ctx context.Context) error {
+	v := s.currentVerification()
+	if v.Phase != state.VerificationConfirmScan {
+		return errors.New("nothing to confirm")
+	}
+	if err := s.verifier.helper.ConfirmQRCodeScanned(ctx, v.TxnID); err != nil {
+		return err
+	}
+	s.updateVerification(v.TxnID, func(v *state.Verification) {
+		if v.Phase == state.VerificationConfirmScan {
+			v.Phase = state.VerificationConfirmed
+		}
+	})
+	return nil
+}
+
 // CancelVerification cancels the current verification. mismatch tells the
-// other device that the emoji did not match.
+// other device that the emoji or the scan did not match.
 func (s *Service) CancelVerification(ctx context.Context, mismatch bool) error {
 	v := s.currentVerification()
 	if !v.Active() {
 		return nil
 	}
 	code, reason := event.VerificationCancelCodeUser, "The user cancelled the verification."
-	if mismatch {
+	switch {
+	case mismatch && v.Phase == state.VerificationConfirmScan:
+		code, reason = event.VerificationCancelCodeKeyMismatch, "The other device did not confirm the scan."
+	case mismatch:
 		code, reason = event.VerificationCancelCodeSASMismatch, "The emoji did not match."
 	}
 	s.setVerification(state.Verification{})
@@ -321,8 +358,19 @@ func (c *verificationCallbacks) VerificationRequested(ctx context.Context, txnID
 	go s.resolveVerificationDeviceName(context.WithoutCancel(ctx), txnID, from, fromDevice)
 }
 
-func (c *verificationCallbacks) VerificationReady(ctx context.Context, txnID id.VerificationTransactionID, otherDeviceID id.DeviceID, supportsSAS, _ bool, _ *verificationhelper.QRCode) {
+func (c *verificationCallbacks) VerificationReady(ctx context.Context, txnID id.VerificationTransactionID, otherDeviceID id.DeviceID, supportsSAS, _ bool, qrCode *verificationhelper.QRCode) {
 	s := c.svc()
+	go s.resolveVerificationDeviceName(context.WithoutCancel(ctx), txnID, s.client.Account.UserID, otherDeviceID)
+	if qrCode != nil {
+		// Let the user scan, or switch to emoji with StartEmojiVerification.
+		s.updateVerification(txnID, func(v *state.Verification) {
+			v.Phase = state.VerificationShowQR
+			v.DeviceID = otherDeviceID
+			v.QRCode = qrCode.Bytes()
+			v.EmojiAvailable = supportsSAS
+		})
+		return
+	}
 	// The ready event can arrive before StartSelfVerification has recorded the
 	// transaction, so the SAS start below must not depend on this update.
 	s.updateVerification(txnID, func(v *state.Verification) {
@@ -339,7 +387,6 @@ func (c *verificationCallbacks) VerificationReady(ctx context.Context, txnID id.
 		}()
 		return
 	}
-	go s.resolveVerificationDeviceName(context.WithoutCancel(ctx), txnID, s.client.Account.UserID, otherDeviceID)
 	// Both sides may start SAS at once; the helper resolves that per spec.
 	// StartSAS fails harmlessly when the other device started first.
 	go func() {
@@ -347,6 +394,10 @@ func (c *verificationCallbacks) VerificationReady(ctx context.Context, txnID id.
 			s.log.Debug().Err(err).Msg("Not starting SAS")
 		}
 	}()
+}
+
+func (c *verificationCallbacks) QRCodeScanned(_ context.Context, txnID id.VerificationTransactionID) {
+	c.svc().updateVerification(txnID, func(v *state.Verification) { v.Phase = state.VerificationConfirmScan })
 }
 
 func (c *verificationCallbacks) ShowSAS(_ context.Context, txnID id.VerificationTransactionID, emojis []rune, emojiDescriptions []string, decimals []int) {
