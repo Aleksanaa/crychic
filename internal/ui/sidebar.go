@@ -555,11 +555,18 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 				})
 			},
 		},
+		a.adwRoomFavoriteMenuItem(cx, func() id.RoomID { return item().ID }),
 		a.adwContextMenuSeparator(),
 		a.adwContextMenuItem(lucide.Copy, "Copy Room ID", func() {
 			if rid := item().ID; rid != "" {
 				cx.SetClipboard(string(rid))
 				a.showToast("Copied room ID")
+			}
+		}),
+		a.adwContextMenuSeparator(),
+		a.adwContextMenuDestructiveItem(lucide.LogOut, "Leave Room", func() {
+			if rid := item().ID; rid != "" {
+				a.leaveRoomTarget.Set(rid)
 			}
 		}),
 	)

@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -17,6 +18,70 @@ import (
 
 // snappyCurve is a fast-out exponential cubic Bézier (snappy launch, crisp settle).
 var snappyCurve = core.Curve{X1: 0.16, Y1: 1, X2: 0.3, Y2: 1}
+
+func (a *App) isRoomFavourite(roomID id.RoomID) bool {
+	if roomID == "" || a.store == nil {
+		return false
+	}
+	if a.rev != nil {
+		_ = a.rev.Get()
+	}
+	var fav bool
+	a.store.WithRLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			fav = r.IsFavourite
+		}
+	})
+	return fav
+}
+
+func (a *App) toggleRoomFavourite(cx *core.Scope, roomID id.RoomID) {
+	if roomID == "" || a.store == nil {
+		return
+	}
+	next := !a.isRoomFavourite(roomID)
+	if a.matrix == nil {
+		a.store.WithLock(func(st *state.Store) {
+			if r := st.Rooms[roomID]; r != nil {
+				r.IsFavourite = next
+			}
+		})
+		a.NotifyStateChanged()
+		return
+	}
+	go func() {
+		err := a.matrix.SetRoomFavourite(context.Background(), roomID, next)
+		cx.Post(func() {
+			if err != nil {
+				a.showToast("Could not update favorite: " + err.Error())
+				return
+			}
+			if next {
+				a.showToast("Added to favorites")
+			} else {
+				a.showToast("Removed from favorites")
+			}
+		})
+	}()
+}
+
+// adwRoomFavoriteMenuItem renders "[heart] Set Favorite" or "[heart-off] Unset Favorite"
+// for a joined room.
+func (a *App) adwRoomFavoriteMenuItem(cx *core.Scope, roomID func() id.RoomID) core.Node {
+	return core.Show{
+		When: func() bool { return a.isRoomFavourite(roomID()) },
+		Then: func(cx *core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.HeartOff, "Unset Favorite", func() {
+				a.toggleRoomFavourite(cx, roomID())
+			})
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.Heart, "Set Favorite", func() {
+				a.toggleRoomFavourite(cx, roomID())
+			})
+		},
+	}
+}
 
 // adwButtonKind selects a Libadwaita button style class.
 type adwButtonKind uint8
@@ -1101,6 +1166,12 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 							}
 						},
 					),
+					core.Show{
+						When: func() bool { return !resolveRoom().isSpace },
+						Then: func(cx *core.Scope) core.Node {
+							return a.adwRoomFavoriteMenuItem(cx, func() id.RoomID { return resolveRoom().roomID })
+						},
+					},
 					a.adwContextMenuSeparator(),
 					core.Show{
 						When: func() bool { return resolveRoom().alias != "" },
@@ -1132,6 +1203,19 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 							}
 						},
 					),
+					core.Show{
+						When: func() bool { return !resolveRoom().isSpace },
+						Then: func(*core.Scope) core.Node {
+							return core.Group{
+								a.adwContextMenuSeparator(),
+								a.adwContextMenuDestructiveItem(lucide.LogOut, "Leave Room", func() {
+									if r := resolveRoom(); r.roomID != "" {
+										a.leaveRoomTarget.Set(r.roomID)
+									}
+								}),
+							}
+						},
+					},
 				}
 			},
 			Else: func(menuCx *core.Scope) core.Node {

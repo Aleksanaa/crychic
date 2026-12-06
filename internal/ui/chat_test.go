@@ -3037,3 +3037,61 @@ func TestSidebarRoomRowShowsPreviewSenderAndText(t *testing.T) {
 		t.Fatalf("expected DM sidebar to show preview 'Hey there'")
 	}
 }
+
+func TestRoomContextMenuFavoriteAndLeave(t *testing.T) {
+	rid := id.RoomID("!favtest:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{
+			ID:   rid,
+			Name: "FavRoom",
+			Abbr: "FR",
+		}
+		s.SelectedRoom = rid
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
+	app.Advance(0)
+
+	// Right-clicking a non-favorite room shows Set Favorite and Leave Room.
+	app.RightClick("text:FavRoom >> nth=0")
+	app.Advance(0)
+	if len(app.Query("label:Set Favorite")) != 1 || len(app.Query("label:Leave Room")) != 1 {
+		t.Fatalf("expected Set Favorite and Leave Room in room context menu")
+	}
+
+	// Clicking Set Favorite marks the room as favorite.
+	app.Press("label:Set Favorite")
+	app.Advance(0)
+	var isFav bool
+	st.WithRLock(func(s *state.Store) { isFav = s.Rooms[rid].IsFavourite })
+	if !isFav {
+		t.Fatalf("expected room to be marked IsFavourite after Set Favorite")
+	}
+
+	// Right-clicking again now shows Unset Favorite.
+	app.RightClick("text:FavRoom >> nth=0")
+	app.Advance(0)
+	if len(app.Query("label:Unset Favorite")) != 1 {
+		t.Fatalf("expected Unset Favorite for favorited room")
+	}
+	app.Press("label:Unset Favorite")
+	app.Advance(0)
+	st.WithRLock(func(s *state.Store) { isFav = s.Rooms[rid].IsFavourite })
+	if isFav {
+		t.Fatalf("expected room IsFavourite=false after Unset Favorite")
+	}
+
+	// Clicking Leave Room opens the confirmation dialog for rid.
+	app.RightClick("text:FavRoom >> nth=0")
+	app.Advance(0)
+	app.Press("label:Leave Room")
+	app.Advance(0)
+	if got := a.leaveRoomTarget.Get(); got != rid {
+		t.Fatalf("expected leaveRoomTarget=%q, got %q", rid, got)
+	}
+}

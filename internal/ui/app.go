@@ -109,6 +109,7 @@ type App struct {
 	settingsOpen    *core.Signal[bool]
 	downloadsOpen   *core.Signal[bool]
 	deleteTarget    *core.Signal[*state.Message]
+	leaveRoomTarget *core.Signal[id.RoomID]
 	msgPropsData    *core.Signal[*matrix.MessageSource]
 	lightbox        *core.Signal[*lightboxTarget]
 	detailsRoom     *core.Signal[id.RoomID]
@@ -499,6 +500,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.downloadsOpen = core.NewSignal(cx, false)
 	a.deleteTarget = core.NewSignal[*state.Message](cx, nil)
+	a.leaveRoomTarget = core.NewSignal[id.RoomID](cx, "")
 	a.msgPropsData = core.NewSignal[*matrix.MessageSource](cx, nil)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
 	a.detailsRoom = core.NewSignal[id.RoomID](cx, "")
@@ -586,6 +588,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.downloadsDialog(cx),
 					a.attachmentsDialog(cx),
 					a.detailsDialog(cx),
+					a.leaveRoomDialog(cx),
 					a.deleteMessageDialog(cx),
 					a.messagePropertiesDialog(cx),
 					a.saveCustomEmojiDialog(cx),

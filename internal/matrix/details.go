@@ -298,6 +298,29 @@ func (s *Service) LeaveRoom(ctx context.Context, roomID id.RoomID) error {
 	return err
 }
 
+// SetRoomFavourite adds or removes the Matrix m.favourite tag on roomID.
+func (s *Service) SetRoomFavourite(ctx context.Context, roomID id.RoomID, fav bool) error {
+	if s.client == nil || s.client.Client == nil || roomID == "" {
+		return fmt.Errorf("client unavailable")
+	}
+	var err error
+	if fav {
+		err = s.client.Client.AddTag(ctx, roomID, event.RoomTagFavourite, 0.5)
+	} else {
+		err = s.client.Client.RemoveTag(ctx, roomID, event.RoomTagFavourite)
+	}
+	if err != nil {
+		return err
+	}
+	s.store.WithLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			r.IsFavourite = fav
+		}
+	})
+	s.notify()
+	return nil
+}
+
 // UserDetails holds profile, presence, room role, and DM info for a Matrix user.
 type UserDetails struct {
 	UserID      id.UserID
