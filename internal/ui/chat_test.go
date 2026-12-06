@@ -902,3 +902,117 @@ func TestFlushSyncPreservesCachedAnchorAfterRefTeardown(t *testing.T) {
 		t.Fatalf("after FlushSync: anchor=(%q, %.1f), want ($m12, 17.5)", pos.ScrollAnchorID, pos.ScrollAnchorOffset)
 	}
 }
+
+func TestPositionPreservedAcrossAppRestart(t *testing.T) {
+	rid := id.RoomID("!restart:example.org")
+	base := time.Now().Add(-time.Hour)
+	makeMsgs := func() []*state.Message {
+		out := make([]*state.Message, 0, 40)
+		for i := 0; i < 40; i++ {
+			body := fmt.Sprintf("Message %d", i)
+			if i%3 == 0 {
+				body += "\nSecond line of text\nThird line of text"
+			}
+			out = append(out, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       body,
+			})
+		}
+		return out
+	}
+
+	// --- Launch 1: open room, scroll up to $m12, close app ---
+	st1 := state.NewStore()
+	st1.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Restart Room"}
+		s.SelectedRoom = rid
+		s.Timelines[rid] = makeMsgs()
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$m39",
+			Timestamp: base.Add(39 * time.Second),
+		}
+	})
+	a1 := NewApp(config.Dirs{}, config.DefaultPreferences(), st1, nil)
+	app1 := nsgotest.Start(t, a1.Root, nsgotest.Size(1000, 640))
+	app1.Advance(0)
+
+	// User scrolls up via mouse wheel / touchpad (no OnDragStart!) to message $m12.
+	a1.chatScroll.mu.Lock()
+	a1.chatScroll.clearRestoreGuardLocked()
+	a1.chatScroll.mu.Unlock()
+	a1.chatScroll.OnScroll(rid, core.ScrollEvent{
+		Offset:      core.Point{Y: 2200},
+		ContentSize: core.Size{Width: 600, Height: 2800},
+		Size:        core.Size{Width: 600, Height: 600},
+	})
+	a1.chatScroll.ref.ScrollToIndexAt(12, 0, -14, false)
+	app1.Advance(0)
+	a1.chatScroll.OnScroll(rid, core.ScrollEvent{
+		Offset:      core.Point{Y: 900},
+		ContentSize: core.Size{Width: 600, Height: 2800},
+		Size:        core.Size{Width: 600, Height: 600},
+	})
+	a1.chatScroll.OnScrollEnd()
+	app1.Advance(0)
+
+	lp1, ok := a1.chatScroll.ref.ListPosition()
+	if !ok {
+		t.Fatal("launch 1: ListPosition() returned ok=false")
+	}
+	if lp1.Index != 12 {
+		t.Fatalf("launch 1: expected scrolled-up top index 12, got %+v", lp1)
+	}
+
+	// Simulate app shutdown flush.
+	a1.FlushReadPositions()
+
+	var persisted state.ReadPosition
+	st1.WithRLock(func(s *state.Store) {
+		persisted = s.ReadPositions[rid]
+	})
+	if persisted.ScrollAnchorID != "$m12" {
+		t.Fatalf("launch 1 persisted ScrollAnchorID = %q, want $m12 (pos=%+v)", persisted.ScrollAnchorID, persisted)
+	}
+
+	// --- Launch 2: brand new Store & App with persisted ReadPosition ---
+	st2 := state.NewStore()
+	st2.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Restart Room"}
+		s.SelectedRoom = rid
+		// Initial sync stub (1 message), followed by EnsureRoomLoaded hydrating all 40.
+		all := makeMsgs()
+		s.Timelines[rid] = []*state.Message{all[len(all)-1]}
+		s.ReadPositions[rid] = persisted
+	})
+	a2 := NewApp(config.Dirs{}, config.DefaultPreferences(), st2, nil)
+	app2 := nsgotest.Start(t, a2.Root, nsgotest.Size(1000, 640))
+	app2.Advance(0)
+
+	// Simulate EnsureRoomLoaded hydrating the local DB messages.
+	st2.WithLock(func(s *state.Store) {
+		for _, m := range makeMsgs() {
+			s.UpsertMessageLocked(rid, m)
+		}
+	})
+	a2.NotifyStateChanged()
+	app2.Advance(0)
+	app2.Advance(50 * time.Millisecond)
+
+	lp2, ok := a2.chatScroll.ref.ListPosition()
+	if !ok {
+		t.Fatal("launch 2: ListPosition() returned ok=false")
+	}
+	if lp2.Index != 12 {
+		t.Fatalf("launch 2: restored top index = %d (offset %.1f), want 12 (persisted=%+v)", lp2.Index, lp2.Offset, persisted)
+	}
+}
