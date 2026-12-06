@@ -17,6 +17,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/matrix"
 	"crychic/internal/state"
 	"crychic/internal/uiprof"
 )
@@ -256,6 +257,23 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 			ctx := context.Background()
 			switch len(uploads) {
 			case 0:
+				if strings.HasPrefix(text, "//") {
+					text = text[1:]
+				} else if _, _, isCmd := matrix.ParseSlashCommand(text); isCmd {
+					res, err := a.matrix.ExecuteSlashCommand(ctx, rid, text, reply)
+					if err != nil {
+						a.showToast(err.Error())
+						return
+					}
+					if res.Feedback != "" {
+						a.showToast(res.Feedback)
+					}
+					if res.JoinedRoom != "" {
+						joined := res.JoinedRoom
+						cx.Post(func() { a.selectRoom(joined) })
+					}
+					return
+				}
 				if err := a.matrix.SendText(ctx, rid, text, reply, formatted); err != nil {
 					a.showToast("Failed to send: " + err.Error())
 				}
@@ -852,13 +870,18 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 	composerFocused := core.NewSignal(cx, false)
 	composerHeight := core.NewSignal(cx, composerMinH)
 	emojiPickerOpen := core.NewSignal(cx, false)
+	suggest := core.NewSuggest(cx, core.SuggestOptions{
+		Triggers: []core.SuggestTrigger{
+			{Text: "/", AtStart: true},
+		},
+	})
 	cx.OnKeyWith("ctrl+enter", core.KeyOptions{When: core.KeyAlways}, func() {
 		if composerFocused.Get() {
 			sendCurrent(false)
 		}
 	})
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() {
-		if !composerFocused.Get() {
+		if !composerFocused.Get() || suggest.Open() {
 			return
 		}
 		if a.editingMsg.Get() != nil {
@@ -1204,6 +1227,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 							},
 							core.Input{
 								Value:          a.composerText.Get,
+								Suggest:        suggest,
 								Multiline:      true,
 								SubmitBehavior: core.SubmitBehaviorSubmit,
 								ReturnKeyType:  core.ReturnKeySend,
@@ -1316,6 +1340,12 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 					},
 				},
 			},
+			a.composerSuggestPopup(cx, suggest, func(trigger, query string) []composerSuggestItem {
+				if trigger == "/" {
+					return slashCommandSuggestItems(query)
+				}
+				return nil
+			}),
 		},
 	}
 }

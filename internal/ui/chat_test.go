@@ -2458,3 +2458,44 @@ func TestCopyMessageLinkAndPropertiesDialog(t *testing.T) {
 		t.Fatalf("expected Close to dismiss Message Properties dialog")
 	}
 }
+
+func TestSlashCommandAutocompleteTabAndEnter(t *testing.T) {
+	rid := id.RoomID("!slash:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "SlashRoom"}
+		s.SelectedRoom = rid
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Typing "/" opens the slash command autocomplete popup.
+	app.Type("text:Message SlashRoom", "/")
+	app.Advance(0)
+	if len(app.Query("id:composer-suggest-popup")) != 1 {
+		t.Fatalf("expected composer-suggest-popup to open on '/'")
+	}
+	if len(app.Query("label:/me")) != 1 || len(app.Query("label:/notice")) != 1 {
+		t.Fatalf("expected /me and /notice commands in autocomplete popup")
+	}
+
+	// Tab iterates highlight from /me (0) to /notice (1), Enter selects "/notice ".
+	app.Key("tab")
+	app.Advance(0)
+	if len(app.Query("id:composer-suggest-popup")) != 1 {
+		t.Fatalf("expected Tab to iterate without closing popup")
+	}
+	app.Key("enter")
+	app.Advance(0)
+	if got := a.composerText.Get(); got != "/notice " {
+		t.Fatalf("expected composer text %q after Tab+Enter, got %q", "/notice ", got)
+	}
+	if len(app.Query("id:composer-suggest-popup")) != 0 {
+		t.Fatalf("expected popup to close after Enter selection")
+	}
+}

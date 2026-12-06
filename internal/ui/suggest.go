@@ -1,0 +1,280 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package ui
+
+import (
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+
+	"crychic/internal/matrix"
+)
+
+// composerSuggestItem represents a single entry in the reusable composer
+// autocomplete popup (used for slash commands and future @user mentions).
+type composerSuggestItem struct {
+	ID          string
+	Label       string
+	Usage       string
+	Description string
+	Insert      string
+	Icon        func() *core.SVG
+}
+
+func slashCommandSuggestItems(query string) []composerSuggestItem {
+	cmds := matrix.FilterSlashCommands(query)
+	if len(cmds) == 0 {
+		return nil
+	}
+	out := make([]composerSuggestItem, 0, len(cmds))
+	for _, cmd := range cmds {
+		ins := "/" + cmd.Name
+		if cmd.TakesArgs {
+			ins += " "
+		}
+		out = append(out, composerSuggestItem{
+			ID:          "cmd:" + cmd.Name,
+			Label:       "/" + cmd.Name,
+			Usage:       cmd.Usage,
+			Description: cmd.Description,
+			Insert:      ins,
+			Icon:        lucide.Terminal,
+		})
+	}
+	return out
+}
+
+// composerSuggestPopup renders a reusable Libadwaita autocomplete popup
+// anchored to suggest's caret. Tab / Shift+Tab (and Down / Up) iterate through
+// suggestions, Enter accepts the highlighted item, and Escape dismisses it.
+func (a *App) composerSuggestPopup(
+	cx *core.Scope,
+	suggest *core.Suggest,
+	itemsFn func(trigger, query string) []composerSuggestItem,
+) core.Node {
+	itemsMemo := core.NewMemoFunc(cx, func() []composerSuggestItem {
+		if !suggest.Open() || itemsFn == nil {
+			return nil
+		}
+		return itemsFn(suggest.Trigger(), suggest.Query())
+	}, nil)
+
+	highlight := core.NewSignal(cx, 0)
+	shown := func() bool {
+		return suggest.Open() && len(itemsMemo.Get()) > 0
+	}
+
+	// Reset highlight to the first item whenever the trigger or query changes.
+	cx.Effect(func() {
+		_ = suggest.Open()
+		_ = suggest.Trigger()
+		_ = suggest.Query()
+		items := itemsMemo.Get()
+		cx.Untrack(func() {
+			if len(items) == 0 {
+				highlight.Set(0)
+				return
+			}
+			highlight.Set(0)
+		})
+	})
+
+	stepHighlight := func(delta int) {
+		items := itemsMemo.GetUntracked()
+		if len(items) == 0 {
+			return
+		}
+		cur := highlight.GetUntracked()
+		next := (cur + delta) % len(items)
+		if next < 0 {
+			next += len(items)
+		}
+		highlight.Set(next)
+	}
+
+	acceptAt := func(idx int) {
+		items := itemsMemo.GetUntracked()
+		if idx < 0 || idx >= len(items) {
+			return
+		}
+		suggest.Accept(items[idx].Insert)
+	}
+
+	keys := core.Show{
+		When: func() bool { return shown() && !suggest.Composing() },
+		Then: func(keyCx *core.Scope) core.Node {
+			keyCx.OnKeyWith("tab", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() { stepHighlight(1) })
+			keyCx.OnKeyWith("shift+tab", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() { stepHighlight(-1) })
+			keyCx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() { stepHighlight(1) })
+			keyCx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() { stepHighlight(-1) })
+			keyCx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways}, func() { acceptAt(highlight.GetUntracked()) })
+			keyCx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() { suggest.Close() })
+			return nil
+		},
+	}
+
+	popup := core.Show{
+		When: shown,
+		Then: func(popCx *core.Scope) core.Node {
+			return core.Overlay{
+				AnchorBounds: suggest.Anchor,
+				Placement:    core.PlaceTop,
+				Align:        core.AlignStart,
+				Offset:       6,
+				Margin:       8,
+				HoldToRoom:   true,
+				TestID:       "composer-suggest-popup",
+				Role:         core.RoleListbox,
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						Width:        core.Pt(340),
+						MaxHeight:    core.Pt(248),
+						Padding:      core.All(5),
+						CornerRadius: 10,
+						Background:   p.PopoverBG,
+						BorderWidth:  1,
+						BorderColor:  p.CardBorder,
+						Overflow:     core.Hidden,
+						Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
+						Transition: core.Transition{
+							Duration:   120 * time.Millisecond,
+							Easing:     snappyCurve,
+							Properties: core.TransitionOpacity | core.TransitionTransform,
+						},
+					}
+				},
+				Children: []core.Node{
+					core.Scroll{
+						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+						Children: []core.Node{
+							core.Each(
+								itemsMemo.Get,
+								func(it composerSuggestItem) string { return it.ID },
+								func(rowCx *core.Scope, itemFn func() composerSuggestItem, idxFn func() int) core.Node {
+									var rowRef core.Ref
+									rowCx.Effect(func() {
+										if highlight.Get() == idxFn() {
+											rowRef.Reveal(core.RevealOptions{Vertical: core.ScrollAlignNearest})
+										}
+									})
+									return core.View{
+										Ref:       &rowRef,
+										LabelFunc: func() string { return itemFn().Label },
+										Role:      core.RoleOption,
+										NoFocus:   true,
+										OnPress: func(core.PressEvent) {
+											acceptAt(idxFn())
+										},
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											bg := core.Transparent
+											if highlight.Get() == idxFn() {
+												bg = p.ActiveBG
+											}
+											return core.Style{
+												Direction:    core.Row,
+												AlignItems:   core.AlignCenter,
+												Gap:          9,
+												Padding:      edgesXY(10, 6),
+												CornerRadius: 7,
+												Background:   bg,
+												Cursor:       core.CursorPointer,
+												Hover:        &core.Style{Background: p.HoverBG},
+											}
+										},
+										Children: []core.Node{
+											core.Show{
+												When: func() bool { return itemFn().Icon != nil },
+												Then: func(*core.Scope) core.Node {
+													return core.Icon{
+														SVG: itemFn().Icon(),
+														StyleFunc: func() core.Style {
+															return core.Style{
+																FontSize:   14,
+																Color:      a.palette().Subtext1,
+																FlexShrink: core.NoShrink,
+															}
+														},
+													}
+												},
+											},
+											core.View{
+												Style: core.Style{
+													Direction:  core.Column,
+													FlexGrow:   1,
+													FlexShrink: core.Shrink(1),
+													MinWidth:   core.Pt(0),
+													Gap:        1,
+												},
+												Children: []core.Node{
+													core.View{
+														Style: core.Style{
+															Direction:  core.Row,
+															AlignItems: core.AlignCenter,
+															Gap:        6,
+														},
+														Children: []core.Node{
+															core.Text{
+																ContentFunc: func() string { return itemFn().Label },
+																MaxLines:    1,
+																StyleFunc: func() core.Style {
+																	return core.Style{
+																		FontSize:   13,
+																		FontWeight: core.FontWeightSemibold,
+																		Color:      a.palette().Text,
+																		FlexShrink: core.NoShrink,
+																	}
+																},
+															},
+															core.Show{
+																When: func() bool { return itemFn().Usage != "" },
+																Then: func(*core.Scope) core.Node {
+																	return core.Text{
+																		ContentFunc: func() string { return itemFn().Usage },
+																		MaxLines:    1,
+																		StyleFunc: func() core.Style {
+																			return core.Style{
+																				FontSize:   12,
+																				Color:      a.palette().Subtext0,
+																				FlexShrink: core.Shrink(1),
+																				MinWidth:   core.Pt(0),
+																			}
+																		},
+																	}
+																},
+															},
+														},
+													},
+													core.Show{
+														When: func() bool { return itemFn().Description != "" },
+														Then: func(*core.Scope) core.Node {
+															return core.Text{
+																ContentFunc: func() string { return itemFn().Description },
+																MaxLines:    1,
+																StyleFunc: func() core.Style {
+																	return core.Style{
+																		FontSize: 11.5,
+																		Color:    a.palette().Overlay1,
+																	}
+																},
+															}
+														},
+													},
+												},
+											},
+										},
+									}
+								},
+							),
+						},
+					},
+				},
+			}
+		},
+	}
+
+	return core.Group{keys, popup}
+}
