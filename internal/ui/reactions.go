@@ -4,21 +4,15 @@
 package ui
 
 import (
-	"context"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
-	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
 )
-
-type reactionTarget struct {
-	RoomID  id.RoomID
-	EventID id.EventID
-}
 
 var (
 	quickReactionRow1 = []string{"👍", "👎", "😄", "🎉"}
@@ -39,7 +33,7 @@ func messageHasOwnReaction(m *state.Message, key string) bool {
 
 // messageReactionMenuBar renders the 2x4 quick-reaction emoji grid at the top
 // of a message right-click menu (7 common reactions + a circular "..." button
-// that opens the full Unicode emoji picker).
+// that swaps the menu in place into the full Unicode emoji picker).
 func (a *App) messageReactionMenuBar(
 	cx *core.Scope,
 	msgAt func() *state.Message,
@@ -85,8 +79,9 @@ func (a *App) messageReactionMenuBar(
 		row2 = append(row2, emojiBtn(em))
 	}
 	row2 = append(row2, base.MenuItem{
-		Label:    "More reactions",
-		OnSelect: openMore,
+		Label:           "More reactions",
+		NoCloseOnSelect: true,
+		OnSelect:        openMore,
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
@@ -142,51 +137,90 @@ func (a *App) messageReactionMenuBar(
 	}
 }
 
-func (a *App) reactionPickerDialog(cx *core.Scope) core.Node {
-	closePopup := func() {
-		a.reactionTarget.Set(nil)
+// adwMessageContextMenu renders a message right-click popover with the 2x4
+// quick-reaction bar at the top and swaps in place to nsui.EmojiPicker when
+// the user clicks "More reactions" ("...").
+func (a *App) adwMessageContextMenu(
+	cx *core.Scope,
+	style core.Style,
+	onOpenChange func(bool, base.Reason),
+	trigger core.Node,
+	msgAt func() *state.Message,
+	reactWith func(key string),
+	items ...core.Node,
+) core.Node {
+	menuOpen := core.NewSignal(cx, false)
+	showPicker := core.NewSignal(cx, false)
+
+	closeMenu := func() {
+		menuOpen.Set(false)
+		showPicker.Set(false)
 	}
-	return a.adwPopup(cx, adwPopupSpec{
-		Open: func() bool { return a.reactionTarget.Get() != nil },
-		OnOpenChange: func(open bool, _ base.Reason) {
+
+	normalItems := make([]core.Node, 0, 2+len(items))
+	normalItems = append(normalItems,
+		a.messageReactionMenuBar(cx, msgAt, reactWith, func() {
+			showPicker.Set(true)
+		}),
+		a.adwContextMenuSeparator(),
+	)
+	normalItems = append(normalItems, items...)
+
+	return base.ContextMenu{
+		Open: menuOpen.Get,
+		OnOpenChange: func(open bool, r base.Reason) {
+			menuOpen.Set(open)
 			if !open {
-				closePopup()
+				showPicker.Set(false)
+			}
+			if onOpenChange != nil {
+				onOpenChange(open, r)
 			}
 		},
-		Title:  "Add Reaction",
-		Label:  "Add Reaction",
-		Width:  356,
-		Height: 430,
-		Body: []core.Node{
-			core.View{
-				Style: core.Style{
-					FlexGrow:  1,
-					MinHeight: core.Pt(0),
-					Padding:   core.All(8),
+		Style:         style,
+		Offset:        4,
+		Margin:        8,
+		StartingStyle: core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.94, TranslateY: -4}},
+		EndingStyle:   core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.97}},
+		PopupStyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				MinWidth:     core.Pt(184),
+				Padding:      core.All(5),
+				CornerRadius: 10,
+				Background:   p.PopoverBG,
+				BorderWidth:  1,
+				BorderColor:  p.CardBorder,
+				Color:        p.Text,
+				Gap:          2,
+				Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
+				Transition: core.Transition{
+					Duration:   140 * time.Millisecond,
+					Easing:     snappyCurve,
+					Properties: core.TransitionOpacity | core.TransitionTransform,
 				},
-				Children: []core.Node{
-					nsui.EmojiPicker{
+			}
+		},
+		Trigger: trigger,
+		Children: []core.Node{
+			core.Show{
+				When: showPicker.Get,
+				Then: func(pickerCx *core.Scope) core.Node {
+					return nsui.EmojiPicker{
 						AutoFocus: true,
-						Style: core.Style{
-							Width:     core.Pct(100),
-							FlexGrow:  1,
-							MinHeight: core.Pt(0),
-						},
-						OnCancel: closePopup,
+						OnCancel:  closeMenu,
 						OnSelect: func(em base.Emoji) {
-							tgt := a.reactionTarget.Get()
-							closePopup()
-							if em.Emoji == "" || tgt == nil || a.matrix == nil {
-								return
+							closeMenu()
+							if em.Emoji != "" {
+								reactWith(em.Emoji)
 							}
-							roomID, evtID, key := tgt.RoomID, tgt.EventID, em.Emoji
-							go func() {
-								_ = a.matrix.ToggleReaction(context.Background(), roomID, evtID, key)
-							}()
 						},
-					},
+					}
+				},
+				Else: func(*core.Scope) core.Node {
+					return core.Group(normalItems)
 				},
 			},
 		},
-	})
+	}
 }

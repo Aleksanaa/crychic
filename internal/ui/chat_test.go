@@ -2045,10 +2045,16 @@ func TestMessageContextMenuReactionGridAndPicker(t *testing.T) {
 		t.Fatalf("expected old text 'React 👍' menu item to be removed")
 	}
 
-	// Clicking More reactions opens the full Unicode EmojiPicker dialog.
+	// Clicking More reactions swaps the context menu in place to the full Unicode EmojiPicker.
 	app.Press("label:More reactions")
 	app.Advance(0)
-	if dlg := app.Find("text:Add Reaction"); dlg.Frame.Size.Width <= 0 {
-		t.Fatalf("expected Add Reaction dialog to open after clicking More reactions")
+	if replies := app.Query("text:Reply"); len(replies) != 0 {
+		t.Fatalf("expected context menu items to swap in place to emoji picker, still found %d Reply", len(replies))
+	}
+	if picker := app.Query("role:searchbox"); len(picker) == 0 {
+		// Fall back to checking emoji picker's search input or category tabs.
+		if cats := app.Query("label:Smileys & Emotion"); len(cats) == 0 {
+			t.Fatalf("expected in-place EmojiPicker to mount inside context menu popover")
+		}
 	}
 }

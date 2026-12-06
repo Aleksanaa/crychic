@@ -626,7 +626,7 @@ func (a *App) messageTextViewStyle(part textview.Part, m *state.Message) core.St
 	}
 }
 
-func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, extraMenuItems ...core.Node) core.Span {
+func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *state.Message, reactWith func(string), extraMenuItems ...core.Node) core.Span {
 	if c.Name != "link" {
 		return core.Span{Content: c.Text}
 	}
@@ -655,40 +655,42 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, extraMenuItems .
 		menuItems = append(menuItems, a.adwContextMenuSeparator())
 		menuItems = append(menuItems, extraMenuItems...)
 	}
-	return core.Span{
-		Content: label,
-		Style:   core.Style{VerticalAlign: core.VerticalAlignBaseline},
-		Attachment: a.adwContextMenu(
-			core.Style{MaxWidth: core.Pct(100)},
-			nil,
-			core.View{
-				Label:   formatLinkMenuOpenLabel(rawURL),
-				Tooltip: a.tooltip(formatLinkHoverTooltip(rawURL)),
-				OnPress: func(core.PressEvent) { openLink() },
+	trigger := core.View{
+		Label:   formatLinkMenuOpenLabel(rawURL),
+		Tooltip: a.tooltip(formatLinkHoverTooltip(rawURL)),
+		OnPress: func(core.PressEvent) { openLink() },
+		StyleFunc: func() core.Style {
+			return core.Style{
+				MaxWidth: core.Pct(100),
+				Cursor:   core.CursorPointer,
+				Hover:    &core.Style{Opacity: core.Alpha(0.82)},
+			}
+		},
+		Children: []core.Node{
+			core.Text{
+				Content: label,
 				StyleFunc: func() core.Style {
 					return core.Style{
-						MaxWidth: core.Pct(100),
-						Cursor:   core.CursorPointer,
-						Hover:    &core.Style{Opacity: core.Alpha(0.82)},
+						FontSize:       14,
+						LineHeight:     21,
+						Color:          a.palette().Blue,
+						TextDecoration: core.TextDecorationUnderline,
+						Cursor:         core.CursorPointer,
 					}
 				},
-				Children: []core.Node{
-					core.Text{
-						Content: label,
-						StyleFunc: func() core.Style {
-							return core.Style{
-								FontSize:       14,
-								LineHeight:     21,
-								Color:          a.palette().Blue,
-								TextDecoration: core.TextDecorationUnderline,
-								Cursor:         core.CursorPointer,
-							}
-						},
-					},
-				},
 			},
-			menuItems...,
-		),
+		},
+	}
+	var attachment core.Node
+	if msgAt != nil && reactWith != nil {
+		attachment = a.adwMessageContextMenu(cx, core.Style{MaxWidth: core.Pct(100)}, nil, trigger, msgAt, reactWith, menuItems...)
+	} else {
+		attachment = a.adwContextMenu(core.Style{MaxWidth: core.Pct(100)}, nil, trigger, menuItems...)
+	}
+	return core.Span{
+		Content:    label,
+		Style:      core.Style{VerticalAlign: core.VerticalAlignBaseline},
+		Attachment: attachment,
 	}
 }
 
@@ -734,11 +736,6 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			go func() {
 				_ = a.matrix.ToggleReaction(context.Background(), roomID, evtID, key)
 			}()
-		}
-	}
-	openMoreReactions := func() {
-		if m := msgAt(); m != nil && m.EventID != "" && a.reactionTarget != nil {
-			a.reactionTarget.Set(&reactionTarget{RoomID: m.RoomID, EventID: m.EventID})
 		}
 	}
 	senderIDFn := func() id.UserID {
@@ -1188,7 +1185,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				return ok && dl.Status == downloadDone && dl.Path != ""
 			}
 
-			return a.adwContextMenu(
+			return a.adwMessageContextMenu(
+				cx,
 				core.Style{AlignSelf: core.AlignStart},
 				nil,
 				core.View{
@@ -1266,8 +1264,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 						},
 					},
 				},
-				a.messageReactionMenuBar(cx, msgAt, reactWith, openMoreReactions),
-				a.adwContextMenuSeparator(),
+				msgAt,
+				reactWith,
 				a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
 				a.adwContextMenuSeparator(),
 				a.adwContextMenuItem(lucide.Maximize2, "View Image", func() {
@@ -1455,12 +1453,13 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 					},
 				},
 			}
-			return a.adwContextMenu(
+			return a.adwMessageContextMenu(
+				cx,
 				core.Style{AlignSelf: core.AlignStart},
 				nil,
 				card,
-				a.messageReactionMenuBar(cx, msgAt, reactWith, openMoreReactions),
-				a.adwContextMenuSeparator(),
+				msgAt,
+				reactWith,
 				a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
 				a.adwContextMenuSeparator(),
 				a.adwContextMenuItemFunc(lucide.Download, func() string {
@@ -1690,9 +1689,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 															return rewriteDocumentLinks(plainTextLinksDocument(m.Body))
 														},
 														CustomSpan: func(c textview.Custom) core.Span {
-															return a.linkCustomSpan(cx, c,
-																a.messageReactionMenuBar(cx, msgAt, reactWith, openMoreReactions),
-																a.adwContextMenuSeparator(),
+															return a.linkCustomSpan(cx, c, msgAt, reactWith,
 																a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
 															)
 														},
@@ -1764,7 +1761,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		},
 	}
 
-	return a.adwContextMenu(
+	return a.adwMessageContextMenu(
+		cx,
 		core.Style{Width: core.Pct(100)},
 		func(open bool, _ base.Reason) {
 			if open {
@@ -1772,8 +1770,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			}
 		},
 		rowView,
-		a.messageReactionMenuBar(cx, msgAt, reactWith, openMoreReactions),
-		a.adwContextMenuSeparator(),
+		msgAt,
+		reactWith,
 		a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
 		core.Show{
 			When: func() bool {

@@ -288,7 +288,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 										textview.TextView{
 											Document: doc,
 											CustomSpan: func(c textview.Custom) core.Span {
-												return a.linkCustomSpan(cx, c)
+												return a.linkCustomSpan(cx, c, nil, nil)
 											},
 											Selectable:  true,
 											OpenLinks:   true,
