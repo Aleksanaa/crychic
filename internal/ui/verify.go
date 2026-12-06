@@ -349,7 +349,7 @@ func (a *App) verifyDeviceStep(
 					Else: func(cx *core.Scope) core.Node {
 						rows := []core.Node{
 							a.adwActionRow(cx, "Use Another Device",
-								func() string { return "Compare emoji with a device that is already signed in" },
+								func() string { return "Scan a code or compare emoji with a signed-in device" },
 								chevron(busy.Get), startSelfVerification),
 						}
 						if e.recoveryKey {
