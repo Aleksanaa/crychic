@@ -734,7 +734,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		if m != nil && a.matrix != nil && key != "" {
 			roomID, evtID := m.RoomID, m.EventID
 			go func() {
-				_ = a.matrix.ToggleReaction(context.Background(), roomID, evtID, key)
+				if err := a.matrix.ToggleReaction(context.Background(), roomID, evtID, key); err != nil {
+					a.showToast("Failed to update reaction: " + err.Error())
+				}
 			}()
 		}
 	}
@@ -1031,7 +1033,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 								if m != nil && a.matrix != nil {
 									roomID, evtID, key := m.RoomID, m.EventID, r.Key
 									go func() {
-										_ = a.matrix.ToggleReaction(context.Background(), roomID, evtID, key)
+										if err := a.matrix.ToggleReaction(context.Background(), roomID, evtID, key); err != nil {
+											a.showToast("Failed to update reaction: " + err.Error())
+										}
 									}()
 								}
 							},

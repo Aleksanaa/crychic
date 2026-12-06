@@ -109,6 +109,19 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 	}
 
 	pendingReplies := make(map[id.RoomID][]id.EventID)
+	reactionTargets := make(map[id.RoomID]map[id.EventID]struct{})
+	redactionTargets := make(map[id.RoomID]map[id.EventID]struct{})
+	addTarget := func(m map[id.RoomID]map[id.EventID]struct{}, roomID id.RoomID, evtID id.EventID) {
+		if roomID == "" || evtID == "" {
+			return
+		}
+		set := m[roomID]
+		if set == nil {
+			set = make(map[id.EventID]struct{})
+			m[roomID] = set
+		}
+		set[evtID] = struct{}{}
+	}
 
 	s.store.WithLock(func(st *state.Store) {
 		// 1. Update space edges
@@ -161,6 +174,28 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 				localEvents[ev.RowID] = ev
 				s.eventCache.Put(ev.RowID, ev)
 				s.cacheStateEventLocked(roomID, ev)
+				switch ev.GetType() {
+				case event.EventReaction:
+					if target := ev.RelatesTo; target != "" {
+						addTarget(reactionTargets, roomID, target)
+					} else {
+						raw := ev.Content
+						if len(ev.Decrypted) > 0 {
+							raw = ev.Decrypted
+						}
+						if t := id.EventID(gjson.GetBytes(raw, "m\\.relates_to.event_id").Str); t != "" {
+							addTarget(reactionTargets, roomID, t)
+						}
+					}
+				case event.EventRedaction:
+					target := ev.RelatesTo
+					if target == "" {
+						target = id.EventID(gjson.GetBytes(ev.Content, "redacts").Str)
+					}
+					if target != "" {
+						addTarget(redactionTargets, roomID, target)
+					}
+				}
 			}
 			if sr.Reset {
 				// Gappy / limited Matrix sync: invalidate cached loaded marker so
@@ -234,9 +269,197 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 		st.RebuildSpacesLocked()
 	})
 
+	if len(reactionTargets) > 0 || len(redactionTargets) > 0 {
+		s.applySyncReactionAndRedactionUpdates(reactionTargets, redactionTargets)
+	}
+
 	for roomID, ids := range pendingReplies {
 		s.resolvePendingRepliesAsync(roomID, ids)
 	}
+}
+
+func (s *Service) applySyncReactionAndRedactionUpdates(
+	reactionTargets map[id.RoomID]map[id.EventID]struct{},
+	redactionTargets map[id.RoomID]map[id.EventID]struct{},
+) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Resolve redactions: if a redacted event was a reaction, refresh its target
+	// message's reaction counts; if it was a timeline message, mark it deleted.
+	redactedMessages := make(map[id.RoomID]map[id.EventID]struct{})
+	for roomID, ids := range redactionTargets {
+		for redactedID := range ids {
+			s.mu.Lock()
+			ev := s.eventCache.GetByID(redactedID)
+			s.mu.Unlock()
+			if ev == nil && s.client != nil && s.client.DB != nil {
+				ev, _ = s.client.DB.Event.GetByID(ctx, roomID, redactedID)
+			}
+			if ev != nil && ev.GetType() == event.EventReaction {
+				target := ev.RelatesTo
+				if target == "" {
+					raw := ev.Content
+					if len(ev.Decrypted) > 0 {
+						raw = ev.Decrypted
+					}
+					target = id.EventID(gjson.GetBytes(raw, "m\\.relates_to.event_id").Str)
+				}
+				if target != "" {
+					set := reactionTargets[roomID]
+					if set == nil {
+						set = make(map[id.EventID]struct{})
+						reactionTargets[roomID] = set
+					}
+					set[target] = struct{}{}
+				}
+				continue
+			}
+			if redactedMessages[roomID] == nil {
+				redactedMessages[roomID] = make(map[id.EventID]struct{})
+			}
+			redactedMessages[roomID][redactedID] = struct{}{}
+		}
+	}
+
+	if len(redactedMessages) > 0 {
+		s.store.WithLock(func(st *state.Store) {
+			for roomID, ids := range redactedMessages {
+				changed := false
+				for _, msg := range st.Timelines[roomID] {
+					if _, ok := ids[msg.EventID]; ok && !msg.IsRedacted {
+						msg.IsRedacted = true
+						msg.Body = "Message deleted"
+						msg.FormattedBody = ""
+						msg.Reactions = nil
+						changed = true
+					}
+				}
+				if changed {
+					st.TimelineRev[roomID]++
+				}
+			}
+		})
+	}
+
+	for roomID, ids := range reactionTargets {
+		targetList := make([]id.EventID, 0, len(ids))
+		for evtID := range ids {
+			targetList = append(targetList, evtID)
+		}
+		s.refreshMessageReactions(ctx, roomID, targetList)
+	}
+}
+
+func (s *Service) refreshMessageReactions(ctx context.Context, roomID id.RoomID, targetIDs []id.EventID) {
+	if s.client == nil || s.client.DB == nil || len(targetIDs) == 0 {
+		return
+	}
+	evts := make([]*database.Event, 0, len(targetIDs))
+	for _, evtID := range targetIDs {
+		ev, err := s.client.DB.Event.GetByID(ctx, roomID, evtID)
+		if err == nil && ev != nil {
+			evts = append(evts, ev)
+		}
+	}
+	if len(evts) == 0 {
+		return
+	}
+	if err := s.client.DB.Event.FillReactionCounts(ctx, roomID, evts); err != nil {
+		return
+	}
+	byID := make(map[id.EventID][]state.Reaction, len(evts))
+	for _, ev := range evts {
+		byID[ev.ID] = convertEventReactions(ev)
+	}
+	s.store.WithLock(func(st *state.Store) {
+		changed := false
+		for _, msg := range st.Timelines[roomID] {
+			next, ok := byID[msg.EventID]
+			if !ok {
+				continue
+			}
+			if !slices.Equal(msg.Reactions, next) {
+				msg.Reactions = next
+				changed = true
+			}
+		}
+		if changed {
+			st.TimelineRev[roomID]++
+		}
+	})
+}
+
+func convertEventReactions(ev *database.Event) []state.Reaction {
+	if ev == nil || len(ev.Reactions) == 0 {
+		return nil
+	}
+	out := make([]state.Reaction, 0, len(ev.Reactions))
+	for key, count := range ev.Reactions {
+		if count <= 0 {
+			continue
+		}
+		var ownID id.EventID
+		if ownList := ev.OwnReactions[key]; len(ownList) > 0 {
+			ownID = ownList[0]
+		}
+		out = append(out, state.Reaction{
+			Key:        key,
+			Count:      count,
+			Reacted:    ownID != "",
+			OwnEventID: ownID,
+		})
+	}
+	slices.SortFunc(out, func(a, b state.Reaction) int {
+		return cmp.Compare(a.Key, b.Key)
+	})
+	return out
+}
+
+func applyLocalReactionDeltaLocked(st *state.Store, roomID id.RoomID, eventID id.EventID, emoji string, ownEventID id.EventID, delta int) bool {
+	for _, msg := range st.Timelines[roomID] {
+		if msg.EventID != eventID {
+			continue
+		}
+		idx := -1
+		for i, r := range msg.Reactions {
+			if r.Key == emoji {
+				idx = i
+				break
+			}
+		}
+		if delta > 0 {
+			if idx >= 0 {
+				if !msg.Reactions[idx].Reacted {
+					msg.Reactions[idx].Count++
+				}
+				msg.Reactions[idx].Reacted = true
+				if ownEventID != "" {
+					msg.Reactions[idx].OwnEventID = ownEventID
+				}
+			} else {
+				msg.Reactions = append(msg.Reactions, state.Reaction{
+					Key:        emoji,
+					Count:      1,
+					Reacted:    true,
+					OwnEventID: ownEventID,
+				})
+				slices.SortFunc(msg.Reactions, func(a, b state.Reaction) int {
+					return cmp.Compare(a.Key, b.Key)
+				})
+			}
+		} else if delta < 0 && idx >= 0 {
+			msg.Reactions[idx].Count--
+			msg.Reactions[idx].Reacted = false
+			msg.Reactions[idx].OwnEventID = ""
+			if msg.Reactions[idx].Count <= 0 {
+				msg.Reactions = append(msg.Reactions[:idx], msg.Reactions[idx+1:]...)
+			}
+		}
+		st.TimelineRev[roomID]++
+		return true
+	}
+	return false
 }
 
 func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationResponse) bool {
@@ -657,26 +880,7 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	}
 
 	// Pre-aggregated reaction counts
-	if len(ev.Reactions) > 0 {
-		for key, count := range ev.Reactions {
-			if count <= 0 {
-				continue
-			}
-			var ownID id.EventID
-			if ownList := ev.OwnReactions[key]; len(ownList) > 0 {
-				ownID = ownList[0]
-			}
-			msg.Reactions = append(msg.Reactions, state.Reaction{
-				Key:        key,
-				Count:      count,
-				Reacted:    ownID != "",
-				OwnEventID: ownID,
-			})
-		}
-		slices.SortFunc(msg.Reactions, func(a, b state.Reaction) int {
-			return cmp.Compare(a.Key, b.Key)
-		})
-	}
+	msg.Reactions = convertEventReactions(ev)
 
 	if ev.LastEditRowID != 0 {
 		msg.IsEdited = true

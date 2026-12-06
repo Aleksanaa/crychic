@@ -1000,15 +1000,21 @@ func (s *Service) SendMedia(
 	return nil
 }
 
-// ToggleReaction sends or redacts an emoji reaction on an event.
+// ToggleReaction sends or redacts an emoji reaction on an event, updating the
+// local timeline state immediately so own reactions appear and disappear live.
 func (s *Service) ToggleReaction(ctx context.Context, roomID id.RoomID, eventID id.EventID, emoji string) error {
-	// Check if already reacted to redact instead.
+	if roomID == "" || eventID == "" || emoji == "" {
+		return nil
+	}
+
+	var reacted bool
 	var ownReactionID id.EventID
 	s.store.WithRLock(func(st *state.Store) {
 		for _, m := range st.Timelines[roomID] {
 			if m.EventID == eventID {
 				for _, r := range m.Reactions {
 					if r.Key == emoji && r.Reacted {
+						reacted = true
 						ownReactionID = r.OwnEventID
 					}
 				}
@@ -1016,9 +1022,33 @@ func (s *Service) ToggleReaction(ctx context.Context, roomID id.RoomID, eventID 
 		}
 	})
 
-	if ownReactionID != "" {
-		_, err := s.client.Client.RedactEvent(ctx, roomID, ownReactionID)
-		return err
+	// If the local state holds a pending echo ID ("~...") or no ID yet, resolve
+	// the authoritative server reaction event ID from hicli's local DB.
+	if reacted && (ownReactionID == "" || strings.HasPrefix(string(ownReactionID), "~")) && s.client != nil && s.client.DB != nil {
+		if ev, err := s.client.DB.Event.GetByID(ctx, roomID, eventID); err == nil && ev != nil {
+			if err := s.client.DB.Event.FillReactionCounts(ctx, roomID, []*database.Event{ev}); err == nil {
+				for _, candidate := range ev.OwnReactions[emoji] {
+					if candidate != "" && !strings.HasPrefix(string(candidate), "~") {
+						ownReactionID = candidate
+						break
+					}
+				}
+			}
+		}
+	}
+
+	if reacted {
+		if ownReactionID == "" || strings.HasPrefix(string(ownReactionID), "~") {
+			return errors.New("reaction is still sending")
+		}
+		if _, err := s.client.Client.RedactEvent(ctx, roomID, ownReactionID); err != nil {
+			return err
+		}
+		s.store.WithLock(func(st *state.Store) {
+			applyLocalReactionDeltaLocked(st, roomID, eventID, emoji, "", -1)
+		})
+		s.notify()
+		return nil
 	}
 
 	content := &event.ReactionEventContent{
@@ -1028,8 +1058,19 @@ func (s *Service) ToggleReaction(ctx context.Context, roomID id.RoomID, eventID 
 			Key:     emoji,
 		},
 	}
-	_, err := s.client.Send(ctx, roomID, event.EventReaction, content, false, false)
-	return err
+	sentEvt, err := s.client.Send(ctx, roomID, event.EventReaction, content, false, false)
+	if err != nil {
+		return err
+	}
+	var ownID id.EventID
+	if sentEvt != nil {
+		ownID = sentEvt.ID
+	}
+	s.store.WithLock(func(st *state.Store) {
+		applyLocalReactionDeltaLocked(st, roomID, eventID, emoji, ownID, +1)
+	})
+	s.notify()
+	return nil
 }
 
 // MarkRead sends a read receipt for the latest event in roomID.
