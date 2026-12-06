@@ -1530,3 +1530,42 @@ func TestStaleScrollDoesNotTriggerLoadMoreAtTop(t *testing.T) {
 		t.Fatalf("stale scroll event triggered loadMoreAtTop (%d times), want 0", loadCount)
 	}
 }
+
+func TestWindowHysteresisAvoidsScrollChurn(t *testing.T) {
+	rid := id.RoomID("!hysteresis:example.org")
+	v := newChatVirtualList(nil)
+	v.OnViewportLayout(800, 600, false)
+
+	msgs := make([]*state.Message, 200)
+	for i := range msgs {
+		msgs[i] = &state.Message{
+			EventID: id.EventID(fmt.Sprintf("$hy%d", i)),
+			RoomID:  rid,
+			Body:    fmt.Sprintf("Message %d", i),
+		}
+	}
+	v.SetMessages(rid, msgs, false)
+
+	// Start in the middle of a 200-message room.
+	startY := core.Points(5000)
+	v.OnPlatformScroll(core.ScrollEvent{
+		Offset:      core.Point{Y: startY},
+		Size:        core.Size{Width: 800, Height: 600},
+		ContentSize: core.Size{Width: 800, Height: v.totalH},
+	})
+	top0, _, rows0 := v.computeWindowLocked()
+
+	// Scroll 300px down and 300px back up in 30px steps (well within the overscan band).
+	// Window hysteresis must keep topSpacer and mounted rows identical across every step.
+	for _, dy := range []core.Points{30, 60, 120, 200, 300, 150, 0, -150, -300, 0} {
+		v.OnPlatformScroll(core.ScrollEvent{
+			Offset:      core.Point{Y: startY + dy},
+			Size:        core.Size{Width: 800, Height: 600},
+			ContentSize: core.Size{Width: 800, Height: v.totalH},
+		})
+		top, _, rows := v.computeWindowLocked()
+		if top != top0 || !visibleRowsEqual(rows, rows0) {
+			t.Fatalf("scroll by dy=%.0f churned window: topSpacer %.1f->%.1f, rows %d->%d", dy, top0, top, len(rows0), len(rows))
+		}
+	}
+}

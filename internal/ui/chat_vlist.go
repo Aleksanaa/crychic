@@ -21,7 +21,8 @@ const (
 	// ("Loading earlier messages…" / "No earlier messages") above topSpacer.
 	vlistPadTop             = core.Points(44)
 	vlistPadBottom          = core.Points(10)
-	vlistOverscanScreens    = core.Points(1.2)
+	vlistOverscanScreens    = core.Points(1.5)
+	vlistRefillScreens      = core.Points(0.5)
 	vlistLoadMoreScreens    = core.Points(1.5)
 	vlistWidthResetDelta    = core.Points(2)
 	vlistHeightEpsilon      = core.Points(0.5)
@@ -85,6 +86,8 @@ type chatVirtualList struct {
 	syncSeq         uint64
 	needsSync       bool
 	targetTopSpacer core.Points
+	winFirst        int
+	winLast         int
 }
 
 func newChatVirtualList(ref *core.Ref) *chatVirtualList {
@@ -92,6 +95,8 @@ func newChatVirtualList(ref *core.Ref) *chatVirtualList {
 		ref:      ref,
 		keyIndex: make(map[string]int),
 		heights:  make(map[string]core.Points),
+		winFirst: -1,
+		winLast:  -1,
 	}
 }
 
@@ -261,17 +266,27 @@ func (v *chatVirtualList) issueScrollToLocked(y core.Points, animated bool) (cor
 func (v *chatVirtualList) computeWindowLocked() (topSpacer, bottomSpacer core.Points, rows []visibleRow) {
 	n := len(v.msgs)
 	if n == 0 {
+		v.winFirst, v.winLast = -1, -1
 		return 0, 0, nil
 	}
 	vpH := v.viewportH
 	if vpH <= 0 {
 		vpH = 600
 	}
-	overscan := vpH * vlistOverscanScreens
-	first := v.indexAtYLocked(max(core.Points(0), v.scrollY-overscan))
-	last := min(n-1, v.indexAtYLocked(v.scrollY+vpH+overscan))
-	if first < 0 {
-		return 0, 0, nil
+	first, last := v.winFirst, v.winLast
+	refill := vpH * vlistRefillScreens
+	valid := first >= 0 && last >= first && last < n &&
+		(first == 0 || v.scrollY-v.offsets[first] >= refill) &&
+		(last == n-1 || (v.offsets[last]+v.rowH[last])-(v.scrollY+vpH) >= refill)
+	if !valid {
+		overscan := vpH * vlistOverscanScreens
+		first = v.indexAtYLocked(max(core.Points(0), v.scrollY-overscan))
+		last = min(n-1, v.indexAtYLocked(v.scrollY+vpH+overscan))
+		if first < 0 {
+			v.winFirst, v.winLast = -1, -1
+			return 0, 0, nil
+		}
+		v.winFirst, v.winLast = first, last
 	}
 	topSpacer = max(core.Points(0), v.offsets[first]-vlistPadTop)
 	bottomSpacer = max(core.Points(0), v.totalH-(v.offsets[last]+v.rowH[last]))
@@ -369,6 +384,7 @@ func (v *chatVirtualList) resetRoomStateLocked(nextRoomID id.RoomID) {
 	v.scrollY, v.expectedY, v.lastPlatformY, v.targetTopSpacer = 0, 0, 0, 0
 	v.hasExpectedY, v.hasPlatformScroll, v.needsSync, v.userMoved = false, false, false, false
 	v.pin, v.lastLoadStartKey = nil, ""
+	v.winFirst, v.winLast = -1, -1
 }
 
 // ResetForRoom clears per-room state when switching rooms.
@@ -403,6 +419,9 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 	}
 
 	v.msgs = msgs
+	if len(msgs) != oldCount || !sameRoom {
+		v.winFirst, v.winLast = -1, -1
+	}
 	if cap(v.keys) < len(msgs) {
 		v.keys = make([]string, len(msgs))
 	} else {
