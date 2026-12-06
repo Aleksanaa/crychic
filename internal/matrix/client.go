@@ -1214,6 +1214,74 @@ func (s *Service) EditMessage(ctx context.Context, roomID id.RoomID, targetEvent
 	return nil
 }
 
+// ResendMessage retries sending a failed local event by its transaction ID,
+// immediately transitioning the timeline row back to the "sending" state.
+func (s *Service) ResendMessage(ctx context.Context, roomID id.RoomID, txnID string) error {
+	if roomID == "" || txnID == "" || s.client == nil {
+		return nil
+	}
+	s.store.WithLock(func(st *state.Store) {
+		for _, msg := range st.Timelines[roomID] {
+			if msg != nil && msg.TransactionID == txnID {
+				msg.SendError = ""
+				msg.IsPending = true
+				st.TimelineRev[roomID]++
+				break
+			}
+		}
+	})
+	s.notify()
+
+	if _, err := s.client.Resend(ctx, txnID); err != nil {
+		s.store.WithLock(func(st *state.Store) {
+			for _, msg := range st.Timelines[roomID] {
+				if msg != nil && msg.TransactionID == txnID {
+					msg.SendError = err.Error()
+					msg.IsPending = true
+					st.TimelineRev[roomID]++
+					break
+				}
+			}
+		})
+		s.notify()
+		return err
+	}
+	return nil
+}
+
+// CancelFailedMessage discards a failed unsent local event from both hicli's
+// database and the in-memory timeline.
+func (s *Service) CancelFailedMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, txnID string) error {
+	if roomID == "" || (eventID == "" && txnID == "") {
+		return nil
+	}
+	if s.client != nil && s.client.DB != nil && txnID != "" {
+		_, _ = s.client.DB.Exec(ctx, `DELETE FROM timeline WHERE event_rowid IN (SELECT rowid FROM event WHERE room_id = $1 AND transaction_id = $2 AND event_id LIKE '~%')`, roomID, txnID)
+		_, _ = s.client.DB.Exec(ctx, `DELETE FROM event WHERE room_id = $1 AND transaction_id = $2 AND event_id LIKE '~%'`, roomID, txnID)
+	}
+	s.store.WithLock(func(st *state.Store) {
+		tl := st.Timelines[roomID]
+		if len(tl) == 0 {
+			return
+		}
+		out := tl[:0]
+		removed := false
+		for _, msg := range tl {
+			if msg != nil && ((txnID != "" && msg.TransactionID == txnID) || (eventID != "" && msg.EventID == eventID)) {
+				removed = true
+				continue
+			}
+			out = append(out, msg)
+		}
+		if removed {
+			st.Timelines[roomID] = out
+			st.TimelineRev[roomID]++
+		}
+	})
+	s.notify()
+	return nil
+}
+
 // MarkRead sends a read receipt for the latest event in roomID.
 func (s *Service) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.EventID) {
 	if roomID == "" || eventID == "" || !s.client.IsLoggedIn() {

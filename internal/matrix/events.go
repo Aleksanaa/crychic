@@ -81,7 +81,11 @@ func (s *Service) handleEvent(raw any) {
 
 	case *jsoncmd.SendComplete:
 		if evt.Event != nil {
-			s.ingestSingleEvent(evt.Event.RoomID, evt.Event)
+			evCopy := *evt.Event
+			if evt.Error != nil && (evCopy.SendError == "" || evCopy.SendError == "not sent") {
+				evCopy.SendError = evt.Error.Error()
+			}
+			s.ingestSingleEvent(evCopy.RoomID, &evCopy)
 			s.notify()
 		}
 	}
@@ -905,6 +909,13 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		return nil
 	}
 
+	sendErr := ev.SendError
+	// hicli initializes new optimistic local echoes with SendError = "not sent"
+	// while the HTTP request is still in flight; treat that as pending/sending,
+	// not an error.
+	if sendErr == "not sent" {
+		sendErr = ""
+	}
 	senderName := s.resolveMemberName(ev.RoomID, ev.Sender)
 	msg := &state.Message{
 		EventID:         ev.ID,
@@ -919,8 +930,8 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		SenderColorIdx:  state.ColorIndexFor(string(ev.Sender)),
 		Timestamp:       ev.Timestamp.Time,
 		IsRedacted:      ev.RedactedBy != "",
-		IsPending:       strings.HasPrefix(string(ev.ID), "~"),
-		SendError:       ev.SendError,
+		IsPending:       strings.HasPrefix(string(ev.ID), "~") || ev.SendError == "not sent",
+		SendError:       sendErr,
 		DecryptionError: ev.DecryptionError,
 	}
 

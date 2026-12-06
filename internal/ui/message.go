@@ -871,6 +871,202 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		a.deleteTarget.Set(&cp)
 	}
 
+	retrySendAction := func() {
+		m := msgAt()
+		if m == nil || m.SendError == "" || m.TransactionID == "" || a.matrix == nil {
+			return
+		}
+		roomID, txnID := m.RoomID, m.TransactionID
+		go func() {
+			if err := a.matrix.ResendMessage(context.Background(), roomID, txnID); err != nil {
+				a.showToast("Failed to retry: " + err.Error())
+			}
+		}()
+	}
+
+	cancelSendAction := func() {
+		m := msgAt()
+		if m == nil || m.SendError == "" {
+			return
+		}
+		roomID, evtID, txnID := m.RoomID, m.EventID, m.TransactionID
+		if a.matrix != nil {
+			go func() {
+				if err := a.matrix.CancelFailedMessage(context.Background(), roomID, evtID, txnID); err != nil {
+					a.showToast("Failed to cancel: " + err.Error())
+				}
+			}()
+			return
+		}
+		a.store.WithLock(func(st *state.Store) {
+			tl := st.Timelines[roomID]
+			out := tl[:0]
+			for _, item := range tl {
+				if item != nil && ((txnID != "" && item.TransactionID == txnID) || (evtID != "" && item.EventID == evtID)) {
+					continue
+				}
+				out = append(out, item)
+			}
+			st.Timelines[roomID] = out
+			st.TimelineRev[roomID]++
+		})
+		a.NotifyStateChanged()
+	}
+
+	retryMenuItem := core.Show{
+		When: func() bool {
+			m := msgAt()
+			return m != nil && m.SendError != "" && m.TransactionID != ""
+		},
+		Then: func(*core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.RotateCw, "Retry Send", retrySendAction)
+		},
+	}
+
+	cancelFailedMenuItem := core.Show{
+		When: func() bool {
+			m := msgAt()
+			return m != nil && m.SendError != ""
+		},
+		Then: func(*core.Scope) core.Node {
+			return a.adwContextMenuDestructiveItem(lucide.X, "Cancel Send", cancelSendAction)
+		},
+	}
+
+	sendingBadge := func(showLabel bool) core.Node {
+		children := []core.Node{
+			nsui.Spinner{
+				Size:      11,
+				LineWidth: 1.5,
+				Tint:      func() core.Color { return a.palette().Overlay1 },
+			},
+		}
+		if showLabel {
+			children = append(children, core.Text{
+				Content:  "Sending",
+				MaxLines: 1,
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FontSize:   11,
+						Color:      a.palette().Overlay1,
+						FlexShrink: core.NoShrink,
+					}
+				},
+			})
+		}
+		return core.View{
+			Label:   "Sending",
+			Tooltip: a.tooltip("Sending..."),
+			Style: core.Style{
+				Direction:  core.Row,
+				AlignItems: core.AlignCenter,
+				Gap:        4,
+				FlexShrink: core.NoShrink,
+			},
+			Children: children,
+		}
+	}
+
+	sendErrorBar := core.Show{
+		When: func() bool {
+			m := msgAt()
+			return m != nil && m.SendError != "" && !m.IsRedacted
+		},
+		Then: func(*core.Scope) core.Node {
+			actionChip := func(icon func() *core.SVG, label string, destructive bool, onPress func()) core.Node {
+				return core.View{
+					Label:   label,
+					Role:    core.RoleButton,
+					OnPress: func(core.PressEvent) { onPress() },
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						return core.Style{
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Gap:          4,
+							Padding:      edgesXY(8, 3),
+							CornerRadius: 6,
+							Background:   p.Surface0,
+							Cursor:       core.CursorPointer,
+							Hover:        &core.Style{Background: p.Surface1},
+						}
+					},
+					Children: []core.Node{
+						core.Icon{
+							SVG: icon(),
+							StyleFunc: func() core.Style {
+								p := a.palette()
+								c := p.Text
+								if destructive {
+									c = p.Red
+								}
+								return core.Style{FontSize: 11.5, Color: c, FlexShrink: core.NoShrink}
+							},
+						},
+						core.Text{
+							Content:  label,
+							MaxLines: 1,
+							StyleFunc: func() core.Style {
+								p := a.palette()
+								c := p.Text
+								if destructive {
+									c = p.Red
+								}
+								return core.Style{FontSize: 11.5, FontWeight: core.FontWeightMedium, Color: c}
+							},
+						},
+					},
+				}
+			}
+			return core.View{
+				Style: core.Style{
+					Direction:  core.Row,
+					AlignItems: core.AlignCenter,
+					Gap:        8,
+					Margin:     core.Edges{Top: 4},
+				},
+				Children: []core.Node{
+					core.View{
+						Tooltip: a.tooltipFunc(func() string {
+							if m := msgAt(); m != nil && m.SendError != "" {
+								return m.SendError
+							}
+							return "Failed to send"
+						}),
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        5,
+							FlexShrink: core.Shrink(1),
+							MinWidth:   core.Pt(0),
+						},
+						Children: []core.Node{
+							core.Icon{
+								SVG: lucide.CircleAlert(),
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 13, Color: a.palette().Red, FlexShrink: core.NoShrink}
+								},
+							},
+							core.Text{
+								Content:  "Failed to send",
+								MaxLines: 1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize:   12,
+										FontWeight: core.FontWeightMedium,
+										Color:      a.palette().Red,
+									}
+								},
+							},
+						},
+					},
+					actionChip(lucide.RotateCw, "Retry", false, retrySendAction),
+					actionChip(lucide.X, "Cancel", true, cancelSendAction),
+				},
+			}
+		},
+	}
+
 	editMenuItem := core.Show{
 		When: func() bool { return canEditMsg(msgAt()) },
 		Then: func(*core.Scope) core.Node {
@@ -1903,6 +2099,15 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 											core.Show{
 												When: func() bool {
 													m := msgAt()
+													return m != nil && m.IsPending && m.SendError == "" && !m.IsRedacted
+												},
+												Then: func(*core.Scope) core.Node {
+													return sendingBadge(true)
+												},
+											},
+											core.Show{
+												When: func() bool {
+													m := msgAt()
 													return m != nil && m.IsEdited && !m.IsRedacted
 												},
 												Then: func(*core.Scope) core.Node {
@@ -2056,6 +2261,15 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 									core.Show{
 										When: func() bool {
 											m := msgAt()
+											return m != nil && m.IsPending && m.SendError == "" && !m.IsRedacted && isCompact()
+										},
+										Then: func(*core.Scope) core.Node {
+											return sendingBadge(false)
+										},
+									},
+									core.Show{
+										When: func() bool {
+											m := msgAt()
 											return m != nil && m.IsEdited && !m.IsRedacted && isCompact()
 										},
 										Then: func(*core.Scope) core.Node {
@@ -2065,6 +2279,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 									receiptsRow,
 								},
 							},
+							sendErrorBar,
 							reactionsRow,
 						},
 					},
@@ -2085,6 +2300,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		msgAt,
 		reactWith,
 		a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+		retryMenuItem,
+		cancelFailedMenuItem,
 		editMenuItem,
 		core.Show{
 			When: func() bool {

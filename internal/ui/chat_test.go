@@ -2340,3 +2340,69 @@ func TestDeleteAndEditMessageUI(t *testing.T) {
 		t.Fatalf("expected no Delete item on another user's message without mod power level")
 	}
 }
+
+func TestSendingAndFailedMessageStates(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!sendstate:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "SendStateRoom"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:       "~hicli-1",
+			TransactionID: "hicli-1",
+			RoomID:        rid,
+			Sender:        "@me:example.org",
+			SenderName:    "Me",
+			Body:          "Currently sending...",
+			IsPending:     true,
+			Timestamp:     t0,
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:       "~hicli-2",
+			TransactionID: "hicli-2",
+			RoomID:        rid,
+			Sender:        "@me:example.org",
+			SenderName:    "Me",
+			Body:          "Failed message body",
+			IsPending:     true,
+			SendError:     "network timeout",
+			Timestamp:     t0.Add(3 * time.Minute),
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Sending message shows Sending badge; failed message shows Failed to send + Retry + Cancel.
+	if sending := app.Query("label:Sending"); len(sending) != 1 {
+		t.Fatalf("expected 1 Sending badge, got %d", len(sending))
+	}
+	if failed := app.Query("text:Failed to send"); len(failed) != 1 {
+		t.Fatalf("expected 'Failed to send' status, got %d", len(failed))
+	}
+	if retry := app.Query("label:Retry"); len(retry) != 1 {
+		t.Fatalf("expected inline Retry button, got %d", len(retry))
+	}
+	if cancel := app.Query("label:Cancel"); len(cancel) != 1 {
+		t.Fatalf("expected inline Cancel button, got %d", len(cancel))
+	}
+
+	// Context menu on failed message exposes Retry Send and Cancel Send.
+	app.RightClick("text:Failed message body")
+	app.Advance(0)
+	if len(app.Query("label:Retry Send")) != 1 || len(app.Query("label:Cancel Send")) != 1 {
+		t.Fatalf("expected Retry Send and Cancel Send in failed message context menu")
+	}
+
+	// Clicking Cancel Send discards the failed message from the timeline.
+	app.Press("label:Cancel Send")
+	app.Advance(0)
+	if rem := app.Query("text:Failed message body"); len(rem) != 0 {
+		t.Fatalf("expected cancelled failed message to be removed from timeline")
+	}
+}
