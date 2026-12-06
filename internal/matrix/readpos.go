@@ -6,7 +6,6 @@ package matrix
 import (
 	"context"
 	"database/sql"
-	"strings"
 	"time"
 
 	"maunium.net/go/mautrix/id"
@@ -30,18 +29,6 @@ func ensureReadPositionSchema(ctx context.Context, db *sql.DB) error {
 	`
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return err
-	}
-	// Migrate tables created before scroll_anchor_event / scroll_anchor_offset were added.
-	migrations := []string{
-		`ALTER TABLE crychic_read_positions ADD COLUMN scroll_anchor_event TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE crychic_read_positions ADD COLUMN scroll_anchor_offset REAL NOT NULL DEFAULT 0`,
-	}
-	for _, stmt := range migrations {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
-				return err
-			}
-		}
 	}
 	return nil
 }

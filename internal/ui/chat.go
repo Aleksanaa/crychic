@@ -436,6 +436,14 @@ func (a *App) chatTimeline(
 	newMessagesCount func() int,
 	newMsgSenders func() []newMsgSender,
 ) core.Node {
+	a.chatScroll.vlist.BindSignals(cx)
+	a.chatScroll.vlist.SetOnLoadMoreAtStart(func() {
+		rid := a.selectedRoom.Get()
+		if rid != "" && a.matrix != nil {
+			go a.matrix.PaginateOlder(context.Background(), rid, a.chatScroll.WaitForMomentumEnd)
+		}
+	})
+
 	return core.View{
 		Style: core.Style{
 			FlexGrow:   1,
@@ -445,29 +453,14 @@ func (a *App) chatTimeline(
 			Position:   core.Relative,
 		},
 		Children: []core.Node{
-			core.List{
-				Ref:           &a.chatScroll.ref,
-				Style:         core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0), Padding: edgesXY(0, 10)},
-				EstimatedSize: 72,
-				Count:         func() int { return len(messagesFn()) },
-				Key: func(i int) any {
-					list := messagesFn()
-					if i < 0 || i >= len(list) {
-						return i
-					}
-					if list[i].TransactionID != "" {
-						return "txn:" + list[i].TransactionID
-					}
-					return string(list[i].EventID)
-				},
-				ViewabilityConfig: core.ViewabilityConfig{
-					ItemVisiblePercentThreshold: 30,
-				},
+			core.Scroll{
+				Ref:   &a.chatScroll.ref,
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0)},
 				OnLayout: func(b core.Bounds) {
 					a.chatScroll.OnLayout(cx, b)
 				},
 				OnScroll: func(ev core.ScrollEvent) {
-					a.chatScroll.OnScroll(a.selectedRoom.Get(), ev)
+					a.chatScroll.OnScroll(cx, a.selectedRoom.Get(), timelineMemo.Get().msgs, ev)
 				},
 				OnScrollDragStart: func(core.ScrollEvent) {
 					a.chatScroll.OnDragStart(a.selectedRoom.Get())
@@ -478,22 +471,50 @@ func (a *App) chatTimeline(
 				OnMomentumEnd: func(core.ScrollEvent) {
 					a.chatScroll.OnMomentumEnd()
 				},
-				OnViewableItemsChange: func(vi core.ViewableItems) {
-					a.chatScroll.OnViewableItemsChange(cx, a.selectedRoom.Get(), timelineMemo.Get().msgs, vi)
-				},
 				OnScrollEnd: func(core.ScrollEvent) {
 					a.chatScroll.OnScrollEnd()
 				},
-				OnLoadMoreAtStart: func() {
-					rid := a.selectedRoom.Get()
-					if rid != "" && a.matrix != nil {
-						go a.matrix.PaginateOlder(context.Background(), rid, a.chatScroll.WaitForMomentumEnd)
-					}
-				},
-				LoadMoreAtStartThreshold: 1.5,
-				Empty:                    a.adwStatusPage(cx, lucide.MessageCircle, "No Messages", "Messages in this room will appear here."),
-				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					return a.messageRow(cx, messagesFn, row)
+				Children: []core.Node{
+					core.View{
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Width:    core.Pct(100),
+								Height:   core.Pt(a.chatScroll.vlist.totalHeightSig.Get()),
+								Position: core.Relative,
+							}
+						},
+						Children: []core.Node{
+							core.Show{
+								When: func() bool { return len(messagesFn()) == 0 },
+								Then: func(emptyCx *core.Scope) core.Node {
+									return a.adwStatusPage(emptyCx, lucide.MessageCircle, "No Messages", "Messages in this room will appear here.")
+								},
+							},
+							core.Each(
+								func() []visibleRow { return a.chatScroll.vlist.visibleItemsSig.Get() },
+								func(r visibleRow) string { return r.key },
+								func(rowCx *core.Scope, itemFn func() visibleRow, _ func() int) core.Node {
+									return core.View{
+										OnLayout: func(b core.Bounds) {
+											a.chatScroll.OnRowMeasured(itemFn().key, b.Size.Height)
+										},
+										StyleFunc: func() core.Style {
+											it := itemFn()
+											return core.Style{
+												Position: core.Absolute,
+												Top:      core.Pt(it.top),
+												Left:     core.Pt(0),
+												Right:    core.Pt(0),
+											}
+										},
+										Children: []core.Node{
+											a.messageRow(rowCx, messagesFn, func() int { return itemFn().index }),
+										},
+									}
+								},
+							),
+						},
+					},
 				},
 			},
 			a.chatNewMessagesPill(cx, newMessagesCount, newMsgSenders),

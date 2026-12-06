@@ -144,10 +144,10 @@ func inlineImageBoxSize(w, h int, isSticker bool) (core.Points, core.Points) {
 
 // messageRow builds a reusable virtualized list cell once and binds all fields
 // reactively so scrolling and history pagination never tear down rows or jump.
-func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, row core.ListRow) core.Node {
+func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn func() int) core.Node {
 	msgAt := func() *state.Message {
 		list := listFn()
-		idx := row.Index()
+		idx := indexFn()
 		if idx < 0 || idx >= len(list) {
 			return nil
 		}

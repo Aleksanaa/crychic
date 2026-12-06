@@ -385,7 +385,7 @@ func TestScrolledUpDoesNotAutoFollow(t *testing.T) {
 
 	// Simulate user scrolled up reading history.
 	a.chatScroll.mu.Lock()
-	a.chatScroll.phase = phaseScrolledUp
+	a.chatScroll.followBottom = false
 	a.chatScroll.mu.Unlock()
 
 	// Two new messages arrive while scrolled up.
@@ -501,38 +501,34 @@ func TestUpwardWheelScrollCancelsAutoFollow(t *testing.T) {
 	a.chatScroll.mu.Lock()
 	a.chatScroll.roomID = rid
 	a.chatScroll.roomGen = 1
-	a.chatScroll.phase = phaseFollowBottom
+	a.chatScroll.restored = true
+	a.chatScroll.followBottom = true
 	a.chatScroll.mu.Unlock()
 
 	// Start at bottom of a 2000pt list in a 600pt viewport (maxOffset = 1400).
-	a.chatScroll.OnScroll(rid, core.ScrollEvent{
+	a.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 1400},
 		ContentSize: core.Size{Width: 600, Height: 2000},
 		Size:        core.Size{Width: 600, Height: 600},
 	})
 	a.chatScroll.mu.Lock()
-	phaseAtBottom := a.chatScroll.phase
+	followAtBottom := a.chatScroll.followBottom
 	a.chatScroll.mu.Unlock()
-	if phaseAtBottom != phaseFollowBottom {
-		t.Fatalf("phase = %v, want phaseFollowBottom at y=1400", phaseAtBottom)
+	if !followAtBottom {
+		t.Fatal("expected followBottom=true at y=1400")
 	}
 
-	// Single upward wheel tick (even a small 20pt move) must immediately switch
-	// to phaseScrolledUp and engage the upward-scroll grace window.
-	a.chatScroll.OnScroll(rid, core.ScrollEvent{
+	// Single upward wheel tick (even a small 20pt move) must immediately disable followBottom.
+	a.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 1380},
 		ContentSize: core.Size{Width: 600, Height: 2000},
 		Size:        core.Size{Width: 600, Height: 600},
 	})
 	a.chatScroll.mu.Lock()
-	phaseAfterUp := a.chatScroll.phase
-	active := a.chatScroll.isUserActiveLocked()
+	followAfterUp := a.chatScroll.followBottom
 	a.chatScroll.mu.Unlock()
-	if phaseAfterUp != phaseScrolledUp {
-		t.Fatalf("phase = %v, want phaseScrolledUp immediately after upward wheel scroll", phaseAfterUp)
-	}
-	if !active {
-		t.Fatal("expected isUserActiveLocked=true during upward wheel scroll grace window")
+	if followAfterUp {
+		t.Fatal("expected followBottom=false immediately after upward wheel scroll")
 	}
 }
 
@@ -544,33 +540,30 @@ func TestMeasurementShrinkDoesNotTriggerScrolledUp(t *testing.T) {
 	a.chatScroll.mu.Lock()
 	a.chatScroll.roomID = rid
 	a.chatScroll.roomGen = 1
-	a.chatScroll.phase = phaseFollowBottom
+	a.chatScroll.restored = true
+	a.chatScroll.followBottom = true
 	a.chatScroll.mu.Unlock()
 
 	// Start at bottom: contentH=2000, viewportH=600, offsetY=1400 (distFromBottom=0).
-	a.chatScroll.OnScroll(rid, core.ScrollEvent{
+	a.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 1400},
 		ContentSize: core.Size{Width: 600, Height: 2000},
 		Size:        core.Size{Width: 600, Height: 600},
 	})
 
-	// A row above the viewport measures 36pt shorter than EstimatedSize:
-	// nsgo shifts BOTH contentH and offsetY down by 36pt (distFromBottom stays 0).
-	a.chatScroll.OnScroll(rid, core.ScrollEvent{
+	// A row above the viewport measures 36pt shorter than estimate:
+	// both contentH and offsetY shift down by 36pt (distFromBottom stays 0).
+	a.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 1364},
 		ContentSize: core.Size{Width: 600, Height: 1964},
 		Size:        core.Size{Width: 600, Height: 600},
 	})
 
 	a.chatScroll.mu.Lock()
-	phase := a.chatScroll.phase
-	active := a.chatScroll.isUserActiveLocked()
+	follow := a.chatScroll.followBottom
 	a.chatScroll.mu.Unlock()
-	if phase != phaseFollowBottom {
-		t.Fatalf("row measurement shrink falsely flipped phase to %v, want phaseFollowBottom", phase)
-	}
-	if active {
-		t.Fatal("row measurement shrink falsely triggered user upward grace window")
+	if !follow {
+		t.Fatal("row measurement shrink falsely flipped followBottom to false")
 	}
 }
 
@@ -617,12 +610,13 @@ func TestScrollAnchorRestoredAcrossRoomSwitch(t *testing.T) {
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
 
-	// Room A must restore in phaseScrolledUp at $a10 (not jump to bottom).
+	// Room A must restore scrolled up at $a10 (not jump to bottom).
 	a.chatScroll.mu.Lock()
-	phaseA := a.chatScroll.phase
+	restoredA := a.chatScroll.restored
+	followA := a.chatScroll.followBottom
 	a.chatScroll.mu.Unlock()
-	if phaseA != phaseScrolledUp {
-		t.Fatalf("room A phase = %v, want phaseScrolledUp for saved ScrollAnchorID", phaseA)
+	if !restoredA || followA {
+		t.Fatalf("room A restored=%v followBottom=%v, want true and false for saved ScrollAnchorID", restoredA, followA)
 	}
 
 	// Switch to Room B and back to Room A -> ScrollAnchorID $a10 must persist.
@@ -671,12 +665,12 @@ func TestHydrationWaitsForSavedAnchor(t *testing.T) {
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
 
-	// Controller must wait for hydration instead of prematurely leaving phasePendingRestore on 1-msg stub.
+	// Controller must wait for hydration instead of prematurely restoring on 1-msg stub.
 	a.chatScroll.mu.Lock()
-	phaseBefore := a.chatScroll.phase
+	restoredBefore := a.chatScroll.restored
 	a.chatScroll.mu.Unlock()
-	if phaseBefore != phasePendingRestore {
-		t.Fatalf("expected controller to stay in phasePendingRestore during hydration, got %v", phaseBefore)
+	if restoredBefore {
+		t.Fatal("expected controller to stay unrestored during hydration")
 	}
 
 	// Simulate EnsureRoomLoaded hydrating the 29 earlier messages.
@@ -696,10 +690,11 @@ func TestHydrationWaitsForSavedAnchor(t *testing.T) {
 	app.Advance(0)
 
 	a.chatScroll.mu.Lock()
-	phaseAfter := a.chatScroll.phase
+	restoredAfter := a.chatScroll.restored
+	followAfter := a.chatScroll.followBottom
 	a.chatScroll.mu.Unlock()
-	if phaseAfter != phaseScrolledUp {
-		t.Fatalf("after hydration: phase=%v, want phaseScrolledUp", phaseAfter)
+	if !restoredAfter || followAfter {
+		t.Fatalf("after hydration: restored=%v followBottom=%v, want true and false", restoredAfter, followAfter)
 	}
 	if txt := app.Find("text:14 new messages"); txt.Frame.Size.Width <= 0 {
 		t.Fatalf("expected '14 new messages' pill after hydration, got frame=%+v", txt.Frame)
@@ -742,18 +737,14 @@ func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 
 	// Scroll up to message $m45 (index 5).
 	a.chatScroll.OnDragStart(rid)
-	a.chatScroll.ref.ScrollToIndexAt(5, 0, 0, false)
+	a.chatScroll.vlist.ScrollToIndexAt(5, 0, 0, false)
 	app.Advance(0)
 	a.chatScroll.OnScrollEnd()
 
-	posBefore, ok := a.chatScroll.ref.ListPosition()
+	idxBefore, keyBefore, _, ok := a.chatScroll.vlist.TopPosition()
 	if !ok {
-		t.Fatal("expected valid ListPosition before pagination")
+		t.Fatal("expected valid TopPosition before pagination")
 	}
-	var keyBefore id.EventID
-	st.WithRLock(func(s *state.Store) {
-		keyBefore = s.Timelines[rid][posBefore.Index].EventID
-	})
 
 	// Prepend 40 older messages ($m0..$m39, TimelineRowID -50..-11).
 	st.WithLock(func(s *state.Store) {
@@ -772,32 +763,24 @@ func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 	a.NotifyStateChanged()
 	app.Advance(0)
 
-	posAfter, ok := a.chatScroll.ref.ListPosition()
+	idxAfter, keyAfter, _, ok := a.chatScroll.vlist.TopPosition()
 	if !ok {
-		t.Fatal("expected valid ListPosition after pagination")
+		t.Fatal("expected valid TopPosition after pagination")
 	}
-	var keyAfter id.EventID
-	st.WithRLock(func(s *state.Store) {
-		keyAfter = s.Timelines[rid][posAfter.Index].EventID
-	})
 	if keyAfter != keyBefore {
-		t.Fatalf("pagination jumped viewport: before=%s (idx %d) after=%s (idx %d)", keyBefore, posBefore.Index, keyAfter, posAfter.Index)
+		t.Fatalf("pagination jumped viewport: before=%s (idx %d) after=%s (idx %d)", keyBefore, idxBefore, keyAfter, idxAfter)
 	}
 
 	// Simulate 3 subsequent history loads while scrolling up with varied row heights.
 	for page := 1; page <= 3; page++ {
 		// Scroll up near the top of the currently loaded list.
-		a.chatScroll.ref.ScrollToIndexAt(4, 0, 0, false)
+		a.chatScroll.vlist.ScrollToIndexAt(4, 0, 0, false)
 		app.Advance(0)
 
-		pb, ok := a.chatScroll.ref.ListPosition()
+		pbIdx, kb, _, ok := a.chatScroll.vlist.TopPosition()
 		if !ok {
-			t.Fatalf("page %d: expected valid ListPosition before", page)
+			t.Fatalf("page %d: expected valid TopPosition before", page)
 		}
-		var kb id.EventID
-		st.WithRLock(func(s *state.Store) {
-			kb = s.Timelines[rid][pb.Index].EventID
-		})
 
 		baseIdx := -page * 40
 		st.WithLock(func(s *state.Store) {
@@ -824,16 +807,12 @@ func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 		a.NotifyStateChanged()
 		app.Advance(0)
 
-		pa, ok := a.chatScroll.ref.ListPosition()
+		paIdx, ka, _, ok := a.chatScroll.vlist.TopPosition()
 		if !ok {
-			t.Fatalf("page %d: expected valid ListPosition after", page)
+			t.Fatalf("page %d: expected valid TopPosition after", page)
 		}
-		var ka id.EventID
-		st.WithRLock(func(s *state.Store) {
-			ka = s.Timelines[rid][pa.Index].EventID
-		})
 		if ka != kb {
-			t.Fatalf("page %d: pagination jumped viewport: before=%s (idx %d) after=%s (idx %d)", page, kb, pb.Index, ka, pa.Index)
+			t.Fatalf("page %d: pagination jumped viewport: before=%s (idx %d) after=%s (idx %d)", page, kb, pbIdx, ka, paIdx)
 		}
 	}
 }
@@ -887,9 +866,10 @@ func TestFlushSyncPreservesCachedAnchorAfterRefTeardown(t *testing.T) {
 	a.chatScroll.mu.Lock()
 	a.chatScroll.roomID = rid
 	a.chatScroll.roomGen = 1
-	a.chatScroll.phase = phaseScrolledUp
-	a.chatScroll.lastAnchorID = "$m12"
-	a.chatScroll.lastAnchorOffset = 17.5
+	a.chatScroll.restored = true
+	a.chatScroll.followBottom = false
+	a.chatScroll.cachedAnchorID = "$m12"
+	a.chatScroll.cachedAnchorOffset = 17.5
 	a.chatScroll.mu.Unlock()
 
 	a.FlushReadPositions()
@@ -944,30 +924,32 @@ func TestPositionPreservedAcrossAppRestart(t *testing.T) {
 	app1.Advance(0)
 
 	// User scrolls up via mouse wheel / touchpad (no OnDragStart!) to message $m12.
-	a1.chatScroll.mu.Lock()
-	a1.chatScroll.clearRestoreGuardLocked()
-	a1.chatScroll.mu.Unlock()
-	a1.chatScroll.OnScroll(rid, core.ScrollEvent{
-		Offset:      core.Point{Y: 2200},
-		ContentSize: core.Size{Width: 600, Height: 2800},
-		Size:        core.Size{Width: 600, Height: 600},
+	_, contentH1, vpH1 := a1.chatScroll.vlist.Metrics()
+	a1.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
+		Offset:      core.Point{Y: contentH1 - vpH1},
+		ContentSize: core.Size{Width: 600, Height: contentH1},
+		Size:        core.Size{Width: 600, Height: vpH1},
 	})
-	a1.chatScroll.ref.ScrollToIndexAt(12, 0, -14, false)
+	a1.chatScroll.mu.Lock()
+	a1.chatScroll.followBottom = false
+	a1.chatScroll.mu.Unlock()
+	a1.chatScroll.vlist.ScrollToIndexAt(12, 0, -14, false)
 	app1.Advance(0)
-	a1.chatScroll.OnScroll(rid, core.ScrollEvent{
-		Offset:      core.Point{Y: 900},
-		ContentSize: core.Size{Width: 600, Height: 2800},
-		Size:        core.Size{Width: 600, Height: 600},
+	y1, contentH1, vpH1 := a1.chatScroll.vlist.Metrics()
+	a1.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
+		Offset:      core.Point{Y: y1},
+		ContentSize: core.Size{Width: 600, Height: contentH1},
+		Size:        core.Size{Width: 600, Height: vpH1},
 	})
 	a1.chatScroll.OnScrollEnd()
 	app1.Advance(0)
 
-	lp1, ok := a1.chatScroll.ref.ListPosition()
+	idx1, ev1, _, ok := a1.chatScroll.vlist.TopPosition()
 	if !ok {
-		t.Fatal("launch 1: ListPosition() returned ok=false")
+		t.Fatal("launch 1: TopPosition() returned ok=false")
 	}
-	if lp1.Index != 12 {
-		t.Fatalf("launch 1: expected scrolled-up top index 12, got %+v", lp1)
+	if idx1 != 12 || ev1 != "$m12" {
+		t.Fatalf("launch 1: expected scrolled-up top (12, $m12), got (%d, %q)", idx1, ev1)
 	}
 
 	// Simulate app shutdown flush.
@@ -1008,11 +990,88 @@ func TestPositionPreservedAcrossAppRestart(t *testing.T) {
 	app2.Advance(0)
 	app2.Advance(50 * time.Millisecond)
 
-	lp2, ok := a2.chatScroll.ref.ListPosition()
+	idx2, ev2, off2, ok := a2.chatScroll.vlist.TopPosition()
 	if !ok {
-		t.Fatal("launch 2: ListPosition() returned ok=false")
+		t.Fatal("launch 2: TopPosition() returned ok=false")
 	}
-	if lp2.Index != 12 {
-		t.Fatalf("launch 2: restored top index = %d (offset %.1f), want 12 (persisted=%+v)", lp2.Index, lp2.Offset, persisted)
+	if idx2 != 12 || ev2 != "$m12" {
+		t.Fatalf("launch 2: restored top = (%d, %q, offset %.1f), want (12, $m12) (persisted=%+v)", idx2, ev2, off2, persisted)
+	}
+}
+
+func TestStraddlingRowMeasurementCausesZeroJump(t *testing.T) {
+	rid := id.RoomID("!straddle:example.org")
+	msgs := make([]*state.Message, 30)
+	for i := range msgs {
+		msgs[i] = &state.Message{
+			EventID: id.EventID(fmt.Sprintf("$s%d", i)),
+			RoomID:  rid,
+			Sender:  "@alice:example.org",
+			Body:    fmt.Sprintf("Message %d", i),
+		}
+	}
+
+	v := newChatVirtualList(nil)
+	v.OnViewportLayout(600, 500, false)
+	v.SetMessages(rid, msgs, false)
+
+	// Position viewport so row 10 straddles the top edge (20pt scrolled into row 10).
+	v.ScrollToIndexAt(10, 0, -20, false)
+	v.ClearPin()
+
+	// Record screen Y of row 11 (first fully visible row below the straddling row).
+	v.mu.Lock()
+	screenYBefore := v.offsets[11] - v.scrollY
+	v.mu.Unlock()
+
+	// Row 10 (straddling the top edge!) now measures much taller (180pt).
+	v.OnRowMeasured("$s10", 180, false)
+
+	v.mu.Lock()
+	screenYAfter := v.offsets[11] - v.scrollY
+	v.mu.Unlock()
+
+	if diff := screenYAfter - screenYBefore; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("straddling row measurement jumped visible row 11: before=%.1f after=%.1f (diff=%.1f)", screenYBefore, screenYAfter, diff)
+	}
+}
+
+func TestRestorePinSurvivesConcurrentTimelineUpdates(t *testing.T) {
+	rid := id.RoomID("!pin:example.org")
+	base := time.Now().Add(-time.Hour)
+	msgs := make([]*state.Message, 30)
+	for i := range msgs {
+		msgs[i] = &state.Message{
+			EventID:   id.EventID(fmt.Sprintf("$m%d", i+20)),
+			RoomID:    rid,
+			Timestamp: base.Add(time.Duration(i+20) * time.Second),
+			Body:      fmt.Sprintf("Msg %d", i+20),
+		}
+	}
+
+	v := newChatVirtualList(nil)
+	v.OnViewportLayout(600, 500, false)
+	v.SetMessages(rid, msgs, false)
+
+	// Restore pin to $m30 (index 10) with 12pt sub-row offset.
+	v.ScrollToIndexAt(10, 0, -12, false)
+
+	// Concurrent older history prepend (20 messages) arrives while pin is active.
+	older := make([]*state.Message, 20)
+	for i := range older {
+		older[i] = &state.Message{
+			EventID:   id.EventID(fmt.Sprintf("$m%d", i)),
+			RoomID:    rid,
+			Timestamp: base.Add(time.Duration(i) * time.Second),
+			Body:      fmt.Sprintf("Older %d", i),
+		}
+	}
+	combined := append(older, msgs...)
+	v.SetMessages(rid, combined, false)
+
+	// Pin must have tracked $m30 to its new index (30) and preserved its offset!
+	idx, evID, off, ok := v.TopPosition()
+	if !ok || idx != 30 || evID != "$m30" {
+		t.Fatalf("after concurrent prepend: TopPosition = (%d, %q, %.1f, %v), want (30, $m30, 12.0, true)", idx, evID, off, ok)
 	}
 }
