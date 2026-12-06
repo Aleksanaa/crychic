@@ -1569,3 +1569,103 @@ func TestWindowHysteresisAvoidsScrollChurn(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactMessageGrouping(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	alice := id.UserID("@alice:example.org")
+	bob := id.UserID("@bob:example.org")
+	rid := id.RoomID("!group:example.org")
+
+	msgs := []*state.Message{
+		// Group 1 (Alice, starts at t0)
+		{EventID: "$m0", RoomID: rid, Sender: alice, Timestamp: t0, Body: "a0"},
+		{EventID: "$m1", RoomID: rid, Sender: alice, Timestamp: t0.Add(45 * time.Second), Body: "a1"},
+		{EventID: "$m2", RoomID: rid, Sender: alice, Timestamp: t0.Add(2 * time.Minute), Body: "a2"},
+		// > 2 minutes from first message (t0) even though only 10s after $m2 -> starts Group 2
+		{EventID: "$m3", RoomID: rid, Sender: alice, Timestamp: t0.Add(2*time.Minute + 10*time.Second), Body: "a3"},
+		{EventID: "$m4", RoomID: rid, Sender: alice, Timestamp: t0.Add(3 * time.Minute), Body: "a4"},
+		// Reply breaks the group so the curved reply spine anchors to an avatar;
+		// the next message within 2m of the reply collapses under it.
+		{EventID: "$m5", RoomID: rid, Sender: alice, Timestamp: t0.Add(3*time.Minute + 20*time.Second), Body: "a5", ReplyTo: &state.ReplyRef{EventID: "$m0", SenderName: "Alice", Snippet: "a0"}},
+		{EventID: "$m6", RoomID: rid, Sender: alice, Timestamp: t0.Add(3*time.Minute + 40*time.Second), Body: "a6"},
+		// Different sender breaks the group
+		{EventID: "$m7", RoomID: rid, Sender: bob, Timestamp: t0.Add(3*time.Minute + 50*time.Second), Body: "b0"},
+		{EventID: "$m8", RoomID: rid, Sender: bob, Timestamp: t0.Add(4*time.Minute + 10*time.Second), Body: "b1"},
+	}
+
+	want := []bool{false, true, true, false, true, false, true, false, true}
+	for i, w := range want {
+		if got := isCompactMessage(msgs, i); got != w {
+			t.Errorf("isCompactMessage(msgs, %d) = %v, want %v", i, got, w)
+		}
+	}
+
+	// Verify virtual list's linear pass matches isCompactMessage for every row.
+	v := newChatVirtualList(nil)
+	v.OnViewportLayout(800, 600, false)
+	v.SetMessages(rid, msgs, false)
+	for i, w := range want {
+		key := messageRowKey(msgs[i])
+		if got := v.rowCompact[key]; got != w {
+			t.Errorf("v.rowCompact[%s] = %v, want %v", key, got, w)
+		}
+	}
+	if v.rowH[1] >= v.rowH[0] {
+		t.Errorf("expected compact row estimated height (%.1f) < head row height (%.1f)", v.rowH[1], v.rowH[0])
+	}
+}
+
+func TestCompactMessageRenderingAndNoInlineActionButtons(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!compactui:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Compact"}
+		s.SelectedRoom = rid
+		// 3 messages within 2 minutes of first -> 1 head + 2 collapsed,
+		// then 4th message at +2m10s -> new head.
+		offsets := []time.Duration{0, 45 * time.Second, 90 * time.Second, 2*time.Minute + 10*time.Second}
+		for i, off := range offsets {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$c%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				SenderAbbr: "A",
+				Body:       fmt.Sprintf("Compact body %d", i),
+				Timestamp:  t0.Add(off),
+			})
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// All 4 message bodies must be rendered as individual rows.
+	for i := 0; i < 4; i++ {
+		if n := app.Find(fmt.Sprintf("text:Compact body %d", i)); n.Frame.Size.Width <= 0 {
+			t.Fatalf("expected message body %d to be rendered", i)
+		}
+	}
+
+	// Sender header "Alice" must only appear twice (msg 0 and msg 3), not 4 times.
+	if headers := app.Query("text:Alice"); len(headers) != 2 {
+		t.Fatalf("expected 2 sender headers for 2 groups, got %d", len(headers))
+	}
+	// Each head row has 2 "View user details" clickable targets (avatar + sender name) -> 4 total, not 8.
+	if userButtons := app.Query("label:View user details"); len(userButtons) != 4 {
+		t.Fatalf("expected 4 'View user details' targets (2 avatars + 2 names), got %d", len(userButtons))
+	}
+
+	// Inline Reply and React buttons must be removed from message rows.
+	if replies := app.Query("label:Reply"); len(replies) != 0 {
+		t.Fatalf("expected 0 inline Reply buttons, got %d", len(replies))
+	}
+	if reacts := app.Query("label:React"); len(reacts) != 0 {
+		t.Fatalf("expected 0 inline React buttons, got %d", len(reacts))
+	}
+}

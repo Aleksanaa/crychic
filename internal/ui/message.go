@@ -142,6 +142,50 @@ func inlineImageBoxSize(w, h int, isSticker bool) (core.Points, core.Points) {
 	return core.Points(outW), core.Points(outH)
 }
 
+// messageGroupWindow is the maximum time from the first message in a
+// continuous same-sender group within which subsequent messages are collapsed.
+const messageGroupWindow = 2 * time.Minute
+
+// isCompactMessage reports whether msgs[idx] should be visually collapsed under
+// the preceding message: same non-empty sender, no reply header on msgs[idx],
+// and within 2 minutes of the first message in the continuous group.
+func isCompactMessage(msgs []*state.Message, idx int) bool {
+	if idx <= 0 || idx >= len(msgs) {
+		return false
+	}
+	m := msgs[idx]
+	if m == nil || m.Sender == "" || m.ReplyTo != nil || m.Timestamp.IsZero() {
+		return false
+	}
+	start := idx
+	for start > 0 {
+		prev := msgs[start-1]
+		cur := msgs[start]
+		if prev == nil || prev.Sender != m.Sender || prev.Timestamp.IsZero() || cur.ReplyTo != nil {
+			break
+		}
+		if cur.Timestamp.Sub(prev.Timestamp) > messageGroupWindow {
+			break
+		}
+		start--
+	}
+	if start == idx {
+		return false
+	}
+	headTS := msgs[start].Timestamp
+	compact := false
+	for k := start + 1; k <= idx; k++ {
+		d := msgs[k].Timestamp.Sub(headTS)
+		if d >= 0 && d <= messageGroupWindow {
+			compact = true
+		} else {
+			headTS = msgs[k].Timestamp
+			compact = false
+		}
+	}
+	return compact
+}
+
 // messageRow builds a reusable virtualized list cell once and binds all fields
 // reactively so scrolling and history pagination never tear down rows or jump.
 func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn func() int) core.Node {
@@ -152,6 +196,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			return nil
 		}
 		return list[idx]
+	}
+	isCompact := func() bool {
+		return isCompactMessage(listFn(), indexFn())
 	}
 
 	replyAction := func() {
@@ -837,9 +884,13 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			if m := msgAt(); m != nil && m.EventID != "" && a.highlightedEvent != nil && a.highlightedEvent.Get() == m.EventID {
 				bg = p.ActiveBG
 			}
+			pad := core.Edges{Left: 20, Right: 20, Top: 8, Bottom: 2}
+			if isCompact() {
+				pad = core.Edges{Left: 20, Right: 20, Top: 2, Bottom: 2}
+			}
 			return core.Style{
 				Position:   core.Relative,
-				Padding:    edgesXY(20, 6),
+				Padding:    pad,
 				Background: bg,
 				Hover:      &core.Style{Background: p.HoverBG},
 				Transition: core.Transition{
@@ -858,108 +909,120 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 					Gap:        12,
 				},
 				Children: []core.Node{
-					// Circular AdwAvatar (click to open User Details, right-click for user menu)
-					a.adwUserContextMenu(
-						cx,
-						core.Style{Margin: core.Edges{Top: 2}},
-						senderIDFn,
-						msgRoomIDFn,
-						core.View{
-							Label: "View user details",
-							OnPress: func(core.PressEvent) {
-								if m := msgAt(); m != nil && m.Sender != "" {
-									a.openUserDetails(cx, m.Sender, m.RoomID)
-								}
-							},
-							Style: core.Style{
-								CornerRadius: 999,
-								Hover:        &core.Style{Opacity: core.Alpha(0.88)},
-							},
-							Children: []core.Node{
-								a.adwAvatarWithPresence(
-									cx,
-									senderIDFn,
-									func() id.ContentURIString {
-										if m := msgAt(); m != nil {
-											return m.SenderAvatarMXC
+					// Circular AdwAvatar (shown once per continuous 2-minute group;
+					// collapsed messages keep a 36pt gutter for clean body alignment).
+					core.Show{
+						When: func() bool { return !isCompact() },
+						Then: func(cx *core.Scope) core.Node {
+							return a.adwUserContextMenu(
+								cx,
+								core.Style{Margin: core.Edges{Top: 2}},
+								senderIDFn,
+								msgRoomIDFn,
+								core.View{
+									Label: "View user details",
+									OnPress: func(core.PressEvent) {
+										if m := msgAt(); m != nil && m.Sender != "" {
+											a.openUserDetails(cx, m.Sender, m.RoomID)
 										}
-										return ""
 									},
-									func() string {
-										if m := msgAt(); m != nil {
-											return m.SenderAbbr
-										}
-										return "?"
+									Style: core.Style{
+										CornerRadius: 999,
+										Hover:        &core.Style{Opacity: core.Alpha(0.88)},
 									},
-									func() int {
-										if m := msgAt(); m != nil {
-											return m.SenderColorIdx
-										}
-										return 0
+									Children: []core.Node{
+										a.adwAvatarWithPresence(
+											cx,
+											senderIDFn,
+											func() id.ContentURIString {
+												if m := msgAt(); m != nil {
+													return m.SenderAvatarMXC
+												}
+												return ""
+											},
+											func() string {
+												if m := msgAt(); m != nil {
+													return m.SenderAbbr
+												}
+												return "?"
+											},
+											func() int {
+												if m := msgAt(); m != nil {
+													return m.SenderColorIdx
+												}
+												return 0
+											},
+											36, 14,
+											func() core.Color { return a.palette().ViewBG },
+										),
 									},
-									36, 14,
-									func() core.Color { return a.palette().ViewBG },
-								),
-							},
+								},
+							)
 						},
-					),
+						Else: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{
+									Width:      core.Pt(36),
+									FlexShrink: core.NoShrink,
+								},
+							}
+						},
+					},
 					core.View{
 						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
 						Children: []core.Node{
-							// Header: Sender + Timestamp
-							core.View{
-								Style: core.Style{
-									Direction:      core.Row,
-									AlignItems:     core.AlignBaseline,
-									JustifyContent: core.JustifySpaceBetween,
-									Gap:            8,
-								},
-								Children: []core.Node{
-									a.adwUserContextMenu(
-										cx,
-										core.Style{},
-										senderIDFn,
-										msgRoomIDFn,
-										core.View{
-											Label: "View user details",
-											OnPress: func(core.PressEvent) {
-												if m := msgAt(); m != nil && m.Sender != "" {
-													a.openUserDetails(cx, m.Sender, m.RoomID)
-												}
-											},
-											Style: core.Style{
-												CornerRadius: 4,
-												Hover:        &core.Style{Opacity: core.Alpha(0.82)},
-											},
-											Children: []core.Node{
-												core.Text{
-													ContentFunc: func() string {
-														if m := msgAt(); m != nil {
-															return m.SenderName
+							// Header: Sender + Timestamp (only for the first message in a group)
+							core.Show{
+								When: func() bool { return !isCompact() },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{
+											Direction:      core.Row,
+											AlignItems:     core.AlignBaseline,
+											JustifyContent: core.JustifySpaceBetween,
+											Gap:            8,
+										},
+										Children: []core.Node{
+											a.adwUserContextMenu(
+												cx,
+												core.Style{},
+												senderIDFn,
+												msgRoomIDFn,
+												core.View{
+													Label: "View user details",
+													OnPress: func(core.PressEvent) {
+														if m := msgAt(); m != nil && m.Sender != "" {
+															a.openUserDetails(cx, m.Sender, m.RoomID)
 														}
-														return ""
 													},
-													MaxLines: 1,
-													StyleFunc: func() core.Style {
-														idx := 0
-														if m := msgAt(); m != nil {
-															idx = m.SenderColorIdx
-														}
-														return core.Style{
-															FontSize:   14,
-															FontWeight: core.FontWeightBold,
-															Color:      a.palette().UserColor(idx),
-														}
+													Style: core.Style{
+														CornerRadius: 4,
+														Hover:        &core.Style{Opacity: core.Alpha(0.82)},
+													},
+													Children: []core.Node{
+														core.Text{
+															ContentFunc: func() string {
+																if m := msgAt(); m != nil {
+																	return m.SenderName
+																}
+																return ""
+															},
+															MaxLines: 1,
+															StyleFunc: func() core.Style {
+																idx := 0
+																if m := msgAt(); m != nil {
+																	idx = m.SenderColorIdx
+																}
+																return core.Style{
+																	FontSize:   14,
+																	FontWeight: core.FontWeightBold,
+																	Color:      a.palette().UserColor(idx),
+																}
+															},
+														},
 													},
 												},
-											},
-										},
-									),
-									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
-										Children: []core.Node{
-											a.msgHoverAction(cx, lucide.ThumbsUp, "React", reactAction),
-											a.msgHoverAction(cx, lucide.Reply, "Reply", replyAction),
+											),
 											core.Text{
 												ContentFunc: func() string {
 													if m := msgAt(); m != nil {
@@ -975,7 +1038,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 												},
 											},
 										},
-									},
+									}
 								},
 							},
 							// Inline image / sticker or file attachment (when applicable)
@@ -1073,32 +1136,6 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 							reactionsRow,
 						},
 					},
-				},
-			},
-		},
-	}
-}
-
-func (a *App) msgHoverAction(cx *core.Scope, svg func() *core.SVG, tip string, onPress func()) core.Node {
-	return core.View{
-		Label:   tip,
-		Tooltip: a.tooltip(tip),
-		OnPress: func(core.PressEvent) { onPress() },
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Width:          core.Pt(26),
-				Height:         core.Pt(26),
-				CornerRadius:   6,
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
-				Hover:          &core.Style{Background: a.palette().HoverBG},
-			}
-		},
-		Children: []core.Node{
-			core.Icon{
-				SVG: svg(),
-				StyleFunc: func() core.Style {
-					return core.Style{FontSize: 13.5, Color: a.palette().Subtext1}
 				},
 			},
 		},

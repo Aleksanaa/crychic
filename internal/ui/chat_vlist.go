@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"maunium.net/go/mautrix/id"
@@ -27,6 +28,7 @@ const (
 	vlistWidthResetDelta    = core.Points(2)
 	vlistHeightEpsilon      = core.Points(0.5)
 	vlistMinEstimatedHeight = core.Points(44)
+	vlistMinCompactHeight   = core.Points(24)
 )
 
 // visibleRow is rendered by core.Each in normal flex flow between topSpacer
@@ -55,13 +57,14 @@ type chatVirtualList struct {
 	ref  *core.Ref
 	prof *uiprof.Recorder
 
-	roomID    id.RoomID
-	msgs      []*state.Message
-	keys      []string
-	keyIndex  map[string]int
-	heights   map[string]core.Points
-	offsets   []core.Points
-	rowH      []core.Points
+	roomID     id.RoomID
+	msgs       []*state.Message
+	keys       []string
+	keyIndex   map[string]int
+	heights    map[string]core.Points
+	rowCompact map[string]bool
+	offsets    []core.Points
+	rowH       []core.Points
 	totalH    core.Points
 	viewportW core.Points
 	viewportH core.Points
@@ -92,11 +95,12 @@ type chatVirtualList struct {
 
 func newChatVirtualList(ref *core.Ref) *chatVirtualList {
 	return &chatVirtualList{
-		ref:      ref,
-		keyIndex: make(map[string]int),
-		heights:  make(map[string]core.Points),
-		winFirst: -1,
-		winLast:  -1,
+		ref:        ref,
+		keyIndex:   make(map[string]int),
+		heights:    make(map[string]core.Points),
+		rowCompact: make(map[string]bool),
+		winFirst:   -1,
+		winLast:    -1,
 	}
 }
 
@@ -126,11 +130,17 @@ func messageRowKey(m *state.Message) string {
 	return string(m.EventID)
 }
 
-func estimateMessageHeight(m *state.Message, width core.Points) core.Points {
-	if m == nil {
-		return vlistMinEstimatedHeight
+func estimateMessageHeight(m *state.Message, width core.Points, compact bool) core.Points {
+	minH := vlistMinEstimatedHeight
+	baseH := core.Points(32)
+	if compact {
+		minH = vlistMinCompactHeight
+		baseH = 4
 	}
-	h := core.Points(41)
+	if m == nil {
+		return minH
+	}
+	h := baseH
 	if m.ReplyTo != nil {
 		h += 26
 	}
@@ -146,12 +156,12 @@ func estimateMessageHeight(m *state.Message, width core.Points) core.Points {
 		for _, para := range strings.Split(m.Body, "\n") {
 			lines += max(1, (len([]rune(para))+charsPerLine-1)/charsPerLine)
 		}
-		h += core.Points(max(1, lines)) * 20
+		h += core.Points(max(1, lines)) * 21
 	}
 	if len(m.Reactions) > 0 {
 		h += 30
 	}
-	return max(h, vlistMinEstimatedHeight)
+	return max(h, minH)
 }
 
 func (v *chatVirtualList) maxScrollYLocked() core.Points {
@@ -171,11 +181,34 @@ func (v *chatVirtualList) rebuildLayoutLocked() {
 		v.offsets, v.rowH = v.offsets[:n], v.rowH[:n]
 	}
 	y := vlistPadTop
+	var headSender id.UserID
+	var headTS time.Time
 	for i, m := range v.msgs {
+		compact := false
+		if m != nil && m.Sender != "" && !m.Timestamp.IsZero() {
+			if m.ReplyTo == nil && m.Sender == headSender && !headTS.IsZero() {
+				if d := m.Timestamp.Sub(headTS); d >= 0 && d <= messageGroupWindow {
+					compact = true
+				}
+			}
+			if !compact {
+				headSender = m.Sender
+				headTS = m.Timestamp
+			}
+		} else {
+			headSender = ""
+			headTS = time.Time{}
+		}
+		key := v.keys[i]
+		if prevCompact, ok := v.rowCompact[key]; ok && prevCompact != compact {
+			delete(v.heights, key)
+		}
+		v.rowCompact[key] = compact
+
 		v.offsets[i] = y
-		h := v.heights[v.keys[i]]
+		h := v.heights[key]
 		if h <= 0 {
-			h = estimateMessageHeight(m, v.viewportW)
+			h = estimateMessageHeight(m, v.viewportW, compact)
 		}
 		v.rowH[i] = h
 		y += h
@@ -381,6 +414,7 @@ func (v *chatVirtualList) OnTopSpacerLayout(laidOutH core.Points) {
 func (v *chatVirtualList) resetRoomStateLocked(nextRoomID id.RoomID) {
 	v.roomID = nextRoomID
 	v.heights = make(map[string]core.Points)
+	v.rowCompact = make(map[string]bool)
 	v.scrollY, v.expectedY, v.lastPlatformY, v.targetTopSpacer = 0, 0, 0, 0
 	v.hasExpectedY, v.hasPlatformScroll, v.needsSync, v.userMoved = false, false, false, false
 	v.pin, v.lastLoadStartKey = nil, ""
