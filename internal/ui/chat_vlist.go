@@ -65,10 +65,10 @@ type chatVirtualList struct {
 	rowCompact map[string]bool
 	offsets    []core.Points
 	rowH       []core.Points
-	totalH    core.Points
-	viewportW core.Points
-	viewportH core.Points
-	scrollY   core.Points
+	totalH     core.Points
+	viewportW  core.Points
+	viewportH  core.Points
+	scrollY    core.Points
 
 	pin *vlistPin
 

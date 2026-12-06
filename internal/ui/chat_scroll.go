@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	autoFollowMaxUnread  = 8
+	autoFollowMaxUnread     = 8
 	atBottomThreshold       = core.Points(8)
 	awayFromBottomThreshold = core.Points(24)
 	scrollSaveDebounce      = 400 * time.Millisecond

@@ -144,31 +144,31 @@ type ReadPosition struct {
 
 // Message represents a single timeline item in a room.
 type Message struct {
-	EventID         id.EventID
-	RowID           database.EventRowID
-	TimelineRowID   database.TimelineRowID
-	TransactionID   string
-	RoomID          id.RoomID
-	Sender          id.UserID
-	SenderName      string
-	SenderAbbr      string
-	SenderAvatarMXC id.ContentURIString
-	SenderColorIdx  int
-	Timestamp       time.Time
-	Body            string
-	FormattedBody   string
-	MsgType         string
-	MediaMXC        id.ContentURIString
-	MediaMime       string
-	MediaFilename   string
-	MediaWidth      int
-	MediaHeight     int
-	MediaSize       int64
-	MediaFile       *event.EncryptedFileInfo
-	IsSticker       bool
-	ReplyTo         *ReplyRef
-	Reactions       []Reaction
-	Receipts        []Receipt
+	EventID          id.EventID
+	RowID            database.EventRowID
+	TimelineRowID    database.TimelineRowID
+	TransactionID    string
+	RoomID           id.RoomID
+	Sender           id.UserID
+	SenderName       string
+	SenderAbbr       string
+	SenderAvatarMXC  id.ContentURIString
+	SenderColorIdx   int
+	Timestamp        time.Time
+	Body             string
+	FormattedBody    string
+	MsgType          string
+	MediaMXC         id.ContentURIString
+	MediaMime        string
+	MediaFilename    string
+	MediaWidth       int
+	MediaHeight      int
+	MediaSize        int64
+	MediaFile        *event.EncryptedFileInfo
+	IsSticker        bool
+	ReplyTo          *ReplyRef
+	Reactions        []Reaction
+	Receipts         []Receipt
 	IsEdited         bool
 	EditedAt         time.Time
 	IsRedacted       bool
@@ -176,8 +176,8 @@ type Message struct {
 	RedactedByName   string
 	RedactedReason   string
 	IsPending        bool
-	SendError       string
-	DecryptionError string
+	SendError        string
+	DecryptionError  string
 }
 
 // Member represents a room participant in the right sidebar.

@@ -700,187 +700,187 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 				Children: []core.Node{
 					// Leading 36x36 preview thumbnail or progress/status icon
 					core.View{
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Width:          core.Pt(36),
-						Height:         core.Pt(36),
-						FlexShrink:     core.NoShrink,
-						CornerRadius:   7,
-						Overflow:       core.Hidden,
-						Background:     a.palette().HoverBG,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
-					}
-				},
-				Children: []core.Node{
-					core.Show{
-						When: func() bool { return snap().Thumb != nil },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Image{
-								SourceFunc: func() core.ImageSource {
-									t := snap().Thumb
-									if t == nil {
-										return core.ImageSource{}
-									}
-									return core.ImageSource{Pixels: t, Version: 1}
-								},
-								ResizeMode: core.Cover,
-								Style: core.Style{
-									Position: core.Absolute,
-									Top:      core.Pt(0),
-									Left:     core.Pt(0),
-									Right:    core.Pt(0),
-									Bottom:   core.Pt(0),
-								},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Width:          core.Pt(36),
+								Height:         core.Pt(36),
+								FlexShrink:     core.NoShrink,
+								CornerRadius:   7,
+								Overflow:       core.Hidden,
+								Background:     a.palette().HoverBG,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
 							}
 						},
+						Children: []core.Node{
+							core.Show{
+								When: func() bool { return snap().Thumb != nil },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Image{
+										SourceFunc: func() core.ImageSource {
+											t := snap().Thumb
+											if t == nil {
+												return core.ImageSource{}
+											}
+											return core.ImageSource{Pixels: t, Version: 1}
+										},
+										ResizeMode: core.Cover,
+										Style: core.Style{
+											Position: core.Absolute,
+											Top:      core.Pt(0),
+											Left:     core.Pt(0),
+											Right:    core.Pt(0),
+											Bottom:   core.Pt(0),
+										},
+									}
+								},
+							},
+							core.Show{
+								When: func() bool { return snap().Status == uploadActive },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										StyleFunc: func() core.Style {
+											bg := core.Transparent
+											if snap().Thumb != nil {
+												bg = core.RGBA(0x000000, 0.48)
+											}
+											return core.Style{
+												Position:       core.Absolute,
+												Top:            core.Pt(0),
+												Left:           core.Pt(0),
+												Right:          core.Pt(0),
+												Bottom:         core.Pt(0),
+												Background:     bg,
+												AlignItems:     core.AlignCenter,
+												JustifyContent: core.JustifyCenter,
+											}
+										},
+										Children: []core.Node{
+											nsui.ProgressRing{
+												Value: func() float32 {
+													u := snap()
+													if u.Total > 0 {
+														pct := float32(u.Sent) * 100 / float32(u.Total)
+														if pct > 100 {
+															return 100
+														}
+														return pct
+													}
+													return 0
+												},
+												Indeterminate: func() bool {
+													u := snap()
+													return u.Total <= 0 || u.Sent <= 0
+												},
+												Size:      20,
+												LineWidth: 2.3,
+												Tint: func() core.Color {
+													if snap().Thumb != nil {
+														return core.RGB(0xffffff)
+													}
+													return a.palette().Blue
+												},
+											},
+										},
+									}
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return core.Show{
+										When: func() bool { return snap().Thumb == nil || snap().Status == uploadFailed },
+										Then: func(cx *core.Scope) core.Node {
+											return core.Icon{
+												SVGFunc: func() *core.SVG {
+													u := snap()
+													if u.Status == uploadFailed {
+														return lucide.CircleAlert()
+													}
+													mime := strings.ToLower(u.MIME)
+													switch {
+													case u.IsImage || strings.HasPrefix(mime, "image/"):
+														return lucide.Image()
+													case strings.HasPrefix(mime, "video/"):
+														return lucide.Film()
+													case strings.HasPrefix(mime, "audio/"):
+														return lucide.Music()
+													default:
+														return lucide.FileText()
+													}
+												},
+												StyleFunc: func() core.Style {
+													p := a.palette()
+													c := p.Subtext1
+													if snap().Status == uploadFailed {
+														c = p.Red
+													}
+													return core.Style{FontSize: 16, Color: c}
+												},
+											}
+										},
+									}
+								},
+							},
+						},
 					},
-					core.Show{
-						When: func() bool { return snap().Status == uploadActive },
-						Then: func(cx *core.Scope) core.Node {
-							return core.View{
+					// Filename + live progress / status
+					core.View{
+						Style: core.Style{
+							FlexGrow:   1,
+							FlexShrink: core.Shrink(1),
+							MinWidth:   core.Pt(0),
+							Gap:        1,
+						},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string { return snap().Filename },
+								MaxLines:    1,
 								StyleFunc: func() core.Style {
-									bg := core.Transparent
-									if snap().Thumb != nil {
-										bg = core.RGBA(0x000000, 0.48)
+									return core.Style{
+										FontSize:   12.5,
+										FontWeight: core.FontWeightSemibold,
+										Color:      a.palette().Text,
+									}
+								},
+							},
+							core.Text{
+								ContentFunc: func() string {
+									u := snap()
+									switch u.Status {
+									case uploadActive:
+										if u.Total > 0 && u.Sent > 0 {
+											pct := int(float64(u.Sent) * 100 / float64(u.Total))
+											if pct > 100 {
+												pct = 100
+											}
+											return fmt.Sprintf("Uploading %d%%", pct)
+										}
+										return "Uploading..."
+									case uploadFailed:
+										return "Upload failed"
+									default:
+										if u.Size > 0 {
+											return formatByteSize(u.Size) + " · Ready"
+										}
+										return "Ready"
+									}
+								},
+								MaxLines: 1,
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									c := p.Subtext0
+									switch snap().Status {
+									case uploadActive:
+										c = p.Blue
+									case uploadFailed:
+										c = p.Red
 									}
 									return core.Style{
-										Position:       core.Absolute,
-										Top:            core.Pt(0),
-										Left:           core.Pt(0),
-										Right:          core.Pt(0),
-										Bottom:         core.Pt(0),
-										Background:     bg,
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
+										FontSize: 11,
+										Color:    c,
 									}
 								},
-								Children: []core.Node{
-									nsui.ProgressRing{
-										Value: func() float32 {
-											u := snap()
-											if u.Total > 0 {
-												pct := float32(u.Sent) * 100 / float32(u.Total)
-												if pct > 100 {
-													return 100
-												}
-												return pct
-											}
-											return 0
-										},
-										Indeterminate: func() bool {
-											u := snap()
-											return u.Total <= 0 || u.Sent <= 0
-										},
-										Size:      20,
-										LineWidth: 2.3,
-										Tint: func() core.Color {
-											if snap().Thumb != nil {
-												return core.RGB(0xffffff)
-											}
-											return a.palette().Blue
-										},
-									},
-								},
-							}
-						},
-						Else: func(cx *core.Scope) core.Node {
-							return core.Show{
-								When: func() bool { return snap().Thumb == nil || snap().Status == uploadFailed },
-								Then: func(cx *core.Scope) core.Node {
-									return core.Icon{
-										SVGFunc: func() *core.SVG {
-											u := snap()
-											if u.Status == uploadFailed {
-												return lucide.CircleAlert()
-											}
-											mime := strings.ToLower(u.MIME)
-											switch {
-											case u.IsImage || strings.HasPrefix(mime, "image/"):
-												return lucide.Image()
-											case strings.HasPrefix(mime, "video/"):
-												return lucide.Film()
-											case strings.HasPrefix(mime, "audio/"):
-												return lucide.Music()
-											default:
-												return lucide.FileText()
-											}
-										},
-										StyleFunc: func() core.Style {
-											p := a.palette()
-											c := p.Subtext1
-											if snap().Status == uploadFailed {
-												c = p.Red
-											}
-											return core.Style{FontSize: 16, Color: c}
-										},
-									}
-								},
-							}
+							},
 						},
 					},
-				},
-			},
-			// Filename + live progress / status
-			core.View{
-				Style: core.Style{
-					FlexGrow:   1,
-					FlexShrink: core.Shrink(1),
-					MinWidth:   core.Pt(0),
-					Gap:        1,
-				},
-				Children: []core.Node{
-					core.Text{
-						ContentFunc: func() string { return snap().Filename },
-						MaxLines:    1,
-						StyleFunc: func() core.Style {
-							return core.Style{
-								FontSize:   12.5,
-								FontWeight: core.FontWeightSemibold,
-								Color:      a.palette().Text,
-							}
-						},
-					},
-					core.Text{
-						ContentFunc: func() string {
-							u := snap()
-							switch u.Status {
-							case uploadActive:
-								if u.Total > 0 && u.Sent > 0 {
-									pct := int(float64(u.Sent) * 100 / float64(u.Total))
-									if pct > 100 {
-										pct = 100
-									}
-									return fmt.Sprintf("Uploading %d%%", pct)
-								}
-								return "Uploading..."
-							case uploadFailed:
-								return "Upload failed"
-							default:
-								if u.Size > 0 {
-									return formatByteSize(u.Size) + " · Ready"
-								}
-								return "Ready"
-							}
-						},
-						MaxLines: 1,
-						StyleFunc: func() core.Style {
-							p := a.palette()
-							c := p.Subtext0
-							switch snap().Status {
-							case uploadActive:
-								c = p.Blue
-							case uploadFailed:
-								c = p.Red
-							}
-							return core.Style{
-								FontSize: 11,
-								Color:    c,
-							}
-						},
-					},
-				},
-			},
 				},
 			},
 			// Retry button (only when failed)

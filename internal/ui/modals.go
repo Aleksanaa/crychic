@@ -1173,81 +1173,81 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-				LabelFunc: func() string {
-					if dl, ok := dlState(); ok {
-						if dl.Status == downloadDone && dl.Path != "" {
-							return "Open in another app"
-						}
-						if dl.Status == downloadActive {
-							return "Saving image"
-						}
-					}
-					return "Save image"
-				},
-				Tooltip: a.tooltipFunc(func() string {
-					if dl, ok := dlState(); ok {
-						if dl.Status == downloadDone && dl.Path != "" {
-							return "Saved · Open in another app"
-						}
-						if dl.Status == downloadActive {
-							return "Downloading..."
-						}
-					}
-					return "Save image"
-				}),
-				OnPress: func(core.PressEvent) { saveOrOpen() },
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Width:          core.Pt(32),
-						Height:         core.Pt(32),
-						CornerRadius:   7,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
-						Hover:          &core.Style{Background: a.palette().HoverBG},
-					}
-				},
-				Children: []core.Node{
-					core.Show{
-						When: func() bool {
-							dl, ok := dlState()
-							return ok && dl.Status == downloadActive
+						LabelFunc: func() string {
+							if dl, ok := dlState(); ok {
+								if dl.Status == downloadDone && dl.Path != "" {
+									return "Open in another app"
+								}
+								if dl.Status == downloadActive {
+									return "Saving image"
+								}
+							}
+							return "Save image"
 						},
-						Then: func(cx *core.Scope) core.Node {
-							return nsui.ProgressRing{
-								Value: func() float32 {
-									dl, _ := dlState()
-									return dl.progressPct()
-								},
-								Indeterminate: func() bool {
-									dl, _ := dlState()
-									return dl.Total <= 0
-								},
-								Size:      17,
-								LineWidth: 2.2,
-								Tint:      func() core.Color { return a.palette().Blue },
+						Tooltip: a.tooltipFunc(func() string {
+							if dl, ok := dlState(); ok {
+								if dl.Status == downloadDone && dl.Path != "" {
+									return "Saved · Open in another app"
+								}
+								if dl.Status == downloadActive {
+									return "Downloading..."
+								}
+							}
+							return "Save image"
+						}),
+						OnPress: func(core.PressEvent) { saveOrOpen() },
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Width:          core.Pt(32),
+								Height:         core.Pt(32),
+								CornerRadius:   7,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								Hover:          &core.Style{Background: a.palette().HoverBG},
 							}
 						},
-						Else: func(cx *core.Scope) core.Node {
-							return core.Icon{
-								SVGFunc: func() *core.SVG {
-									if dl, ok := dlState(); ok && dl.Status == downloadDone && dl.Path != "" {
-										return lucide.Check()
-									}
-									return lucide.Download()
+						Children: []core.Node{
+							core.Show{
+								When: func() bool {
+									dl, ok := dlState()
+									return ok && dl.Status == downloadActive
 								},
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									c := p.Subtext1
-									if dl, ok := dlState(); ok && dl.Status == downloadDone && dl.Path != "" {
-										c = p.Green
+								Then: func(cx *core.Scope) core.Node {
+									return nsui.ProgressRing{
+										Value: func() float32 {
+											dl, _ := dlState()
+											return dl.progressPct()
+										},
+										Indeterminate: func() bool {
+											dl, _ := dlState()
+											return dl.Total <= 0
+										},
+										Size:      17,
+										LineWidth: 2.2,
+										Tint:      func() core.Color { return a.palette().Blue },
 									}
-									return core.Style{FontSize: 16, Color: c}
 								},
-							}
+								Else: func(cx *core.Scope) core.Node {
+									return core.Icon{
+										SVGFunc: func() *core.SVG {
+											if dl, ok := dlState(); ok && dl.Status == downloadDone && dl.Path != "" {
+												return lucide.Check()
+											}
+											return lucide.Download()
+										},
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											c := p.Subtext1
+											if dl, ok := dlState(); ok && dl.Status == downloadDone && dl.Path != "" {
+												c = p.Green
+											}
+											return core.Style{FontSize: 16, Color: c}
+										},
+									}
+								},
+							},
 						},
-					},
-				},
-			}
+					}
 				},
 			},
 		},
@@ -2187,8 +2187,8 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 
 	tabBtn := func(tabID, label string) core.Node {
 		return core.View{
-			Label:  label,
-			Role:   core.RoleTab,
+			Label: label,
+			Role:  core.RoleTab,
 			OnPress: func(core.PressEvent) {
 				sourceTab.Set(tabID)
 			},
@@ -2253,7 +2253,7 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 									}
 									return ""
 								}, core.Icon{
-									SVG: lucide.Copy(),
+									SVG:       lucide.Copy(),
 									StyleFunc: func() core.Style { return core.Style{FontSize: 14, Color: a.palette().Subtext0} },
 								}, func() {
 									if s := a.msgPropsData.Get(); s != nil && s.EventID != "" {
@@ -2267,7 +2267,7 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 									}
 									return ""
 								}, core.Icon{
-									SVG: lucide.Copy(),
+									SVG:       lucide.Copy(),
 									StyleFunc: func() core.Style { return core.Style{FontSize: 14, Color: a.palette().Subtext0} },
 								}, func() {
 									if s := a.msgPropsData.Get(); s != nil && s.RoomID != "" {

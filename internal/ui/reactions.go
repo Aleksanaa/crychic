@@ -77,6 +77,7 @@ type emojiPickerOptions struct {
 //   - "Emoji": standard Unicode emojis (plus optional freeform reaction action)
 //   - "Sticker": MSC2545 sticker packs (in the composer)
 //   - "Inline": MSC2545 inline custom emoji packs
+//
 // The outer popover owns the single card border so there is never a double edge.
 func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Node {
 	var rid id.RoomID
