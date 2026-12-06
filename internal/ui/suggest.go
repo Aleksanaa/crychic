@@ -25,11 +25,12 @@ type composerSuggestItem struct {
 	Description string
 	Insert      string
 	Icon        func() *core.SVG
-	// Optional avatar fields for user mention rows.
+	// Optional avatar fields for user/room/space rows.
 	AvatarAbbr  string
 	AvatarMXC   id.ContentURIString
 	AvatarColor int
 	HasAvatar   bool
+	IsSpace     bool
 }
 
 func slashCommandSuggestItems(query string) []composerSuggestItem {
@@ -143,6 +144,95 @@ func (a *App) mentionSuggestItems(roomID id.RoomID, query string) []composerSugg
 			AvatarMXC:   m.AvatarMXC,
 			AvatarColor: m.ColorIndex,
 			HasAvatar:   true,
+		})
+	}
+	return out
+}
+
+func (a *App) roomSuggestItems(query string) []composerSuggestItem {
+	if a.store == nil {
+		return nil
+	}
+	var rooms []*state.Room
+	a.store.WithRLock(func(st *state.Store) {
+		for _, r := range st.Rooms {
+			if r == nil || r.DMUserID != "" {
+				continue
+			}
+			rooms = append(rooms, r)
+		}
+	})
+	if len(rooms) == 0 {
+		return nil
+	}
+
+	sort.Slice(rooms, func(i, j int) bool {
+		if rooms[i].IsSpace != rooms[j].IsSpace {
+			return !rooms[i].IsSpace // rooms first, then spaces
+		}
+		ni := strings.ToLower(rooms[i].Name)
+		nj := strings.ToLower(rooms[j].Name)
+		if ni != nj {
+			return ni < nj
+		}
+		return rooms[i].ID < rooms[j].ID
+	})
+
+	q := strings.ToLower(strings.TrimSpace(query))
+	var prefix, other []*state.Room
+	for _, r := range rooms {
+		name := strings.ToLower(r.Name)
+		alias := strings.ToLower(string(r.CanonicalAlias))
+		localAlias := strings.TrimPrefix(alias, "#")
+		rid := strings.ToLower(string(r.ID))
+		if q == "" {
+			prefix = append(prefix, r)
+			continue
+		}
+		if strings.HasPrefix(name, q) || (alias != "" && (strings.HasPrefix(localAlias, q) || strings.HasPrefix(alias, q))) {
+			prefix = append(prefix, r)
+		} else if strings.Contains(name, q) || (alias != "" && strings.Contains(alias, q)) || strings.Contains(rid, q) {
+			other = append(other, r)
+		}
+	}
+	matched := append(prefix, other...)
+	const maxRoomResults = 25
+	if len(matched) > maxRoomResults {
+		matched = matched[:maxRoomResults]
+	}
+	out := make([]composerSuggestItem, 0, len(matched))
+	for _, r := range matched {
+		name := r.Name
+		if name == "" {
+			if r.CanonicalAlias != "" {
+				name = string(r.CanonicalAlias)
+			} else {
+				name = string(r.ID)
+			}
+		}
+		abbr := r.Abbr
+		if abbr == "" {
+			abbr = state.AbbrFor(name)
+		}
+		desc := string(r.CanonicalAlias)
+		insert := string(r.CanonicalAlias)
+		if insert == "" {
+			desc = string(r.ID)
+			insert = "https://matrix.to/#/" + string(r.ID)
+		}
+		if r.IsSpace {
+			desc = "Space · " + desc
+		}
+		out = append(out, composerSuggestItem{
+			ID:          "room:" + string(r.ID),
+			Label:       name,
+			Description: desc,
+			Insert:      insert + " ",
+			AvatarAbbr:  abbr,
+			AvatarMXC:   r.AvatarMXC,
+			AvatarColor: r.ColorIndex,
+			HasAvatar:   true,
+			IsSpace:     r.IsSpace,
 		})
 	}
 	return out
@@ -291,15 +381,31 @@ func (a *App) composerSuggestPopup(
 											core.Show{
 												When: func() bool { return itemFn().HasAvatar },
 												Then: func(avCx *core.Scope) core.Node {
-													return a.adwAvatar(
-														avCx,
-														func() id.ContentURIString { return itemFn().AvatarMXC },
-														func() string { return itemFn().AvatarAbbr },
-														func() int { return itemFn().AvatarColor },
-														24,
-														999,
-														10,
-													)
+													return core.Show{
+														When: func() bool { return itemFn().IsSpace },
+														Then: func(cx *core.Scope) core.Node {
+															return a.adwAvatar(
+																cx,
+																func() id.ContentURIString { return itemFn().AvatarMXC },
+																func() string { return itemFn().AvatarAbbr },
+																func() int { return itemFn().AvatarColor },
+																24,
+																6,
+																10,
+															)
+														},
+														Else: func(cx *core.Scope) core.Node {
+															return a.adwAvatar(
+																cx,
+																func() id.ContentURIString { return itemFn().AvatarMXC },
+																func() string { return itemFn().AvatarAbbr },
+																func() int { return itemFn().AvatarColor },
+																24,
+																999,
+																10,
+															)
+														},
+													}
 												},
 												Else: func(*core.Scope) core.Node {
 													return core.Show{

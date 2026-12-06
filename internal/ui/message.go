@@ -468,6 +468,26 @@ func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 	out := make([]textview.Inline, 0, len(inlines))
 	for _, in := range inlines {
 		switch v := in.(type) {
+		case textview.Text:
+			segs := matrix.SplitBareRoomAliases(v.Text)
+			if len(segs) == 1 && segs[0].Alias == "" {
+				out = append(out, in)
+				continue
+			}
+			for _, seg := range segs {
+				if seg.Alias != "" {
+					out = append(out, textview.Custom{
+						Name: "mx_room",
+						Text: seg.Alias,
+						Attributes: map[string]string{
+							"target": seg.Alias,
+							"label":  seg.Alias,
+						},
+					})
+				} else if seg.Text != "" {
+					out = append(out, textview.Text{Text: seg.Text})
+				}
+			}
 		case textview.Link:
 			label := inlinePlainText(v.Content)
 			if label == "" {
@@ -480,6 +500,17 @@ func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 					Attributes: map[string]string{
 						"user_id": string(uid),
 						"label":   label,
+					},
+				})
+				continue
+			}
+			if target, ok := matrix.ParseMatrixRoomLink(v.URL); ok {
+				out = append(out, textview.Custom{
+					Name: "mx_room",
+					Text: label,
+					Attributes: map[string]string{
+						"target": target,
+						"label":  label,
 					},
 				})
 				continue
@@ -688,6 +719,21 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 				RoomID:       roomIDFn,
 				FallbackName: func() string { return fallbackLabel },
 				LabelPrefix:  "Mention ",
+			}),
+		}
+	}
+	if c.Name == "mx_room" {
+		target := strings.TrimSpace(c.Attributes["target"])
+		fallbackLabel := strings.TrimSpace(c.Attributes["label"])
+		if fallbackLabel == "" || strings.HasPrefix(fallbackLabel, "https://matrix.to/") || strings.HasPrefix(fallbackLabel, "http://matrix.to/") {
+			fallbackLabel = target
+		}
+		return core.Span{
+			Content: fallbackLabel,
+			Style:   core.Style{VerticalAlign: core.VerticalAlignMiddle},
+			Attachment: a.adwRoomPill(cx, adwRoomPillOptions{
+				Target:        func() string { return target },
+				FallbackLabel: func() string { return fallbackLabel },
 			}),
 		}
 	}

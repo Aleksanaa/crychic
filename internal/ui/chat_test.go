@@ -2787,3 +2787,131 @@ func TestReplySnippetContextMenuTargetsRepliedMessage(t *testing.T) {
 		t.Fatalf("expected Properties from replied snippet menu to target $orig, got %+v", p)
 	}
 }
+
+func TestRoomAndSpacePillsRenderAndInteractive(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	curRoom := id.RoomID("!current:foo.bar")
+	genRoom := id.RoomID("!general:foo.bar")
+	spRoom := id.RoomID("!community:foo.bar")
+
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:foo.bar"
+		s.Rooms[curRoom] = &state.Room{ID: curRoom, Name: "Lobby"}
+		s.Rooms[genRoom] = &state.Room{
+			ID:             genRoom,
+			CanonicalAlias: "#general:foo.bar",
+			Name:           "General",
+			Abbr:           "GE",
+			ColorIndex:     2,
+		}
+		s.Rooms[spRoom] = &state.Room{
+			ID:             spRoom,
+			CanonicalAlias: "#community:foo.bar",
+			Name:           "Community",
+			Abbr:           "CO",
+			IsSpace:        true,
+			ColorIndex:     4,
+		}
+		s.SelectedRoom = curRoom
+		s.UpsertMessageLocked(curRoom, &state.Message{
+			EventID:    "$rm1",
+			RoomID:     curRoom,
+			Sender:     "@alice:foo.bar",
+			SenderName: "Alice",
+			Body:       "Join #general:foo.bar, https://matrix.to/#/#community:foo.bar, or #unjoined:bar.org",
+			Timestamp:  t0,
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
+	app.Advance(0)
+
+	// 1. Bare #general:foo.bar renders as a joined Room pill; right-click shows Room Details.
+	if len(app.Query("label:Room General")) != 1 {
+		t.Fatalf("expected 1 Room General pill")
+	}
+	app.RightClick("label:Room General")
+	app.Advance(0)
+	if len(app.Query("label:Room Details")) != 1 || len(app.Query("label:Copy Address")) != 1 || len(app.Query("label:Copy Room ID")) != 1 {
+		t.Fatalf("expected room context menu when right-clicking Room General pill")
+	}
+	app.Key("escape")
+	app.Advance(0)
+
+	// 2. matrix.to link to a joined Space renders as a Space pill; right-click shows Space Details,
+	// and left-click switches the active space.
+	if len(app.Query("label:Space Community")) != 1 {
+		t.Fatalf("expected 1 Space Community pill")
+	}
+	app.RightClick("label:Space Community")
+	app.Advance(0)
+	if len(app.Query("label:Space Details")) != 1 || len(app.Query("label:Copy Space ID")) != 1 {
+		t.Fatalf("expected space context menu when right-clicking Space Community pill")
+	}
+	app.Key("escape")
+	app.Advance(0)
+
+	app.Press("label:Space Community")
+	app.Advance(0)
+	if got := a.selectedSpace.Get(); got != spRoom {
+		t.Fatalf("expected clicking Space Community pill to select space %q, got %q", spRoom, got)
+	}
+
+	// 3. Unjoined #unjoined:bar.org renders as a pill; clicking opens Join Room pre-filled.
+	if len(app.Query("label:Room #unjoined:bar.org")) != 1 {
+		t.Fatalf("expected 1 Room #unjoined:bar.org pill")
+	}
+	app.Press("label:Room #unjoined:bar.org")
+	app.Advance(0)
+	if !a.joinOpen.Get() || a.joinTarget.Get() != "#unjoined:bar.org" {
+		t.Fatalf("expected clicking unjoined room pill to open Join Room for #unjoined:bar.org, got open=%v target=%q", a.joinOpen.Get(), a.joinTarget.Get())
+	}
+	a.joinOpen.Set(false)
+	app.Advance(0)
+
+	// 4. Left-clicking the joined Room General pill selects !general:foo.bar.
+	app.Press("label:Room General")
+	app.Advance(0)
+	if got := a.selectedRoom.Get(); got != genRoom {
+		t.Fatalf("expected clicking Room General pill to select %q, got %q", genRoom, got)
+	}
+}
+
+func TestRoomAutocompleteInComposer(t *testing.T) {
+	rid := id.RoomID("!acroom:foo.bar")
+	genRoom := id.RoomID("!general:foo.bar")
+	spRoom := id.RoomID("!space:foo.bar")
+
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:foo.bar"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Lobby"}
+		s.Rooms[genRoom] = &state.Room{ID: genRoom, CanonicalAlias: "#general:foo.bar", Name: "General", Abbr: "GE"}
+		s.Rooms[spRoom] = &state.Room{ID: spRoom, CanonicalAlias: "#space:foo.bar", Name: "SpaceOne", Abbr: "SP", IsSpace: true}
+		s.SelectedRoom = rid
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	app.Type("text:Message Lobby", "see #gen")
+	app.Advance(0)
+	if len(app.Query("id:composer-suggest-popup")) != 1 {
+		t.Fatalf("expected composer-suggest-popup on '#'")
+	}
+	if len(app.Query("label:General")) != 1 {
+		t.Fatalf("expected General in '#' room autocomplete popup")
+	}
+	app.Key("enter")
+	app.Advance(0)
+	if got := a.composerText.Get(); got != "see #general:foo.bar " {
+		t.Fatalf("expected composer text %q after '#' room select, got %q", "see #general:foo.bar ", got)
+	}
+}

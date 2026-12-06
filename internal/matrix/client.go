@@ -927,6 +927,11 @@ func BuildTextContentFull(text string, formatted bool, packs []state.CustomEmoji
 		mdInput, mentionReps, mentioned = protectUserMentionsForMarkdown(mdInput, members)
 		replacements = append(replacements, mentionReps...)
 	}
+	if strings.Contains(mdInput, "#") && strings.Contains(mdInput, ":") {
+		var roomReps []emotePlaceholder
+		mdInput, roomReps = protectRoomMentionsForMarkdown(mdInput)
+		replacements = append(replacements, roomReps...)
+	}
 	rendered := format.RenderMarkdown(mdInput, true, false)
 	if rendered.MsgType == "" {
 		rendered.MsgType = event.MsgText

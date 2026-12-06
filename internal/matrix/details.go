@@ -55,9 +55,10 @@ type RoomDetails struct {
 	TombstoneBody        string
 	TombstoneReplacement id.RoomID
 
-	ChildRooms   int
-	ChildSpaces  int
-	ParentSpaces []string
+	ChildRooms     int
+	ChildSpaces    int
+	ParentSpaces   []string
+	ParentSpaceIDs []id.RoomID
 }
 
 // GetRoomDetails aggregates room or space details from hicli's local database
@@ -97,8 +98,11 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 		for spID, children := range st.SpaceEdges {
 			for _, cid := range children {
 				if cid == roomID {
-					if sp, ok := st.Rooms[spID]; ok && sp.Name != "" {
-						d.ParentSpaces = append(d.ParentSpaces, sp.Name)
+					if sp, ok := st.Rooms[spID]; ok {
+						d.ParentSpaceIDs = append(d.ParentSpaceIDs, spID)
+						if sp.Name != "" {
+							d.ParentSpaces = append(d.ParentSpaces, sp.Name)
+						}
 					}
 					break
 				}

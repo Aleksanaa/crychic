@@ -176,8 +176,17 @@ func (a *App) adwPopup(cx *core.Scope, spec adwPopupSpec) core.Node {
 	}
 }
 
+func (a *App) openJoinRoom(target string) {
+	if a.joinTarget != nil {
+		a.joinTarget.Set(strings.TrimSpace(target))
+	}
+	if a.joinOpen != nil {
+		a.joinOpen.Set(true)
+	}
+}
+
 func (a *App) joinRoomDialog(cx *core.Scope) core.Node {
-	alias := core.NewSignal(cx, "")
+	alias := a.joinTarget
 	busy := core.NewSignal(cx, false)
 	errText := core.NewSignal(cx, "")
 

@@ -866,6 +866,9 @@ func (s *Service) convertRoom(r *database.Room, prev *state.Room) *state.Room {
 		out.PreviewText = prev.PreviewText
 		out.MemberCount = prev.MemberCount
 	}
+	if r.CanonicalAlias != nil {
+		out.CanonicalAlias = *r.CanonicalAlias
+	}
 	if r.Name != nil && *r.Name != "" {
 		out.Name = *r.Name
 	} else if r.CanonicalAlias != nil && *r.CanonicalAlias != "" {

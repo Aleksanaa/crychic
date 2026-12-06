@@ -105,6 +105,7 @@ type App struct {
 
 	// Modals
 	joinOpen        *core.Signal[bool]
+	joinTarget      *core.Signal[string]
 	settingsOpen    *core.Signal[bool]
 	downloadsOpen   *core.Signal[bool]
 	deleteTarget    *core.Signal[*state.Message]
@@ -490,6 +491,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.ulRev = core.NewSignal(cx, uint64(0))
 
 	a.joinOpen = core.NewSignal(cx, false)
+	a.joinTarget = core.NewSignal(cx, "")
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.downloadsOpen = core.NewSignal(cx, false)
 	a.deleteTarget = core.NewSignal[*state.Message](cx, nil)

@@ -46,6 +46,7 @@ type Space struct {
 // Room holds the view state for a Matrix room or DM.
 type Room struct {
 	ID               id.RoomID
+	CanonicalAlias   id.RoomAlias
 	Name             string
 	Abbr             string
 	Topic            string

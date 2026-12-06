@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -829,5 +830,335 @@ func (a *App) adwUserPill(cx *core.Scope, opts adwUserPillOptions) core.Node {
 		userIDFn,
 		roomIDFn,
 		pill,
+	)
+}
+
+// adwRoomPillOptions configures an interactive Libadwaita room or space pill.
+type adwRoomPillOptions struct {
+	Target        func() string // Matrix room/space alias (#alias:server) or room ID (!id:server)
+	FallbackLabel func() string
+	LabelPrefix   string
+	TestID        string
+}
+
+type resolvedRoomPill struct {
+	joined   bool
+	roomID   id.RoomID
+	alias    id.RoomAlias
+	isSpace  bool
+	name     string
+	abbr     string
+	mxc      id.ContentURIString
+	colorIdx int
+	target   string
+}
+
+// adwRoomPill renders a unified interactive room or space pill matching
+// adwUserPill (16pt avatar or neutral # badge + truncated name, 160pt max).
+// Left-click opens a joined room/space or opens Join Room pre-filled for an
+// unjoined target; right-click opens the room/space context menu.
+func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
+	targetFn := opts.Target
+	if targetFn == nil {
+		targetFn = func() string { return "" }
+	}
+
+	resolveRoom := func() resolvedRoomPill {
+		if a.rev != nil {
+			_ = a.rev.Get()
+		}
+		target := strings.TrimSpace(targetFn())
+		res := resolvedRoomPill{
+			target:   target,
+			colorIdx: state.ColorIndexFor(target),
+		}
+		if opts.FallbackLabel != nil {
+			res.name = strings.TrimSpace(opts.FallbackLabel())
+		}
+		if strings.HasPrefix(target, "#") {
+			res.alias = id.RoomAlias(target)
+		} else if strings.HasPrefix(target, "!") {
+			res.roomID = id.RoomID(target)
+		}
+
+		if a.store != nil && target != "" {
+			a.store.WithRLock(func(st *state.Store) {
+				if r, ok := st.Rooms[id.RoomID(target)]; ok && r != nil {
+					res.joined = true
+					res.roomID = r.ID
+					res.alias = r.CanonicalAlias
+					res.isSpace = r.IsSpace
+					res.name = r.Name
+					res.abbr = r.Abbr
+					res.mxc = r.AvatarMXC
+					res.colorIdx = r.ColorIndex
+					return
+				}
+				for _, r := range st.Rooms {
+					if r != nil && r.CanonicalAlias != "" && strings.EqualFold(string(r.CanonicalAlias), target) {
+						res.joined = true
+						res.roomID = r.ID
+						res.alias = r.CanonicalAlias
+						res.isSpace = r.IsSpace
+						res.name = r.Name
+						res.abbr = r.Abbr
+						res.mxc = r.AvatarMXC
+						res.colorIdx = r.ColorIndex
+						return
+					}
+				}
+			})
+		}
+
+		if res.name == "" {
+			res.name = target
+		}
+		if res.abbr == "" {
+			res.abbr = state.AbbrFor(res.name)
+		}
+		return res
+	}
+
+	openTarget := func() {
+		r := resolveRoom()
+		if a.detailsRoom != nil && a.detailsRoom.Get() != "" {
+			a.detailsRoom.Set("")
+		}
+		if r.joined && r.roomID != "" {
+			if r.isSpace {
+				if a.selectedSpace != nil {
+					a.selectedSpace.Set(r.roomID)
+				}
+				return
+			}
+			a.selectRoom(r.roomID)
+			return
+		}
+		if r.target != "" {
+			a.openJoinRoom(r.target)
+		}
+	}
+
+	const (
+		roomPillMaxWidth     = core.Points(160)
+		roomPillTextMaxWidth = core.Points(130)
+	)
+
+	pill := core.View{
+		TestID: opts.TestID,
+		LabelFunc: func() string {
+			r := resolveRoom()
+			if opts.LabelPrefix != "" {
+				return opts.LabelPrefix + r.name
+			}
+			if r.isSpace {
+				return "Space " + r.name
+			}
+			return "Room " + r.name
+		},
+		Tooltip: a.tooltipFunc(func() string {
+			r := resolveRoom()
+			if r.joined {
+				idLine := string(r.alias)
+				if idLine == "" {
+					idLine = string(r.roomID)
+				}
+				title := r.name
+				if r.isSpace {
+					title += " (Space)"
+				}
+				if idLine != "" && idLine != r.name {
+					return title + "\n" + idLine
+				}
+				return title
+			}
+			if r.target != "" {
+				return r.target + "\nClick to join"
+			}
+			return r.name
+		}),
+		Role:    core.RoleButton,
+		OnPress: func(core.PressEvent) { openTarget() },
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          4,
+				MaxWidth:     core.Pt(roomPillMaxWidth),
+				Padding:      core.Edges{Left: 3, Top: 1, Right: 7, Bottom: 1},
+				CornerRadius: 999,
+				Overflow:     core.Hidden,
+				Background:   p.Surface0,
+				Cursor:       core.CursorPointer,
+				Hover:        &core.Style{Background: p.Surface1},
+			}
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{FlexShrink: core.NoShrink},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return resolveRoom().joined },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Show{
+								When: func() bool { return resolveRoom().isSpace },
+								Then: func(cx *core.Scope) core.Node {
+									return a.adwAvatar(
+										cx,
+										func() id.ContentURIString { return resolveRoom().mxc },
+										func() string { return resolveRoom().abbr },
+										func() int { return resolveRoom().colorIdx },
+										16,
+										4,
+										8,
+									)
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return a.adwAvatar(
+										cx,
+										func() id.ContentURIString { return resolveRoom().mxc },
+										func() string { return resolveRoom().abbr },
+										func() int { return resolveRoom().colorIdx },
+										16,
+										999,
+										8,
+									)
+								},
+							}
+						},
+						Else: func(*core.Scope) core.Node {
+							return core.View{
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Width:          core.Pt(16),
+										Height:         core.Pt(16),
+										CornerRadius:   999,
+										Background:     a.palette().Surface1,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+									}
+								},
+								Children: []core.Node{
+									core.Icon{
+										SVG: lucide.Hash(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 10, Color: a.palette().Subtext1}
+										},
+									},
+								},
+							}
+						},
+					},
+				},
+			},
+			core.Text{
+				ContentFunc: func() string { return resolveRoom().name },
+				MaxLines:    1,
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FlexShrink: core.Shrink(1),
+						MinWidth:   core.Pt(0),
+						MaxWidth:   core.Pt(roomPillTextMaxWidth),
+						FontSize:   13,
+						FontWeight: core.FontWeightSemibold,
+						Color:      a.palette().Text,
+					}
+				},
+			},
+		},
+	}
+
+	return a.adwContextMenu(
+		core.Style{MaxWidth: core.Pt(roomPillMaxWidth), FlexShrink: core.NoShrink},
+		nil,
+		pill,
+		core.Show{
+			When: func() bool { return resolveRoom().joined },
+			Then: func(cx *core.Scope) core.Node {
+				return core.Group{
+					a.adwContextMenuItemFunc(
+						lucide.ArrowUpRight,
+						func() string {
+							if resolveRoom().isSpace {
+								return "Open Space"
+							}
+							return "Open Room"
+						},
+						openTarget,
+					),
+					a.adwContextMenuItemFunc(
+						lucide.Info,
+						func() string {
+							if resolveRoom().isSpace {
+								return "Space Details"
+							}
+							return "Room Details"
+						},
+						func() {
+							if r := resolveRoom(); r.roomID != "" {
+								a.openDetails(cx, r.roomID)
+							}
+						},
+					),
+					a.adwContextMenuSeparator(),
+					core.Show{
+						When: func() bool { return resolveRoom().alias != "" },
+						Then: func(menuCx *core.Scope) core.Node {
+							return a.adwContextMenuItem(lucide.Copy, "Copy Address", func() {
+								if r := resolveRoom(); r.alias != "" {
+									menuCx.SetClipboard(string(r.alias))
+									a.showToast("Copied address")
+								}
+							})
+						},
+					},
+					a.adwContextMenuItemFunc(
+						lucide.Copy,
+						func() string {
+							if resolveRoom().isSpace {
+								return "Copy Space ID"
+							}
+							return "Copy Room ID"
+						},
+						func() {
+							if r := resolveRoom(); r.roomID != "" {
+								cx.SetClipboard(string(r.roomID))
+								if r.isSpace {
+									a.showToast("Copied space ID")
+								} else {
+									a.showToast("Copied room ID")
+								}
+							}
+						},
+					),
+				}
+			},
+			Else: func(menuCx *core.Scope) core.Node {
+				return core.Group{
+					a.adwContextMenuItem(lucide.Plus, "Join Room", openTarget),
+					a.adwContextMenuSeparator(),
+					a.adwContextMenuItemFunc(
+						lucide.Copy,
+						func() string {
+							if strings.HasPrefix(resolveRoom().target, "#") {
+								return "Copy Address"
+							}
+							return "Copy Room ID"
+						},
+						func() {
+							if r := resolveRoom(); r.target != "" {
+								menuCx.SetClipboard(r.target)
+								if strings.HasPrefix(r.target, "#") {
+									a.showToast("Copied address")
+								} else {
+									a.showToast("Copied room ID")
+								}
+							}
+						},
+					),
+				}
+			},
+		},
 	)
 }

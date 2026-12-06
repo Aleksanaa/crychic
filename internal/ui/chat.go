@@ -874,6 +874,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 		Triggers: []core.SuggestTrigger{
 			{Text: "/", AtStart: true},
 			{Text: "@"},
+			{Text: "#"},
 		},
 	})
 	cx.OnKeyWith("ctrl+enter", core.KeyOptions{When: core.KeyAlways}, func() {
@@ -1416,6 +1417,8 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 					return slashCommandSuggestItems(query)
 				case "@":
 					return a.mentionSuggestItems(a.selectedRoom.Get(), query)
+				case "#":
+					return a.roomSuggestItems(query)
 				default:
 					return nil
 				}

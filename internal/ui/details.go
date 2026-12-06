@@ -348,15 +348,42 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							}),
 							nil,
 						))
-						if !d.IsSpace && len(d.ParentSpaces) > 0 {
-							parentText := strings.Join(d.ParentSpaces, ", ")
-							idRows = append(idRows, a.adwActionRow(
-								cx,
-								"Spaces",
-								func() string { return parentText },
-								nil,
-								nil,
-							))
+						if !d.IsSpace && (len(d.ParentSpaceIDs) > 0 || len(d.ParentSpaces) > 0) {
+							if len(d.ParentSpaceIDs) > 0 {
+								pills := make([]core.Node, 0, len(d.ParentSpaceIDs))
+								for _, sid := range d.ParentSpaceIDs {
+									spaceID := sid
+									pills = append(pills, a.adwRoomPill(cx, adwRoomPillOptions{
+										Target: func() string { return string(spaceID) },
+									}))
+								}
+								idRows = append(idRows, a.adwActionRow(
+									cx,
+									"Spaces",
+									nil,
+									core.View{
+										Style: core.Style{
+											Direction:      core.Row,
+											Wrap:           core.Wrap,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyEnd,
+											Gap:            6,
+											MaxWidth:       core.Pt(260),
+										},
+										Children: pills,
+									},
+									nil,
+								))
+							} else {
+								parentText := strings.Join(d.ParentSpaces, ", ")
+								idRows = append(idRows, a.adwActionRow(
+									cx,
+									"Spaces",
+									func() string { return parentText },
+									nil,
+									nil,
+								))
+							}
 						}
 						sections = append(sections, a.adwPreferencesGroup(cx, "Addresses", "", idRows...))
 

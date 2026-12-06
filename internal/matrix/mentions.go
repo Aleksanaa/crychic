@@ -15,7 +15,202 @@ import (
 	"crychic/internal/state"
 )
 
-var mxUserIDRe = regexp.MustCompile(`@[a-zA-Z0-9._=\-/+]+:[a-zA-Z0-9.-]+(?::[0-9]+)?`)
+var (
+	mxUserIDRe    = regexp.MustCompile(`@[a-zA-Z0-9._=\-/+]+:[a-zA-Z0-9.-]+(?::[0-9]+)?`)
+	mxRoomAliasRe = regexp.MustCompile(`#[a-zA-Z0-9._=\-/+]+:[a-zA-Z0-9.-]+(?::[0-9]+)?`)
+	mxRoomIDRe    = regexp.MustCompile(`![a-zA-Z0-9._=\-/+]+:[a-zA-Z0-9.-]+(?::[0-9]+)?`)
+)
+
+// ParseMatrixRoomLink extracts a Matrix room/space alias (#alias:server) or
+// room ID (!id:server) from a matrix.to or matrix:r/ / matrix:roomid/ link.
+// Event/message links (containing a /$event or /e/event segment) return false.
+func ParseMatrixRoomLink(rawURL string) (string, bool) {
+	u := strings.TrimSpace(rawURL)
+	if u == "" {
+		return "", false
+	}
+	var candidate string
+	switch {
+	case strings.HasPrefix(u, "https://matrix.to/#/"):
+		candidate = strings.TrimPrefix(u, "https://matrix.to/#/")
+	case strings.HasPrefix(u, "http://matrix.to/#/"):
+		candidate = strings.TrimPrefix(u, "http://matrix.to/#/")
+	case strings.HasPrefix(u, "matrix:r/"):
+		rest := strings.TrimPrefix(u, "matrix:r/")
+		if q := strings.IndexAny(rest, "?#"); q >= 0 {
+			rest = rest[:q]
+		}
+		if strings.Contains(rest, "/") {
+			return "", false
+		}
+		if dec, err := url.PathUnescape(rest); err == nil {
+			rest = dec
+		}
+		if rest != "" && !strings.HasPrefix(rest, "#") {
+			candidate = "#" + rest
+		} else {
+			candidate = rest
+		}
+	case strings.HasPrefix(u, "matrix:roomid/"):
+		rest := strings.TrimPrefix(u, "matrix:roomid/")
+		if q := strings.IndexAny(rest, "?#"); q >= 0 {
+			rest = rest[:q]
+		}
+		if strings.Contains(rest, "/") {
+			return "", false
+		}
+		if dec, err := url.PathUnescape(rest); err == nil {
+			rest = dec
+		}
+		if rest != "" && !strings.HasPrefix(rest, "!") {
+			candidate = "!" + rest
+		} else {
+			candidate = rest
+		}
+	default:
+		return "", false
+	}
+	if q := strings.IndexByte(candidate, '?'); q >= 0 {
+		candidate = candidate[:q]
+	}
+	// Reject event links like https://matrix.to/#/!room:server/$event.
+	if strings.Contains(candidate, "/") {
+		return "", false
+	}
+	if dec, err := url.PathUnescape(candidate); err == nil {
+		candidate = dec
+	}
+	switch {
+	case strings.HasPrefix(candidate, "#") && strings.Contains(candidate, ":"):
+		if mxRoomAliasRe.MatchString(candidate) && mxRoomAliasRe.FindString(candidate) == candidate {
+			return candidate, true
+		}
+	case strings.HasPrefix(candidate, "!") && strings.Contains(candidate, ":"):
+		if mxRoomIDRe.MatchString(candidate) && mxRoomIDRe.FindString(candidate) == candidate {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+// RoomTextSegment is either a plain text chunk or a bare #alias:server token.
+type RoomTextSegment struct {
+	Text  string
+	Alias string // non-empty when this segment is a Matrix room/space alias
+}
+
+func isRoomAliasBoundaryBefore(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '(' || b == '[' || b == '"' || b == '\'' || b == ',' || b == ';'
+}
+
+func trimRoomAliasTrailing(raw string) string {
+	for len(raw) > 0 {
+		last := raw[len(raw)-1]
+		if last == '.' || last == ',' || last == ';' || last == ':' || last == '!' || last == '?' || last == ')' || last == ']' {
+			raw = raw[:len(raw)-1]
+		} else {
+			break
+		}
+	}
+	return raw
+}
+
+// SplitBareRoomAliases splits plain text into alternating text chunks and bare
+// Matrix room/space aliases (#alias:server).
+func SplitBareRoomAliases(text string) []RoomTextSegment {
+	if !strings.Contains(text, "#") || !strings.Contains(text, ":") {
+		return []RoomTextSegment{{Text: text}}
+	}
+	var out []RoomTextSegment
+	pos := 0
+	n := len(text)
+	for i := 0; i < n; {
+		if text[i] == '#' && (i == 0 || isRoomAliasBoundaryBefore(text[i-1])) {
+			if loc := mxRoomAliasRe.FindStringIndex(text[i:]); loc != nil && loc[0] == 0 {
+				raw := trimRoomAliasTrailing(text[i : i+loc[1]])
+				if strings.Contains(raw, ":") && len(raw) > 3 && mxRoomAliasRe.FindString(raw) == raw {
+					if i > pos {
+						out = append(out, RoomTextSegment{Text: text[pos:i]})
+					}
+					out = append(out, RoomTextSegment{Text: raw, Alias: raw})
+					i += len(raw)
+					pos = i
+					continue
+				}
+			}
+		}
+		i++
+	}
+	if len(out) == 0 {
+		return []RoomTextSegment{{Text: text}}
+	}
+	if pos < n {
+		out = append(out, RoomTextSegment{Text: text[pos:]})
+	}
+	return out
+}
+
+func formatRoomMentionLink(alias string) string {
+	href := "https://matrix.to/#/" + alias
+	return `<a href="` + html.EscapeString(href) + `">` + html.EscapeString(alias) + `</a>`
+}
+
+// protectRoomMentionsForMarkdown replaces bare #alias:server tokens outside
+// Markdown backtick code spans with placeholders so underscores/punctuation
+// inside room aliases are never mangled by Markdown, expanding them into
+// matrix.to HTML links.
+func protectRoomMentionsForMarkdown(text string) (string, []emotePlaceholder) {
+	if !strings.Contains(text, "#") || !strings.Contains(text, ":") {
+		return text, nil
+	}
+	var b strings.Builder
+	b.Grow(len(text) + 32)
+	var reps []emotePlaceholder
+	n := len(text)
+	inCodeTicks := 0
+
+	for i := 0; i < n; {
+		if text[i] == '`' {
+			j := i
+			for j < n && text[j] == '`' {
+				j++
+			}
+			count := j - i
+			b.WriteString(text[i:j])
+			if inCodeTicks == 0 {
+				inCodeTicks = count
+			} else if count == inCodeTicks {
+				inCodeTicks = 0
+			}
+			i = j
+			continue
+		}
+		if inCodeTicks == 0 && text[i] == '#' && (i == 0 || isRoomAliasBoundaryBefore(text[i-1])) {
+			if loc := mxRoomAliasRe.FindStringIndex(text[i:]); loc != nil && loc[0] == 0 {
+				raw := trimRoomAliasTrailing(text[i : i+loc[1]])
+				if strings.Contains(raw, ":") && len(raw) > 3 && mxRoomAliasRe.FindString(raw) == raw {
+					tok := fmt.Sprintf("CRYCHICROOM%dX", len(reps))
+					for strings.Contains(text, tok) {
+						tok += "Z"
+					}
+					reps = append(reps, emotePlaceholder{
+						token:   tok,
+						imgHTML: formatRoomMentionLink(raw),
+					})
+					b.WriteString(tok)
+					i += len(raw)
+					continue
+				}
+			}
+		}
+		b.WriteByte(text[i])
+		i++
+	}
+	if len(reps) == 0 {
+		return text, nil
+	}
+	return b.String(), reps
+}
 
 // ParseMatrixUserLink extracts a Matrix user ID from a matrix.to or matrix:u/
 // mention link, e.g. "https://matrix.to/#/@alice:example.org" or
