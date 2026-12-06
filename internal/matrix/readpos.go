@@ -112,7 +112,11 @@ func (s *Service) ensureReadPositionTable(ctx context.Context) error {
 
 func (s *Service) loadReadPositions(ctx context.Context) {
 	positions, err := loadReadPositionsDB(ctx, s.sqlDB)
-	if err != nil || len(positions) == 0 {
+	if err != nil {
+		s.log.Warn().Err(err).Msg("Failed to load room read positions")
+		return
+	}
+	if len(positions) == 0 {
 		return
 	}
 	s.store.WithLock(func(st *state.Store) {
@@ -127,7 +131,11 @@ func (s *Service) SaveReadPosition(ctx context.Context, roomID id.RoomID, pos st
 	if s == nil || s.sqlDB == nil || roomID == "" || (pos.EventID == "" && pos.ScrollAnchorID == "") {
 		return nil
 	}
-	return saveReadPositionDB(ctx, s.sqlDB, roomID, pos)
+	if err := saveReadPositionDB(ctx, s.sqlDB, roomID, pos); err != nil {
+		s.log.Warn().Err(err).Stringer("room_id", roomID).Msg("Failed to save room read position")
+		return err
+	}
+	return nil
 }
 
 // ClearReadPositions deletes all persisted room read positions (e.g. on logout).

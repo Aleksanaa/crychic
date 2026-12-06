@@ -463,6 +463,9 @@ func (a *App) chatTimeline(
 				ViewabilityConfig: core.ViewabilityConfig{
 					ItemVisiblePercentThreshold: 30,
 				},
+				OnLayout: func(b core.Bounds) {
+					a.chatScroll.OnLayout(cx, b)
+				},
 				OnScroll: func(ev core.ScrollEvent) {
 					a.chatScroll.OnScroll(a.selectedRoom.Get(), ev)
 				},
