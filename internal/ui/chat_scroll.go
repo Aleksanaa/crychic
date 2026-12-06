@@ -430,6 +430,19 @@ func (c *chatScrollController) applyOneShotRestore(
 		c.lastSeenTailID = latest.EventID
 	}
 
+	scheduleSync := func() {
+		if postCx := c.rootScope(cx); postCx != nil {
+			postCx.Post(func() {
+				c.mu.Lock()
+				ok := c.roomGen == gen && !c.userDragging
+				c.mu.Unlock()
+				if ok {
+					c.vlist.SyncScrollTo()
+				}
+			})
+		}
+	}
+
 	switch {
 	case pos.ScrollAnchorID != "" && anchorIdx >= 0:
 		c.followBottom = false
@@ -437,10 +450,12 @@ func (c *chatScrollController) applyOneShotRestore(
 		c.cachedAnchorOffset = pos.ScrollAnchorOffset
 		c.mu.Unlock()
 		c.vlist.ScrollToIndexAt(anchorIdx, 0, -core.Points(pos.ScrollAnchorOffset), false)
+		scheduleSync()
 	case unread >= autoFollowMaxUnread && lastReadIdx >= 0:
 		c.followBottom = false
 		c.mu.Unlock()
 		c.vlist.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
+		scheduleSync()
 	case unread > 0 && unread < autoFollowMaxUnread:
 		if c.isChatFocused(cx, rid) {
 			c.followBottom = true
@@ -450,15 +465,18 @@ func (c *chatScrollController) applyOneShotRestore(
 			c.followBottom = false
 			c.mu.Unlock()
 			c.vlist.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
+			scheduleSync()
 		} else {
 			c.followBottom = true
 			c.mu.Unlock()
 			c.vlist.ScrollToEnd(false)
+			scheduleSync()
 		}
 	default:
 		c.followBottom = true
 		c.mu.Unlock()
 		c.vlist.ScrollToEnd(false)
+		scheduleSync()
 		if !hasPos && latest != nil && c.isChatFocused(cx, rid) {
 			c.markRoomReadUpTo(rid, latest, true)
 		}

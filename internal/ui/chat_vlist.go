@@ -713,6 +713,31 @@ func (v *chatVirtualList) ScrollToY(y core.Points, animated bool) {
 	}
 }
 
+// SyncScrollTo re-issues the current pinned (or target) ScrollTo once the
+// spacer + row layout commit has populated core.Scroll's content height on GTK.
+func (v *chatVirtualList) SyncScrollTo() {
+	var targetY core.Points
+	var ok bool
+
+	v.mu.Lock()
+	if len(v.msgs) == 0 {
+		v.mu.Unlock()
+		return
+	}
+	if v.pin != nil {
+		if target, valid := v.targetForPinLocked(v.pin); valid {
+			targetY, ok = v.issueScrollToLocked(target, false)
+		}
+	} else {
+		targetY, ok = v.issueScrollToLocked(v.scrollY, false)
+	}
+	v.mu.Unlock()
+
+	if ok && v.ref != nil {
+		v.ref.ScrollTo(core.Point{Y: targetY}, false)
+	}
+}
+
 // TopPosition returns the exact top-visible message and sub-row pixel offset
 // (Telegram's ScrollTopState). Always succeeds while msgs is non-empty, even
 // after the UI tree is torn down on app exit.
