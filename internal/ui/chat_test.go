@@ -1252,3 +1252,76 @@ func TestPublishWindowDoesNotSubscribeTimelineEffect(t *testing.T) {
 		t.Fatalf("publishWindow subscribed effect to its own output signals: effectRuns=%d, want 1", effectRuns)
 	}
 }
+
+func TestPaginateOlderAtExactZeroDoesNotBlankViewport(t *testing.T) {
+	rid := id.RoomID("!topzero:example.org")
+	st := state.NewStore()
+	base := time.Now().Add(-time.Hour)
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "TopZero"}
+		s.SelectedRoom = rid
+		for i := 36; i < 80; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$z%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("ZeroMsg %d", i),
+			})
+		}
+		// Start anchored at the very first message ($z36) at offset 0.
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:            "$z79",
+			ScrollAnchorID:     "$z36",
+			ScrollAnchorOffset: 0,
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	app.Advance(0)
+	app.Advance(20 * time.Millisecond)
+
+	// Confirm topSpacer is 0 at scrollY=0 so AnchorContent anchors on row 0, not topSpacer.
+	if ts := a.chatScroll.vlist.topSpacerSig.GetUntracked(); ts != 0 {
+		t.Fatalf("expected topSpacer=0 when at first message, got %.1f", ts)
+	}
+
+	// Prepend 36 older messages while resting at exact offset Y=0.
+	st.WithLock(func(s *state.Store) {
+		for i := 0; i < 36; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$z%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("ZeroMsg %d", i),
+			})
+		}
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+	app.Advance(20 * time.Millisecond)
+
+	cb, ok := a.chatScroll.ref.ContentBounds()
+	if !ok {
+		t.Fatal("expected valid ContentBounds")
+	}
+	vb, ok := a.chatScroll.ref.Bounds()
+	if !ok {
+		t.Fatal("expected valid Bounds")
+	}
+	scrollOffsetY := vb.Origin.Y - cb.Origin.Y
+	topSpacer := a.chatScroll.vlist.topSpacerSig.GetUntracked()
+	if scrollOffsetY < topSpacer {
+		t.Fatalf("paginating at Y=0 left platform scroll offset Y=%.1f inside blank topSpacer (%.1f)!", scrollOffsetY, topSpacer)
+	}
+	if txt := app.Find("text:ZeroMsg 36"); txt.Frame.Size.Width <= 0 {
+		t.Fatalf("expected anchored message 'ZeroMsg 36' to remain visible, got frame=%+v", txt.Frame)
+	}
+}

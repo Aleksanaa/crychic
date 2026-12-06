@@ -17,7 +17,10 @@ import (
 )
 
 const (
-	vlistPadTop             = core.Points(10)
+	// vlistPadTop MUST be 0 so that at scrollY=0 (first==0), topSpacer has
+	// height 0 and core.Scroll{AnchorContent: true}'s firstShowing(0) skips
+	// topSpacer and anchors on message row 0 instead of topSpacer itself.
+	vlistPadTop             = core.Points(0)
 	vlistPadBottom          = core.Points(10)
 	vlistOverscanScreens    = core.Points(1.2)
 	vlistLoadMoreScreens    = core.Points(1.5)
@@ -140,7 +143,8 @@ func (v *chatVirtualList) scheduleSync() {
 // that may have been clamped before the spacer laid out.
 func (v *chatVirtualList) OnTopSpacerLayout(laidOutH core.Points) {
 	v.mu.Lock()
-	shouldSync := v.needsSync && math.Abs(float64(laidOutH-v.targetTopSpacer)) <= 2
+	matched := math.Abs(float64(laidOutH-v.targetTopSpacer)) <= 2
+	shouldSync := matched && (v.needsSync || (!v.hasPlatformScroll && v.scrollY > 1))
 	v.mu.Unlock()
 	if shouldSync {
 		v.scheduleSync()
@@ -535,14 +539,23 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 		if newIdx, ok := v.keyIndex[anchorKey]; ok {
 			newY := v.clampYLocked(v.offsets[newIdx] - anchorScreenY)
 			if shift := newY - v.scrollY; math.Abs(float64(shift)) >= float64(vlistHeightEpsilon) {
-				if math.Abs(float64(shift)) > 10 && prevTotalH > 0 {
-					if v.pendingPrependDelta == 0 {
-						v.prePrependContentH = prevTotalH
+				if v.hasPlatformScroll && v.lastPlatformY < v.targetTopSpacer && v.targetTopSpacer > 0 {
+					// Belt-and-suspenders: if the platform viewport was inside
+					// topSpacer, AnchorContent would anchor on topSpacer instead
+					// of the message row, so issue an explicit ScrollTo.
+					if y, hasRef := v.issueScrollToLocked(newY, false); hasRef {
+						scrollTo = &y
 					}
-					v.pendingPrependDelta += shift
+				} else {
+					if math.Abs(float64(shift)) > 10 && prevTotalH > 0 {
+						if v.pendingPrependDelta == 0 {
+							v.prePrependContentH = prevTotalH
+						}
+						v.pendingPrependDelta += shift
+					}
+					v.scrollY = newY
+					v.recordExpectedYLocked(newY)
 				}
-				v.scrollY = newY
-				v.recordExpectedYLocked(newY)
 			}
 		}
 	} else {
@@ -602,6 +615,19 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 	prof := v.prof
 	widthChanged := v.viewportW > 0 && math.Abs(float64(w-v.viewportW)) > float64(vlistWidthResetDelta)
 	sizeChanged := widthChanged || math.Abs(float64(h-v.viewportH)) >= float64(vlistHeightEpsilon)
+
+	// Snapshot top-visible message before clearing heights on width change so
+	// startup window resize (e.g. 480x500 -> 815x907) preserves the restored
+	// message and re-syncs GTK's scroll offset.
+	anchorIdx := -1
+	var anchorScreenY core.Points
+	if sizeChanged && len(v.msgs) > 0 && v.pin == nil && !keepBottom {
+		if idx := v.indexAtYLocked(v.scrollY); idx >= 0 && idx < len(v.offsets) {
+			anchorIdx = idx
+			anchorScreenY = v.offsets[idx] - v.scrollY
+		}
+	}
+
 	v.viewportW = w
 	v.viewportH = h
 	if widthChanged {
@@ -621,7 +647,19 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 				scrollTo = &y
 			}
 		} else {
-			v.scrollY = v.clampYLocked(v.scrollY)
+			prevY := v.scrollY
+			nextY := v.scrollY
+			if anchorIdx >= 0 && anchorIdx < len(v.offsets) {
+				nextY = v.offsets[anchorIdx] - anchorScreenY
+			}
+			nextY = v.clampYLocked(nextY)
+			if math.Abs(float64(nextY-prevY)) >= float64(vlistHeightEpsilon) || (!v.hasPlatformScroll && nextY > 1) {
+				if y, hasRef := v.issueScrollToLocked(nextY, false); hasRef {
+					scrollTo = &y
+				}
+			} else {
+				v.scrollY = nextY
+			}
 		}
 	}
 	totalH := v.totalH
@@ -636,6 +674,7 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 			"total_h": float32(totalH),
 		})
 		v.ref.ScrollTo(core.Point{Y: *scrollTo}, false)
+		v.scheduleSync()
 	}
 }
 
