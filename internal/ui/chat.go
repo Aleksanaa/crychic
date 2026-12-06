@@ -454,8 +454,9 @@ func (a *App) chatTimeline(
 		},
 		Children: []core.Node{
 			core.Scroll{
-				Ref:   &a.chatScroll.ref,
-				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0)},
+				Ref:           &a.chatScroll.ref,
+				AnchorContent: true,
+				Style:         core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0)},
 				OnLayout: func(b core.Bounds) {
 					a.chatScroll.OnLayout(cx, b)
 				},
@@ -475,44 +476,46 @@ func (a *App) chatTimeline(
 					a.chatScroll.OnScrollEnd()
 				},
 				Children: []core.Node{
+					core.Show{
+						When: func() bool { return len(messagesFn()) == 0 },
+						Then: func(emptyCx *core.Scope) core.Node {
+							return a.adwStatusPage(emptyCx, lucide.MessageCircle, "No Messages", "Messages in this room will appear here.")
+						},
+					},
 					core.View{
 						StyleFunc: func() core.Style {
 							return core.Style{
-								Width:    core.Pct(100),
-								Height:   core.Pt(a.chatScroll.vlist.totalHeightSig.Get()),
-								Position: core.Relative,
+								Width:      core.Pct(100),
+								Height:     core.Pt(a.chatScroll.vlist.topSpacerSig.Get()),
+								FlexShrink: core.NoShrink,
 							}
 						},
-						Children: []core.Node{
-							core.Show{
-								When: func() bool { return len(messagesFn()) == 0 },
-								Then: func(emptyCx *core.Scope) core.Node {
-									return a.adwStatusPage(emptyCx, lucide.MessageCircle, "No Messages", "Messages in this room will appear here.")
+					},
+					core.Each(
+						func() []visibleRow { return a.chatScroll.vlist.visibleItemsSig.Get() },
+						func(r visibleRow) string { return r.key },
+						func(rowCx *core.Scope, itemFn func() visibleRow, _ func() int) core.Node {
+							return core.View{
+								OnLayout: func(b core.Bounds) {
+									a.chatScroll.OnRowMeasured(itemFn().key, b.Size.Height)
 								},
-							},
-							core.Each(
-								func() []visibleRow { return a.chatScroll.vlist.visibleItemsSig.Get() },
-								func(r visibleRow) string { return r.key },
-								func(rowCx *core.Scope, itemFn func() visibleRow, _ func() int) core.Node {
-									return core.View{
-										OnLayout: func(b core.Bounds) {
-											a.chatScroll.OnRowMeasured(itemFn().key, b.Size.Height)
-										},
-										StyleFunc: func() core.Style {
-											it := itemFn()
-											return core.Style{
-												Position: core.Absolute,
-												Top:      core.Pt(it.top),
-												Left:     core.Pt(0),
-												Right:    core.Pt(0),
-											}
-										},
-										Children: []core.Node{
-											a.messageRow(rowCx, messagesFn, func() int { return itemFn().index }),
-										},
-									}
+								Style: core.Style{
+									Width:      core.Pct(100),
+									FlexShrink: core.NoShrink,
 								},
-							),
+								Children: []core.Node{
+									a.messageRow(rowCx, messagesFn, func() int { return itemFn().index }),
+								},
+							}
+						},
+					),
+					core.View{
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Width:      core.Pct(100),
+								Height:     core.Pt(a.chatScroll.vlist.bottomSpacerSig.Get()),
+								FlexShrink: core.NoShrink,
+							}
 						},
 					},
 				},

@@ -41,7 +41,6 @@ type chatScrollController struct {
 	userDragging     bool
 	inMomentum       bool
 	momentumDone     chan struct{}
-	lastUserScrollAt time.Time
 	lastSeenTailID   id.EventID
 	viewportReady    bool
 	pendingSnap      *timelineSnapshot
@@ -146,7 +145,6 @@ func (c *chatScrollController) resetForRoomLocked(nextRoomID id.RoomID) {
 	c.restored = false
 	c.followBottom = false
 	c.userDragging = false
-	c.lastUserScrollAt = time.Time{}
 	c.lastSeenTailID = ""
 	c.pendingSnap = nil
 	c.anchorLoadingGen = 0
@@ -254,14 +252,12 @@ func (c *chatScrollController) OnLayout(cx *core.Scope, b core.Bounds) {
 	}
 }
 
-// OnRowMeasured records a row's laid-out height, deferring ScrollTo adjustments
-// while the user is actively scrolling or gliding so momentum is never dragged.
+// OnRowMeasured records a row's laid-out height in chatVirtualList.
 func (c *chatScrollController) OnRowMeasured(key string, h core.Points) {
 	c.mu.Lock()
 	keepBottom := c.restored && c.followBottom && !c.userDragging
-	deferAdjust := c.userDragging || c.inMomentum || (!c.lastUserScrollAt.IsZero() && time.Since(c.lastUserScrollAt) < 150*time.Millisecond)
 	c.mu.Unlock()
-	c.vlist.OnRowMeasured(key, h, keepBottom, deferAdjust)
+	c.vlist.OnRowMeasured(key, h, keepBottom)
 }
 
 // OnTimelineChanged updates the virtualized timeline and runs either the
@@ -522,7 +518,6 @@ func (c *chatScrollController) OnScroll(cx *core.Scope, roomID id.RoomID, msgs [
 
 	var reachedBottom bool
 	c.mu.Lock()
-	c.lastUserScrollAt = time.Now()
 	if !atBottom {
 		c.cancelAnimLocked()
 		c.vlist.ClearPin()
@@ -596,9 +591,7 @@ func (c *chatScrollController) OnMomentumStart() {
 func (c *chatScrollController) OnMomentumEnd() {
 	c.mu.Lock()
 	c.endMomentumLocked()
-	keepBottom := c.restored && c.followBottom && !c.userDragging
 	c.mu.Unlock()
-	c.vlist.FlushDeferredLayout(keepBottom)
 }
 
 func (c *chatScrollController) WaitForMomentumEnd(ctx context.Context) {
@@ -633,17 +626,14 @@ func (c *chatScrollController) OnDragStart(roomID id.RoomID) {
 	c.mu.Unlock()
 }
 
-// OnScrollEnd clears drag/momentum flags, flushes any deferred row-height
-// adjustments, snapshots the top-visible anchor, and flushes writes to SQLite.
+// OnScrollEnd clears drag/momentum flags, snapshots the top-visible anchor, and
+// flushes pending writes to SQLite.
 func (c *chatScrollController) OnScrollEnd() {
 	c.mu.Lock()
 	c.userDragging = false
 	c.endMomentumLocked()
-	c.lastUserScrollAt = time.Time{}
-	keepBottom := c.restored && c.followBottom
 	rid := c.roomID
 	c.mu.Unlock()
-	c.vlist.FlushDeferredLayout(keepBottom)
 	if rid != "" {
 		c.snapshotRoomAnchor(rid, false)
 	}

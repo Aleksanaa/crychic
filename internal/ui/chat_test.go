@@ -1037,7 +1037,7 @@ func TestStraddlingRowMeasurementCausesZeroJump(t *testing.T) {
 	v.mu.Unlock()
 
 	// Row 10 (straddling the top edge!) now measures much taller (180pt).
-	v.OnRowMeasured("$s10", 180, false, false)
+	v.OnRowMeasured("$s10", 180, false)
 
 	v.mu.Lock()
 	screenYAfter := v.offsets[11] - v.scrollY
