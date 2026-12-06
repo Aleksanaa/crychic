@@ -157,7 +157,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		return out
 	}
 
-	a.chatScroll.vlist.BindSignals(cx)
+	a.chatScroll.BindSignals(cx)
 	a.chatScroll.vlist.SetOnLoadMoreAtStart(func() {
 		rid := a.selectedRoom.Get()
 		if rid != "" && a.matrix != nil {
@@ -463,6 +463,7 @@ func (a *App) chatTimeline(
 		},
 		Children: []core.Node{
 			core.Scroll{
+				TestID:        "chat-timeline-scroll",
 				Ref:           &a.chatScroll.ref,
 				AnchorContent: true,
 				Style:         core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0)},
@@ -595,8 +596,9 @@ func (a *App) chatTimeline(
 }
 
 func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, newMsgSenders func() []newMsgSender) core.Node {
+	hasUnread := func() bool { return newMessagesCount() > 0 }
 	return core.Show{
-		When: func() bool { return newMessagesCount() > 0 },
+		When: func() bool { return hasUnread() || a.chatScroll.IsAwayFromBottom() },
 		Then: func(pillCx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{
@@ -610,8 +612,18 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 				},
 				Children: []core.Node{
 					core.View{
-						Label:   "Jump to new messages",
-						Tooltip: a.tooltip("Jump to latest messages"),
+						LabelFunc: func() string {
+							if hasUnread() {
+								return "Jump to new messages"
+							}
+							return "Go to bottom"
+						},
+						Tooltip: a.tooltipFunc(func() string {
+							if hasUnread() {
+								return "Jump to latest messages"
+							}
+							return "Go to bottom"
+						}),
 						OnPress: func(core.PressEvent) {
 							if rid := a.selectedRoom.Get(); rid != "" {
 								a.prof.Record(uiprof.ActorUser, "user.click_new_messages_pill", string(rid), map[string]any{
@@ -622,18 +634,30 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 						},
 						StyleFunc: func() core.Style {
 							p := a.palette()
+							bg := p.PopoverBG
+							bw := core.Points(1)
+							bc := p.CardBorder
+							hover := &core.Style{Background: p.HoverBG}
+							if hasUnread() {
+								bg = p.Blue
+								bw = 0
+								bc = core.Transparent
+								hover = &core.Style{Opacity: core.Alpha(0.92)}
+							}
 							return core.Style{
 								Height:         core.Pt(36),
 								Padding:        edgesXY(13, 0),
 								CornerRadius:   999,
-								Background:     p.Blue,
+								Background:     bg,
+								BorderWidth:    bw,
+								BorderColor:    bc,
 								Direction:      core.Row,
 								AlignItems:     core.AlignCenter,
 								JustifyContent: core.JustifyCenter,
 								Gap:            8,
 								Cursor:         core.CursorPointer,
 								Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 4}, Blur: 14, Color: p.ShadowColor}},
-								Hover:          &core.Style{Opacity: core.Alpha(0.92)},
+								Hover:          hover,
 								Active:         &core.Style{Opacity: core.Alpha(0.84)},
 							}
 						},
@@ -641,15 +665,20 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 							core.Icon{
 								SVG: lucide.ArrowDown(),
 								StyleFunc: func() core.Style {
+									p := a.palette()
+									c := p.Subtext1
+									if hasUnread() {
+										c = p.AccentFG
+									}
 									return core.Style{
 										FontSize: 14,
-										Color:    a.palette().AccentFG,
+										Color:    c,
 									}
 								},
 							},
-							// Half-overlapped avatars of up to 6 recent active users (first occludes second)
+							// Half-overlapped avatars of up to 6 recent active users (only when unread > 0)
 							core.Show{
-								When: func() bool { return len(newMsgSenders()) > 0 },
+								When: func() bool { return hasUnread() && len(newMsgSenders()) > 0 },
 								Then: func(avCx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{
@@ -695,14 +724,25 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 							},
 							core.Text{
 								ContentFunc: func() string {
-									return formatNewMessagesLabel(newMessagesCount())
+									if hasUnread() {
+										return formatNewMessagesLabel(newMessagesCount())
+									}
+									return "Go to bottom"
 								},
 								MaxLines: 1,
 								StyleFunc: func() core.Style {
+									p := a.palette()
+									if hasUnread() {
+										return core.Style{
+											FontSize:   13,
+											FontWeight: core.FontWeightBold,
+											Color:      p.AccentFG,
+										}
+									}
 									return core.Style{
 										FontSize:   13,
-										FontWeight: core.FontWeightBold,
-										Color:      a.palette().AccentFG,
+										FontWeight: core.FontWeightSemibold,
+										Color:      p.Text,
 									}
 								},
 							},

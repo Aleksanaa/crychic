@@ -17,9 +17,10 @@ import (
 
 const (
 	autoFollowMaxUnread  = 8
-	atBottomThreshold    = core.Points(8)
-	scrollSaveDebounce   = 400 * time.Millisecond
-	minHydrationMsgCount = 5
+	atBottomThreshold       = core.Points(8)
+	awayFromBottomThreshold = core.Points(24)
+	scrollSaveDebounce      = 400 * time.Millisecond
+	minHydrationMsgCount    = 5
 )
 
 // chatScrollController coordinates chat timeline restoration, focus-aware
@@ -30,6 +31,8 @@ type chatScrollController struct {
 	ref   core.Ref
 	vlist *chatVirtualList
 	prof  *uiprof.Recorder
+
+	awayFromBottomSig *core.Signal[bool]
 
 	mu               sync.Mutex
 	roomID           id.RoomID
@@ -54,6 +57,38 @@ func newChatScrollController(app *App) *chatScrollController {
 	c := &chatScrollController{app: app}
 	c.vlist = newChatVirtualList(&c.ref)
 	return c
+}
+
+func (c *chatScrollController) BindSignals(cx *core.Scope) {
+	c.awayFromBottomSig = core.NewSignal(cx, false)
+	c.vlist.BindSignals(cx)
+}
+
+func (c *chatScrollController) IsAwayFromBottom() bool {
+	if c.awayFromBottomSig == nil {
+		return false
+	}
+	return c.awayFromBottomSig.Get()
+}
+
+func (c *chatScrollController) setAwayFromBottom(away bool) {
+	if c.awayFromBottomSig != nil {
+		c.awayFromBottomSig.Set(away)
+	}
+}
+
+func (c *chatScrollController) syncAwayFromBottom() {
+	c.mu.Lock()
+	restored, follow := c.restored, c.followBottom
+	c.mu.Unlock()
+	if !restored || follow {
+		c.setAwayFromBottom(false)
+		return
+	}
+	scrollY, contentH, viewportH := c.vlist.Metrics()
+	maxY := max(core.Points(0), contentH-viewportH)
+	dist := max(core.Points(0), maxY-scrollY)
+	c.setAwayFromBottom(maxY > awayFromBottomThreshold && dist > awayFromBottomThreshold)
 }
 
 func (c *chatScrollController) rootScope(fallback *core.Scope) *core.Scope {
@@ -108,6 +143,7 @@ func (c *chatScrollController) SnapshotAndLeaveRoom(prevRoomID, nextRoomID id.Ro
 	c.mu.Lock()
 	c.resetForRoomLocked(nextRoomID)
 	c.mu.Unlock()
+	c.setAwayFromBottom(false)
 	c.vlist.ResetForRoom(nextRoomID)
 }
 
@@ -411,6 +447,7 @@ func (c *chatScrollController) applyOneShotRestore(
 			c.markRoomReadUpTo(rid, latest, true)
 		}
 	}
+	c.syncAwayFromBottom()
 }
 
 // OnFocusRegained applies the < 8 auto-follow vs >= 8 boundary rule when
@@ -470,6 +507,7 @@ func (c *chatScrollController) OnScroll(cx *core.Scope, roomID id.RoomID, msgs [
 	if !restored {
 		return
 	}
+	c.syncAwayFromBottom()
 
 	if !follow && roomID != "" {
 		if _, evID, off, ok := c.vlist.TopPosition(); ok && evID != "" {
@@ -585,6 +623,7 @@ func (c *chatScrollController) ScrollToBottomAndMarkRead(cx *core.Scope, roomID 
 	c.mu.Lock()
 	c.restored, c.followBottom = true, true
 	c.mu.Unlock()
+	c.setAwayFromBottom(false)
 
 	if postCx := c.rootScope(cx); postCx != nil && postCx.Env().ReduceMotion() {
 		animated = false
@@ -640,6 +679,7 @@ func (c *chatScrollController) JumpToMessage(roomID id.RoomID, eventID id.EventI
 		c.followBottom = idx >= lastIdx
 		c.mu.Unlock()
 		c.vlist.ScrollToIndexAt(idx, 0.4, 0, true)
+		c.syncAwayFromBottom()
 		c.app.highlightMessage(eventID)
 		return true
 	}

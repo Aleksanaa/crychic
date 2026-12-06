@@ -1905,3 +1905,79 @@ func TestCustomMXCReactionPillDoesNotRenderRawURI(t *testing.T) {
 		t.Fatalf("expected standard emoji reaction '👍 2' to render")
 	}
 }
+
+func TestGoToBottomPillTransitionsToNewMessages(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!gotobottom:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "ScrollRoom"}
+		s.SelectedRoom = rid
+		for i := 0; i < 40; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$gb%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Body:       fmt.Sprintf("Line %d", i),
+				Timestamp:  t0.Add(time.Duration(i) * 3 * time.Minute),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$gb39",
+			Timestamp: t0.Add(39 * 3 * time.Minute),
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	for i := 0; i < 4; i++ {
+		app.Advance(0)
+	}
+
+	// At bottom: pill must not show.
+	if got := app.Query("text:Go to bottom"); len(got) != 0 {
+		t.Fatalf("expected no Go to bottom pill at bottom, got %d", len(got))
+	}
+
+	// Scroll up away from bottom: "Go to bottom" pill appears.
+	app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: 200})
+	app.Advance(0)
+	if n := app.Find("text:Go to bottom"); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected 'Go to bottom' pill when scrolled up")
+	}
+
+	// New incoming message while scrolled up: transitions to "1 new message".
+	st.WithLock(func(s *state.Store) {
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$gb40",
+			RoomID:     rid,
+			Sender:     "@bob:example.org",
+			SenderName: "Bob",
+			SenderAbbr: "B",
+			Body:       "Fresh message",
+			Timestamp:  t0.Add(40 * 3 * time.Minute),
+		})
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+	if got := app.Query("text:Go to bottom"); len(got) != 0 {
+		t.Fatalf("expected 'Go to bottom' to be replaced by new messages pill, got %d", len(got))
+	}
+	if n := app.Find("text:1 new message"); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected '1 new message' pill after incoming message")
+	}
+
+	// Clicking the pill jumps to bottom and hides the pill.
+	app.Press("text:1 new message")
+	app.Advance(0)
+	if got := app.Query("text:1 new message"); len(got) != 0 {
+		t.Fatalf("expected new messages pill hidden after clicking, got %d", len(got))
+	}
+	if got := app.Query("text:Go to bottom"); len(got) != 0 {
+		t.Fatalf("expected Go to bottom pill hidden after clicking, got %d", len(got))
+	}
+}
