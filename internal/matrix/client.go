@@ -762,6 +762,21 @@ func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 	go s.fetchRoomPresence(context.Background(), roomID)
 }
 
+// earliestTimelineRowID returns the smallest non-zero TimelineRowID in msgs.
+// Back-paginated messages in hicli use negative TimelineRowIDs, so both
+// negative and positive values must be considered.
+func earliestTimelineRowID(msgs []*state.Message) (database.TimelineRowID, bool) {
+	var minID database.TimelineRowID
+	var found bool
+	for _, m := range msgs {
+		if m != nil && m.TimelineRowID != 0 && (!found || m.TimelineRowID < minID) {
+			minID = m.TimelineRowID
+			found = true
+		}
+	}
+	return minID, found
+}
+
 // PaginateOlder loads older messages above the current earliest timeline entry.
 func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
 	if roomID == "" || !s.client.IsLoggedIn() {
@@ -783,17 +798,14 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
 
 	var canPaginate bool
 	var minTimelineID database.TimelineRowID
+	var hasMin bool
 	s.store.WithRLock(func(st *state.Store) {
 		if r, ok := st.Rooms[roomID]; ok {
 			canPaginate = r.CanPaginate
 		}
-		for _, m := range st.Timelines[roomID] {
-			if m.TimelineRowID > 0 && (minTimelineID == 0 || m.TimelineRowID < minTimelineID) {
-				minTimelineID = m.TimelineRowID
-			}
-		}
+		minTimelineID, hasMin = earliestTimelineRowID(st.Timelines[roomID])
 	})
-	if minTimelineID > 0 && !canPaginate {
+	if hasMin && !canPaginate {
 		return
 	}
 
@@ -819,6 +831,7 @@ func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targ
 		var found bool
 		var canPaginate bool
 		var minTimelineID database.TimelineRowID
+		var hasMin bool
 		s.store.WithRLock(func(st *state.Store) {
 			if st.MessageIndexLocked(roomID, targetEventID) >= 0 {
 				found = true
@@ -827,16 +840,12 @@ func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targ
 			if r, ok := st.Rooms[roomID]; ok {
 				canPaginate = r.CanPaginate
 			}
-			for _, m := range st.Timelines[roomID] {
-				if m.TimelineRowID > 0 && (minTimelineID == 0 || m.TimelineRowID < minTimelineID) {
-					minTimelineID = m.TimelineRowID
-				}
-			}
+			minTimelineID, hasMin = earliestTimelineRowID(st.Timelines[roomID])
 		})
 		if found {
 			return true
 		}
-		if minTimelineID > 0 && !canPaginate {
+		if hasMin && !canPaginate {
 			return false
 		}
 		resp, err := s.client.Paginate(ctx, roomID, minTimelineID, 50, false)

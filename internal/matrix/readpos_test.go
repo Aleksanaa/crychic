@@ -70,3 +70,19 @@ func TestReadPositionsDBRoundTrip(t *testing.T) {
 		t.Fatalf("expected 0 positions after clear, got %d", len(loaded))
 	}
 }
+
+func TestEarliestTimelineRowIDIncludesNegative(t *testing.T) {
+	msgs := []*state.Message{
+		{EventID: "$a", TimelineRowID: -42},
+		{EventID: "$b", TimelineRowID: -5},
+		{EventID: "$c", TimelineRowID: 0},
+		{EventID: "$d", TimelineRowID: 10},
+	}
+	got, ok := earliestTimelineRowID(msgs)
+	if !ok || got != -42 {
+		t.Fatalf("earliestTimelineRowID = (%d, %v), want (-42, true)", got, ok)
+	}
+	if _, ok := earliestTimelineRowID([]*state.Message{{EventID: "$p", TimelineRowID: 0}}); ok {
+		t.Fatal("expected ok=false when only zero TimelineRowIDs are present")
+	}
+}
