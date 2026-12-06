@@ -58,10 +58,11 @@ type chatScrollController struct {
 	viewportH    core.Points
 
 	// Active downward animation & async jump cancellation
-	animGen    uint64
-	animLastY  core.Points
-	animCancel chan struct{}
-	jumpSeq    uint64
+	animGen       uint64
+	animLastY     core.Points
+	animCancel    chan struct{}
+	jumpSeq       uint64
+	anchorLoading id.RoomID
 
 	// Restoring guard timer (suppresses transient viewability callbacks right after ScrollToIndexAt)
 	restoreGuardRoom  id.RoomID
@@ -176,7 +177,7 @@ func (c *chatScrollController) isUserActiveLocked() bool {
 // prepares the controller for nextRoomID.
 func (c *chatScrollController) SnapshotAndLeaveRoom(prevRoomID, nextRoomID id.RoomID) {
 	if prevRoomID != "" {
-		c.snapshotRoomAnchor(prevRoomID)
+		c.snapshotRoomAnchor(prevRoomID, false)
 		c.FlushAsync()
 	}
 
@@ -196,6 +197,7 @@ func (c *chatScrollController) SnapshotAndLeaveRoom(prevRoomID, nextRoomID id.Ro
 	c.offsetY = 0
 	c.contentH = 0
 	c.viewportH = 0
+	c.anchorLoading = ""
 	c.jumpSeq++
 	if nextRoomID != "" {
 		c.beginRestoreGuardLocked(nextRoomID)
@@ -203,7 +205,7 @@ func (c *chatScrollController) SnapshotAndLeaveRoom(prevRoomID, nextRoomID id.Ro
 	c.mu.Unlock()
 }
 
-func (c *chatScrollController) snapshotRoomAnchor(roomID id.RoomID) {
+func (c *chatScrollController) snapshotRoomAnchor(roomID id.RoomID, queueOnly bool) {
 	c.mu.Lock()
 	if c.roomID != roomID || !c.restored {
 		c.mu.Unlock()
@@ -238,7 +240,16 @@ func (c *chatScrollController) snapshotRoomAnchor(roomID id.RoomID) {
 		}
 	})
 	if changed {
-		c.queueSave(roomID, pos, true)
+		if queueOnly {
+			c.mu.Lock()
+			if c.pendingSave == nil {
+				c.pendingSave = make(map[id.RoomID]state.ReadPosition)
+			}
+			c.pendingSave[roomID] = pos
+			c.mu.Unlock()
+		} else {
+			c.queueSave(roomID, pos, true)
+		}
 	}
 }
 
@@ -297,6 +308,63 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 			unread, lastReadIdx = st.UnreadCountAfterReadLocked(rid)
 			anchorIdx = st.MessageIndexLocked(rid, pos.ScrollAnchorID)
 		})
+
+		// If we have a saved scrolled-up anchor that isn't in the loaded timeline yet,
+		// hydrate older history from local DB / server until it appears (unless the
+		// user already took over scrolling).
+		if pos.ScrollAnchorID != "" && anchorIdx < 0 && c.app.matrix != nil {
+			c.mu.Lock()
+			alreadyLoading := c.anchorLoading == rid
+			if !alreadyLoading && c.roomID == rid {
+				c.anchorLoading = rid
+				c.beginRestoreGuardLocked(rid)
+			}
+			c.mu.Unlock()
+			if !alreadyLoading {
+				anchorTarget := pos.ScrollAnchorID
+				postCx := c.rootScope(cx)
+				go func() {
+					found := c.app.matrix.LoadMessageContext(context.Background(), rid, anchorTarget)
+					if postCx == nil {
+						return
+					}
+					postCx.Post(func() {
+						c.mu.Lock()
+						if c.anchorLoading == rid {
+							c.anchorLoading = ""
+						}
+						stillWaiting := c.roomID == rid && !c.restored && !c.userInteracted && !c.isUserActiveLocked()
+						c.mu.Unlock()
+						if !stillWaiting {
+							return
+						}
+						if !found {
+							// Saved anchor no longer exists in history; fall back cleanly.
+							var fallbackPos state.ReadPosition
+							var fallbackHas bool
+							var fbUnread, fbLastRead int
+							var latest *state.Message
+							c.app.store.WithRLock(func(st *state.Store) {
+								fallbackPos, fallbackHas = st.ReadPositions[rid]
+								fbUnread, fbLastRead = st.UnreadCountAfterReadLocked(rid)
+								if tl := st.Timelines[rid]; len(tl) > 0 {
+									latest = tl[len(tl)-1]
+								}
+							})
+							fallbackPos.ScrollAnchorID = ""
+							c.mu.Lock()
+							c.restored = true
+							if latest != nil {
+								c.lastSeenTailID = latest.EventID
+							}
+							c.mu.Unlock()
+							c.applyRoomRestore(postCx, rid, fallbackPos, fallbackHas, -1, fbUnread, fbLastRead, latest)
+						}
+					})
+				}()
+			}
+			return
+		}
 
 		// If the room only has a tiny initial-sync preview stub (< 5 msgs) and our
 		// saved anchor/read event isn't in it yet, wait for EnsureRoomLoaded to hydrate.
@@ -628,12 +696,17 @@ func (c *chatScrollController) OnDragStart(roomID id.RoomID) {
 	c.mu.Unlock()
 }
 
-// OnScrollEnd clears the drag/momentum flags and flushes pending read/anchor writes to SQLite.
+// OnScrollEnd clears the drag/momentum flags, snapshots the current viewport
+// anchor, and flushes pending read/anchor writes to SQLite.
 func (c *chatScrollController) OnScrollEnd() {
 	c.mu.Lock()
 	c.userScrolling = false
 	c.endMomentumLocked()
+	rid := c.roomID
 	c.mu.Unlock()
+	if rid != "" {
+		c.snapshotRoomAnchor(rid, false)
+	}
 	c.FlushAsync()
 }
 
@@ -993,10 +1066,14 @@ func (c *chatScrollController) FlushAsync() {
 // FlushSync snapshots the active room's viewport anchor and synchronously
 // persists all pending read positions to SQLite (used on app shutdown).
 func (c *chatScrollController) FlushSync() {
-	if c.app.selectedRoom != nil {
-		if rid := c.app.selectedRoom.Get(); rid != "" {
-			c.snapshotRoomAnchor(rid)
-		}
+	c.mu.Lock()
+	rid := c.roomID
+	c.mu.Unlock()
+	if rid == "" && c.app.selectedRoom != nil {
+		rid = c.app.selectedRoom.Get()
+	}
+	if rid != "" {
+		c.snapshotRoomAnchor(rid, true)
 	}
 	if c.app.matrix == nil {
 		return

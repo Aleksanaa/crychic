@@ -446,7 +446,6 @@ func (s *Service) LoadLocal(ctx context.Context) error {
 			// If we already have a sync token or local verification, open straight into the workspace.
 			st.Account.Verified = s.client.VerificationState.IsVerified || acc.NextBatch != ""
 		})
-		s.loadReadPositions(ctx)
 		s.loadInitialFromDB(ctx)
 		s.prewarmVisibleAvatars(ctx)
 	}
@@ -526,6 +525,7 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 	for batch := range s.client.GetInitialSync(ctx, 64, 0) {
 		s.applySyncComplete(batch)
 	}
+	s.loadReadPositions(ctx)
 	s.mu.Lock()
 	s.initialLoaded = true
 	prefSpace := s.preferredSpace

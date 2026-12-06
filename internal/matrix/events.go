@@ -105,6 +105,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			s.media.Clear()
 		}
 		s.store.Clear()
+		s.loadReadPositions(context.Background())
 	}
 
 	pendingReplies := make(map[id.RoomID][]id.EventID)
