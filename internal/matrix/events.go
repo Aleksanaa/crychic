@@ -47,6 +47,7 @@ func (s *Service) handleEvent(raw any) {
 			st.Account.AvatarMXC = evt.AvatarURL
 		})
 		s.notify()
+		s.syncToDevicePollState()
 
 	case *jsoncmd.SyncStatus:
 		s.store.WithLock(func(st *state.Store) {
@@ -58,6 +59,10 @@ func (s *Service) handleEvent(raw any) {
 	case *jsoncmd.SyncComplete:
 		s.applySyncComplete(evt)
 		s.notify()
+		ctx := s.log.WithContext(context.Background())
+		for _, td := range evt.ToDevice {
+			s.routeToDevice(ctx, td.Sender, td.Type, td.Content)
+		}
 
 	case *jsoncmd.EventsDecrypted:
 		for _, dbEvt := range evt.Events {

@@ -43,7 +43,8 @@ type Service struct {
 	sqlDB  *sql.DB
 	client *hicli.HiClient
 
-	media *MediaManager
+	media    *MediaManager
+	verifier *verifier
 
 	onChange func()
 
@@ -125,6 +126,10 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 	svc.client.Client.Syncer = &presenceSyncer{
 		inner:      svc.client.Client.Syncer,
 		onPresence: svc.ingestPresence,
+	}
+	if err := svc.initVerification(context.Background()); err != nil {
+		_ = sqlDB.Close()
+		return nil, err
 	}
 	svc.media = NewMediaManager(svc.client, cacheStore)
 	if err := svc.ensureReadPositionTable(context.Background()); err != nil {
@@ -571,6 +576,7 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 
 // Stop gracefully stops sync loops and closes the database.
 func (s *Service) Stop() {
+	s.stopToDevicePoll()
 	if s.client != nil {
 		s.client.Stop()
 	}
@@ -607,7 +613,9 @@ func (s *Service) Login(ctx context.Context, homeserver, username, password stri
 
 // Verify completes SSSS recovery key verification and starts sync.
 func (s *Service) Verify(ctx context.Context, recoveryKey string) error {
+	s.stopToDevicePoll()
 	if err := s.client.Verify(ctx, strings.TrimSpace(recoveryKey)); err != nil {
+		s.syncToDevicePollState()
 		return err
 	}
 	go s.loadInitialFromDB(context.Background())
@@ -616,6 +624,7 @@ func (s *Service) Verify(ctx context.Context, recoveryKey string) error {
 
 // SkipVerification starts syncing without SSSS verification.
 func (s *Service) SkipVerification() {
+	s.stopToDevicePoll()
 	if !s.client.IsSyncing() {
 		go s.client.Sync()
 	}
@@ -627,6 +636,7 @@ func (s *Service) SkipVerification() {
 
 // Logout clears the session, wipes all in-memory and disk caches, and returns to the login screen.
 func (s *Service) Logout(ctx context.Context) error {
+	s.stopToDevicePoll()
 	s.client.Stop()
 	if s.client.Client != nil && s.client.Client.AccessToken != "" {
 		_, _ = s.client.Client.Logout(ctx)
@@ -647,6 +657,7 @@ func (s *Service) Logout(ctx context.Context) error {
 	s.store.Clear()
 	s.store.WithLock(func(st *state.Store) {
 		st.Account = state.AccountState{Initialized: true}
+		st.Verification = state.Verification{}
 	})
 	s.notify()
 	return nil

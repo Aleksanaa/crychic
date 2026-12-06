@@ -24,7 +24,8 @@ const (
 type Store struct {
 	mu sync.RWMutex
 
-	Account AccountState
+	Account      AccountState
+	Verification Verification
 
 	Spaces      []Space
 	SpaceEdges  map[id.RoomID][]id.RoomID
