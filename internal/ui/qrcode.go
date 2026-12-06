@@ -42,11 +42,15 @@ func (a *App) qrCodeView(data []byte, label string, maxSide core.Points) core.No
 	cell := max(1, int(maxSide)/(n+2*qrQuietZone))
 	side := core.Points(cell * n)
 	return core.View{
-		Style: core.Style{
-			AlignSelf:    core.AlignCenter,
-			Padding:      core.All(core.Points(cell * qrQuietZone)),
-			CornerRadius: 12,
-			Background:   core.RGBA(0xffffff, 1),
+		StyleFunc: func() core.Style {
+			return core.Style{
+				AlignSelf:    core.AlignCenter,
+				Padding:      core.All(core.Points(cell * qrQuietZone)),
+				CornerRadius: 12,
+				Background:   core.RGBA(0xffffff, 1),
+				BorderWidth:  1,
+				BorderColor:  a.palette().CardBorder,
+			}
 		},
 		Children: []core.Node{
 			core.Canvas{
