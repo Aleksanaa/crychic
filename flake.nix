@@ -66,11 +66,10 @@
             src = ./.;
             filter = path: type:
               let base = baseNameOf path; in
-              !(base == "refs" || base == "draft" || base == ".direnv" || base == "result");
+              !(base == "refs" || base == "draft" || base == ".direnv" || base == "result" || (base == "crychic" && type == "regular"));
           };
 
-          # Update after go.mod/go.sum are finalized
-          vendorHash = pkgs.lib.fakeHash;
+          vendorHash = "sha256-hxNDyqPREIktM89xtbi9ovO2TzSd//JC30PSQtt5joM=";
 
           subPackages = [ "cmd/crychic" ];
           tags = [ "goolm" "sqlite_fts5" ];
