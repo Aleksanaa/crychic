@@ -380,6 +380,9 @@ func (r *Recorder) NotePlatformScroll(room string, offsetY, contentH, viewportH 
 	r.geom.LastPlatformContH = contentH
 	r.geom.LastPlatformVpH = viewportH
 	r.geom.HasPlatformScroll = true
+	if !isEcho {
+		r.geom.LastMutationAt = time.Now()
+	}
 	if viewportH > 0 {
 		r.geom.ViewportH = viewportH
 	}

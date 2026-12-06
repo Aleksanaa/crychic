@@ -235,12 +235,26 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 		}
 		var pos state.ReadPosition
 		var hasPos bool
-		var unread, lastReadIdx, anchorIdx int
+		var unread int
 		c.app.store.WithRLock(func(st *state.Store) {
 			pos, hasPos = st.ReadPositions[rid]
-			unread, lastReadIdx = st.UnreadCountAfterReadLocked(rid)
-			anchorIdx = st.MessageIndexLocked(rid, pos.ScrollAnchorID)
+			unread, _ = st.UnreadCountAfterReadLocked(rid)
 		})
+		// Resolve anchorIdx and lastReadIdx against snap.msgs (the exact slice
+		// currently loaded in vlist) so a concurrent background store update
+		// can never cause ScrollToIndexAt to index into the wrong message.
+		anchorIdx, lastReadIdx := -1, -1
+		for i, m := range snap.msgs {
+			if m == nil {
+				continue
+			}
+			if pos.ScrollAnchorID != "" && m.EventID == pos.ScrollAnchorID {
+				anchorIdx = i
+			}
+			if pos.EventID != "" && m.EventID == pos.EventID {
+				lastReadIdx = i
+			}
+		}
 
 		if pos.ScrollAnchorID != "" && anchorIdx < 0 && c.app.matrix != nil {
 			c.loadAnchorContextAsync(cx, gen, rid, pos.ScrollAnchorID)
