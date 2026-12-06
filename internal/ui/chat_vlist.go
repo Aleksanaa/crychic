@@ -493,7 +493,7 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 			newY := v.clampYLocked(v.offsets[newIdx] - anchorScreenY)
 			if shift := newY - v.scrollY; math.Abs(float64(shift)) >= float64(vlistHeightEpsilon) {
 				anchorShift = shift
-				if v.hasPlatformScroll && v.lastPlatformY <= v.targetTopSpacer+vlistPadTop+1 {
+				if v.hasPlatformScroll {
 					if y, hasRef := v.issueScrollToLocked(newY, false); hasRef {
 						scrollTo = &y
 					}
@@ -602,9 +602,9 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 	}
 }
 
-// OnRowMeasured records a mounted row's laid-out height. In free-scroll mode we
-// never call ref.ScrollTo — AnchorContent compensates via ItemScrollBy.
-func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keepBottom bool) {
+// OnRowMeasured records a mounted row's laid-out height and preserves the
+// visible anchor when a row strictly above the viewport changes height.
+func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keepBottom, allowAnchorScroll bool) {
 	if key == "" || h <= 0 {
 		return
 	}
@@ -658,8 +658,14 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 	} else if hasAnchor {
 		if aIdx, ok := v.keyIndex[anchorKey]; ok {
 			if newY := v.clampYLocked(v.offsets[aIdx] - anchorScreenY); math.Abs(float64(newY-v.scrollY)) >= float64(vlistHeightEpsilon) {
-				v.scrollY = newY
-				v.setExpectedYLocked(newY)
+				if allowAnchorScroll {
+					if y, hasRef := v.issueScrollToLocked(newY, false); hasRef {
+						scrollTo = &y
+					}
+				} else {
+					v.scrollY = newY
+					v.setExpectedYLocked(newY)
+				}
 			}
 		}
 	}
@@ -670,6 +676,7 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 	v.publishWindow()
 	if scrollTo != nil && v.ref != nil {
 		if hasPost {
+			// Coalesce all row measurements in the same layout pass into one ScrollTo.
 			v.scheduleSync()
 		} else {
 			v.applyScrollTo(prof, "OnRowMeasured", roomID, *scrollTo, false, false, map[string]any{"key": key, "idx": idx, "total_h": float32(totalH)})
@@ -726,6 +733,14 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 		loadMoreFn()
 	}
 	return isEcho, firstVis, lastVis, visOK
+}
+
+// HasPin reports whether a programmatic scroll pin (restore/jump) is active.
+func (v *chatVirtualList) HasPin() bool {
+	v.mu.Lock()
+	active := v.pin != nil
+	v.mu.Unlock()
+	return active
 }
 
 // HasPendingScrollTo reports whether a programmatic ScrollTo (pin or sync) is in flight.

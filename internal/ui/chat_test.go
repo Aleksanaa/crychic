@@ -1017,7 +1017,7 @@ func TestStraddlingRowMeasurementCausesZeroJump(t *testing.T) {
 	v.mu.Unlock()
 
 	// Row 10 (straddling the top edge!) now measures much taller (180pt).
-	v.OnRowMeasured("$s10", 0, 180, false)
+	v.OnRowMeasured("$s10", 0, 180, false, true)
 
 	v.mu.Lock()
 	screenYAfter := v.offsets[11] - v.scrollY
@@ -1417,7 +1417,8 @@ func TestPrependAtTopZeroOffsetIssuesScrollTo(t *testing.T) {
 		t.Fatalf("prepend at Y=0 did not issue explicit ScrollTo: needsSync=%v", gotSyncAtZero)
 	}
 
-	// Mid-list (Y well below topSpacer) must still use AnchorContent (no ScrollTo).
+	// Mid-list prepends also issue explicit ScrollTo (AnchorContent is disabled
+	// to avoid nsgo v0.5.0 fractional-DPI float32 drift loops).
 	v.OnPlatformScroll(core.ScrollEvent{
 		Offset:      core.Point{Y: 2000},
 		Size:        core.Size{Width: 800, Height: 600},
@@ -1428,8 +1429,8 @@ func TestPrependAtTopZeroOffsetIssuesScrollTo(t *testing.T) {
 	v.mu.Lock()
 	gotSyncMid := v.needsSync
 	v.mu.Unlock()
-	if gotSyncMid {
-		t.Fatalf("mid-list prepend should use AnchorContent, not ScrollTo: needsSync=%v", gotSyncMid)
+	if !gotSyncMid {
+		t.Fatalf("mid-list prepend should issue explicit ScrollTo: needsSync=%v", gotSyncMid)
 	}
 }
 

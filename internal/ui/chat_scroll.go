@@ -40,6 +40,7 @@ type chatScrollController struct {
 	restored         bool // true once initial room restore has run (or user took over)
 	followBottom     bool // true iff resting at bottom and allowed to auto-follow live messages
 	userDragging     bool
+	lastUserScrollAt time.Time
 	momentumDone     chan struct{} // non-nil while touchpad momentum glide is active (nsgo v0.5.0 scrollBy doesn't rebase v.glide)
 	lastSeenTailID   id.EventID
 	viewportReady    bool
@@ -226,8 +227,9 @@ func (c *chatScrollController) OnLayout(cx *core.Scope, b core.Bounds) {
 func (c *chatScrollController) OnRowMeasured(key string, originY, h core.Points) {
 	c.mu.Lock()
 	keepBottom := c.restored && c.followBottom && !c.userDragging
+	allowAnchorScroll := !c.userDragging && c.momentumDone == nil && time.Since(c.lastUserScrollAt) > 150*time.Millisecond
 	c.mu.Unlock()
-	c.vlist.OnRowMeasured(key, originY, h, keepBottom)
+	c.vlist.OnRowMeasured(key, originY, h, keepBottom, allowAnchorScroll)
 }
 
 // OnTimelineChanged updates the virtualized timeline and runs either the
@@ -477,7 +479,7 @@ func (c *chatScrollController) OnScroll(cx *core.Scope, roomID id.RoomID, msgs [
 				"content_h":  float32(ev.ContentSize.Height),
 				"viewport_h": float32(ev.Size.Height),
 			})
-			if !c.vlist.HasPendingScrollTo() {
+			if !c.vlist.HasPin() {
 				c.vlist.OnPlatformScroll(ev)
 			}
 		}
@@ -493,6 +495,7 @@ func (c *chatScrollController) OnScroll(cx *core.Scope, roomID id.RoomID, msgs [
 
 	var reachedBottom bool
 	c.mu.Lock()
+	c.lastUserScrollAt = time.Now()
 	if !atBottom {
 		c.vlist.ClearPin()
 		c.restored, c.followBottom = true, false
