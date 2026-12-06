@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -251,6 +252,31 @@ func (a *App) sectionHeader(cx *core.Scope, title string, collapsed *core.Signal
 	}
 }
 
+func formatSidebarTimestamp(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	local := t.Local()
+	now := time.Now()
+	y1, m1, d1 := local.Date()
+	y2, m2, d2 := now.Date()
+	if y1 == y2 && m1 == m2 && d1 == d2 {
+		return local.Format("3:04 PM")
+	}
+	yesterday := now.AddDate(0, 0, -1)
+	yy, ym, yd := yesterday.Date()
+	if y1 == yy && m1 == ym && d1 == yd {
+		return "Yesterday"
+	}
+	if now.Sub(local) > 0 && now.Sub(local) < 6*24*time.Hour {
+		return local.Format("Mon")
+	}
+	if y1 == y2 {
+		return local.Format("Jan 2")
+	}
+	return local.Format("Jan 2, 2006")
+}
+
 func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 	isSelected := func() bool { return a.selectedRoom.Get() == item().ID }
 
@@ -265,20 +291,21 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 			return core.Style{
 				Direction:    core.Row,
 				AlignItems:   core.AlignCenter,
-				Gap:          10,
-				Padding:      edgesXY(10, 7),
-				CornerRadius: 8,
+				Gap:          11,
+				Padding:      edgesXY(10, 8),
+				CornerRadius: 9,
 				Background:   bg,
 				Hover:        &core.Style{Background: p.HoverBG},
 			}
 		},
 		Children: []core.Node{
-			// Circular AdwAvatar (async MXC fetch + initials fallback)
+			// Larger circular AdwAvatar (40pt, async MXC fetch + initials fallback)
 			core.View{
 				Style: core.Style{
-					Width:    core.Pt(28),
-					Height:   core.Pt(28),
-					Position: core.Relative,
+					Width:      core.Pt(40),
+					Height:     core.Pt(40),
+					FlexShrink: core.NoShrink,
+					Position:   core.Relative,
 				},
 				Children: []core.Node{
 					a.adwAvatarWithPresence(
@@ -293,7 +320,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 						func() id.ContentURIString { return item().AvatarMXC },
 						func() string { return item().Abbr },
 						func() int { return item().ColorIndex },
-						28, 12,
+						40, 15,
 						func() core.Color { return a.palette().SidebarBG },
 					),
 					core.Show{
@@ -304,10 +331,10 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 									p := a.palette()
 									return core.Style{
 										Position:     core.Absolute,
-										Right:        core.Pt(-2),
-										Bottom:       core.Pt(-2),
-										Width:        core.Pt(11),
-										Height:       core.Pt(11),
+										Right:        core.Pt(-1),
+										Bottom:       core.Pt(-1),
+										Width:        core.Pt(12),
+										Height:       core.Pt(12),
 										CornerRadius: 999,
 										Background:   p.Sapphire,
 										BorderWidth:  2,
@@ -319,86 +346,192 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 					},
 				},
 			},
-			// Room name
-			core.Text{
-				ContentFunc: func() string { return item().Name },
-				MaxLines:    1,
-				StyleFunc: func() core.Style {
-					p := a.palette()
-					r := item()
-					c := p.Subtext1
-					w := core.FontWeightNormal
-					if isSelected() {
-						c = p.Text
-						w = core.FontWeightSemibold
-					} else if r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread {
-						c = p.Text
-						w = core.FontWeightBold
-					}
-					return core.Style{
-						FlexGrow:   1,
-						FontSize:   13.5,
-						Color:      c,
-						FontWeight: w,
-					}
+			// Two-line room info: Title + timestamp on top, "Sender: preview" + badge below
+			core.View{
+				Style: core.Style{
+					FlexGrow:   1,
+					FlexShrink: core.Shrink(1),
+					MinWidth:   core.Pt(0),
+					Gap:        2,
 				},
-			},
-			// Unread pill or bell icon
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				r := item()
-				unread := r.UnreadNotifs
-				if unread == 0 {
-					unread = r.UnreadMessages
-				}
-				if unread > 0 {
-					return core.View{
-						StyleFunc: func() core.Style {
-							p := a.palette()
-							bg := p.Blue
-							if r.UnreadHighlights > 0 {
-								bg = p.Red
-							}
-							return core.Style{
-								MinWidth:       core.Pt(19),
-								Height:         core.Pt(19),
-								Padding:        edgesXY(6, 0),
-								CornerRadius:   999,
-								Background:     bg,
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifyCenter,
-							}
+				Children: []core.Node{
+					// Top row: Room title + timestamp
+					core.View{
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        6,
 						},
 						Children: []core.Node{
 							core.Text{
-								Content: fmt.Sprintf("%d", unread),
+								ContentFunc: func() string { return item().Name },
+								MaxLines:    1,
 								StyleFunc: func() core.Style {
+									p := a.palette()
+									r := item()
+									c := p.Text
+									w := core.FontWeightSemibold
+									if isSelected() || r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread {
+										w = core.FontWeightBold
+									}
 									return core.Style{
-										Color:      a.palette().AccentFG,
-										FontSize:   11,
-										FontWeight: core.FontWeightBold,
+										FlexGrow:   1,
+										FlexShrink: core.Shrink(1),
+										MinWidth:   core.Pt(0),
+										FontSize:   14.5,
+										Color:      c,
+										FontWeight: w,
+									}
+								},
+							},
+							core.Show{
+								When: func() bool { return !item().SortingTimestamp.IsZero() },
+								Then: func(*core.Scope) core.Node {
+									return core.Text{
+										ContentFunc: func() string { return formatSidebarTimestamp(item().SortingTimestamp) },
+										MaxLines:    1,
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FlexShrink: core.NoShrink,
+												FontSize:   11,
+												Color:      a.palette().Overlay1,
+											}
+										},
 									}
 								},
 							},
 						},
-					}
-				}
-				ic := lucide.Bell()
-				opacity := float32(0.42)
-				if r.IsMuted {
-					ic = lucide.BellOff()
-					opacity = 0.65
-				}
-				return core.Icon{
-					SVG: ic,
-					StyleFunc: func() core.Style {
-						return core.Style{
-							FontSize: 13.5,
-							Color:    a.palette().Overlay1,
-							Opacity:  core.Alpha(opacity),
-						}
 					},
-				}
-			}),
+					// Bottom row: "Sender: preview text" + unread pill / muted icon
+					core.View{
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        6,
+							MinHeight:  core.Pt(18),
+						},
+						Children: []core.Node{
+							core.Text{
+								MaxLines: 1,
+								SpansFunc: func() []core.Span {
+									p := a.palette()
+									r := item()
+									hasUnread := r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread
+									bodyColor := p.Subtext0
+									if hasUnread {
+										bodyColor = p.Subtext1
+									}
+									if r.PreviewText == "" {
+										return []core.Span{{
+											Content: "No messages yet",
+											Style: core.Style{
+												FontSize: 12.5,
+												Color:    p.Overlay1,
+											},
+										}}
+									}
+									if r.PreviewSender != "" {
+										return []core.Span{
+											{
+												Content: r.PreviewSender + ": ",
+												Style: core.Style{
+													FontSize:   12.5,
+													FontWeight: core.FontWeightMedium,
+													Color:      p.Subtext1,
+												},
+											},
+											{
+												Content: r.PreviewText,
+												Style: core.Style{
+													FontSize: 12.5,
+													Color:    bodyColor,
+												},
+											},
+										}
+									}
+									return []core.Span{{
+										Content: r.PreviewText,
+										Style: core.Style{
+											FontSize: 12.5,
+											Color:    bodyColor,
+										},
+									}}
+								},
+								Style: core.Style{
+									FlexGrow:   1,
+									FlexShrink: core.Shrink(1),
+									MinWidth:   core.Pt(0),
+								},
+							},
+							core.Show{
+								When: func() bool {
+									r := item()
+									return r.UnreadNotifs > 0 || r.UnreadMessages > 0
+								},
+								Then: func(*core.Scope) core.Node {
+									return core.View{
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											r := item()
+											bg := p.Blue
+											if r.UnreadHighlights > 0 {
+												bg = p.Red
+											}
+											return core.Style{
+												MinWidth:       core.Pt(19),
+												Height:         core.Pt(18),
+												Padding:        edgesXY(6, 0),
+												CornerRadius:   999,
+												Background:     bg,
+												AlignItems:     core.AlignCenter,
+												JustifyContent: core.JustifyCenter,
+												FlexShrink:     core.NoShrink,
+											}
+										},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string {
+													r := item()
+													unread := r.UnreadNotifs
+													if unread == 0 {
+														unread = r.UnreadMessages
+													}
+													return fmt.Sprintf("%d", unread)
+												},
+												StyleFunc: func() core.Style {
+													return core.Style{
+														Color:      a.palette().AccentFG,
+														FontSize:   11,
+														FontWeight: core.FontWeightBold,
+													}
+												},
+											},
+										},
+									}
+								},
+								Else: func(*core.Scope) core.Node {
+									return core.Show{
+										When: func() bool { return item().IsMuted },
+										Then: func(*core.Scope) core.Node {
+											return core.Icon{
+												SVG: lucide.BellOff(),
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FontSize:   12.5,
+														Color:      a.palette().Overlay1,
+														Opacity:    core.Alpha(0.6),
+														FlexShrink: core.NoShrink,
+													}
+												},
+											}
+										},
+									}
+								},
+							},
+						},
+					},
+				},
+			},
 		},
 	}
 

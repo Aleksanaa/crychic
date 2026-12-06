@@ -2994,3 +2994,46 @@ func TestReactionPillRightClickMenuAndUserProfile(t *testing.T) {
 		t.Fatalf("expected Save to Personal Pack target for blobcat, got %+v", target)
 	}
 }
+
+func TestSidebarRoomRowShowsPreviewSenderAndText(t *testing.T) {
+	rid1 := id.RoomID("!r1:example.org")
+	rid2 := id.RoomID("!r2:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid1] = &state.Room{
+			ID:               rid1,
+			Name:             "General",
+			Abbr:             "GE",
+			PreviewSender:    "Alice",
+			PreviewText:      "See you at 5pm",
+			SortingTimestamp: time.Now(),
+		}
+		s.Rooms[rid2] = &state.Room{
+			ID:               rid2,
+			Name:             "Direct",
+			Abbr:             "DI",
+			DMUserID:         "@bob:example.org",
+			PreviewText:      "Hey there",
+			UnreadNotifs:     3,
+			SortingTimestamp: time.Now(),
+		}
+		s.SelectedRoom = rid1
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
+	app.Advance(0)
+
+	if len(app.Query("text:Alice: See you at 5pm")) != 1 {
+		t.Fatalf("expected sidebar to show 'Alice: See you at 5pm' preview")
+	}
+	// Switch to Direct Messages space to verify DM preview without redundant sender prefix.
+	a.selectSpace(state.SpaceIDDMs)
+	app.Advance(0)
+	if len(app.Query("text:Hey there")) != 1 {
+		t.Fatalf("expected DM sidebar to show preview 'Hey there'")
+	}
+}

@@ -165,6 +165,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 	reactionTargets := make(map[id.RoomID]map[id.EventID]struct{})
 	redactionTargets := make(map[id.RoomID]map[id.EventID]redactionInfo)
 	editUpdates := make(map[id.RoomID][]*database.Event)
+	missingPreviewRows := make(map[database.EventRowID]id.RoomID)
 	addTarget := func(m map[id.RoomID]map[id.EventID]struct{}, roomID id.RoomID, evtID id.EventID) {
 		if roomID == "" || evtID == "" {
 			return
@@ -311,6 +312,26 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 				}
 			}
 
+			// Populate room sidebar preview ("who said what") from latest timeline
+			// message or hicli's PreviewEventRowID.
+			if r := st.Rooms[roomID]; r != nil && !r.IsSpace {
+				if !updateRoomPreviewFromTimelineLocked(st, roomID) && sr.Meta != nil && sr.Meta.PreviewEventRowID != 0 {
+					ev := localEvents[sr.Meta.PreviewEventRowID]
+					if ev == nil {
+						s.mu.Lock()
+						ev = s.eventCache.Get(sr.Meta.PreviewEventRowID)
+						s.mu.Unlock()
+					}
+					if ev != nil {
+						if msg := s.convertEvent(ev); msg != nil {
+							r.PreviewSender, r.PreviewText = formatRoomPreview(msg, st.Account.UserID, r.DMUserID != "")
+						}
+					} else {
+						missingPreviewRows[sr.Meta.PreviewEventRowID] = roomID
+					}
+				}
+			}
+
 			// Apply incoming m.replace edits live onto existing timeline messages.
 			if edits := editUpdates[roomID]; len(edits) > 0 {
 				changed := false
@@ -347,6 +368,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 				}
 				if changed {
 					st.TimelineRev[roomID]++
+					updateRoomPreviewFromTimelineLocked(st, roomID)
 				}
 			}
 
@@ -380,6 +402,10 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 		st.RebuildSpacesLocked()
 	})
 
+	if len(missingPreviewRows) > 0 {
+		s.resolveMissingRoomPreviews(missingPreviewRows)
+	}
+
 	if len(reactionTargets) > 0 || len(redactionTargets) > 0 {
 		s.applySyncReactionAndRedactionUpdates(reactionTargets, redactionTargets)
 	}
@@ -387,6 +413,56 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 	for roomID, ids := range pendingReplies {
 		s.resolvePendingRepliesAsync(roomID, ids)
 	}
+}
+
+func (s *Service) resolveMissingRoomPreviews(missingPreviewRows map[database.EventRowID]id.RoomID) {
+	if len(missingPreviewRows) == 0 || s.client == nil || s.client.DB == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rowIDs := make([]database.EventRowID, 0, len(missingPreviewRows))
+	for rowID := range missingPreviewRows {
+		rowIDs = append(rowIDs, rowID)
+	}
+	evts, err := s.client.DB.Event.GetByRowIDs(ctx, rowIDs...)
+	if err != nil || len(evts) == 0 {
+		return
+	}
+	type previewUpdate struct {
+		roomID id.RoomID
+		msg    *state.Message
+	}
+	updates := make([]previewUpdate, 0, len(evts))
+	for _, ev := range evts {
+		if ev == nil {
+			continue
+		}
+		rid, ok := missingPreviewRows[ev.RowID]
+		if !ok {
+			rid = ev.RoomID
+		}
+		if msg := s.convertEvent(ev); msg != nil {
+			updates = append(updates, previewUpdate{roomID: rid, msg: msg})
+		}
+	}
+	if len(updates) == 0 {
+		return
+	}
+	s.store.WithLock(func(st *state.Store) {
+		for _, u := range updates {
+			r := st.Rooms[u.roomID]
+			if r == nil || r.IsSpace {
+				continue
+			}
+			if tl := st.Timelines[u.roomID]; len(tl) > 0 {
+				if last := tl[len(tl)-1]; last != nil && last.Timestamp.After(u.msg.Timestamp) {
+					continue
+				}
+			}
+			r.PreviewSender, r.PreviewText = formatRoomPreview(u.msg, st.Account.UserID, r.DMUserID != "")
+		}
+	})
 }
 
 func (s *Service) applySyncReactionAndRedactionUpdates(
@@ -458,6 +534,7 @@ func (s *Service) applySyncReactionAndRedactionUpdates(
 				}
 				if changed {
 					st.TimelineRev[roomID]++
+					updateRoomPreviewFromTimelineLocked(st, roomID)
 				}
 			}
 		})
@@ -830,6 +907,7 @@ func (s *Service) ingestSingleEvent(roomID id.RoomID, ev *database.Event) {
 	var saveRead bool
 	s.store.WithLock(func(st *state.Store) {
 		st.UpsertMessageLocked(roomID, msg)
+		updateRoomPreviewFromTimelineLocked(st, roomID)
 		if !msg.IsPending && st.Account.UserID != "" && msg.Sender == st.Account.UserID {
 			if st.AdvanceReadPositionLocked(roomID, msg) {
 				st.SetScrollAnchorLocked(roomID, "", 0)
@@ -863,6 +941,7 @@ func (s *Service) convertRoom(r *database.Room, prev *state.Room) *state.Room {
 		out.IsFavourite = prev.IsFavourite
 		out.IsLowPriority = prev.IsLowPriority
 		out.IsMuted = prev.IsMuted
+		out.PreviewSender = prev.PreviewSender
 		out.PreviewText = prev.PreviewText
 		out.MemberCount = prev.MemberCount
 	}
@@ -890,6 +969,88 @@ func (s *Service) convertRoom(r *database.Room, prev *state.Room) *state.Room {
 		out.MemberCount = *r.LazyLoadSummary.JoinedMemberCount
 	}
 	return out
+}
+
+func collapsePreviewSpaces(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func formatRoomPreview(msg *state.Message, selfUser id.UserID, isDM bool) (sender, text string) {
+	if msg == nil {
+		return "", ""
+	}
+	senderName := strings.TrimSpace(msg.SenderName)
+	if senderName == "" && msg.Sender != "" {
+		senderName = strings.TrimPrefix(string(msg.Sender), "@")
+		if colon := strings.IndexByte(senderName, ':'); colon > 0 {
+			senderName = senderName[:colon]
+		}
+	}
+	switch {
+	case selfUser != "" && msg.Sender == selfUser:
+		sender = "You"
+	case isDM:
+		sender = ""
+	default:
+		sender = senderName
+	}
+
+	switch {
+	case msg.IsRedacted:
+		text = "Message deleted"
+	case msg.DecryptionError != "":
+		text = "Unable to decrypt"
+	case msg.IsSticker:
+		text = "Sticker"
+	case msg.MsgType == string(event.MsgImage):
+		text = "Photo"
+	case msg.MsgType == string(event.MsgVideo):
+		text = "Video"
+	case msg.MsgType == string(event.MsgAudio):
+		text = "Audio"
+	case msg.MsgType == string(event.MsgFile):
+		if fn := collapsePreviewSpaces(msg.MediaFilename); fn != "" {
+			text = fn
+		} else {
+			text = "File"
+		}
+	case msg.MsgType == string(event.MsgEmote):
+		body := collapsePreviewSpaces(msg.Body)
+		who := sender
+		if who == "" {
+			who = senderName
+		}
+		sender = ""
+		if who != "" && body != "" {
+			text = "* " + who + " " + body
+		} else {
+			text = body
+		}
+	default:
+		text = collapsePreviewSpaces(msg.Body)
+	}
+	return sender, text
+}
+
+func updateRoomPreviewFromTimelineLocked(st *state.Store, roomID id.RoomID) bool {
+	r := st.Rooms[roomID]
+	if r == nil || r.IsSpace {
+		return false
+	}
+	tl := st.Timelines[roomID]
+	if len(tl) == 0 {
+		return false
+	}
+	last := tl[len(tl)-1]
+	if last == nil {
+		return false
+	}
+	r.PreviewSender, r.PreviewText = formatRoomPreview(last, st.Account.UserID, r.DMUserID != "")
+	return r.PreviewText != ""
 }
 
 func (s *Service) convertEvent(ev *database.Event) *state.Message {

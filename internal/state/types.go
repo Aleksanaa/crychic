@@ -63,6 +63,7 @@ type Room struct {
 	UnreadHighlights int
 	MarkedUnread     bool
 	SortingTimestamp time.Time
+	PreviewSender    string
 	PreviewText      string
 	MemberCount      int
 	ColorIndex       int
