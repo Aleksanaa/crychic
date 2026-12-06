@@ -1494,7 +1494,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 										Children: []core.Node{
 											a.adwUserContextMenu(
 												cx,
-												core.Style{},
+												core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 												senderIDFn,
 												msgRoomIDFn,
 												core.View{
@@ -1505,6 +1505,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 														}
 													},
 													Style: core.Style{
+														FlexShrink:   core.Shrink(1),
+														MinWidth:     core.Pt(0),
+														MaxWidth:     core.Pct(100),
 														CornerRadius: 4,
 														Hover:        &core.Style{Opacity: core.Alpha(0.82)},
 													},
@@ -1516,13 +1519,16 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 																}
 																return ""
 															},
-															MaxLines: 1,
+															MaxLines:      1,
+															EllipsizeMode: core.EllipsizeTail,
 															StyleFunc: func() core.Style {
 																idx := 0
 																if m := msgAt(); m != nil {
 																	idx = m.SenderColorIdx
 																}
 																return core.Style{
+																	FlexShrink: core.Shrink(1),
+																	MinWidth:   core.Pt(0),
 																	FontSize:   14,
 																	FontWeight: core.FontWeightBold,
 																	Color:      a.palette().UserColor(idx),
@@ -1539,10 +1545,12 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 													}
 													return ""
 												},
+												MaxLines: 1,
 												StyleFunc: func() core.Style {
 													return core.Style{
-														FontSize: 11.5,
-														Color:    a.palette().Overlay1,
+														FlexShrink: core.NoShrink,
+														FontSize:   11.5,
+														Color:      a.palette().Overlay1,
 													}
 												},
 											},

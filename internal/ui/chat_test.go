@@ -1824,3 +1824,44 @@ func TestDetailsAboutRendersMarkdownAndLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestLongSenderNameEllipsizesWithoutPushingTimestamp(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!longname:example.org")
+	longName := "A Very Long Matrix Display Name That Should Truncate Cleanly With Ellipsis Instead Of Pushing Timestamp Off Screen 1234567890"
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "LongName"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$ln1",
+			RoomID:     rid,
+			Sender:     "@long:example.org",
+			SenderName: longName,
+			Body:       "hello",
+			Timestamp:  t0,
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	nameView := app.Find("text:" + longName)
+	tsView := app.Find("text:" + t0.Local().Format("3:04 PM"))
+
+	nameWin := nameView.WindowFrame()
+	tsWin := tsView.WindowFrame()
+	if tsWin.Origin.X+tsWin.Size.Width > 900 {
+		t.Fatalf("timestamp pushed past window edge: ts=%+v", tsWin)
+	}
+	if nameWin.Origin.X+nameWin.Size.Width > tsWin.Origin.X {
+		t.Fatalf("sender name overlapped timestamp: name=%+v ts=%+v", nameWin, tsWin)
+	}
+	if nameView.MaxLines != 1 || nameView.Ellipsize != core.EllipsizeTail {
+		t.Fatalf("expected sender name MaxLines=1 Ellipsize=EllipsizeTail, got MaxLines=%d Ellipsize=%v", nameView.MaxLines, nameView.Ellipsize)
+	}
+}
