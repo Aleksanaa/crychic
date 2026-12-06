@@ -6,6 +6,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base/textview/highlight"
@@ -785,8 +786,30 @@ func (a *App) chatTypingStrip(typingText func() string) core.Node {
 	}
 }
 
+const (
+	composerLineH = core.Points(20)
+	composerPadV  = core.Points(12)
+	composerMinH  = core.Points(32)
+	composerMaxH  = core.Points(160)
+)
+
+// composerHeightForContent quantizes the multiline input's reported content
+// height into whole-line steps so CJK/emoji/Latin fallback font-metric
+// differences never cause single-line height jitter.
+func composerHeightForContent(contentH core.Points) core.Points {
+	if contentH <= composerLineH*1.45 {
+		return composerMinH
+	}
+	lines := int(math.Round(float64(contentH) / float64(composerLineH)))
+	if lines < 2 {
+		lines = 2
+	}
+	return min(composerMaxH, composerPadV+core.Points(lines)*composerLineH)
+}
+
 func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSend func() bool, sendCurrent func(formatted bool)) core.Node {
 	composerFocused := core.NewSignal(cx, false)
+	composerHeight := core.NewSignal(cx, composerMinH)
 	cx.OnKeyWith("ctrl+enter", core.KeyOptions{When: core.KeyAlways}, func() {
 		if composerFocused.Get() {
 			sendCurrent(false)
@@ -953,24 +976,37 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								},
 								OnChange: func(s string) {
 									a.composerText.Set(s)
+									if s == "" {
+										composerHeight.Set(composerMinH)
+									}
 									if a.matrix != nil && a.selectedRoom.Get() != "" {
 										a.matrix.SetTyping(context.Background(), a.selectedRoom.Get(), len(s) > 0)
 									}
+								},
+								OnContentSizeChange: func(sz core.Size) {
+									if a.composerText.Get() == "" {
+										composerHeight.Set(composerMinH)
+										return
+									}
+									composerHeight.Set(composerHeightForContent(sz.Height))
 								},
 								OnFocus:  func() { composerFocused.Set(true) },
 								OnBlur:   func() { composerFocused.Set(false) },
 								OnSubmit: func(string) { sendCurrent(true) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
+									h := composerMinH
+									if a.composerText.Get() != "" {
+										h = composerHeight.Get()
+									}
 									return core.Style{
 										FlexGrow:          1,
 										FlexShrink:        core.Shrink(1),
 										MinWidth:          core.Pt(0),
-										MinHeight:         core.Pt(32),
-										MaxHeight:         core.Pt(160),
+										Height:            core.Pt(h),
 										Padding:           core.Edges{Top: 6, Bottom: 6},
 										FontSize:          14,
-										LineHeight:        20,
+										LineHeight:        composerLineH,
 										TextAlignVertical: core.TextAlignVerticalTop,
 										Color:             p.Text,
 										SelectionColor:    p.SelectionBG,

@@ -1981,3 +1981,26 @@ func TestGoToBottomPillTransitionsToNewMessages(t *testing.T) {
 		t.Fatalf("expected Go to bottom pill hidden after clicking, got %d", len(got))
 	}
 }
+
+func TestComposerHeightQuantizesSingleLineAndMultiline(t *testing.T) {
+	// Any single-line font metric (Latin ~19-20pt, CJK/Japanese/emoji ~22-28pt)
+	// must stay locked at composerMinH (32pt) with zero jitter.
+	for _, h := range []core.Points{0, 18, 20, 22, 24, 26, 28} {
+		if got := composerHeightForContent(h); got != composerMinH {
+			t.Errorf("composerHeightForContent(%.1f) = %.1f, want %.1f", h, got, composerMinH)
+		}
+	}
+	// Genuine 2-line and 3-line inputs step cleanly by composerLineH (20pt) up to composerMaxH.
+	if got := composerHeightForContent(40); got != 52 {
+		t.Errorf("2-line Latin height = %.1f, want 52", got)
+	}
+	if got := composerHeightForContent(44); got != 52 {
+		t.Errorf("2-line CJK height = %.1f, want 52", got)
+	}
+	if got := composerHeightForContent(60); got != 72 {
+		t.Errorf("3-line height = %.1f, want 72", got)
+	}
+	if got := composerHeightForContent(300); got != composerMaxH {
+		t.Errorf("clamped max height = %.1f, want %.1f", got, composerMaxH)
+	}
+}
