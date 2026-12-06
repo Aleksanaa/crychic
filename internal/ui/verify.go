@@ -27,9 +27,10 @@ func (a *App) verificationMemo(cx *core.Scope) *core.Memo[state.Verification] {
 }
 
 // verificationPanel shows the steps of the active verification. dismissLabel
-// names the button that closes a cancelled verification; errMsg
-// receives action errors.
-func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Verification], dismissLabel string, errMsg *core.Signal[string]) core.Node {
+// names the button that closes a cancelled verification; headingSize controls
+// the step title scale (24pt on the full-window login page, 18pt inside the
+// workspace dialog); errMsg receives action errors.
+func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Verification], dismissLabel string, headingSize core.Points, errMsg *core.Signal[string]) core.Node {
 	busy := core.NewSignal(cx, false)
 	run := func(fn func(ctx context.Context) error) {
 		if busy.Get() || a.matrix == nil {
@@ -72,7 +73,7 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		switch phase.Get() {
 		case state.VerificationIncoming:
-			return a.verificationStep(cx, "Verification Request",
+			return a.verificationStep(cx, "Verification Request", headingSize,
 				func() string {
 					return otherDevice() + " wants to verify with this device. Accept only if you started this."
 				},
@@ -83,7 +84,7 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 				a.adwCompactButton(cx, func() string { return "Decline" }, adwButtonFlat, cancel(false)),
 			)
 		case state.VerificationWaiting:
-			return a.verificationStep(cx, "Waiting for Other Device",
+			return a.verificationStep(cx, "Waiting for Other Device", headingSize,
 				func() string {
 					v := verification.Get()
 					if v.DeviceID == "" && !v.Incoming {
@@ -102,13 +103,13 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 				}))
 			}
 			actions = append(actions, a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonFlat, cancel(false)))
-			return a.verificationStep(cx, "Scan the Code",
+			return a.verificationStep(cx, "Scan the Code", headingSize,
 				func() string { return "Scan this code with " + otherDevice() + "." },
 				a.qrCodeView(verification.GetUntracked().QRCode, "Verification code", 240),
 				actions...,
 			)
 		case state.VerificationConfirmScan:
-			return a.verificationStep(cx, "Confirm Scan",
+			return a.verificationStep(cx, "Confirm Scan", headingSize,
 				func() string { return "Does " + otherDevice() + " show that the code was scanned?" },
 				nil,
 				a.adwPillButton(cx, func() string { return "Yes" }, adwButtonSuggested, func() {
@@ -117,7 +118,7 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 				a.adwCompactButton(cx, func() string { return "No" }, adwButtonFlat, cancel(true)),
 			)
 		case state.VerificationCompare:
-			return a.verificationStep(cx, "Compare Emoji",
+			return a.verificationStep(cx, "Compare Emoji", headingSize,
 				func() string {
 					if len(verification.Get().Emojis) == 0 {
 						return "Confirm that " + otherDevice() + " shows the same numbers."
@@ -131,13 +132,13 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 				a.adwCompactButton(cx, func() string { return "They Don't Match" }, adwButtonFlat, cancel(true)),
 			)
 		case state.VerificationConfirmed:
-			return a.verificationStep(cx, "Waiting for Other Device",
+			return a.verificationStep(cx, "Waiting for Other Device", headingSize,
 				func() string { return "Confirm the match on " + otherDevice() + " too." },
 				a.verificationSpinner(),
 				a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonFlat, cancel(false)),
 			)
 		case state.VerificationFinishing:
-			return a.verificationStep(cx, "Getting Keys",
+			return a.verificationStep(cx, "Getting Keys", headingSize,
 				func() string {
 					if verification.Get().DeviceID == "" {
 						return "Copying encryption keys from your other devices."
@@ -147,7 +148,7 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 				a.verificationSpinner(),
 			)
 		case state.VerificationCancelled:
-			return a.verificationStep(cx, "Verification Cancelled",
+			return a.verificationStep(cx, "Verification Cancelled", headingSize,
 				func() string { return verification.Get().CancelReason },
 				nil,
 				a.adwPillButton(cx, func() string { return dismissLabel }, adwButtonRegular, dismiss),
@@ -159,8 +160,8 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 
 // verificationStep lays out one verification step: heading, optional body and
 // centered actions.
-func (a *App) verificationStep(cx *core.Scope, title string, description func() string, body core.Node, actions ...core.Node) core.Node {
-	children := []core.Node{a.pageHeading(title, description)}
+func (a *App) verificationStep(cx *core.Scope, title string, headingSize core.Points, description func() string, body core.Node, actions ...core.Node) core.Node {
+	children := []core.Node{a.pageHeadingSized(title, headingSize, description)}
 	if body != nil {
 		children = append(children, body)
 	}
@@ -175,13 +176,17 @@ func (a *App) verificationStep(cx *core.Scope, title string, description func() 
 
 // pageHeading renders the centered title and description used on the login pages.
 func (a *App) pageHeading(title string, description func() string) core.Node {
+	return a.pageHeadingSized(title, 24, description)
+}
+
+func (a *App) pageHeadingSized(title string, titleSize core.Points, description func() string) core.Node {
 	return core.View{
 		Style: core.Style{AlignItems: core.AlignCenter, Gap: 6},
 		Children: []core.Node{
 			core.Text{
 				Content: title,
 				StyleFunc: func() core.Style {
-					return core.Style{FontSize: 24, FontWeight: core.FontWeightBold, Color: a.palette().Text, TextAlign: core.TextAlignCenter}
+					return core.Style{FontSize: titleSize, FontWeight: core.FontWeightBold, Color: a.palette().Text, TextAlign: core.TextAlignCenter}
 				},
 			},
 			core.Text{
@@ -310,7 +315,7 @@ func (a *App) verifyDeviceStep(
 	return core.Show{
 		When: func() bool { return verification.Get().Phase != state.VerificationIdle },
 		Then: func(cx *core.Scope) core.Node {
-			return a.verificationPanel(cx, verification, "Back", errMsg)
+			return a.verificationPanel(cx, verification, "Back", 24, errMsg)
 		},
 		Else: func(cx *core.Scope) core.Node {
 			return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -319,7 +324,7 @@ func (a *App) verifyDeviceStep(
 				case !e.checked:
 					return a.verificationSpinner()
 				case !e.crossSigning:
-					return a.verificationStep(cx, "Encryption Not Set Up",
+					return a.verificationStep(cx, "Encryption Not Set Up", 24,
 						func() string { return "Set up encryption in another Matrix app, then sign in here again." },
 						nil,
 						a.adwCompactButton(cx, func() string { return "Log Out" }, adwButtonFlat, logOut),
@@ -328,7 +333,7 @@ func (a *App) verifyDeviceStep(
 				return core.Show{
 					When: recoveryMode.Get,
 					Then: func(cx *core.Scope) core.Node {
-						return a.verificationStep(cx, "Enter Recovery Key",
+						return a.verificationStep(cx, "Enter Recovery Key", 24,
 							func() string { return "Enter your recovery key or passphrase to decrypt message history." },
 							a.adwBoxedList(cx,
 								a.adwEntryRow(cx, "Recovery Key", "EsT...", recoveryKey, false, submitRecoveryKey),
@@ -355,7 +360,7 @@ func (a *App) verifyDeviceStep(
 									recoveryMode.Set(true)
 								}))
 						}
-						return a.verificationStep(cx, "Verify This Device",
+						return a.verificationStep(cx, "Verify This Device", 24,
 							func() string { return "Confirm it's you to read your encrypted messages." },
 							a.adwBoxedList(cx, rows...),
 							a.adwCompactButton(cx, func() string { return "Log Out" }, adwButtonFlat, logOut),
@@ -397,9 +402,9 @@ func (a *App) verificationDialog(cx *core.Scope) core.Node {
 		Width: 420,
 		Body: []core.Node{
 			core.View{
-				Style: core.Style{Padding: core.Edges{Left: 24, Right: 24, Top: 24, Bottom: 12}, Gap: 12},
+				Style: core.Style{Padding: core.Edges{Left: 24, Right: 24, Top: 20, Bottom: 12}, Gap: 12},
 				Children: []core.Node{
-					a.verificationPanel(cx, verification, "Close", errMsg),
+					a.verificationPanel(cx, verification, "Close", 18, errMsg),
 					a.inlineError(errMsg),
 				},
 			},
