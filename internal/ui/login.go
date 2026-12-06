@@ -35,6 +35,8 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 	username := core.NewSignal(cx, "")
 	password := core.NewSignal(cx, "")
 	recoveryKey := core.NewSignal(cx, "")
+	recoveryMode := core.NewSignal(cx, false)
+	verification := a.verificationMemo(cx)
 
 	checkingTarget := core.NewSignal(cx, "")
 	busy := core.NewSignal(cx, false)
@@ -204,13 +206,22 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 					core.View{
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return !isVerifying() && loginInfo.Get() != nil },
+								When: func() bool {
+									if isVerifying() {
+										return recoveryMode.Get() && verification.Get().Phase == state.VerificationIdle
+									}
+									return loginInfo.Get() != nil
+								},
 								Then: func(cx *core.Scope) core.Node {
 									return a.adwIconButton(cx, lucide.ArrowLeft, "Back", nil, func() {
+										errMsg.Set("")
+										if isVerifying() {
+											recoveryMode.Set(false)
+											return
+										}
 										cancelBrowser()
 										waitingBrowser.Set(false)
 										loginInfo.Set(nil)
-										errMsg.Set("")
 									})
 								},
 							},
@@ -242,55 +253,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 							core.Show{
 								When: isVerifying,
 								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Gap: 20},
-										Children: []core.Node{
-											core.View{
-												Style: core.Style{AlignItems: core.AlignCenter, Gap: 6},
-												Children: []core.Node{
-													core.Text{
-														Content: "Verify This Device",
-														StyleFunc: func() core.Style {
-															return core.Style{
-																FontSize:   24,
-																FontWeight: core.FontWeightBold,
-																Color:      a.palette().Text,
-															}
-														},
-													},
-													core.Text{
-														Content: "Enter your recovery key to decrypt message history.",
-														StyleFunc: func() core.Style {
-															return core.Style{
-																FontSize:  13.5,
-																Color:     a.palette().Subtext0,
-																TextAlign: core.TextAlignCenter,
-															}
-														},
-													},
-												},
-											},
-											a.adwBoxedList(cx,
-												a.adwEntryRow(cx, "Recovery Key", "EsT...", recoveryKey, false, doVerify),
-											),
-											core.View{
-												Style: core.Style{AlignItems: core.AlignCenter, Gap: 8},
-												Children: []core.Node{
-													a.adwPillButton(cx, func() string {
-														if busy.Get() {
-															return "Verifying..."
-														}
-														return "Verify"
-													}, adwButtonSuggested, doVerify),
-													a.adwCompactButton(cx, func() string { return "Skip for Now" }, adwButtonFlat, func() {
-														if a.matrix != nil {
-															a.matrix.SkipVerification()
-														}
-													}),
-												},
-											},
-										},
-									}
+									return a.verifyDeviceStep(cx, verification, recoveryMode, recoveryKey, busy, errMsg, doVerify)
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.Show{

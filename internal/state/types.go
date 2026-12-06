@@ -4,6 +4,7 @@
 package state
 
 import (
+	"slices"
 	"time"
 
 	"maunium.net/go/mautrix/event"
@@ -256,6 +257,14 @@ type Verification struct {
 	Decimals []int
 	// CancelReason is a user-facing sentence, set in VerificationCancelled.
 	CancelReason string
+}
+
+// Equal reports whether v and o render the same.
+func (v Verification) Equal(o Verification) bool {
+	return v.TxnID == o.TxnID && v.Phase == o.Phase && v.Incoming == o.Incoming &&
+		v.DeviceID == o.DeviceID &&
+		v.DeviceName == o.DeviceName && v.CancelReason == o.CancelReason &&
+		slices.Equal(v.Emojis, o.Emojis) && slices.Equal(v.Decimals, o.Decimals)
 }
 
 // Active reports whether a verification is in progress and needs the user's attention.

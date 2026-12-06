@@ -625,6 +625,7 @@ func (s *Service) Login(ctx context.Context, homeserver, username, password stri
 
 // Verify completes SSSS recovery key verification and starts sync.
 func (s *Service) Verify(ctx context.Context, recoveryKey string) error {
+	s.DismissVerification()
 	s.stopToDevicePoll()
 	if err := s.discardUnverifiedSyncToken(ctx); err != nil {
 		s.syncToDevicePollState()
@@ -636,18 +637,6 @@ func (s *Service) Verify(ctx context.Context, recoveryKey string) error {
 	}
 	go s.loadInitialFromDB(context.Background())
 	return nil
-}
-
-// SkipVerification starts syncing without SSSS verification.
-func (s *Service) SkipVerification() {
-	s.stopToDevicePoll()
-	if !s.client.IsSyncing() {
-		go s.client.Sync()
-	}
-	s.store.WithLock(func(st *state.Store) {
-		st.Account.Verified = true
-	})
-	s.notify()
 }
 
 // Logout clears the session, wipes all in-memory and disk caches, and returns to the login screen.
