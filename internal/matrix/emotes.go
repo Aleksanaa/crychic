@@ -40,7 +40,13 @@ type rawImagePack struct {
 		URL   id.ContentURIString `json:"url"`
 		Body  string              `json:"body"`
 		Usage []string            `json:"usage"`
-		Order *int                `json:"fi.mau.msc4389.order"`
+		Info  struct {
+			MimeType string `json:"mimetype"`
+			Width    int    `json:"w"`
+			Height   int    `json:"h"`
+			Size     int64  `json:"size"`
+		} `json:"info"`
+		Order *int `json:"fi.mau.msc4389.order"`
 	} `json:"images"`
 }
 
@@ -52,6 +58,18 @@ type rawImagePackRooms struct {
 // CustomEmojiPack containing its emoticon entries. Returns nil if the payload
 // is invalid or contains no usable custom emojis.
 func ParseImagePack(raw json.RawMessage, packID, fallbackName string) *state.CustomEmojiPack {
+	return ParseImagePackForUsage(raw, packID, fallbackName, "emoticon")
+}
+
+// ParseStickerPack parses a Matrix MSC2545 image pack JSON payload into a
+// CustomEmojiPack containing its sticker entries.
+func ParseStickerPack(raw json.RawMessage, packID, fallbackName string) *state.CustomEmojiPack {
+	return ParseImagePackForUsage(raw, packID, fallbackName, "sticker")
+}
+
+// ParseImagePackForUsage parses an MSC2545 image pack JSON payload filtered to
+// entries matching usage ("emoticon" or "sticker").
+func ParseImagePackForUsage(raw json.RawMessage, packID, fallbackName, usage string) *state.CustomEmojiPack {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -63,7 +81,7 @@ func ParseImagePack(raw json.RawMessage, packID, fallbackName string) *state.Cus
 		return nil
 	}
 
-	defaultIsEmoticon := len(parsed.Pack.Usage) == 0 || slices.Contains(parsed.Pack.Usage, "emoticon")
+	defaultMatches := len(parsed.Pack.Usage) == 0 || slices.Contains(parsed.Pack.Usage, usage)
 	seenURL := make(map[id.ContentURIString]struct{}, len(parsed.Images))
 	emojis := make([]state.CustomEmoji, 0, len(parsed.Images))
 
@@ -79,11 +97,11 @@ func ParseImagePack(raw json.RawMessage, packID, fallbackName string) *state.Cus
 		if !strings.HasPrefix(string(img.URL), "mxc://") {
 			continue
 		}
-		isEmoticon := defaultIsEmoticon
+		matches := defaultMatches
 		if len(img.Usage) > 0 {
-			isEmoticon = slices.Contains(img.Usage, "emoticon")
+			matches = slices.Contains(img.Usage, usage)
 		}
-		if !isEmoticon {
+		if !matches {
 			continue
 		}
 		if _, dup := seenURL[img.URL]; dup {
@@ -98,6 +116,10 @@ func ParseImagePack(raw json.RawMessage, packID, fallbackName string) *state.Cus
 			Shortcode: sc,
 			Body:      body,
 			URL:       img.URL,
+			MIME:      img.Info.MimeType,
+			Width:     img.Info.Width,
+			Height:    img.Info.Height,
+			Size:      img.Info.Size,
 		}
 		if img.Order != nil {
 			ce.Order = *img.Order
@@ -124,7 +146,11 @@ func ParseImagePack(raw json.RawMessage, packID, fallbackName string) *state.Cus
 		name = strings.TrimSpace(fallbackName)
 	}
 	if name == "" {
-		name = "Custom Emojis"
+		if usage == "sticker" {
+			name = "Stickers"
+		} else {
+			name = "Custom Emojis"
+		}
 	}
 	avatar := parsed.Pack.AvatarURL
 	if !strings.HasPrefix(string(avatar), "mxc://") {
@@ -163,10 +189,21 @@ func ParseImagePackRooms(raw json.RawMessage) map[id.RoomID][]string {
 	return out
 }
 
-// GetCustomEmojiPacks returns the available MSC2545 custom emoji packs for the
-// current user and room: personal account pack, current room packs, and
-// globally watched room packs.
+// GetCustomEmojiPacks returns the available MSC2545 inline custom emoji packs
+// for the current user and room: personal account pack, current room packs,
+// and globally watched room packs.
 func (s *Service) GetCustomEmojiPacks(ctx context.Context, roomID id.RoomID) []state.CustomEmojiPack {
+	return s.getImagePacksForUsage(ctx, roomID, "emoticon")
+}
+
+// GetStickerPacks returns the available MSC2545 sticker packs for the current
+// user and room: personal account pack, current room packs, and globally
+// watched room packs.
+func (s *Service) GetStickerPacks(ctx context.Context, roomID id.RoomID) []state.CustomEmojiPack {
+	return s.getImagePacksForUsage(ctx, roomID, "sticker")
+}
+
+func (s *Service) getImagePacksForUsage(ctx context.Context, roomID id.RoomID, usage string) []state.CustomEmojiPack {
 	if s == nil || s.client == nil || s.client.DB == nil {
 		return nil
 	}
@@ -197,7 +234,7 @@ func (s *Service) GetCustomEmojiPacks(ctx context.Context, roomID id.RoomID) []s
 		if stateKey != "" {
 			fallback = fallback + " - " + stateKey
 		}
-		pack := ParseImagePack(content, "room:"+dedupKey, fallback)
+		pack := ParseImagePackForUsage(content, "room:"+dedupKey, fallback, usage)
 		if pack == nil {
 			return
 		}
@@ -214,7 +251,7 @@ func (s *Service) GetCustomEmojiPacks(ctx context.Context, roomID id.RoomID) []s
 			ad, _ = s.client.DB.AccountData.GetGlobal(ctx, userID, accountDataUserEmotes)
 		}
 		if ad != nil && len(ad.Content) > 0 {
-			if pack := ParseImagePack(ad.Content, "user", "Personal"); pack != nil {
+			if pack := ParseImagePackForUsage(ad.Content, "user", "Personal", usage); pack != nil {
 				packs = append(packs, *pack)
 			}
 		}
@@ -651,6 +688,61 @@ func (s *Service) GetReactionDetails(ctx context.Context, roomID id.RoomID, even
 	return out
 }
 
+// GetStickerEventDetails inspects a received m.sticker event to find any
+// MSC4459 or local room pack source and whether the sticker is already saved
+// in the user's personal pack or subscribed globally.
+func (s *Service) GetStickerEventDetails(ctx context.Context, roomID id.RoomID, eventID id.EventID, mxc id.ContentURIString) ReactionDetails {
+	out := ReactionDetails{Key: string(mxc)}
+	if s == nil || s.client == nil || s.client.DB == nil || !strings.HasPrefix(string(mxc), "mxc://") {
+		return out
+	}
+	if roomID != "" && eventID != "" {
+		if ev, err := s.client.DB.Event.GetByID(ctx, roomID, eventID); err == nil && ev != nil {
+			raw := ev.Content
+			if len(ev.Decrypted) > 0 {
+				raw = ev.Decrypted
+			}
+			if ref := ParseImageSourcePack(raw, string(mxc)); ref != nil {
+				out.SourcePack = ref
+			}
+		}
+	}
+
+	packs := s.GetStickerPacks(ctx, roomID)
+	for _, p := range packs {
+		for _, em := range p.Emojis {
+			if em.URL != mxc {
+				continue
+			}
+			if p.ID == "user" {
+				out.InPersonal = true
+			}
+			if p.RoomID != "" && out.SourcePack == nil {
+				out.SourcePack = &ImageSourcePackRef{
+					RoomID:    p.RoomID,
+					StateKey:  p.StateKey,
+					Shortcode: em.Shortcode,
+				}
+			}
+		}
+	}
+
+	if out.SourcePack != nil && s.client.Account != nil && s.client.Account.UserID != "" {
+		uid := s.client.Account.UserID
+		for _, evType := range []event.Type{accountDataImagePackRooms, accountDataEmoteRooms} {
+			if ad, _ := s.client.DB.AccountData.GetGlobal(ctx, uid, evType); ad != nil && len(ad.Content) > 0 {
+				watched := ParseImagePackRooms(ad.Content)
+				if keys, ok := watched[out.SourcePack.RoomID]; ok && slices.Contains(keys, out.SourcePack.StateKey) {
+					out.Subscribed = true
+					break
+				}
+			}
+		}
+	}
+
+	return out
+}
+
 // SanitizeEmojiShortcode normalizes a user-provided custom emoji shortcode.
 func SanitizeEmojiShortcode(raw string) string {
 	s := strings.TrimSpace(raw)
@@ -662,6 +754,16 @@ func SanitizeEmojiShortcode(raw string) string {
 // SaveEmojiToPersonalPack adds mxc under shortcode to the user's personal
 // MSC2545 image pack (im.ponies.user_emotes, and m.image_pack if present).
 func (s *Service) SaveEmojiToPersonalPack(ctx context.Context, shortcode string, mxc id.ContentURIString) error {
+	return s.saveImageToPersonalPack(ctx, shortcode, mxc, []string{"emoticon"}, nil)
+}
+
+// SaveStickerToPersonalPack adds mxc under shortcode with usage=["sticker"] to
+// the user's personal MSC2545 image pack.
+func (s *Service) SaveStickerToPersonalPack(ctx context.Context, shortcode string, mxc id.ContentURIString, info map[string]any) error {
+	return s.saveImageToPersonalPack(ctx, shortcode, mxc, []string{"sticker"}, info)
+}
+
+func (s *Service) saveImageToPersonalPack(ctx context.Context, shortcode string, mxc id.ContentURIString, usage []string, info map[string]any) error {
 	if s == nil || s.client == nil || s.client.Client == nil || s.client.DB == nil {
 		return fmt.Errorf("client unavailable")
 	}
@@ -683,11 +785,15 @@ func (s *Service) SaveEmojiToPersonalPack(ctx context.Context, shortcode string,
 		if images == nil {
 			images = make(map[string]any)
 		}
-		images[sc] = map[string]any{
+		entry := map[string]any{
 			"url":   string(mxc),
 			"body":  sc,
-			"usage": []string{"emoticon"},
+			"usage": usage,
 		}
+		if len(info) > 0 {
+			entry["info"] = info
+		}
+		images[sc] = entry
 		doc["images"] = images
 		if _, hasPack := doc["pack"]; !hasPack {
 			doc["pack"] = map[string]any{

@@ -157,6 +157,7 @@ type App struct {
 
 	// Optional hook used in tests to supply MSC2545 custom emoji packs without a live DB.
 	customEmojiPacksFn func(id.RoomID) []state.CustomEmojiPack
+	stickerPacksFn     func(id.RoomID) []state.CustomEmojiPack
 }
 
 // NewApp constructs the UI controller.

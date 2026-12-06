@@ -1006,6 +1006,72 @@ func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, r
 	return nil
 }
 
+// SendSticker sends a Matrix m.sticker event to roomID, optionally replying to
+// replyTo and attaching MSC4459 image source pack metadata when known.
+func (s *Service) SendSticker(ctx context.Context, roomID id.RoomID, sticker state.CustomEmoji, sourcePack *ImageSourcePackRef, replyTo id.EventID) error {
+	if s == nil || s.client == nil {
+		return errors.New("not connected")
+	}
+	if roomID == "" || !strings.HasPrefix(string(sticker.URL), "mxc://") {
+		return errors.New("invalid sticker")
+	}
+	body := strings.TrimSpace(sticker.Body)
+	if body == "" {
+		body = strings.TrimSpace(sticker.Shortcode)
+	}
+	if body == "" {
+		body = "Sticker"
+	}
+	mimeType := strings.TrimSpace(sticker.MIME)
+	if mimeType == "" {
+		mimeType = "image/png"
+	}
+	w, h := sticker.Width, sticker.Height
+	if (w <= 0 || h <= 0) && s.media != nil {
+		if rgba := s.media.PeekImage(sticker.URL, 256); rgba != nil {
+			w = rgba.Bounds().Dx()
+			h = rgba.Bounds().Dy()
+		}
+	}
+	if w <= 0 || h <= 0 {
+		w, h = 256, 256
+	}
+	info := map[string]any{
+		"mimetype": mimeType,
+		"w":        w,
+		"h":        h,
+	}
+	if sticker.Size > 0 {
+		info["size"] = sticker.Size
+	}
+	payload := map[string]any{
+		"body": body,
+		"url":  string(sticker.URL),
+		"info": info,
+	}
+	if replyTo != "" {
+		payload["m.relates_to"] = map[string]any{
+			"m.in_reply_to": map[string]any{
+				"event_id": string(replyTo),
+			},
+		}
+	}
+	if sourcePack != nil && sourcePack.RoomID != "" {
+		packMap := map[string]ImageSourcePackRef{string(sticker.URL): *sourcePack}
+		payload["m.image_source_packs"] = packMap
+		payload["com.beeper.msc4459.image_source_packs"] = packMap
+	}
+	ev, err := s.client.Send(ctx, roomID, event.EventSticker, payload, false, false)
+	if err != nil {
+		return err
+	}
+	if ev != nil {
+		s.ingestSingleEvent(roomID, ev)
+		s.notify()
+	}
+	return nil
+}
+
 // IsRoomEncrypted reports whether the room has encryption enabled according to
 // hicli's local database (falling back to in-memory store state).
 func (s *Service) IsRoomEncrypted(ctx context.Context, roomID id.RoomID) bool {

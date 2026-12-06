@@ -2513,8 +2513,30 @@ func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
 		busy.Set(true)
 		errText.Set("")
 		mxc := t.MXC
+		isSticker := t.IsSticker
+		var info map[string]any
+		if isSticker {
+			info = make(map[string]any)
+			if t.MIME != "" {
+				info["mimetype"] = t.MIME
+			}
+			if t.Width > 0 {
+				info["w"] = t.Width
+			}
+			if t.Height > 0 {
+				info["h"] = t.Height
+			}
+			if t.Size > 0 {
+				info["size"] = t.Size
+			}
+		}
 		go func() {
-			err := a.matrix.SaveEmojiToPersonalPack(context.Background(), sc, mxc)
+			var err error
+			if isSticker {
+				err = a.matrix.SaveStickerToPersonalPack(context.Background(), sc, mxc, info)
+			} else {
+				err = a.matrix.SaveEmojiToPersonalPack(context.Background(), sc, mxc)
+			}
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
@@ -2522,7 +2544,11 @@ func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
 					return
 				}
 				a.saveEmojiTarget.Set(nil)
-				a.showToast("Saved :" + sc + ": to Personal Pack")
+				if isSticker {
+					a.showToast("Saved sticker to Personal Pack")
+				} else {
+					a.showToast("Saved :" + sc + ": to Personal Pack")
+				}
 			})
 		}()
 	}

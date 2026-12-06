@@ -1403,6 +1403,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 												RoomID:           a.selectedRoom.Get,
 												AllowFreeform:    false,
 												AllowCustomPacks: true,
+												AllowStickers:    true,
 												OnCancel:         func() { emojiPickerOpen.Set(false) },
 												OnSelect: func(emoji string) {
 													a.composerText.Set(a.composerText.Get() + emoji)
@@ -1411,6 +1412,31 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 												OnSelectCustom: func(em state.CustomEmoji) {
 													a.composerText.Set(appendComposerCustomEmoji(a.composerText.Get(), em.Shortcode))
 													emojiPickerOpen.Set(false)
+												},
+												OnSelectSticker: func(pack state.CustomEmojiPack, em state.CustomEmoji) {
+													emojiPickerOpen.Set(false)
+													rid := a.selectedRoom.Get()
+													if rid == "" || a.matrix == nil {
+														return
+													}
+													var replyEvtID id.EventID
+													if r := a.replyTo.Get(); r != nil {
+														replyEvtID = r.EventID
+														a.replyTo.Set(nil)
+													}
+													var srcRef *matrix.ImageSourcePackRef
+													if pack.RoomID != "" {
+														srcRef = &matrix.ImageSourcePackRef{
+															RoomID:    pack.RoomID,
+															StateKey:  pack.StateKey,
+															Shortcode: em.Shortcode,
+														}
+													}
+													go func() {
+														if err := a.matrix.SendSticker(context.Background(), rid, em, srcRef, replyEvtID); err != nil {
+															a.showToast("Failed to send sticker: " + err.Error())
+														}
+													}()
 												},
 											})
 										},

@@ -181,3 +181,30 @@ func TestParseImageSourcePackMSC4459(t *testing.T) {
 		t.Fatalf("SanitizeEmojiShortcode = %q, want blob_cat", got)
 	}
 }
+
+func TestParseStickerPack(t *testing.T) {
+	raw := json.RawMessage(`{
+		"pack": {"display_name": "Cat Stickers", "usage": ["sticker"]},
+		"images": {
+			"wave": {
+				"url": "mxc://example.org/wave",
+				"body": "Waving Cat",
+				"info": {"mimetype": "image/webp", "w": 512, "h": 512, "size": 24576}
+			},
+			"emote_only": {
+				"url": "mxc://example.org/emote",
+				"usage": ["emoticon"]
+			}
+		}
+	}`)
+	sp := ParseStickerPack(raw, "pack:cats", "Fallback")
+	if sp == nil || sp.Name != "Cat Stickers" || len(sp.Emojis) != 1 {
+		t.Fatalf("unexpected sticker pack: %+v", sp)
+	}
+	if sp.Emojis[0].Shortcode != "wave" || sp.Emojis[0].MIME != "image/webp" || sp.Emojis[0].Width != 512 {
+		t.Fatalf("unexpected sticker metadata: %+v", sp.Emojis[0])
+	}
+	if ep := ParseImagePack(raw, "pack:cats", "Fallback"); ep == nil || len(ep.Emojis) != 1 || ep.Emojis[0].Shortcode != "emote_only" {
+		t.Fatalf("expected ParseImagePack to only include emoticon-usage entries, got %+v", ep)
+	}
+}

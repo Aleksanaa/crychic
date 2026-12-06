@@ -80,11 +80,15 @@ type Reaction struct {
 	OwnEventID id.EventID
 }
 
-// CustomEmoji represents a single custom emoji from an MSC2545 image pack.
+// CustomEmoji represents a single custom emoji or sticker from an MSC2545 image pack.
 type CustomEmoji struct {
 	Shortcode string
 	Body      string
 	URL       id.ContentURIString
+	MIME      string
+	Width     int
+	Height    int
+	Size      int64
 	Order     int
 	HasOrder  bool
 }

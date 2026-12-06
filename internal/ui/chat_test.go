@@ -2103,9 +2103,9 @@ func TestCustomReactionsFreeformAndCustomPacks(t *testing.T) {
 	app.Press("label:More reactions")
 	app.Advance(0)
 
-	// Custom packs tab should be present alongside Emoji tab.
-	if tabs := app.Query("id:emoji-picker-tab-custom"); len(tabs) != 1 {
-		t.Fatalf("expected Custom tab when custom packs exist, got %d", len(tabs))
+	// Inline custom packs tab should be present alongside Emoji tab.
+	if tabs := app.Query("id:emoji-picker-tab-inline"); len(tabs) != 1 {
+		t.Fatalf("expected Inline tab when custom packs exist, got %d", len(tabs))
 	}
 
 	// Typing a freeform query in the emoji search box surfaces "React with \"LGTM\"".
@@ -2118,8 +2118,8 @@ func TestCustomReactionsFreeformAndCustomPacks(t *testing.T) {
 		t.Fatalf("expected 'React with \"LGTM\"' label, got %d", len(lbl))
 	}
 
-	// Switching to Custom tab shows the pack name and custom emoji tiles.
-	app.Press("id:emoji-picker-tab-custom")
+	// Switching to Inline tab shows the pack name and custom emoji tiles.
+	app.Press("id:emoji-picker-tab-inline")
 	app.Advance(0)
 	if packTitle := app.Query("text:Cat Pack"); len(packTitle) != 1 {
 		t.Fatalf("expected custom pack header 'Cat Pack', got %d", len(packTitle))
@@ -2210,10 +2210,13 @@ func TestComposerCustomEmojiAndInlineEmoticonRender(t *testing.T) {
 		t.Fatalf("expected no raw mxc:// URI rendered for inline custom emoji")
 	}
 
-	// Opening composer emoji picker shows Custom tab and inserts :partycat: into composer.
+	// Opening composer emoji picker shows Emoji | Sticker | Inline tabs and inserts :partycat: into composer.
 	app.Press("id:composer-emoji-button")
 	app.Advance(0)
-	app.Press("id:emoji-picker-tab-custom")
+	if len(app.Query("id:emoji-picker-tab-emoji")) != 1 || len(app.Query("id:emoji-picker-tab-sticker")) != 1 || len(app.Query("id:emoji-picker-tab-inline")) != 1 {
+		t.Fatalf("expected Emoji, Sticker, and Inline tabs in composer picker")
+	}
+	app.Press("id:emoji-picker-tab-inline")
 	app.Advance(0)
 	app.Press("label::partycat:")
 	app.Advance(0)
@@ -3142,4 +3145,101 @@ func TestComposerPasteAndFileDropEnqueueUploads(t *testing.T) {
 		t.Fatalf("unexpected pasted upload: %+v", a.uploads[1])
 	}
 	_ = os.Remove(a.uploads[1].Path)
+}
+
+func TestComposerStickerTabRendersPacks(t *testing.T) {
+	rid := id.RoomID("!stickers:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "StickerRoom"}
+		s.SelectedRoom = rid
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a.stickerPacksFn = func(id.RoomID) []state.CustomEmojiPack {
+		return []state.CustomEmojiPack{
+			{
+				ID:       "room:pack1",
+				Name:     "Cat Stickers",
+				RoomID:   "!packroom:example.org",
+				StateKey: "cats",
+				Emojis: []state.CustomEmoji{
+					{Shortcode: "wave", Body: "Waving Cat", URL: "mxc://example.org/wave", MIME: "image/webp", Width: 512, Height: 512},
+				},
+			},
+		}
+	}
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	app.Press("id:emoji-picker-tab-sticker")
+	app.Advance(0)
+	if len(app.Query("text:Cat Stickers")) != 1 {
+		t.Fatalf("expected 'Cat Stickers' pack header in Sticker tab")
+	}
+	if len(app.Query("label:Sticker Waving Cat")) != 1 {
+		t.Fatalf("expected 'Sticker Waving Cat' tile in Sticker tab")
+	}
+}
+
+func TestStickerTimelineRightClickPackActions(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!stickermenu:example.org")
+	packRoom := id.RoomID("!packroom:example.org")
+	mxc := id.ContentURIString("mxc://example.org/wave")
+
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "StickerChat"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:     "$st1",
+			RoomID:      rid,
+			Sender:      "@alice:example.org",
+			SenderName:  "Alice",
+			Body:        "Waving Cat",
+			MediaMXC:    mxc,
+			MediaMime:   "image/webp",
+			MediaWidth:  512,
+			MediaHeight: 512,
+			IsSticker:   true,
+			Timestamp:   t0,
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a.reactionDetailsFn = func(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails {
+		return matrix.ReactionDetails{
+			Key: key,
+			SourcePack: &matrix.ImageSourcePackRef{
+				RoomID:    packRoom,
+				StateKey:  "cats",
+				Shortcode: "wave",
+			},
+		}
+	}
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	app.RightClick("label:View sticker")
+	app.Advance(0)
+	if len(app.Query("label:Save to Personal Pack")) != 1 || len(app.Query("label:Add Pack")) != 1 || len(app.Query("label:Open Pack Room")) != 1 || len(app.Query("label:View Sticker")) != 1 {
+		t.Fatalf("expected sticker pack actions in sticker context menu")
+	}
+
+	app.Press("label:Save to Personal Pack")
+	app.Advance(0)
+	target := a.saveEmojiTarget.Get()
+	if target == nil || !target.IsSticker || target.MXC != mxc || target.SuggestedShortcode != "wave" {
+		t.Fatalf("expected saveEmojiTarget for sticker wave, got %+v", target)
+	}
 }

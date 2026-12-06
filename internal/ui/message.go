@@ -1906,12 +1906,45 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				return ok && dl.Status == downloadDone && dl.Path != ""
 			}
 
+			stickerDetailsSig := core.NewSignal[*matrix.ReactionDetails](cx, nil)
+			getStickerDetails := func() matrix.ReactionDetails {
+				if d := stickerDetailsSig.Get(); d != nil {
+					return *d
+				}
+				return matrix.ReactionDetails{}
+			}
+			refreshStickerDetails := func() {
+				m := msgAt()
+				if m == nil || !m.IsSticker || m.MediaMXC == "" {
+					stickerDetailsSig.Set(nil)
+					return
+				}
+				if a.reactionDetailsFn != nil {
+					d := a.reactionDetailsFn(m.RoomID, m.EventID, string(m.MediaMXC))
+					stickerDetailsSig.Set(&d)
+					return
+				}
+				if a.matrix != nil {
+					d := a.matrix.GetStickerEventDetails(context.Background(), m.RoomID, m.EventID, m.MediaMXC)
+					stickerDetailsSig.Set(&d)
+				}
+			}
+
 			return a.adwMessageContextMenu(
 				cx,
 				core.Style{AlignSelf: core.AlignStart},
-				nil,
+				func(open bool, _ base.Reason) {
+					if open {
+						refreshStickerDetails()
+					}
+				},
 				core.View{
-					Label: "View image",
+					LabelFunc: func() string {
+						if m := msgAt(); m != nil && m.IsSticker {
+							return "View sticker"
+						}
+						return "View image"
+					},
 					OnPress: func(core.PressEvent) {
 						if m := msgAt(); isImageMessage(m) {
 							a.lightbox.Set(lightboxTargetFromMessage(m))
@@ -1989,7 +2022,95 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				reactWith,
 				a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
 				a.adwContextMenuSeparator(),
-				a.adwContextMenuItem(lucide.Maximize2, "View Image", func() {
+				core.Show{
+					When: func() bool {
+						m := msgAt()
+						return m != nil && m.IsSticker && m.MediaMXC != "" && !getStickerDetails().InPersonal
+					},
+					Then: func(*core.Scope) core.Node {
+						return a.adwContextMenuItem(lucide.Plus, "Save to Personal Pack", func() {
+							m := msgAt()
+							if m == nil || m.MediaMXC == "" {
+								return
+							}
+							suggested := ""
+							if d := getStickerDetails(); d.SourcePack != nil && d.SourcePack.Shortcode != "" {
+								suggested = d.SourcePack.Shortcode
+							} else if b := strings.TrimSpace(m.Body); b != "" && !strings.Contains(b, "://") {
+								suggested = matrix.SanitizeEmojiShortcode(b)
+							}
+							a.saveEmojiTarget.Set(&saveEmojiTarget{
+								MXC:                m.MediaMXC,
+								SuggestedShortcode: suggested,
+								IsSticker:          true,
+								MIME:               m.MediaMime,
+								Width:              m.MediaWidth,
+								Height:             m.MediaHeight,
+								Size:               m.MediaSize,
+							})
+						})
+					},
+				},
+				core.Show{
+					When: func() bool {
+						m := msgAt()
+						d := getStickerDetails()
+						return m != nil && m.IsSticker && d.SourcePack != nil && d.SourcePack.RoomID != "" && !d.Subscribed
+					},
+					Then: func(*core.Scope) core.Node {
+						return a.adwContextMenuItem(lucide.Layers, "Add Pack", func() {
+							d := getStickerDetails()
+							if d.SourcePack == nil || d.SourcePack.RoomID == "" || a.matrix == nil {
+								return
+							}
+							ref := *d.SourcePack
+							a.showToast("Adding sticker pack...")
+							go func() {
+								err := a.matrix.SubscribeToRoomPack(context.Background(), ref)
+								cx.Post(func() {
+									if err != nil {
+										a.showToast("Could not add pack: " + err.Error())
+										return
+									}
+									a.showToast("Added sticker pack")
+								})
+							}()
+						})
+					},
+				},
+				core.Show{
+					When: func() bool {
+						m := msgAt()
+						d := getStickerDetails()
+						return m != nil && m.IsSticker && d.SourcePack != nil && d.SourcePack.RoomID != ""
+					},
+					Then: func(*core.Scope) core.Node {
+						return a.adwContextMenuItem(lucide.ArrowUpRight, "Open Pack Room", func() {
+							d := getStickerDetails()
+							if d.SourcePack == nil || d.SourcePack.RoomID == "" {
+								return
+							}
+							rid := d.SourcePack.RoomID
+							var joined bool
+							if a.store != nil {
+								a.store.WithRLock(func(st *state.Store) {
+									_, joined = st.Rooms[rid]
+								})
+							}
+							if joined {
+								a.selectRoom(rid)
+							} else {
+								a.openJoinRoom(string(rid))
+							}
+						})
+					},
+				},
+				a.adwContextMenuItemFunc(lucide.Maximize2, func() string {
+					if m := msgAt(); m != nil && m.IsSticker {
+						return "View Sticker"
+					}
+					return "View Image"
+				}, func() {
 					if m := msgAt(); isImageMessage(m) {
 						a.lightbox.Set(lightboxTargetFromMessage(m))
 					}
