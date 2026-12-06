@@ -324,6 +324,8 @@ func inlinePlainText(inlines []textview.Inline) string {
 				b.WriteString(v.TeX)
 			case textview.Break:
 				b.WriteByte(' ')
+			case textview.Image:
+				b.WriteString(v.Alt)
 			case textview.Strong:
 				walk(v.Content)
 			case textview.Emphasis:
@@ -477,6 +479,31 @@ func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 					Attributes: map[string]string{"url": v.URL},
 				})
 			}
+		case textview.Image:
+			if isMXCReactionKey(v.Src) {
+				alt := strings.TrimSpace(v.Alt)
+				if alt == "" {
+					alt = strings.TrimSpace(v.Title)
+				}
+				if alt == "" {
+					alt = ":emoji:"
+				}
+				title := strings.TrimSpace(v.Title)
+				if title == "" {
+					title = alt
+				}
+				out = append(out, textview.Custom{
+					Name: "mx_emoticon",
+					Text: alt,
+					Attributes: map[string]string{
+						"src":   v.Src,
+						"alt":   alt,
+						"title": title,
+					},
+				})
+			} else {
+				out = append(out, in)
+			}
 		case textview.Strong:
 			v.Content = rewriteInlinesLinks(v.Content)
 			out = append(out, v)
@@ -627,6 +654,88 @@ func (a *App) messageTextViewStyle(part textview.Part, m *state.Message) core.St
 }
 
 func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *state.Message, reactWith func(string), extraMenuItems ...core.Node) core.Span {
+	if c.Name == "mx_emoticon" {
+		mxc := id.ContentURIString(c.Attributes["src"])
+		alt := c.Attributes["alt"]
+		if alt == "" {
+			alt = c.Text
+		}
+		tip := c.Attributes["title"]
+		if tip == "" {
+			tip = alt
+		}
+		res := core.NewResource(
+			cx,
+			func() (id.ContentURIString, bool) {
+				if a.matrix == nil || mxc == "" {
+					return "", false
+				}
+				if a.matrix.Media().PeekImage(mxc, customEmojiThumbMaxEdge) != nil {
+					return "", false
+				}
+				return mxc, true
+			},
+			func(ctx context.Context, uri id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
+				return a.matrix.Media().FetchImage(ctx, uri, nil, customEmojiThumbMaxEdge)
+			},
+		)
+		currentPixels := func() *image.RGBA {
+			if a.matrix == nil || mxc == "" {
+				return nil
+			}
+			if rgba := a.matrix.Media().PeekImage(mxc, customEmojiThumbMaxEdge); rgba != nil {
+				return rgba
+			}
+			if rgba, ok := res.Get(); ok && rgba != nil {
+				return rgba
+			}
+			return nil
+		}
+		attachment := core.View{
+			Label:   alt,
+			Tooltip: a.tooltip(tip),
+			Style: core.Style{
+				Width:          core.Pt(24),
+				Height:         core.Pt(24),
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+			},
+			Children: []core.Node{
+				core.Show{
+					When: func() bool { return currentPixels() != nil },
+					Then: func(*core.Scope) core.Node {
+						return core.Image{
+							SourceFunc: func() core.ImageSource {
+								rgba := currentPixels()
+								if rgba == nil {
+									return core.ImageSource{}
+								}
+								return core.ImageSource{Pixels: rgba, Version: 1}
+							},
+							ResizeMode: core.Contain,
+							Style: core.Style{
+								Width:  core.Pct(100),
+								Height: core.Pct(100),
+							},
+						}
+					},
+					Else: func(*core.Scope) core.Node {
+						return core.Icon{
+							SVG: lucide.Image(),
+							StyleFunc: func() core.Style {
+								return core.Style{FontSize: 15, Color: a.palette().Subtext0}
+							},
+						}
+					},
+				},
+			},
+		}
+		return core.Span{
+			Content:    alt,
+			Style:      core.Style{VerticalAlign: core.VerticalAlignMiddle},
+			Attachment: attachment,
+		}
+	}
 	if c.Name != "link" {
 		return core.Span{Content: c.Text}
 	}

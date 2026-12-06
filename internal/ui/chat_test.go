@@ -2058,3 +2058,169 @@ func TestMessageContextMenuReactionGridAndPicker(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomReactionsFreeformAndCustomPacks(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!customreact:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "CustomReact"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$cr1",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Body:       "Custom react target",
+			Timestamp:  t0,
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a.customEmojiPacksFn = func(id.RoomID) []state.CustomEmojiPack {
+		return []state.CustomEmojiPack{
+			{
+				ID:   "room:test",
+				Name: "Cat Pack",
+				Emojis: []state.CustomEmoji{
+					{Shortcode: "blobcat", Body: "Blob Cat", URL: "mxc://example.org/blobcat"},
+					{Shortcode: "partycat", Body: "Party Cat", URL: "mxc://example.org/partycat"},
+				},
+			},
+		}
+	}
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	app.RightClick("text:Custom react target")
+	app.Advance(0)
+	app.Press("label:More reactions")
+	app.Advance(0)
+
+	// Custom packs tab should be present alongside Emoji tab.
+	if tabs := app.Query("id:emoji-picker-tab-custom"); len(tabs) != 1 {
+		t.Fatalf("expected Custom tab when custom packs exist, got %d", len(tabs))
+	}
+
+	// Typing a freeform query in the emoji search box surfaces "React with \"LGTM\"".
+	app.Type("label:Search emoji", "LGTM")
+	app.Advance(0)
+	if btn := app.Query("id:freeform-react-button"); len(btn) != 1 {
+		t.Fatalf("expected freeform-react-button when searching, got %d", len(btn))
+	}
+	if lbl := app.Query(`text:React with "LGTM"`); len(lbl) != 1 {
+		t.Fatalf("expected 'React with \"LGTM\"' label, got %d", len(lbl))
+	}
+
+	// Switching to Custom tab shows the pack name and custom emoji tiles.
+	app.Press("id:emoji-picker-tab-custom")
+	app.Advance(0)
+	if packTitle := app.Query("text:Cat Pack"); len(packTitle) != 1 {
+		t.Fatalf("expected custom pack header 'Cat Pack', got %d", len(packTitle))
+	}
+	if tile := app.Query("label::blobcat:"); len(tile) != 1 {
+		t.Fatalf("expected custom emoji tile ':blobcat:', got %d", len(tile))
+	}
+}
+
+func TestComposerEmojiButtonInsertsEmoji(t *testing.T) {
+	rid := id.RoomID("!composeremoji:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "EmojiRoom"}
+		s.SelectedRoom = rid
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	uploadBtn := app.Find("label:Upload")
+	emojiBtn := app.Find("id:composer-emoji-button")
+	if emojiBtn.Frame.Origin.X <= uploadBtn.Frame.Origin.X {
+		t.Fatalf("expected emoji button (%v) to sit to the right of upload button (%v)", emojiBtn.Frame.Origin.X, uploadBtn.Frame.Origin.X)
+	}
+	if emojiBtn.Frame.Origin.Y != uploadBtn.Frame.Origin.Y {
+		t.Fatalf("expected emoji button Y (%v) aligned with upload button Y (%v)", emojiBtn.Frame.Origin.Y, uploadBtn.Frame.Origin.Y)
+	}
+
+	// Clicking the button opens the emoji picker popover and selecting an emoji inserts it into the composer.
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	if search := app.Query("label:Search emoji"); len(search) == 0 {
+		t.Fatalf("expected composer emoji picker popover to open")
+	}
+	app.Press("text:😀")
+	app.Advance(0)
+	if got := a.composerText.Get(); got != "😀" {
+		t.Fatalf("expected composer text %q after selecting emoji, got %q", "😀", got)
+	}
+}
+
+func TestComposerCustomEmojiAndInlineEmoticonRender(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!inlineemote:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "EmoteRoom"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:       "$ie1",
+			RoomID:        rid,
+			Sender:        "@alice:example.org",
+			SenderName:    "Alice",
+			Body:          "hello :blobcat:",
+			FormattedBody: `hello <img data-mx-emoticon height="32" src="mxc://example.org/blobcat" alt=":blobcat:" title="Blob Cat"/>`,
+			Timestamp:     t0,
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a.customEmojiPacksFn = func(id.RoomID) []state.CustomEmojiPack {
+		return []state.CustomEmojiPack{
+			{
+				ID:   "room:test",
+				Name: "Cat Pack",
+				Emojis: []state.CustomEmoji{
+					{Shortcode: "partycat", Body: "Party Cat", URL: "mxc://example.org/partycat"},
+				},
+			},
+		}
+	}
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Incoming inline custom emoji renders as an attachment (labelled ":blobcat:") rather than raw URI.
+	if emotes := app.Query("label::blobcat:"); len(emotes) != 1 {
+		t.Fatalf("expected rendered inline custom emoji ':blobcat:', got %d", len(emotes))
+	}
+	if raw := app.Query("text:mxc://example.org/blobcat"); len(raw) != 0 {
+		t.Fatalf("expected no raw mxc:// URI rendered for inline custom emoji")
+	}
+
+	// Opening composer emoji picker shows Custom tab and inserts :partycat: into composer.
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	app.Press("id:emoji-picker-tab-custom")
+	app.Advance(0)
+	app.Press("label::partycat:")
+	app.Advance(0)
+	if got := a.composerText.Get(); got != " :partycat: " {
+		t.Fatalf("expected composer text %q after picking custom emoji, got %q", " :partycat: ", got)
+	}
+	if got := appendComposerCustomEmoji("hello", "foo"); got != "hello :foo: " {
+		t.Fatalf("appendComposerCustomEmoji(\"hello\", \"foo\") = %q, want %q", got, "hello :foo: ")
+	}
+	if got := appendComposerCustomEmoji(" :foo: ", "bar"); got != " :foo: :bar: " {
+		t.Fatalf("appendComposerCustomEmoji(\" :foo: \", \"bar\") = %q, want %q", got, " :foo: :bar: ")
+	}
+}

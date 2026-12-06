@@ -5,9 +5,13 @@ package matrix
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/state"
 )
 
 func TestParseImagePack(t *testing.T) {
@@ -89,5 +93,55 @@ func TestParseImagePackRooms(t *testing.T) {
 	gotA := rooms[id.RoomID("!roomA:example.org")]
 	if len(gotA) != 2 || gotA[0] != "" || gotA[1] != "extra" {
 		t.Fatalf("unexpected keys for roomA: %+v", gotA)
+	}
+}
+
+func TestBuildTextContentWithEmotes(t *testing.T) {
+	packs := []state.CustomEmojiPack{
+		{
+			ID:   "room:test",
+			Name: "Cats",
+			Emojis: []state.CustomEmoji{
+				{Shortcode: "blobcat", Body: "Blob Cat", URL: "mxc://example.org/blobcat"},
+				{Shortcode: "szm_loser", Body: "szm_loser", URL: "mxc://example.org/szm_loser"},
+				{Shortcode: "szm_winner", Body: "szm_winner", URL: "mxc://example.org/szm_winner"},
+			},
+		},
+	}
+
+	// Plain text containing a custom emoji becomes org.matrix.custom.html with data-mx-emoticon.
+	c := BuildTextContentWithEmotes("hello :blobcat:!", true, packs)
+	if c.Format != event.FormatHTML {
+		t.Fatalf("expected HTML format, got %q", c.Format)
+	}
+	if c.Body != "hello :blobcat:!" {
+		t.Fatalf("expected plain body preserved, got %q", c.Body)
+	}
+	if !strings.Contains(c.FormattedBody, `<img data-mx-emoticon height="32" src="mxc://example.org/blobcat" alt=":blobcat:" title="Blob Cat"/>`) {
+		t.Fatalf("unexpected formatted body: %q", c.FormattedBody)
+	}
+
+	// Multiple shortcodes containing underscores must NOT be mangled into <em> by Markdown.
+	multi := BuildTextContentWithEmotes(":szm_loser: :szm_winner:", true, packs)
+	if multi.Format != event.FormatHTML || strings.Contains(multi.FormattedBody, "<em>") {
+		t.Fatalf("underscore shortcodes were mangled by Markdown: %q", multi.FormattedBody)
+	}
+	if strings.Count(multi.FormattedBody, "data-mx-emoticon") != 2 {
+		t.Fatalf("expected 2 expanded underscore emoticons, got %q", multi.FormattedBody)
+	}
+
+	// Inline code must NOT expand shortcodes.
+	code := BuildTextContentWithEmotes("use `:blobcat:` and :blobcat:", true, packs)
+	if !strings.Contains(code.FormattedBody, "<code>:blobcat:</code>") {
+		t.Fatalf("expected inline code untouched, got %q", code.FormattedBody)
+	}
+	if strings.Count(code.FormattedBody, "data-mx-emoticon") != 1 {
+		t.Fatalf("expected exactly 1 expanded emoticon outside code, got %q", code.FormattedBody)
+	}
+
+	// Unformatted send (Ctrl+Enter) must NOT expand shortcodes.
+	raw := BuildTextContentWithEmotes(":blobcat:", false, packs)
+	if raw.Format != "" || raw.FormattedBody != "" || raw.Body != ":blobcat:" {
+		t.Fatalf("expected unformatted send untouched, got %+v", raw)
 	}
 }

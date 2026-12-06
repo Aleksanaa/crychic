@@ -6,6 +6,8 @@ package matrix
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"html"
 	"slices"
 	"sort"
 	"strings"
@@ -280,4 +282,195 @@ func (s *Service) GetCustomEmojiPacks(ctx context.Context, roomID id.RoomID) []s
 	}
 
 	return packs
+}
+
+// CustomEmojiMap builds a shortcode -> CustomEmoji lookup table from packs,
+// giving earlier packs priority on shortcode collisions.
+func CustomEmojiMap(packs []state.CustomEmojiPack) map[string]state.CustomEmoji {
+	if len(packs) == 0 {
+		return nil
+	}
+	out := make(map[string]state.CustomEmoji)
+	for _, p := range packs {
+		for _, em := range p.Emojis {
+			if em.Shortcode == "" || !strings.HasPrefix(string(em.URL), "mxc://") {
+				continue
+			}
+			if _, exists := out[em.Shortcode]; !exists {
+				out[em.Shortcode] = em
+			}
+		}
+	}
+	return out
+}
+
+type emotePlaceholder struct {
+	token   string
+	imgHTML string
+}
+
+func formatCustomEmoteImgTag(sc string, em state.CustomEmoji) string {
+	title := em.Body
+	if title == "" {
+		title = sc
+	}
+	var b strings.Builder
+	b.WriteString(`<img data-mx-emoticon height="32" src="`)
+	b.WriteString(html.EscapeString(string(em.URL)))
+	b.WriteString(`" alt=":`)
+	b.WriteString(html.EscapeString(sc))
+	b.WriteString(`:" title="`)
+	b.WriteString(html.EscapeString(title))
+	b.WriteString(`"/>`)
+	return b.String()
+}
+
+// protectCustomEmotesForMarkdown replaces :shortcode: tokens outside Markdown
+// backtick code spans/fences with alphanumeric placeholders so underscores or
+// punctuation inside shortcodes (e.g. :szm_loser: :szm_winner:) are never
+// mangled into <em> tags by Markdown rendering.
+func protectCustomEmotesForMarkdown(text string, emotes map[string]state.CustomEmoji) (string, []emotePlaceholder) {
+	if len(emotes) == 0 || !strings.Contains(text, ":") {
+		return text, nil
+	}
+	var b strings.Builder
+	b.Grow(len(text) + 32)
+	var reps []emotePlaceholder
+	n := len(text)
+	inCodeTicks := 0
+
+	for i := 0; i < n; {
+		if text[i] == '`' {
+			j := i
+			for j < n && text[j] == '`' {
+				j++
+			}
+			count := j - i
+			b.WriteString(text[i:j])
+			if inCodeTicks == 0 {
+				inCodeTicks = count
+			} else if count == inCodeTicks {
+				inCodeTicks = 0
+			}
+			i = j
+			continue
+		}
+		if inCodeTicks == 0 && text[i] == ':' {
+			j := i + 1
+			for j < n && text[j] != ':' && text[j] != '`' && text[j] != ' ' && text[j] != '\t' && text[j] != '\n' && text[j] != '\r' {
+				j++
+			}
+			if j < n && text[j] == ':' && j > i+1 {
+				sc := text[i+1 : j]
+				if em, ok := emotes[sc]; ok {
+					tok := fmt.Sprintf("CRYCHICEMOTE%dX", len(reps))
+					for strings.Contains(text, tok) {
+						tok += "Z"
+					}
+					reps = append(reps, emotePlaceholder{
+						token:   tok,
+						imgHTML: formatCustomEmoteImgTag(sc, em),
+					})
+					b.WriteString(tok)
+					i = j + 1
+					continue
+				}
+			}
+		}
+		b.WriteByte(text[i])
+		i++
+	}
+	if len(reps) == 0 {
+		return text, nil
+	}
+	return b.String(), reps
+}
+
+func restoreCustomEmotePlaceholders(htmlStr string, reps []emotePlaceholder) string {
+	out := htmlStr
+	for _, r := range reps {
+		out = strings.ReplaceAll(out, r.token, r.imgHTML)
+	}
+	return out
+}
+
+// ExpandCustomEmotesHTML replaces :shortcode: tokens in an HTML fragment with
+// MSC2545 <img data-mx-emoticon .../> tags, skipping HTML tags and <code>/<pre>
+// sections. Returns the updated HTML and whether any replacement occurred.
+func ExpandCustomEmotesHTML(htmlStr string, emotes map[string]state.CustomEmoji) (string, bool) {
+	if len(emotes) == 0 || !strings.Contains(htmlStr, ":") {
+		return htmlStr, false
+	}
+	var b strings.Builder
+	b.Grow(len(htmlStr) + 64)
+
+	changed := false
+	codeDepth := 0
+	n := len(htmlStr)
+	for i := 0; i < n; {
+		if htmlStr[i] == '<' {
+			end := strings.IndexByte(htmlStr[i:], '>')
+			if end < 0 {
+				b.WriteString(htmlStr[i:])
+				break
+			}
+			tag := htmlStr[i : i+end+1]
+			b.WriteString(tag)
+			i += end + 1
+
+			lower := strings.ToLower(strings.TrimSpace(tag[1 : len(tag)-1]))
+			isClosing := strings.HasPrefix(lower, "/")
+			if isClosing {
+				lower = strings.TrimSpace(lower[1:])
+			}
+			tagName := lower
+			if sp := strings.IndexAny(lower, " \t\r\n/"); sp >= 0 {
+				tagName = lower[:sp]
+			}
+			if tagName == "code" || tagName == "pre" {
+				if isClosing {
+					if codeDepth > 0 {
+						codeDepth--
+					}
+				} else if !strings.HasSuffix(strings.TrimSpace(tag), "/>") {
+					codeDepth++
+				}
+			}
+			continue
+		}
+
+		if codeDepth == 0 && htmlStr[i] == ':' {
+			// Scan candidate shortcode up to next ':', '<', or whitespace.
+			j := i + 1
+			for j < n && htmlStr[j] != ':' && htmlStr[j] != '<' && htmlStr[j] != ' ' && htmlStr[j] != '\t' && htmlStr[j] != '\n' && htmlStr[j] != '\r' {
+				j++
+			}
+			if j < n && htmlStr[j] == ':' && j > i+1 {
+				sc := htmlStr[i+1 : j]
+				if em, ok := emotes[sc]; ok {
+					title := em.Body
+					if title == "" {
+						title = sc
+					}
+					b.WriteString(`<img data-mx-emoticon height="32" src="`)
+					b.WriteString(html.EscapeString(string(em.URL)))
+					b.WriteString(`" alt=":`)
+					b.WriteString(html.EscapeString(sc))
+					b.WriteString(`:" title="`)
+					b.WriteString(html.EscapeString(title))
+					b.WriteString(`"/>`)
+					changed = true
+					i = j + 1
+					continue
+				}
+			}
+		}
+
+		b.WriteByte(htmlStr[i])
+		i++
+	}
+	if !changed {
+		return htmlStr, false
+	}
+	return b.String(), true
 }

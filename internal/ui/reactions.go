@@ -52,6 +52,7 @@ type emojiPickerOptions struct {
 	AllowFreeform    bool
 	AllowCustomPacks bool
 	OnSelect         func(key string)
+	OnSelectCustom   func(em state.CustomEmoji)
 	OnCancel         func()
 }
 
@@ -276,6 +277,10 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 			Tooltip: a.tooltip(":" + em.Shortcode + ":"),
 			Role:    core.RoleButton,
 			OnPress: func(core.PressEvent) {
+				if opts.OnSelectCustom != nil {
+					opts.OnSelectCustom(em)
+					return
+				}
 				selectKey(string(em.URL))
 			},
 			StyleFunc: func() core.Style {

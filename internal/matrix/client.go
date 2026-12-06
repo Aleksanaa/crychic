@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"os"
 	"path/filepath"
 	"strings"
@@ -892,24 +893,44 @@ func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targ
 // Markdown to org.matrix.custom.html when formatted is true (and leaving plain
 // messages unformatted if no Markdown syntax was present).
 func BuildTextContent(text string, formatted bool) *event.MessageEventContent {
+	return BuildTextContentWithEmotes(text, formatted, nil)
+}
+
+// BuildTextContentWithEmotes constructs a Matrix m.text message payload,
+// rendering Markdown and expanding MSC2545 :shortcode: custom emojis into
+// <img data-mx-emoticon .../> tags when formatted is true.
+func BuildTextContentWithEmotes(text string, formatted bool, packs []state.CustomEmojiPack) *event.MessageEventContent {
 	if !formatted {
 		return &event.MessageEventContent{
 			MsgType: event.MsgText,
 			Body:    text,
 		}
 	}
-	rendered := format.RenderMarkdown(text, true, false)
+	emotes := CustomEmojiMap(packs)
+	mdInput := text
+	var replacements []emotePlaceholder
+	if len(emotes) > 0 && strings.Contains(text, ":") {
+		mdInput, replacements = protectCustomEmotesForMarkdown(text, emotes)
+	}
+	rendered := format.RenderMarkdown(mdInput, true, false)
 	if rendered.MsgType == "" {
 		rendered.MsgType = event.MsgText
 	}
-	if rendered.Body == "" {
-		rendered.Body = text
+	rendered.Body = text
+	if len(replacements) > 0 {
+		if rendered.Format == event.FormatHTML && rendered.FormattedBody != "" {
+			rendered.FormattedBody = restoreCustomEmotePlaceholders(rendered.FormattedBody, replacements)
+		} else {
+			escaped := strings.ReplaceAll(html.EscapeString(mdInput), "\n", "<br/>")
+			rendered.Format = event.FormatHTML
+			rendered.FormattedBody = restoreCustomEmotePlaceholders(escaped, replacements)
+		}
 	}
 	return &rendered
 }
 
-// SendText sends a text message into a room (with Markdown formatting unless
-// formatted is false, e.g. Ctrl+Enter "Send without format").
+// SendText sends a text message into a room (with Markdown formatting and
+// MSC2545 custom emoji expansion unless formatted is false, e.g. Ctrl+Enter).
 func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, replyTo *state.ReplyRef, formatted bool) error {
 	text = strings.TrimSpace(text)
 	if text == "" || roomID == "" {
@@ -923,8 +944,15 @@ func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, r
 		}
 	}
 
-	content := BuildTextContent(text, formatted)
-	evt, err := s.client.SendMessage(ctx, roomID, content, nil, text, relatesTo, nil, nil)
+	var packs []state.CustomEmojiPack
+	if formatted && strings.Contains(text, ":") {
+		packs = s.GetCustomEmojiPacks(ctx, roomID)
+	}
+	content := BuildTextContentWithEmotes(text, formatted, packs)
+	// Pass "" as the raw text argument so hicli.SendMessage preserves our
+	// pre-built content.Body, content.Format, and content.FormattedBody instead
+	// of re-rendering Markdown and overwriting them.
+	evt, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, nil, nil)
 	if err != nil {
 		return err
 	}

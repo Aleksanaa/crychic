@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview/highlight"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -807,9 +809,18 @@ func composerHeightForContent(contentH core.Points) core.Points {
 	return min(composerMaxH, composerPadV+core.Points(lines)*composerLineH)
 }
 
+func appendComposerCustomEmoji(existing, shortcode string) string {
+	token := ":" + shortcode + ":"
+	if strings.HasSuffix(existing, " ") || strings.HasSuffix(existing, "\n") || strings.HasSuffix(existing, "\t") {
+		return existing + token + " "
+	}
+	return existing + " " + token + " "
+}
+
 func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSend func() bool, sendCurrent func(formatted bool)) core.Node {
 	composerFocused := core.NewSignal(cx, false)
 	composerHeight := core.NewSignal(cx, composerMinH)
+	emojiPickerOpen := core.NewSignal(cx, false)
 	cx.OnKeyWith("ctrl+enter", core.KeyOptions{When: core.KeyAlways}, func() {
 		if composerFocused.Get() {
 			sendCurrent(false)
@@ -929,12 +940,12 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 				Children: []core.Node{
 					// Expanded upward area for active/pending file & image uploads
 					a.composerUploadsTray(cx),
-					// Upload button + Multiline input + bottom-anchored Send pill
+					// Upload + Emoji buttons + Multiline input + bottom-anchored Send pill
 					core.View{
 						Style: core.Style{
 							Direction:  core.Row,
 							AlignItems: core.AlignEnd,
-							Gap:        8,
+							Gap:        6,
 						},
 						Children: []core.Node{
 							// Single Upload button (handles both images and files)
@@ -951,6 +962,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										CornerRadius:   8,
 										AlignItems:     core.AlignCenter,
 										JustifyContent: core.JustifyCenter,
+										Cursor:         core.CursorPointer,
 										Hover:          &core.Style{Background: p.HoverBG},
 									}
 								},
@@ -959,6 +971,89 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										SVG: lucide.Upload(),
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 16, Color: a.palette().Subtext1}
+										},
+									},
+								},
+							},
+							// Emojis & stickers picker button
+							base.Popover{
+								Open: emojiPickerOpen.Get,
+								OnOpenChange: func(open bool, _ base.Reason) {
+									emojiPickerOpen.Set(open)
+								},
+								Placement:     core.PlaceTop,
+								Align:         core.AlignStart,
+								Offset:        8,
+								Margin:        8,
+								Label:         "Emojis & stickers",
+								TestID:        "composer-emoji-button",
+								Tooltip:       a.tooltip("Emojis & stickers"),
+								StartingStyle: core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.96, TranslateY: 6}},
+								EndingStyle:   core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.97}},
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									bg := core.Transparent
+									if emojiPickerOpen.Get() {
+										bg = p.ActiveBG
+									}
+									return core.Style{
+										Width:          core.Pt(32),
+										Height:         core.Pt(32),
+										FlexShrink:     core.NoShrink,
+										CornerRadius:   8,
+										Background:     bg,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+										Cursor:         core.CursorPointer,
+										Hover:          &core.Style{Background: p.HoverBG},
+									}
+								},
+								PopupStyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Padding:      core.All(0),
+										CornerRadius: 10,
+										Background:   p.PopoverBG,
+										BorderWidth:  1,
+										BorderColor:  p.CardBorder,
+										Overflow:     core.Hidden,
+										Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
+										Transition: core.Transition{
+											Duration:   140 * time.Millisecond,
+											Easing:     snappyCurve,
+											Properties: core.TransitionOpacity | core.TransitionTransform,
+										},
+									}
+								},
+								Trigger: core.Icon{
+									SVG: lucide.FaceSlightlySmiling(),
+									StyleFunc: func() core.Style {
+										p := a.palette()
+										c := p.Subtext1
+										if emojiPickerOpen.Get() {
+											c = p.Text
+										}
+										return core.Style{FontSize: 16, Color: c}
+									},
+								},
+								Children: []core.Node{
+									core.Show{
+										When: emojiPickerOpen.Get,
+										Then: func(pickerCx *core.Scope) core.Node {
+											return a.emojiPickerPanel(pickerCx, emojiPickerOptions{
+												RoomID:           a.selectedRoom.Get,
+												AllowFreeform:    false,
+												AllowCustomPacks: true,
+												OnCancel:         func() { emojiPickerOpen.Set(false) },
+												OnSelect: func(emoji string) {
+													a.composerText.Set(a.composerText.Get() + emoji)
+													emojiPickerOpen.Set(false)
+												},
+												OnSelectCustom: func(em state.CustomEmoji) {
+													a.composerText.Set(appendComposerCustomEmoji(a.composerText.Get(), em.Shortcode))
+													emojiPickerOpen.Set(false)
+												},
+											})
 										},
 									},
 								},
