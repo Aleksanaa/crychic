@@ -874,6 +874,78 @@ func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func()
 				a.showToast("Copied user ID")
 			}
 		}),
+		core.Show{
+			When: func() bool {
+				uid := userID()
+				if uid == "" || a.isSelfUser(uid) || roomID == nil {
+					return false
+				}
+				rid := roomID()
+				if rid == "" {
+					return false
+				}
+				caps := a.roomModerationCaps(rid)
+				targetLvl := a.memberPowerLevel(rid, uid)
+				return caps.CanKickUser(targetLvl) || caps.CanBanUser(targetLvl)
+			},
+			Then: func(cx *core.Scope) core.Node {
+				return a.adwContextMenuSeparator()
+			},
+		},
+		core.Show{
+			When: func() bool {
+				uid := userID()
+				if uid == "" || a.isSelfUser(uid) || roomID == nil {
+					return false
+				}
+				rid := roomID()
+				if rid == "" {
+					return false
+				}
+				return a.roomModerationCaps(rid).CanKickUser(a.memberPowerLevel(rid, uid))
+			},
+			Then: func(cx *core.Scope) core.Node {
+				return a.adwContextMenuItem(lucide.UserMinus, "Kick from Room", func() {
+					if uid := userID(); uid != "" && roomID != nil {
+						rid := roomID()
+						name := string(uid)
+						if a.matrix != nil {
+							if ud := a.matrix.GetUserDetails(context.Background(), uid, rid); ud != nil && ud.DisplayName != "" {
+								name = ud.DisplayName
+							}
+						}
+						a.openModerationConfirm(rid, uid, name, "kick")
+					}
+				})
+			},
+		},
+		core.Show{
+			When: func() bool {
+				uid := userID()
+				if uid == "" || a.isSelfUser(uid) || roomID == nil {
+					return false
+				}
+				rid := roomID()
+				if rid == "" {
+					return false
+				}
+				return a.roomModerationCaps(rid).CanBanUser(a.memberPowerLevel(rid, uid))
+			},
+			Then: func(cx *core.Scope) core.Node {
+				return a.adwContextMenuDestructiveItem(lucide.Ban, "Ban from Room", func() {
+					if uid := userID(); uid != "" && roomID != nil {
+						rid := roomID()
+						name := string(uid)
+						if a.matrix != nil {
+							if ud := a.matrix.GetUserDetails(context.Background(), uid, rid); ud != nil && ud.DisplayName != "" {
+								name = ud.DisplayName
+							}
+						}
+						a.openModerationConfirm(rid, uid, name, "ban")
+					}
+				})
+			},
+		},
 	)
 }
 

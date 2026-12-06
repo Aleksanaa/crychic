@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -135,6 +136,18 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 		},
 	}
 
+	inviteBtn := core.Show{
+		When: func() bool {
+			rid := a.selectedRoom.Get()
+			return rid != "" && a.roomModerationCaps(rid).CanInvite
+		},
+		Then: func(cx *core.Scope) core.Node {
+			return a.adwIconButton(cx, lucide.UserPlus, "Invite user", nil, func() {
+				a.openInviteDialog(a.selectedRoom.Get())
+			})
+		},
+	}
+
 	var topNodes []core.Node
 	if inPopup {
 		topNodes = append(topNodes,
@@ -143,9 +156,11 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 				Style: core.Style{
 					FlexShrink: core.NoShrink,
 					Direction:  core.Row,
+					AlignItems: core.AlignCenter,
+					Gap:        6,
 					Padding:    core.Edges{Left: 12, Top: 10, Right: 12, Bottom: 4},
 				},
-				Children: []core.Node{searchBox},
+				Children: []core.Node{searchBox, inviteBtn},
 			},
 		)
 	} else {
@@ -164,7 +179,7 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 						BorderColor: p.Hairline,
 					}
 				},
-				Children: []core.Node{searchBox},
+				Children: []core.Node{searchBox, inviteBtn},
 			},
 		)
 	}
@@ -318,6 +333,44 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 				ContentFunc: memberCountLabel,
 				StyleFunc: func() core.Style {
 					return core.Style{FontSize: 12, Color: a.palette().Overlay1}
+				},
+			},
+			core.Show{
+				When: func() bool {
+					rid := a.selectedRoom.Get()
+					if rid == "" || a.matrix == nil || !a.roomModerationCaps(rid).CanBan {
+						return false
+					}
+					return len(a.matrix.GetBannedMembers(context.Background(), rid)) > 0
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						OnPress: func(core.PressEvent) {
+							a.openBannedMembersDialog(a.selectedRoom.Get())
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Padding:      edgesXY(8, 3),
+								CornerRadius: 6,
+								Hover:        &core.Style{Background: a.palette().HoverBG},
+							}
+						},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string {
+									_ = a.rev.Get()
+									rid := a.selectedRoom.Get()
+									if rid == "" || a.matrix == nil {
+										return ""
+									}
+									return fmt.Sprintf("%d banned", len(a.matrix.GetBannedMembers(context.Background(), rid)))
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, Color: a.palette().Subtext0}
+								},
+							},
+						},
+					}
 				},
 			},
 		},

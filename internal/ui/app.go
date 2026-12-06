@@ -123,20 +123,23 @@ type App struct {
 	toastText         *core.Signal[string]
 
 	// Modals
-	joinOpen        *core.Signal[bool]
-	joinTarget      *core.Signal[string]
-	settingsOpen    *core.Signal[bool]
-	downloadsOpen   *core.Signal[bool]
-	deleteTarget    *core.Signal[*state.Message]
-	leaveRoomTarget *core.Signal[id.RoomID]
-	msgPropsData    *core.Signal[*matrix.MessageSource]
-	lightbox        *core.Signal[*lightboxTarget]
-	detailsRoom     *core.Signal[id.RoomID]
-	detailsData     *core.Signal[*matrix.RoomDetails]
-	userDetailsID   *core.Signal[id.UserID]
-	userDetailsData *core.Signal[*matrix.UserDetails]
-	saveEmojiTarget *core.Signal[*saveEmojiTarget]
-	pinnedOpen      *core.Signal[bool]
+	joinOpen         *core.Signal[bool]
+	joinTarget       *core.Signal[string]
+	settingsOpen     *core.Signal[bool]
+	downloadsOpen    *core.Signal[bool]
+	deleteTarget     *core.Signal[*state.Message]
+	leaveRoomTarget  *core.Signal[id.RoomID]
+	msgPropsData     *core.Signal[*matrix.MessageSource]
+	lightbox         *core.Signal[*lightboxTarget]
+	detailsRoom      *core.Signal[id.RoomID]
+	detailsData      *core.Signal[*matrix.RoomDetails]
+	userDetailsID    *core.Signal[id.UserID]
+	userDetailsData  *core.Signal[*matrix.UserDetails]
+	saveEmojiTarget  *core.Signal[*saveEmojiTarget]
+	pinnedOpen       *core.Signal[bool]
+	inviteRoomTarget *core.Signal[id.RoomID]
+	modActionTarget  *core.Signal[*moderationTarget]
+	bannedRoomTarget *core.Signal[id.RoomID]
 
 	dismissedPinMu  sync.Mutex
 	dismissedPin    map[id.RoomID]id.EventID
@@ -556,6 +559,9 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.userDetailsData = core.NewSignal[*matrix.UserDetails](cx, nil)
 	a.saveEmojiTarget = core.NewSignal[*saveEmojiTarget](cx, nil)
 	a.pinnedOpen = core.NewSignal(cx, false)
+	a.inviteRoomTarget = core.NewSignal[id.RoomID](cx, "")
+	a.modActionTarget = core.NewSignal[*moderationTarget](cx, nil)
+	a.bannedRoomTarget = core.NewSignal[id.RoomID](cx, "")
 	a.dismissedPin = make(map[id.RoomID]id.EventID)
 	a.dismissedPinRev = core.NewSignal[uint64](cx, 0)
 
@@ -645,6 +651,9 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.detailsDialog(cx),
 					a.pinnedMessagesDialog(cx),
 					a.leaveRoomDialog(cx),
+					a.inviteUserDialog(cx),
+					a.moderationConfirmDialog(cx),
+					a.bannedMembersDialog(cx),
 					a.deleteMessageDialog(cx),
 					a.messagePropertiesDialog(cx),
 					a.saveCustomEmojiDialog(cx),

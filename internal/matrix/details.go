@@ -426,12 +426,14 @@ func (s *Service) SetRoomMarkedUnread(ctx context.Context, roomID id.RoomID, unr
 // UserDetails holds profile, presence, room role, and DM info for a Matrix user.
 type UserDetails struct {
 	UserID      id.UserID
+	RoomID      id.RoomID
 	DisplayName string
 	Abbr        string
 	AvatarMXC   id.ContentURIString
 	ColorIndex  int
 	Presence    state.PresenceState
 	RoomRole    string
+	PowerLevel  int
 	ExistingDM  id.RoomID
 	IsSelf      bool
 	SharedRooms int
@@ -445,6 +447,7 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 	}
 	d := &UserDetails{
 		UserID:     userID,
+		RoomID:     roomID,
 		ColorIndex: state.ColorIndexFor(string(userID)),
 	}
 
@@ -469,6 +472,7 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 					if m.AvatarMXC != "" {
 						d.AvatarMXC = m.AvatarMXC
 					}
+					d.PowerLevel = m.PowerLevel
 					d.RoomRole = formatPowerRole(m.PowerLevel)
 					break
 				}

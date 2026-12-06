@@ -745,33 +745,164 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 					rows = append(rows, a.adwActionRow(cx, "Shared Rooms", func() string { return sharedText }, nil, nil))
 				}
 
-				return core.View{
-					Style: core.Style{Padding: core.All(16), Gap: 16},
-					Children: []core.Node{
-						core.View{
-							Style: core.Style{
-								Direction:  core.Row,
-								AlignItems: core.AlignCenter,
-								Gap:        14,
-							},
-							Children: []core.Node{
-								a.adwAvatarWithPresence(
-									cx,
-									func() id.UserID { return d.UserID },
-									func() id.ContentURIString { return d.AvatarMXC },
-									func() string { return d.Abbr },
-									func() int { return d.ColorIndex },
-									56, 20,
-									func() core.Color { return a.palette().SidebarBG },
-								),
-								core.View{
-									Style:    core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
-									Children: heroMeta,
-								},
+				groups := []core.Node{
+					core.View{
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        14,
+						},
+						Children: []core.Node{
+							a.adwAvatarWithPresence(
+								cx,
+								func() id.UserID { return d.UserID },
+								func() id.ContentURIString { return d.AvatarMXC },
+								func() string { return d.Abbr },
+								func() int { return d.ColorIndex },
+								56, 20,
+								func() core.Color { return a.palette().SidebarBG },
+							),
+							core.View{
+								Style:    core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+								Children: heroMeta,
 							},
 						},
-						a.adwPreferencesGroup(cx, "Profile", "", rows...),
 					},
+					a.adwPreferencesGroup(cx, "Profile", "", rows...),
+				}
+
+				// Power-level gated moderation controls when viewing another member in a room.
+				if d.RoomID != "" && !d.IsSelf && a.matrix != nil {
+					caps := a.roomModerationCaps(d.RoomID)
+					var modRows []core.Node
+					if caps.CanChangeUserLevel(d.PowerLevel) {
+						type roleChoice struct {
+							label string
+							level int
+						}
+						choices := []roleChoice{
+							{label: "Member", level: 0},
+							{label: "Moderator", level: 50},
+							{label: "Admin", level: 100},
+						}
+						roleBtns := make([]core.Node, 0, len(choices))
+						for _, ch := range choices {
+							choice := ch
+							if choice.level > caps.OwnPowerLevel {
+								continue
+							}
+							active := (choice.level == 0 && d.PowerLevel < 50) ||
+								(choice.level == 50 && d.PowerLevel >= 50 && d.PowerLevel < 100) ||
+								(choice.level == 100 && d.PowerLevel >= 100)
+							roleBtns = append(roleBtns, core.View{
+								OnPress: func(core.PressEvent) {
+									if active || a.matrix == nil {
+										return
+									}
+									rid, uid := d.RoomID, d.UserID
+									go func() {
+										err := a.matrix.SetMemberPowerLevel(context.Background(), rid, uid, choice.level)
+										cx.Post(func() {
+											if err != nil {
+												a.showToast("Could not update role: " + err.Error())
+												return
+											}
+											a.showToast(fmt.Sprintf("Set %s to %s", d.DisplayName, choice.label))
+											a.userDetailsData.Set(a.matrix.GetUserDetails(context.Background(), uid, rid))
+										})
+									}()
+								},
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									bg := p.HoverBG
+									fg := p.Subtext1
+									if active {
+										bg = p.ActiveBG
+										fg = p.Text
+									}
+									return core.Style{
+										Padding:      edgesXY(10, 5),
+										CornerRadius: 6,
+										Background:   bg,
+										Hover:        &core.Style{Background: p.ActiveBG},
+										Color:        fg,
+									}
+								},
+								Children: []core.Node{
+									core.Text{
+										Content: choice.label,
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											c := p.Subtext1
+											w := core.FontWeightMedium
+											if active {
+												c = p.Text
+												w = core.FontWeightBold
+											}
+											return core.Style{FontSize: 12, FontWeight: w, Color: c}
+										},
+									},
+								},
+							})
+						}
+						modRows = append(modRows, core.View{
+							Style: core.Style{
+								Direction:      core.Row,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifySpaceBetween,
+								Gap:            8,
+								Padding:        edgesXY(14, 10),
+							},
+							Children: []core.Node{
+								core.Text{
+									Content: "Role",
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, Color: a.palette().Text}
+									},
+								},
+								core.View{
+									Style:    core.Style{Direction: core.Row, Gap: 4},
+									Children: roleBtns,
+								},
+							},
+						})
+					}
+					if caps.CanKickUser(d.PowerLevel) {
+						modRows = append(modRows, a.adwActionRow(
+							cx,
+							"Kick from Room",
+							func() string { return "Remove this member from the room" },
+							core.Icon{
+								SVG: lucide.UserMinus(),
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 16, Color: a.palette().Subtext0}
+								},
+							},
+							func() { a.openModerationConfirm(d.RoomID, d.UserID, d.DisplayName, "kick") },
+						))
+					}
+					if caps.CanBanUser(d.PowerLevel) {
+						modRows = append(modRows, a.adwActionRow(
+							cx,
+							"Ban from Room",
+							func() string { return "Remove and prevent from rejoining" },
+							core.Icon{
+								SVG: lucide.Ban(),
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 16, Color: a.palette().Red}
+								},
+							},
+							func() { a.openModerationConfirm(d.RoomID, d.UserID, d.DisplayName, "ban") },
+						))
+					}
+					if len(modRows) > 0 {
+						groups = append(groups, a.adwPreferencesGroup(cx, "Moderation", "", modRows...))
+					}
+				}
+
+				return core.View{
+					Style:    core.Style{Padding: core.All(16), Gap: 16},
+					Children: groups,
 				}
 			}),
 		},
