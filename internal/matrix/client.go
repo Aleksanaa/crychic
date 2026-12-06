@@ -438,18 +438,8 @@ func (s *Service) LoadLocal(ctx context.Context) error {
 
 	// Populate account state immediately from local DB so frame 1 renders the workspace.
 	if acc := s.client.Account; acc != nil {
+		s.storeLocalAccount(acc)
 		s.store.WithLock(func(st *state.Store) {
-			st.Account.Initialized = true
-			st.Account.LoggedIn = true
-			st.Account.UserID = acc.UserID
-			st.Account.DeviceID = acc.DeviceID
-			st.Account.HomeserverURL = acc.HomeserverURL
-			if acc.DisplayName != "" {
-				st.Account.DisplayName = acc.DisplayName
-			} else {
-				st.Account.DisplayName = string(acc.UserID)
-			}
-			st.Account.AvatarMXC = acc.AvatarURL.CUString()
 			// If we already have a sync token or local verification, open straight into the workspace.
 			st.Account.Verified = s.client.VerificationState.IsVerified || acc.NextBatch != ""
 		})
@@ -457,6 +447,23 @@ func (s *Service) LoadLocal(ctx context.Context) error {
 		s.prewarmVisibleAvatars(ctx)
 	}
 	return nil
+}
+
+// storeLocalAccount shows the stored account as logged in.
+func (s *Service) storeLocalAccount(acc *database.Account) {
+	s.store.WithLock(func(st *state.Store) {
+		st.Account.Initialized = true
+		st.Account.LoggedIn = true
+		st.Account.UserID = acc.UserID
+		st.Account.DeviceID = acc.DeviceID
+		st.Account.HomeserverURL = acc.HomeserverURL
+		if acc.DisplayName != "" {
+			st.Account.DisplayName = acc.DisplayName
+		} else {
+			st.Account.DisplayName = string(acc.UserID)
+		}
+		st.Account.AvatarMXC = acc.AvatarURL.CUString()
+	})
 }
 
 // prewarmVisibleAvatars decodes already-cached account, space, visible room,
@@ -506,6 +513,11 @@ func (s *Service) prewarmVisibleAvatars(ctx context.Context) {
 // Start begins network operations (server version check, verification check, live sync).
 func (s *Service) Start(ctx context.Context) error {
 	if err := s.client.Start(ctx); err != nil {
+		if s.client.Account != nil && s.awaitingSecrets(ctx) {
+			s.log.Info().Msg("Device is verified but its keys are missing, requesting them")
+			go s.recoverMissingSecrets(context.WithoutCancel(ctx))
+			return nil
+		}
 		s.log.Warn().Err(err).Msg("client start returned error (will retry when online)")
 	}
 	s.mu.Lock()
@@ -614,6 +626,10 @@ func (s *Service) Login(ctx context.Context, homeserver, username, password stri
 // Verify completes SSSS recovery key verification and starts sync.
 func (s *Service) Verify(ctx context.Context, recoveryKey string) error {
 	s.stopToDevicePoll()
+	if err := s.discardUnverifiedSyncToken(ctx); err != nil {
+		s.syncToDevicePollState()
+		return err
+	}
 	if err := s.client.Verify(ctx, strings.TrimSpace(recoveryKey)); err != nil {
 		s.syncToDevicePollState()
 		return err
