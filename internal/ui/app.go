@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/event"
@@ -208,6 +209,27 @@ func (a *App) NotifyStateChanged() {
 			}
 		})
 	})
+}
+
+const appTitle = "Crychic"
+
+// windowTitle names the room the window shows, or the app where it shows none.
+func (a *App) windowTitle() string {
+	_ = a.rev.Get()
+	roomID := a.selectedRoom.Get()
+	if a.isCompact() && a.mobilePane.Get() != "chat" {
+		return appTitle
+	}
+	title := appTitle
+	a.store.WithRLock(func(st *state.Store) {
+		if !st.Account.LoggedIn || !st.Account.Verified {
+			return
+		}
+		if r, ok := st.Rooms[roomID]; ok && r.Name != "" {
+			title = r.Name
+		}
+	})
+	return title
 }
 
 func (a *App) logicalWidth() float32 {
@@ -533,6 +555,11 @@ func (a *App) Root(cx *core.Scope) core.Node {
 
 	cx.Effect(func() {
 		syncInputMenuTheme(a.palette())
+	})
+
+	windowTitle := core.NewMemo(cx, a.windowTitle)
+	cx.Effect(func() {
+		desktop.SetTitle(cx, windowTitle.Get())
 	})
 
 	a.prof.Record(uiprof.ActorUI, "startup.root_mounted", string(initialRoom), map[string]any{
