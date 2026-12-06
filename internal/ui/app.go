@@ -27,6 +27,8 @@ import (
 type lightboxTarget struct {
 	EventID         id.EventID
 	RoomID          id.RoomID
+	UploadID        int    // > 0 when previewing a pending composer image upload
+	LocalPath       string // local file path when previewing a pending upload
 	MXC             id.ContentURIString
 	EncFile         *event.EncryptedFileInfo
 	Caption         string
@@ -41,6 +43,21 @@ type lightboxTarget struct {
 	SenderAvatarMXC id.ContentURIString
 	SenderColorIdx  int
 	Timestamp       time.Time
+}
+
+func lightboxTargetFromUpload(u pendingUpload) *lightboxTarget {
+	if u.Path == "" {
+		return nil
+	}
+	return &lightboxTarget{
+		RoomID:    u.RoomID,
+		UploadID:  u.ID,
+		LocalPath: u.Path,
+		Caption:   u.Filename,
+		Filename:  u.Filename,
+		MIME:      u.MIME,
+		Size:      u.Size,
+	}
 }
 
 func lightboxTargetFromMessage(m *state.Message) *lightboxTarget {

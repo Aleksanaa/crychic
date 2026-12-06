@@ -417,6 +417,84 @@ func (a *App) removeUpload(cx *core.Scope, uploadID int) {
 	a.bumpUploadRev(cx)
 }
 
+// replaceUploadWithEditedImage writes edited as a PNG to a temporary file,
+// updates the pending composer upload in place (including its thumbnail), and
+// re-uploads it so the edited version is what gets sent.
+func (a *App) replaceUploadWithEditedImage(cx *core.Scope, uploadID int, edited *image.RGBA) (string, error) {
+	if uploadID <= 0 || edited == nil {
+		return "", fmt.Errorf("invalid image")
+	}
+	pngBytes, err := encodeRGBAPNG(edited)
+	if err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp("", "crychic-edited-*.png")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(pngBytes); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+
+	thumb, _, _ := matrix.DecodeLocalThumbnail(tmpPath, 88)
+
+	var oldTempPath string
+	var found bool
+	a.ulMu.Lock()
+	for _, u := range a.uploads {
+		if u.ID == uploadID {
+			if u.cancel != nil {
+				u.cancel()
+				u.cancel = nil
+			}
+			if u.Temporary && u.Path != "" {
+				oldTempPath = u.Path
+			}
+			u.Path = tmpPath
+			u.Temporary = true
+			u.MIME = "image/png"
+			u.IsImage = true
+			u.Size = int64(len(pngBytes))
+			u.Total = u.Size
+			u.Sent = 0
+			u.Uploaded = nil
+			u.Err = ""
+			u.Status = uploadActive
+			if thumb != nil {
+				u.Thumb = thumb
+			}
+			if ext := strings.ToLower(filepath.Ext(u.Filename)); ext != ".png" {
+				base := strings.TrimSuffix(u.Filename, filepath.Ext(u.Filename))
+				if base == "" {
+					base = "edited-image"
+				}
+				u.Filename = base + ".png"
+			}
+			found = true
+			break
+		}
+	}
+	a.ulMu.Unlock()
+
+	if !found {
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("upload not found")
+	}
+	if oldTempPath != "" {
+		_ = os.Remove(oldTempPath)
+	}
+	a.bumpUploadRev(cx)
+	a.startUpload(cx, uploadID)
+	return tmpPath, nil
+}
+
 func (a *App) roomUploadIDs(roomID id.RoomID) []int {
 	if a.ulRev != nil {
 		_ = a.ulRev.Get()
@@ -585,8 +663,43 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 			}
 		},
 		Children: []core.Node{
-			// Leading 36x36 preview thumbnail or progress/status icon
+			// Clickable preview trigger (opens image lightbox & editor for local images)
 			core.View{
+				LabelFunc: func() string {
+					u := snap()
+					if u.IsImage {
+						return "Preview " + u.Filename
+					}
+					return u.Filename
+				},
+				Tooltip: a.tooltipFunc(func() string {
+					if snap().IsImage {
+						return "Preview & edit image"
+					}
+					return ""
+				}),
+				OnPress: func(core.PressEvent) {
+					if u := snap(); u.IsImage && u.Path != "" {
+						a.lightbox.Set(lightboxTargetFromUpload(u))
+					}
+				},
+				StyleFunc: func() core.Style {
+					st := core.Style{
+						Direction:  core.Row,
+						AlignItems: core.AlignCenter,
+						Gap:        8,
+						FlexGrow:   1,
+						FlexShrink: core.Shrink(1),
+						MinWidth:   core.Pt(0),
+					}
+					if snap().IsImage {
+						st.Cursor = core.CursorPointer
+					}
+					return st
+				},
+				Children: []core.Node{
+					// Leading 36x36 preview thumbnail or progress/status icon
+					core.View{
 				StyleFunc: func() core.Style {
 					return core.Style{
 						Width:          core.Pt(36),
@@ -766,6 +879,8 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 							}
 						},
 					},
+				},
+			},
 				},
 			},
 			// Retry button (only when failed)
