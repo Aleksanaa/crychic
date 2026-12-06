@@ -1449,3 +1449,66 @@ func TestPrependAtTopZeroOffsetIssuesScrollTo(t *testing.T) {
 		t.Fatalf("mid-list prepend should use AnchorContent, not ScrollTo: needsSync=%v hasPrependGuard=%v", gotSyncMid, gotGuardMid)
 	}
 }
+
+func TestStaleScrollEventWithoutPinStillRewindowsViewport(t *testing.T) {
+	rid := id.RoomID("!stale:example.org")
+	st := state.NewStore()
+	makeMsgs := func(prefix string, start, count int) []*state.Message {
+		out := make([]*state.Message, count)
+		for i := 0; i < count; i++ {
+			out[i] = &state.Message{EventID: id.EventID(fmt.Sprintf("$%s%d", prefix, start+i)), RoomID: rid, Body: "msg"}
+		}
+		return out
+	}
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	c := a.chatScroll
+
+	initial := makeMsgs("m", 100, 60)
+	c.vlist.OnViewportLayout(800, 600, false)
+	c.vlist.SetMessages(rid, initial, false)
+	c.mu.Lock()
+	c.roomID, c.restored, c.followBottom = rid, true, false
+	c.mu.Unlock()
+
+	// Scroll to Y = 800, then prepend 40 older messages (topSpacer grows > 0, no pin).
+	_, totalBefore, _ := c.vlist.Metrics()
+	c.OnScroll(nil, rid, initial, core.ScrollEvent{
+		Offset:      core.Point{Y: 800},
+		Size:        core.Size{Width: 800, Height: 600},
+		ContentSize: core.Size{Width: 800, Height: totalBefore},
+	})
+	prepended := append(makeMsgs("old", 0, 40), initial...)
+	c.vlist.SetMessages(rid, prepended, false)
+	_, totalAfter, _ := c.vlist.Metrics()
+	if c.vlist.targetTopSpacer <= 0 {
+		t.Fatalf("expected non-zero targetTopSpacer after prepend, got %v", c.vlist.targetTopSpacer)
+	}
+
+	// Simulate user dragging scrollbar to Y = 0 while AnchorContent's ItemScrollBy
+	// is still in flight (ev.Stale == true, new post-prepend ContentSize).
+	c.OnScroll(nil, rid, prepended, core.ScrollEvent{
+		Offset:      core.Point{Y: 0},
+		Size:        core.Size{Width: 800, Height: 600},
+		ContentSize: core.Size{Width: 800, Height: totalAfter},
+		Stale:       true,
+	})
+
+	scrollY, _, _ := c.vlist.Metrics()
+	if scrollY != 0 || c.vlist.targetTopSpacer != 0 {
+		t.Fatalf("stale scroll event without pin left viewport blank: scrollY=%.1f targetTopSpacer=%.1f", scrollY, c.vlist.targetTopSpacer)
+	}
+
+	// When a pin IS active (e.g. jump/restore), a stale Y=0 event must still be ignored.
+	c.vlist.ScrollToIndexAt(len(prepended)-1, 1.0, 0, false)
+	pinnedY, _, _ := c.vlist.Metrics()
+	c.OnScroll(nil, rid, prepended, core.ScrollEvent{
+		Offset:      core.Point{Y: 0},
+		Size:        core.Size{Width: 800, Height: 600},
+		ContentSize: core.Size{Width: 800, Height: totalAfter},
+		Stale:       true,
+	})
+	afterPinY, _, _ := c.vlist.Metrics()
+	if afterPinY != pinnedY {
+		t.Fatalf("stale scroll event during active pin overwrote pinned scrollY: got %.1f want %.1f", afterPinY, pinnedY)
+	}
+}

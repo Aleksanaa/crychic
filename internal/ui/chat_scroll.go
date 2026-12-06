@@ -438,6 +438,9 @@ func (c *chatScrollController) OnScroll(cx *core.Scope, roomID id.RoomID, msgs [
 			"content_h":  float32(ev.ContentSize.Height),
 			"viewport_h": float32(ev.Size.Height),
 		})
+		if !c.vlist.HasPendingScrollTo() {
+			c.vlist.OnPlatformScroll(ev)
+		}
 		return
 	}
 	isEcho, _, lastVis, visOK := c.vlist.OnPlatformScroll(ev)

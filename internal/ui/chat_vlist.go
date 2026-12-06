@@ -662,6 +662,8 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 			v.scrollY = v.clampYLocked(ev.Offset.Y)
 		} else if v.pin != nil && ev.Offset.Y <= 1 && v.scrollY > 50 {
 			isEcho, clampedZero = true, true
+		} else if ev.Stale {
+			v.scrollY = v.clampYLocked(ev.Offset.Y)
 		} else {
 			v.hasExpectedY, v.needsSync, v.userMoved = false, false, true
 			v.syncSeq++
@@ -699,6 +701,14 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 		loadMoreFn()
 	}
 	return isEcho, firstVis, lastVis, visOK
+}
+
+// HasPendingScrollTo reports whether a programmatic ScrollTo (pin or sync) is in flight.
+func (v *chatVirtualList) HasPendingScrollTo() bool {
+	v.mu.Lock()
+	pending := v.pin != nil || v.needsSync
+	v.mu.Unlock()
+	return pending
 }
 
 // ClearPin cancels any active restore/jump pin (called immediately on user drag/scroll).
