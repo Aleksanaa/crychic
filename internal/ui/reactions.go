@@ -4,15 +4,21 @@
 package ui
 
 import (
+	"context"
+	"image"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
+	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
 )
+
+const customEmojiThumbMaxEdge = 64
 
 var (
 	quickReactionRow1 = []string{"👍", "👎", "😄", "🎉"}
@@ -31,9 +37,458 @@ func messageHasOwnReaction(m *state.Message, key string) bool {
 	return false
 }
 
+func (a *App) customEmojiPacks(roomID id.RoomID) []state.CustomEmojiPack {
+	if a.customEmojiPacksFn != nil {
+		return a.customEmojiPacksFn(roomID)
+	}
+	if a.matrix == nil {
+		return nil
+	}
+	return a.matrix.GetCustomEmojiPacks(context.Background(), roomID)
+}
+
+type emojiPickerOptions struct {
+	RoomID           func() id.RoomID
+	AllowFreeform    bool
+	AllowCustomPacks bool
+	OnSelect         func(key string)
+	OnCancel         func()
+}
+
+// emojiPickerPanel renders Crychic's unified emoji picker inside a popover:
+// standard Unicode emojis (via nsui.EmojiPicker), optional freeform custom
+// text reaction action when searching, and optional MSC2545 custom emoji packs.
+// The outer popover owns the single card border so there is never a double edge.
+func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Node {
+	var packs []state.CustomEmojiPack
+	if opts.AllowCustomPacks {
+		var rid id.RoomID
+		if opts.RoomID != nil {
+			rid = opts.RoomID()
+		}
+		packs = a.customEmojiPacks(rid)
+	}
+
+	activeTab := core.NewSignal(cx, "emoji") // "emoji" or "custom"
+	searchQuery := core.NewSignal(cx, "")
+	customQuery := core.NewSignal(cx, "")
+
+	selectKey := func(key string) {
+		if key != "" && opts.OnSelect != nil {
+			opts.OnSelect(key)
+		}
+	}
+
+	tabButton := func(idStr, label string) core.Node {
+		return core.View{
+			Label:  label,
+			TestID: "emoji-picker-tab-" + idStr,
+			Role:   core.RoleTab,
+			OnPress: func(core.PressEvent) {
+				activeTab.Set(idStr)
+			},
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				bg := core.Transparent
+				if activeTab.Get() == idStr {
+					bg = p.ActiveBG
+				}
+				return core.Style{
+					FlexGrow:       1,
+					Height:         core.Pt(28),
+					CornerRadius:   7,
+					Background:     bg,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					Cursor:         core.CursorPointer,
+					Hover:          &core.Style{Background: p.HoverBG},
+				}
+			},
+			Children: []core.Node{
+				core.Text{
+					Content: label,
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						c := p.Subtext1
+						w := core.FontWeightMedium
+						if activeTab.Get() == idStr {
+							c = p.Text
+							w = core.FontWeightSemibold
+						}
+						return core.Style{
+							FontSize:   12.5,
+							FontWeight: w,
+							Color:      c,
+						}
+					},
+				},
+			},
+		}
+	}
+
+	var children []core.Node
+	if len(packs) > 0 {
+		children = append(children, core.View{
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				return core.Style{
+					Direction:    core.Row,
+					AlignItems:   core.AlignCenter,
+					Gap:          4,
+					Padding:      edgesXY(8, 6),
+					Borders:      core.Edges{Bottom: 1},
+					BorderColors: core.EdgeColors{Bottom: p.CardBorder},
+					FlexShrink:   core.NoShrink,
+				}
+			},
+			Children: []core.Node{
+				tabButton("emoji", "Emoji"),
+				tabButton("custom", "Custom"),
+			},
+		})
+	}
+
+	emojiTab := core.View{
+		Style: core.Style{
+			Direction: core.Column,
+			Width:     core.Pt(320),
+		},
+		Children: []core.Node{
+			nsui.EmojiPicker{
+				AutoFocus: true,
+				OnQueryChange: func(q string) {
+					searchQuery.Set(q)
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{
+						CornerRadius: 0,
+						Background:   core.Transparent,
+						BorderColor:  core.Transparent,
+					}
+				},
+				OnCancel: opts.OnCancel,
+				OnSelect: func(em base.Emoji) {
+					selectKey(em.Emoji)
+				},
+			},
+			core.Show{
+				When: func() bool {
+					return opts.AllowFreeform && strings.TrimSpace(searchQuery.Get()) != ""
+				},
+				Then: func(*core.Scope) core.Node {
+					return core.View{
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							return core.Style{
+								Padding:      edgesXY(8, 6),
+								Borders:      core.Edges{Top: 1},
+								BorderColors: core.EdgeColors{Top: p.CardBorder},
+								FlexShrink:   core.NoShrink,
+							}
+						},
+						Children: []core.Node{
+							core.View{
+								Label:  "Send custom reaction",
+								TestID: "freeform-react-button",
+								Role:   core.RoleButton,
+								OnPress: func(core.PressEvent) {
+									selectKey(strings.TrimSpace(searchQuery.Get()))
+								},
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Direction:    core.Row,
+										AlignItems:   core.AlignCenter,
+										Gap:          8,
+										Padding:      edgesXY(10, 7),
+										CornerRadius: 7,
+										Background:   p.Surface0,
+										Cursor:       core.CursorPointer,
+										Hover:        &core.Style{Background: p.Surface1},
+									}
+								},
+								Children: []core.Node{
+									core.Icon{
+										SVG: lucide.Plus(),
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FontSize:   14,
+												Color:      a.palette().Subtext1,
+												FlexShrink: core.NoShrink,
+											}
+										},
+									},
+									core.Text{
+										ContentFunc: func() string {
+											return `React with "` + strings.TrimSpace(searchQuery.Get()) + `"`
+										},
+										MaxLines: 1,
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FlexGrow:   1,
+												FlexShrink: core.Shrink(1),
+												MinWidth:   core.Pt(0),
+												FontSize:   13,
+												FontWeight: core.FontWeightMedium,
+												Color:      a.palette().Text,
+											}
+										},
+									},
+								},
+							},
+						},
+					}
+				},
+			},
+		},
+	}
+
+	customEmojiTile := func(tileCx *core.Scope, em state.CustomEmoji) core.Node {
+		res := core.NewResource(
+			tileCx,
+			func() (id.ContentURIString, bool) {
+				if a.matrix == nil || em.URL == "" {
+					return "", false
+				}
+				if a.matrix.Media().PeekImage(em.URL, customEmojiThumbMaxEdge) != nil {
+					return "", false
+				}
+				return em.URL, true
+			},
+			func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
+				return a.matrix.Media().FetchImage(ctx, mxc, nil, customEmojiThumbMaxEdge)
+			},
+		)
+		currentPixels := func() *image.RGBA {
+			if a.matrix == nil || em.URL == "" {
+				return nil
+			}
+			if rgba := a.matrix.Media().PeekImage(em.URL, customEmojiThumbMaxEdge); rgba != nil {
+				return rgba
+			}
+			if rgba, ok := res.Get(); ok && rgba != nil {
+				return rgba
+			}
+			return nil
+		}
+		return core.View{
+			Label:   ":" + em.Shortcode + ":",
+			Tooltip: a.tooltip(":" + em.Shortcode + ":"),
+			Role:    core.RoleButton,
+			OnPress: func(core.PressEvent) {
+				selectKey(string(em.URL))
+			},
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				return core.Style{
+					Width:          core.Pt(40),
+					Height:         core.Pt(40),
+					CornerRadius:   7,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					Cursor:         core.CursorPointer,
+					Hover:          &core.Style{Background: p.HoverBG},
+				}
+			},
+			Children: []core.Node{
+				core.Show{
+					When: func() bool { return currentPixels() != nil },
+					Then: func(*core.Scope) core.Node {
+						return core.Image{
+							SourceFunc: func() core.ImageSource {
+								rgba := currentPixels()
+								if rgba == nil {
+									return core.ImageSource{}
+								}
+								return core.ImageSource{Pixels: rgba, Version: 1}
+							},
+							ResizeMode: core.Contain,
+							Style: core.Style{
+								Width:  core.Pt(28),
+								Height: core.Pt(28),
+							},
+						}
+					},
+					Else: func(*core.Scope) core.Node {
+						return core.Icon{
+							SVG: lucide.Image(),
+							StyleFunc: func() core.Style {
+								return core.Style{FontSize: 16, Color: a.palette().Subtext0}
+							},
+						}
+					},
+				},
+			},
+		}
+	}
+
+	customTab := func(tabCx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{
+				Direction: core.Column,
+				Width:     core.Pt(320),
+				Height:    core.Pt(360),
+			},
+			Children: []core.Node{
+				// Search input
+				core.View{
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						return core.Style{
+							Padding:      edgesXY(10, 8),
+							Borders:      core.Edges{Bottom: 1},
+							BorderColors: core.EdgeColors{Bottom: p.CardBorder},
+							FlexShrink:   core.NoShrink,
+						}
+					},
+					Children: []core.Node{
+						core.View{
+							StyleFunc: func() core.Style {
+								p := a.palette()
+								return core.Style{
+									Direction:    core.Row,
+									AlignItems:   core.AlignCenter,
+									Gap:          6,
+									Height:       core.Pt(32),
+									Padding:      edgesXY(10, 0),
+									CornerRadius: 8,
+									Background:   p.CardBG,
+									BorderWidth:  1,
+									BorderColor:  p.CardBorder,
+								}
+							},
+							Children: []core.Node{
+								core.Icon{
+									SVG: lucide.Search(),
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 14, Color: a.palette().Subtext0, FlexShrink: core.NoShrink}
+									},
+								},
+								core.Input{
+									Value:       customQuery.Get,
+									Placeholder: "Filter custom emojis...",
+									OnChange:    func(s string) { customQuery.Set(s) },
+									StyleFunc: func() core.Style {
+										p := a.palette()
+										return core.Style{
+											FlexGrow:       1,
+											MinWidth:       core.Pt(0),
+											FontSize:       13,
+											Color:          p.Text,
+											SelectionColor: p.SelectionBG,
+										}
+									},
+								},
+							},
+						},
+					},
+				},
+				// Scrollable pack grid
+				core.Scroll{
+					Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+					Children: []core.Node{
+						core.Dynamic(func(listCx *core.Scope) core.Node {
+							q := strings.ToLower(strings.TrimSpace(customQuery.Get()))
+							var sections []core.Node
+							for _, pack := range packs {
+								var matched []state.CustomEmoji
+								for _, em := range pack.Emojis {
+									if q == "" ||
+										strings.Contains(strings.ToLower(em.Shortcode), q) ||
+										strings.Contains(strings.ToLower(em.Body), q) {
+										matched = append(matched, em)
+									}
+								}
+								if len(matched) == 0 {
+									continue
+								}
+								tiles := make([]core.Node, 0, len(matched))
+								for _, em := range matched {
+									tiles = append(tiles, customEmojiTile(listCx, em))
+								}
+								sections = append(sections, core.View{
+									Style: core.Style{
+										Direction: core.Column,
+										Gap:       4,
+									},
+									Children: []core.Node{
+										core.Text{
+											Content:  pack.Name,
+											MaxLines: 1,
+											StyleFunc: func() core.Style {
+												return core.Style{
+													FontSize:   11.5,
+													FontWeight: core.FontWeightSemibold,
+													Color:      a.palette().Subtext0,
+													Padding:    edgesXY(4, 2),
+												}
+											},
+										},
+										core.View{
+											Style: core.Style{
+												Direction: core.Row,
+												Wrap:      core.Wrap,
+												Gap:       2,
+											},
+											Children: tiles,
+										},
+									},
+								})
+							}
+							if len(sections) == 0 {
+								return core.View{
+									Style: core.Style{
+										Padding:        core.All(24),
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+									},
+									Children: []core.Node{
+										core.Text{
+											Content: "No matching custom emojis",
+											StyleFunc: func() core.Style {
+												return core.Style{FontSize: 13, Color: a.palette().Subtext0}
+											},
+										},
+									},
+								}
+							}
+							return core.View{
+								Style: core.Style{
+									Direction: core.Column,
+									Padding:   edgesXY(8, 8),
+									Gap:       10,
+								},
+								Children: sections,
+							}
+						}),
+					},
+				},
+			},
+		}
+	}
+
+	if len(packs) > 0 {
+		children = append(children, core.Show{
+			When: func() bool { return activeTab.Get() == "custom" },
+			Then: customTab,
+			Else: func(*core.Scope) core.Node { return emojiTab },
+		})
+	} else {
+		children = append(children, emojiTab)
+	}
+
+	return core.View{
+		Style: core.Style{
+			Direction: core.Column,
+			Width:     core.Pt(320),
+		},
+		Children: children,
+	}
+}
+
 // messageReactionMenuBar renders the 2x4 quick-reaction emoji grid at the top
 // of a message right-click menu (7 common reactions + a circular "..." button
-// that swaps the menu in place into the full Unicode emoji picker).
+// that swaps the menu in place into the full emoji & custom reaction picker).
 func (a *App) messageReactionMenuBar(
 	cx *core.Scope,
 	msgAt func() *state.Message,
@@ -138,8 +593,8 @@ func (a *App) messageReactionMenuBar(
 }
 
 // adwMessageContextMenu renders a message right-click popover with the 2x4
-// quick-reaction bar at the top and swaps in place to nsui.EmojiPicker when
-// the user clicks "More reactions" ("...").
+// quick-reaction bar at the top and swaps in place to the full emoji & custom
+// reaction picker when the user clicks "More reactions" ("...").
 func (a *App) adwMessageContextMenu(
 	cx *core.Scope,
 	style core.Style,
@@ -188,8 +643,10 @@ func (a *App) adwMessageContextMenu(
 				return core.Style{
 					Padding:      core.All(0),
 					CornerRadius: 10,
-					Background:   core.Transparent,
-					BorderWidth:  0,
+					Background:   p.PopoverBG,
+					BorderWidth:  1,
+					BorderColor:  p.CardBorder,
+					Overflow:     core.Hidden,
 					Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
 					Transition: core.Transition{
 						Duration:   140 * time.Millisecond,
@@ -220,24 +677,21 @@ func (a *App) adwMessageContextMenu(
 			core.Show{
 				When: showPicker.Get,
 				Then: func(pickerCx *core.Scope) core.Node {
-					return nsui.EmojiPicker{
-						AutoFocus: true,
-						StyleFunc: func() core.Style {
-							p := a.palette()
-							return core.Style{
-								CornerRadius: 10,
-								Background:   p.PopoverBG,
-								BorderColor:  p.CardBorder,
+					return a.emojiPickerPanel(pickerCx, emojiPickerOptions{
+						RoomID: func() id.RoomID {
+							if m := msgAt(); m != nil && m.RoomID != "" {
+								return m.RoomID
 							}
+							return a.selectedRoom.Get()
 						},
-						OnCancel: closeMenu,
-						OnSelect: func(em base.Emoji) {
+						AllowFreeform:    true,
+						AllowCustomPacks: true,
+						OnCancel:         closeMenu,
+						OnSelect: func(key string) {
 							closeMenu()
-							if em.Emoji != "" {
-								reactWith(em.Emoji)
-							}
+							reactWith(key)
 						},
-					}
+					})
 				},
 				Else: func(*core.Scope) core.Node {
 					return core.Group(normalItems)

@@ -78,6 +78,23 @@ type Reaction struct {
 	OwnEventID id.EventID
 }
 
+// CustomEmoji represents a single custom emoji from an MSC2545 image pack.
+type CustomEmoji struct {
+	Shortcode string
+	Body      string
+	URL       id.ContentURIString
+	Order     int
+	HasOrder  bool
+}
+
+// CustomEmojiPack represents a Matrix MSC2545 custom emoji pack.
+type CustomEmojiPack struct {
+	ID        string
+	Name      string
+	AvatarMXC id.ContentURIString
+	Emojis    []CustomEmoji
+}
+
 // ReplyRef summarizes the message being replied to.
 type ReplyRef struct {
 	EventID         id.EventID

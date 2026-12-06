@@ -128,6 +128,9 @@ type App struct {
 	uploads  []*pendingUpload
 	ulNextID int
 	ulRev    *core.Signal[uint64]
+
+	// Optional hook used in tests to supply MSC2545 custom emoji packs without a live DB.
+	customEmojiPacksFn func(id.RoomID) []state.CustomEmojiPack
 }
 
 // NewApp constructs the UI controller.
