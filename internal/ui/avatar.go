@@ -127,8 +127,8 @@ func (a *App) userPresence(uid id.UserID) state.PresenceState {
 
 // adwAvatarWithPresence renders a large circular user avatar with a Matrix
 // presence dot at the bottom-right edge when the user's homeserver reports
-// them as online (green) or unavailable/idle (yellow). Unsupported or offline
-// users render with no dot.
+// them as online (green), unavailable/idle (yellow), or offline (grey).
+// Users with unknown/unsupported presence render with no dot.
 func (a *App) adwAvatarWithPresence(
 	cx *core.Scope,
 	userID func() id.UserID,
@@ -161,15 +161,17 @@ func (a *App) adwAvatarWithPresence(
 			a.adwAvatar(cx, mxc, abbr, colorIdx, size, 999, fontSize),
 			core.Show{
 				When: func() bool {
-					st := presence()
-					return st == state.PresenceOnline || st == state.PresenceUnavailable
+					return presence() != state.PresenceUnknown
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						StyleFunc: func() core.Style {
 							p := a.palette()
-							bg := p.Green
-							if presence() == state.PresenceUnavailable {
+							bg := p.Subtext0
+							switch presence() {
+							case state.PresenceOnline:
+								bg = p.Green
+							case state.PresenceUnavailable:
 								bg = p.Yellow
 							}
 							return core.Style{
