@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -13,6 +14,58 @@ import (
 
 	"crychic/internal/state"
 )
+
+const maxNewMsgAvatars = 6
+
+type newMsgSender struct {
+	UserID     id.UserID
+	Abbr       string
+	AvatarMXC  id.ContentURIString
+	ColorIndex int
+}
+
+func recentUnreadSenders(msgs []*state.Message, lastReadIdx int, limit int) []newMsgSender {
+	if len(msgs) == 0 || limit <= 0 {
+		return nil
+	}
+	start := lastReadIdx + 1
+	if start < 0 {
+		start = 0
+	}
+	if start >= len(msgs) {
+		return nil
+	}
+	seen := make(map[id.UserID]struct{}, limit)
+	out := make([]newMsgSender, 0, limit)
+	for i := len(msgs) - 1; i >= start && len(out) < limit; i-- {
+		m := msgs[i]
+		if m == nil || m.Sender == "" {
+			continue
+		}
+		if _, dup := seen[m.Sender]; dup {
+			continue
+		}
+		seen[m.Sender] = struct{}{}
+		abbr := m.SenderAbbr
+		if abbr == "" {
+			abbr = state.AbbrFor(m.SenderName)
+		}
+		out = append(out, newMsgSender{
+			UserID:     m.Sender,
+			Abbr:       abbr,
+			AvatarMXC:  m.SenderAvatarMXC,
+			ColorIndex: m.SenderColorIdx,
+		})
+	}
+	return out
+}
+
+func formatNewMessagesLabel(count int) string {
+	if count == 1 {
+		return "1 new message"
+	}
+	return fmt.Sprintf("%d new messages", count)
+}
 
 // formatRoomSubtitle collapses multi-line room topics into a single line
 // joined by " | " so the header bar subtitle never wraps across lines.
@@ -71,6 +124,139 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		return timelineMemo.Get().msgs
 	}
 
+	newMessagesCount := func() int {
+		_ = a.rev.Get()
+		rid := a.selectedRoom.Get()
+		if rid == "" {
+			return 0
+		}
+		var count int
+		a.store.WithRLock(func(st *state.Store) {
+			count, _ = st.UnreadCountAfterReadLocked(rid)
+		})
+		return count
+	}
+
+	newMsgSenders := func() []newMsgSender {
+		_ = a.rev.Get()
+		rid := a.selectedRoom.Get()
+		if rid == "" {
+			return nil
+		}
+		var out []newMsgSender
+		a.store.WithRLock(func(st *state.Store) {
+			count, lastReadIdx := st.UnreadCountAfterReadLocked(rid)
+			if count <= 0 {
+				return
+			}
+			out = recentUnreadSenders(st.Timelines[rid], lastReadIdx, maxNewMsgAvatars)
+		})
+		return out
+	}
+
+	var (
+		restoredRoom   id.RoomID
+		lastSeenRoom   id.RoomID
+		lastSeenTailID id.EventID
+	)
+	cx.Effect(func() {
+		snap := timelineMemo.Get()
+		if snap.roomID == "" {
+			restoredRoom = ""
+			lastSeenRoom = ""
+			lastSeenTailID = ""
+			return
+		}
+		if len(snap.msgs) == 0 {
+			if restoredRoom != snap.roomID {
+				restoredRoom = ""
+			}
+			lastSeenRoom = snap.roomID
+			lastSeenTailID = ""
+			return
+		}
+
+		tailID := snap.msgs[len(snap.msgs)-1].EventID
+		if restoredRoom != snap.roomID {
+			restoredRoom = snap.roomID
+			lastSeenRoom = snap.roomID
+			lastSeenTailID = tailID
+			rid := snap.roomID
+			var unread int
+			a.store.WithRLock(func(st *state.Store) {
+				unread, _ = st.UnreadCountAfterReadLocked(rid)
+			})
+			if unread > 0 {
+				a.beginRestoringRoom(rid)
+			}
+			cx.Post(func() {
+				if a.selectedRoom.Get() == rid {
+					a.restoreRoomReadPosition(cx, rid)
+				}
+			})
+			return
+		}
+
+		// Live new message(s) appended to the currently open room.
+		if lastSeenRoom == snap.roomID && tailID != "" && tailID != lastSeenTailID {
+			lastSeenTailID = tailID
+			rid := snap.roomID
+			var unread, lastReadIdx int
+			a.store.WithRLock(func(st *state.Store) {
+				unread, lastReadIdx = st.UnreadCountAfterReadLocked(rid)
+			})
+			if unread > 0 && a.isChatFocused(cx, rid) && a.isChatAtBottom() && unread < autoFollowMaxUnread {
+				cx.Post(func() {
+					if a.selectedRoom.Get() == rid && a.isChatFocused(cx, rid) && a.isChatAtBottom() {
+						a.scrollToBottomAndMarkRead(cx, rid, true)
+					}
+				})
+			} else if unread >= autoFollowMaxUnread && a.isChatFocused(cx, rid) && a.isChatAtBottom() && lastReadIdx >= 0 {
+				a.beginRestoringRoom(rid)
+				a.setChatAtBottom(false)
+				cx.Post(func() {
+					if a.selectedRoom.Get() == rid {
+						a.chatListRef.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
+					}
+				})
+			}
+		}
+	})
+
+	// React when the window or chat pane regains foreground focus.
+	prevFocused := true
+	cx.Effect(func() {
+		rid := a.selectedRoom.Get()
+		focused := a.isChatFocused(cx, rid)
+		wasFocused := prevFocused
+		prevFocused = focused
+		if !focused || wasFocused || rid == "" {
+			return
+		}
+		var unread, lastReadIdx int
+		a.store.WithRLock(func(st *state.Store) {
+			unread, lastReadIdx = st.UnreadCountAfterReadLocked(rid)
+		})
+		if unread == 0 || !a.isChatAtBottom() {
+			return
+		}
+		if unread < autoFollowMaxUnread {
+			cx.Post(func() {
+				if a.selectedRoom.Get() == rid && a.isChatFocused(cx, rid) && a.isChatAtBottom() {
+					a.scrollToBottomAndMarkRead(cx, rid, true)
+				}
+			})
+		} else if lastReadIdx >= 0 {
+			a.beginRestoringRoom(rid)
+			a.setChatAtBottom(false)
+			cx.Post(func() {
+				if a.selectedRoom.Get() == rid {
+					a.chatListRef.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
+				}
+			})
+		}
+	})
+
 	typingText := func() string {
 		_ = a.rev.Get()
 		rid := a.selectedRoom.Get()
@@ -124,6 +310,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		uploads := a.takeRoomReadyUploads(cx, rid)
 		a.composerText.Set("")
 		a.replyTo.Set(nil)
+		a.scrollToBottomAndMarkRead(cx, rid, true)
 		go func() {
 			ctx := context.Background()
 			switch len(uploads) {
@@ -317,32 +504,194 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 			},
 
 			// Virtualized Message Timeline (bottom-aligned like Telegram / Discord)
-			core.List{
-				Ref:           &a.chatListRef,
-				Style:         core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0), Padding: edgesXY(0, 10)},
-				Alignment:     core.ListAlignEnd,
-				EstimatedSize: 72,
-				Count:         func() int { return len(messagesFn()) },
-				Key: func(i int) any {
-					list := messagesFn()
-					if i < 0 || i >= len(list) {
-						return i
-					}
-					if list[i].EventID != "" {
-						return string(list[i].EventID)
-					}
-					return list[i].TransactionID
+			// wrapped in a relative container for the floating "new messages" pill.
+			core.View{
+				Style: core.Style{
+					FlexGrow:   1,
+					FlexShrink: core.Shrink(1),
+					FlexBasis:  core.Pt(0),
+					MinHeight:  core.Pt(0),
+					Position:   core.Relative,
 				},
-				OnLoadMoreAtStart: func() {
-					rid := a.selectedRoom.Get()
-					if rid != "" && a.matrix != nil {
-						go a.matrix.PaginateOlder(context.Background(), rid)
-					}
-				},
-				LoadMoreAtStartThreshold: 1.5,
-				Empty:                    a.adwStatusPage(cx, lucide.MessageCircle, "No Messages", "Messages in this room will appear here."),
-				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					return a.messageRow(cx, messagesFn, row)
+				Children: []core.Node{
+					core.List{
+						Ref:           &a.chatListRef,
+						Style:         core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0), Padding: edgesXY(0, 10)},
+						Alignment:     core.ListAlignEnd,
+						EstimatedSize: 72,
+						Count:         func() int { return len(messagesFn()) },
+						Key: func(i int) any {
+							list := messagesFn()
+							if i < 0 || i >= len(list) {
+								return i
+							}
+							if list[i].EventID != "" {
+								return string(list[i].EventID)
+							}
+							return list[i].TransactionID
+						},
+						ViewabilityConfig: core.ViewabilityConfig{
+							ItemVisiblePercentThreshold: 30,
+						},
+						OnScroll: func(ev core.ScrollEvent) {
+							a.updateScrollMetrics(ev)
+						},
+						OnScrollDragStart: func(core.ScrollEvent) {
+							a.cancelScrollAnimation()
+							a.clearRestoringRoom()
+						},
+						OnViewableItemsChange: func(vi core.ViewableItems) {
+							rid := a.selectedRoom.Get()
+							if rid == "" || a.isRestoringRoom(rid) || !a.isChatFocused(cx, rid) {
+								return
+							}
+							maxIdx := -1
+							for _, tok := range vi.Viewable {
+								if tok.IsViewable && tok.Index > maxIdx {
+									maxIdx = tok.Index
+								}
+							}
+							if maxIdx < 0 {
+								return
+							}
+							msgs := timelineMemo.Get().msgs
+							if maxIdx >= len(msgs) {
+								return
+							}
+							atBottom := maxIdx >= len(msgs)-1
+							a.setChatAtBottom(atBottom)
+							a.markRoomReadUpTo(rid, msgs[maxIdx], atBottom)
+						},
+						OnScrollEnd: func(core.ScrollEvent) {
+							a.flushReadPositions()
+						},
+						OnLoadMoreAtStart: func() {
+							rid := a.selectedRoom.Get()
+							if rid != "" && a.matrix != nil {
+								go a.matrix.PaginateOlder(context.Background(), rid)
+							}
+						},
+						LoadMoreAtStartThreshold: 1.5,
+						Empty:                    a.adwStatusPage(cx, lucide.MessageCircle, "No Messages", "Messages in this room will appear here."),
+						Row: func(cx *core.Scope, row core.ListRow) core.Node {
+							return a.messageRow(cx, messagesFn, row)
+						},
+					},
+					// Floating accent pill at bottom middle when new unread messages exist below
+					core.Show{
+						When: func() bool { return newMessagesCount() > 0 },
+						Then: func(pillCx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{
+									Position:      core.Absolute,
+									Left:          core.Pt(0),
+									Right:         core.Pt(0),
+									Bottom:        core.Pt(12),
+									ZIndex:        10,
+									AlignItems:    core.AlignCenter,
+									PointerEvents: core.PointerEventsBoxNone,
+								},
+								Children: []core.Node{
+									core.View{
+										Label:   "Jump to new messages",
+										Tooltip: a.tooltip("Jump to latest messages"),
+										OnPress: func(core.PressEvent) {
+											if rid := a.selectedRoom.Get(); rid != "" {
+												a.scrollToBottomAndMarkRead(cx, rid, true)
+											}
+										},
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											return core.Style{
+												Height:         core.Pt(36),
+												Padding:        edgesXY(13, 0),
+												CornerRadius:   999,
+												Background:     p.Blue,
+												Direction:      core.Row,
+												AlignItems:     core.AlignCenter,
+												JustifyContent: core.JustifyCenter,
+												Gap:            8,
+												Cursor:         core.CursorPointer,
+												Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 4}, Blur: 14, Color: p.ShadowColor}},
+												Hover:          &core.Style{Opacity: core.Alpha(0.92)},
+												Active:         &core.Style{Opacity: core.Alpha(0.84)},
+											}
+										},
+										Children: []core.Node{
+											core.Icon{
+												SVG: lucide.ArrowDown(),
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FontSize: 14,
+														Color:    a.palette().AccentFG,
+													}
+												},
+											},
+											// Half-overlapped avatars of up to 6 recent active users (first occludes second)
+											core.Show{
+												When: func() bool { return len(newMsgSenders()) > 0 },
+												Then: func(avCx *core.Scope) core.Node {
+													return core.View{
+														Style: core.Style{
+															Direction:  core.Row,
+															AlignItems: core.AlignCenter,
+														},
+														Children: []core.Node{
+															core.Each(newMsgSenders, func(s newMsgSender) id.UserID { return s.UserID }, func(itemCx *core.Scope, item func() newMsgSender, idxFn func() int) core.Node {
+																return core.View{
+																	StyleFunc: func() core.Style {
+																		p := a.palette()
+																		idx := idxFn()
+																		marginLeft := core.Points(0)
+																		if idx > 0 {
+																			marginLeft = -10
+																		}
+																		return core.Style{
+																			Position:     core.Relative,
+																			ZIndex:       maxNewMsgAvatars - idx,
+																			Width:        core.Pt(23),
+																			Height:       core.Pt(23),
+																			CornerRadius: 999,
+																			BorderWidth:  1.5,
+																			BorderColor:  p.Blue,
+																			Margin:       core.Edges{Left: marginLeft},
+																			Overflow:     core.Hidden,
+																		}
+																	},
+																	Children: []core.Node{
+																		a.adwAvatar(
+																			itemCx,
+																			func() id.ContentURIString { return item().AvatarMXC },
+																			func() string { return item().Abbr },
+																			func() int { return item().ColorIndex },
+																			20, 999, 10,
+																		),
+																	},
+																}
+															}),
+														},
+													}
+												},
+											},
+											core.Text{
+												ContentFunc: func() string {
+													return formatNewMessagesLabel(newMessagesCount())
+												},
+												MaxLines: 1,
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FontSize:   13,
+														FontWeight: core.FontWeightBold,
+														Color:      a.palette().AccentFG,
+													}
+												},
+											},
+										},
+									},
+								},
+							}
+						},
+					},
 				},
 			},
 

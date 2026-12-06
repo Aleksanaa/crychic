@@ -42,3 +42,51 @@ func TestRoomsAndTimelineOrdering(t *testing.T) {
 		}
 	})
 }
+
+func TestReadPositionTracking(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!room:example.org")
+	base := time.Now().Truncate(time.Second)
+
+	m1 := &state.Message{EventID: "$1", Timestamp: base, Body: "one"}
+	m2 := &state.Message{EventID: "$2", Timestamp: base.Add(1 * time.Second), Body: "two"}
+	m3 := &state.Message{EventID: "$3", Timestamp: base.Add(2 * time.Second), Body: "three"}
+	m4 := &state.Message{EventID: "$4", Timestamp: base.Add(3 * time.Second), Body: "four"}
+
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "General"}
+		s.UpsertMessageLocked(rid, m1)
+		s.UpsertMessageLocked(rid, m2)
+		s.UpsertMessageLocked(rid, m3)
+		s.UpsertMessageLocked(rid, m4)
+
+		if !s.AdvanceReadPositionLocked(rid, m2) {
+			t.Fatal("expected initial AdvanceReadPositionLocked to succeed")
+		}
+		if cnt, idx := s.UnreadCountAfterReadLocked(rid); cnt != 2 || idx != 1 {
+			t.Fatalf("UnreadCountAfterReadLocked = (%d, %d), want (2, 1)", cnt, idx)
+		}
+
+		// Scrolling up to an older message must NOT move the read marker backward.
+		if s.AdvanceReadPositionLocked(rid, m1) {
+			t.Fatal("expected AdvanceReadPositionLocked not to move backward")
+		}
+		if cnt, idx := s.UnreadCountAfterReadLocked(rid); cnt != 2 || idx != 1 {
+			t.Fatalf("after backward attempt: got (%d, %d), want (2, 1)", cnt, idx)
+		}
+
+		// Advancing to latest clears unread count.
+		if !s.AdvanceReadPositionLocked(rid, m4) {
+			t.Fatal("expected AdvanceReadPositionLocked to advance to m4")
+		}
+		if cnt, idx := s.UnreadCountAfterReadLocked(rid); cnt != 0 || idx != 3 {
+			t.Fatalf("at latest: got (%d, %d), want (0, 3)", cnt, idx)
+		}
+
+		// Timestamp fallback when saved event is older than loaded timeline.
+		s.ReadPositions[rid] = state.ReadPosition{EventID: "$older", Timestamp: base.Add(500 * time.Millisecond)}
+		if cnt, idx := s.UnreadCountAfterReadLocked(rid); cnt != 3 || idx != 0 {
+			t.Fatalf("timestamp fallback: got (%d, %d), want (3, 0)", cnt, idx)
+		}
+	})
+}

@@ -125,6 +125,10 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		onPresence: svc.ingestPresence,
 	}
 	svc.media = NewMediaManager(svc.client, cacheStore)
+	if err := svc.ensureReadPositionTable(context.Background()); err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("init read positions table: %w", err)
+	}
 
 	return svc, nil
 }
@@ -442,6 +446,7 @@ func (s *Service) LoadLocal(ctx context.Context) error {
 			// If we already have a sync token or local verification, open straight into the workspace.
 			st.Account.Verified = s.client.VerificationState.IsVerified || acc.NextBatch != ""
 		})
+		s.loadReadPositions(ctx)
 		s.loadInitialFromDB(ctx)
 		s.prewarmVisibleAvatars(ctx)
 	}
@@ -636,6 +641,7 @@ func (s *Service) Logout(ctx context.Context) error {
 	if s.cache != nil {
 		_ = s.cache.ClearMedia(ctx)
 	}
+	_ = s.ClearReadPositions(ctx)
 	s.store.Clear()
 	s.store.WithLock(func(st *state.Store) {
 		st.Account = state.AccountState{Initialized: true}

@@ -250,3 +250,197 @@ func TestLightboxMessageClickableJumpsToMessage(t *testing.T) {
 		t.Fatalf("highlightedEvent = %q, want $img1", got)
 	}
 }
+
+func TestNewMessagesPillButton(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!test:example.org")
+	base := time.Now().Add(-time.Hour)
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@test:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
+		s.SelectedRoom = rid
+		for i := 0; i < 30; i++ {
+			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("Line %d", i),
+			})
+		}
+		// Mark message #15 as the last read position -> 14 new messages (#16..#29).
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$m15",
+			Timestamp: base.Add(15 * time.Second),
+		}
+	})
+	prefs := config.DefaultPreferences()
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	// Trigger initial restore effect.
+	app.Advance(0)
+
+	pill := app.Find("label:Jump to new messages")
+	if pill.Frame.Size.Width <= 0 || pill.Frame.Size.Height <= 0 {
+		t.Fatalf("expected new messages pill to be visible, got frame=%+v", pill.Frame)
+	}
+	if txt := app.Find("text:14 new messages"); txt.Frame.Size.Width <= 0 {
+		t.Fatalf("expected '14 new messages' label inside pill, got frame=%+v", txt.Frame)
+	}
+
+	app.Press("label:Jump to new messages")
+	app.Advance(0)
+
+	var lastRead id.EventID
+	var remaining int
+	st.WithRLock(func(s *state.Store) {
+		lastRead = s.ReadPositions[rid].EventID
+		remaining, _ = s.UnreadCountAfterReadLocked(rid)
+	})
+	if lastRead != "$m29" || remaining != 0 {
+		t.Fatalf("after clicking pill: lastRead=%q remaining=%d, want $m29 and 0", lastRead, remaining)
+	}
+}
+
+func TestAutoFollowWhenFewNewMessages(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!test:example.org")
+	base := time.Now().Add(-time.Hour)
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@test:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
+		s.SelectedRoom = rid
+		for i := 0; i < 30; i++ {
+			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("Line %d", i),
+			})
+		}
+		// Only 4 new messages (< 8) since last visit -> should auto-follow to bottom.
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$m25",
+			Timestamp: base.Add(25 * time.Second),
+		}
+	})
+	prefs := config.DefaultPreferences()
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	app.Advance(0)
+
+	var lastRead id.EventID
+	var remaining int
+	st.WithRLock(func(s *state.Store) {
+		lastRead = s.ReadPositions[rid].EventID
+		remaining, _ = s.UnreadCountAfterReadLocked(rid)
+	})
+	if lastRead != "$m29" || remaining != 0 {
+		t.Fatalf("expected auto-follow for <8 new messages: lastRead=%q remaining=%d, want $m29 and 0", lastRead, remaining)
+	}
+}
+
+func TestScrolledUpDoesNotAutoFollow(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!test:example.org")
+	base := time.Now().Add(-time.Hour)
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@test:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
+		s.SelectedRoom = rid
+		for i := 0; i < 20; i++ {
+			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("Line %d", i),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$m19",
+			Timestamp: base.Add(19 * time.Second),
+		}
+	})
+	prefs := config.DefaultPreferences()
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	app.Advance(0)
+
+	// Simulate user scrolled up reading history.
+	a.setChatAtBottom(false)
+
+	// Two new messages arrive while scrolled up.
+	st.WithLock(func(s *state.Store) {
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$m20",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Timestamp:  base.Add(20 * time.Second),
+			Body:       "New 1",
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$m21",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Timestamp:  base.Add(21 * time.Second),
+			Body:       "New 2",
+		})
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+
+	var lastRead id.EventID
+	var remaining int
+	st.WithRLock(func(s *state.Store) {
+		lastRead = s.ReadPositions[rid].EventID
+		remaining, _ = s.UnreadCountAfterReadLocked(rid)
+	})
+	if lastRead != "$m19" || remaining != 2 {
+		t.Fatalf("expected no auto-follow while scrolled up: lastRead=%q remaining=%d, want $m19 and 2", lastRead, remaining)
+	}
+	if txt := app.Find("text:2 new messages"); txt.Frame.Size.Width <= 0 {
+		t.Fatalf("expected '2 new messages' pill while scrolled up, got frame=%+v", txt.Frame)
+	}
+}
+
+func TestRecentUnreadSenders(t *testing.T) {
+	msgs := make([]*state.Message, 0, 12)
+	// Index 0..1 are read; index 2..11 are unread from 8 distinct users (with duplicates).
+	senders := []id.UserID{
+		"@read1:ex", "@read2:ex",
+		"@u1:ex", "@u2:ex", "@u3:ex", "@u4:ex", "@u5:ex", "@u6:ex", "@u7:ex", "@u8:ex", "@u7:ex", "@u3:ex",
+	}
+	for i, s := range senders {
+		msgs = append(msgs, &state.Message{
+			EventID:    id.EventID(fmt.Sprintf("$e%d", i)),
+			Sender:     s,
+			SenderName: string(s),
+		})
+	}
+	got := recentUnreadSenders(msgs, 1, maxNewMsgAvatars)
+	if len(got) != maxNewMsgAvatars {
+		t.Fatalf("len(got) = %d, want %d", len(got), maxNewMsgAvatars)
+	}
+	want := []id.UserID{"@u3:ex", "@u7:ex", "@u8:ex", "@u6:ex", "@u5:ex", "@u4:ex"}
+	for i, w := range want {
+		if got[i].UserID != w {
+			t.Fatalf("got[%d] = %q, want %q", i, got[i].UserID, w)
+		}
+	}
+}

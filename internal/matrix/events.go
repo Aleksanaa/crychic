@@ -138,6 +138,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 				delete(st.Members, rid)
 				delete(st.MembersRev, rid)
 				delete(st.Typing, rid)
+				delete(st.ReadPositions, rid)
 			}
 		}
 

@@ -42,6 +42,9 @@ type Store struct {
 
 	// Per-room draft text
 	Drafts map[id.RoomID]string
+
+	// Per-room persisted last read position
+	ReadPositions map[id.RoomID]ReadPosition
 }
 
 // NewStore creates an initialized empty state store.
@@ -56,6 +59,7 @@ func NewStore() *Store {
 		Typing:        make(map[id.RoomID][]string),
 		Presence:      make(map[id.UserID]PresenceState),
 		Drafts:        make(map[id.RoomID]string),
+		ReadPositions: make(map[id.RoomID]ReadPosition),
 		SelectedSpace: SpaceIDHome,
 	}
 	s.RebuildSpacesLocked()
@@ -109,6 +113,7 @@ func (s *Store) Clear() {
 	s.Typing = make(map[id.RoomID][]string)
 	s.Presence = make(map[id.UserID]PresenceState)
 	s.SpaceEdges = make(map[id.RoomID][]id.RoomID)
+	s.ReadPositions = make(map[id.RoomID]ReadPosition)
 	s.SelectedRoom = ""
 	s.SelectedSpace = SpaceIDHome
 	s.RebuildSpacesLocked()
@@ -320,4 +325,78 @@ func (s *Store) MessageIndexLocked(roomID id.RoomID, eventID id.EventID) int {
 		}
 	}
 	return -1
+}
+
+// UnreadCountAfterReadLocked returns the number of newer messages after the room's
+// saved last read position, along with the timeline index of the last read message
+// (-1 if the last read message is older than the loaded timeline window).
+func (s *Store) UnreadCountAfterReadLocked(roomID id.RoomID) (count int, lastReadIdx int) {
+	tl := s.Timelines[roomID]
+	if len(tl) == 0 {
+		return 0, -1
+	}
+	pos, hasPos := s.ReadPositions[roomID]
+	if !hasPos || pos.EventID == "" {
+		if r, ok := s.Rooms[roomID]; ok && r.UnreadMessages > 0 {
+			idx := len(tl) - 1 - r.UnreadMessages
+			if idx < -1 {
+				idx = -1
+			}
+			return r.UnreadMessages, idx
+		}
+		return 0, len(tl) - 1
+	}
+
+	if idx := s.MessageIndexLocked(roomID, pos.EventID); idx >= 0 {
+		return len(tl) - 1 - idx, idx
+	}
+
+	// Saved event is outside the currently loaded timeline window; fall back to timestamp.
+	if !pos.Timestamp.IsZero() {
+		lastIdx := -1
+		newer := 0
+		for i, m := range tl {
+			if m == nil {
+				continue
+			}
+			if m.Timestamp.After(pos.Timestamp) {
+				newer++
+			} else {
+				lastIdx = i
+			}
+		}
+		if r, ok := s.Rooms[roomID]; ok && r.UnreadMessages > newer {
+			newer = r.UnreadMessages
+		}
+		return newer, lastIdx
+	}
+
+	return 0, len(tl) - 1
+}
+
+// AdvanceReadPositionLocked monotonically moves the room's last read position forward
+// to msg. It never moves the read marker backward when scrolling up into history.
+func (s *Store) AdvanceReadPositionLocked(roomID id.RoomID, msg *Message) bool {
+	if roomID == "" || msg == nil || msg.EventID == "" {
+		return false
+	}
+	if cur, ok := s.ReadPositions[roomID]; ok && cur.EventID != "" {
+		if cur.EventID == msg.EventID {
+			return false
+		}
+		curIdx := s.MessageIndexLocked(roomID, cur.EventID)
+		msgIdx := s.MessageIndexLocked(roomID, msg.EventID)
+		if curIdx >= 0 && msgIdx >= 0 {
+			if msgIdx <= curIdx {
+				return false
+			}
+		} else if !cur.Timestamp.IsZero() && !msg.Timestamp.IsZero() && !msg.Timestamp.After(cur.Timestamp) {
+			return false
+		}
+	}
+	s.ReadPositions[roomID] = ReadPosition{
+		EventID:   msg.EventID,
+		Timestamp: msg.Timestamp,
+	}
+	return true
 }

@@ -98,6 +98,12 @@ type Receipt struct {
 	ColorIndex int
 }
 
+// ReadPosition records the user's last read message in a room.
+type ReadPosition struct {
+	EventID   id.EventID
+	Timestamp time.Time
+}
+
 // Message represents a single timeline item in a room.
 type Message struct {
 	EventID         id.EventID

@@ -52,6 +52,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer svc.Stop()
+	defer app.FlushReadPositions()
 	lastRoom := prefs.LastRoom
 	if r := prefs.LastSpaceRooms[prefs.LastSpace]; r != "" {
 		lastRoom = r
