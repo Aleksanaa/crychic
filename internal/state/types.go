@@ -107,6 +107,13 @@ type ReplyRef struct {
 	Resolved        bool
 }
 
+// EditRef identifies the message currently being edited in the composer.
+type EditRef struct {
+	EventID  id.EventID
+	RoomID   id.RoomID
+	OrigBody string
+}
+
 // Receipt represents a user's latest read receipt on an event.
 type Receipt struct {
 	UserID     id.UserID
@@ -154,9 +161,13 @@ type Message struct {
 	ReplyTo         *ReplyRef
 	Reactions       []Reaction
 	Receipts        []Receipt
-	IsEdited        bool
-	IsRedacted      bool
-	IsPending       bool
+	IsEdited         bool
+	EditedAt         time.Time
+	IsRedacted       bool
+	RedactedBySender id.UserID
+	RedactedByName   string
+	RedactedReason   string
+	IsPending        bool
 	SendError       string
 	DecryptionError string
 }

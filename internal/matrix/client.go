@@ -1101,6 +1101,119 @@ func (s *Service) ToggleReaction(ctx context.Context, roomID id.RoomID, eventID 
 	return nil
 }
 
+// CanRedactMessage reports whether the logged-in user can delete a message sent
+// by sender in roomID (always true for own messages, or when the user's power
+// level meets the room's redact threshold, defaulting to 50).
+func (s *Service) CanRedactMessage(ctx context.Context, roomID id.RoomID, sender id.UserID) bool {
+	if s == nil || roomID == "" {
+		return false
+	}
+	self := s.selfUserID()
+	if self == "" {
+		return false
+	}
+	if sender != "" && sender == self {
+		return true
+	}
+	if s.client == nil || s.client.ClientStore == nil {
+		return false
+	}
+	pl, err := s.client.ClientStore.GetPowerLevels(ctx, roomID)
+	if err != nil || pl == nil {
+		return false
+	}
+	return pl.GetUserLevel(self) >= pl.Redact()
+}
+
+// RedactMessage deletes an event in roomID with an optional reason, updating
+// local timeline state immediately so the verbose deletion notice appears live.
+func (s *Service) RedactMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, reason string) error {
+	if roomID == "" || eventID == "" {
+		return nil
+	}
+	if strings.HasPrefix(string(eventID), "~") {
+		return errors.New("message is still sending")
+	}
+	reason = strings.TrimSpace(reason)
+	var extra mautrix.ReqRedact
+	if reason != "" {
+		extra.Reason = reason
+	}
+	if _, err := s.client.Client.RedactEvent(ctx, roomID, eventID, extra); err != nil {
+		return err
+	}
+	self := s.selfUserID()
+	selfName := ""
+	if self != "" {
+		selfName = s.resolveMemberName(roomID, self)
+	}
+	s.store.WithLock(func(st *state.Store) {
+		changed := false
+		for _, msg := range st.Timelines[roomID] {
+			if msg != nil && msg.EventID == eventID {
+				msg.IsRedacted = true
+				msg.IsEdited = false
+				msg.RedactedBySender = self
+				msg.RedactedByName = selfName
+				msg.RedactedReason = reason
+				msg.Body = FormatRedactedBody(msg.Sender, msg.SenderName, self, selfName, reason)
+				msg.FormattedBody = ""
+				msg.MediaMXC = ""
+				msg.MediaFile = nil
+				msg.Reactions = nil
+				changed = true
+			}
+		}
+		if changed {
+			st.TimelineRev[roomID]++
+		}
+	})
+	s.notify()
+	return nil
+}
+
+// EditMessage sends an m.replace edit for targetEventID (with Markdown and
+// custom emoji expansion when formatted is true) and updates local state live.
+func (s *Service) EditMessage(ctx context.Context, roomID id.RoomID, targetEventID id.EventID, newText string, formatted bool) error {
+	newText = strings.TrimSpace(newText)
+	if roomID == "" || targetEventID == "" || newText == "" {
+		return nil
+	}
+	if strings.HasPrefix(string(targetEventID), "~") {
+		return errors.New("message is still sending")
+	}
+	var packs []state.CustomEmojiPack
+	if formatted && strings.Contains(newText, ":") {
+		packs = s.GetCustomEmojiPacks(ctx, roomID)
+	}
+	content := BuildTextContentWithEmotes(newText, formatted, packs)
+	relatesTo := &event.RelatesTo{
+		Type:    event.RelReplace,
+		EventID: targetEventID,
+	}
+	if _, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, nil, nil); err != nil {
+		return err
+	}
+	now := time.Now()
+	s.store.WithLock(func(st *state.Store) {
+		changed := false
+		for _, msg := range st.Timelines[roomID] {
+			if msg != nil && msg.EventID == targetEventID && !msg.IsRedacted {
+				msg.Body = content.Body
+				msg.FormattedBody = content.FormattedBody
+				msg.IsEdited = true
+				msg.EditedAt = now
+				changed = true
+			}
+		}
+		if changed {
+			st.TimelineRev[roomID]++
+		}
+	})
+	s.notify()
+	return nil
+}
+
 // MarkRead sends a read receipt for the latest event in roomID.
 func (s *Service) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.EventID) {
 	if roomID == "" || eventID == "" || !s.client.IsLoggedIn() {

@@ -818,6 +818,135 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		return isCompactMessage(listFn(), indexFn())
 	}
 
+	selfUserID := func() id.UserID {
+		var uid id.UserID
+		a.store.WithRLock(func(st *state.Store) {
+			uid = st.Account.UserID
+		})
+		return uid
+	}
+
+	canEditMsg := func(m *state.Message) bool {
+		if m == nil || m.IsRedacted || m.IsPending || m.EventID == "" {
+			return false
+		}
+		if isImageMessage(m) || isAttachmentMessage(m) {
+			return false
+		}
+		uid := selfUserID()
+		return uid != "" && m.Sender == uid
+	}
+
+	canDeleteMsg := func(m *state.Message) bool {
+		if m == nil || m.IsRedacted || m.IsPending || m.EventID == "" {
+			return false
+		}
+		uid := selfUserID()
+		if uid != "" && m.Sender == uid {
+			return true
+		}
+		return a.matrix != nil && a.matrix.CanRedactMessage(context.Background(), m.RoomID, m.Sender)
+	}
+
+	editAction := func() {
+		m := msgAt()
+		if !canEditMsg(m) {
+			return
+		}
+		a.replyTo.Set(nil)
+		a.editingMsg.Set(&state.EditRef{
+			EventID:  m.EventID,
+			RoomID:   m.RoomID,
+			OrigBody: m.Body,
+		})
+		a.composerText.Set(m.Body)
+	}
+
+	deleteAction := func() {
+		m := msgAt()
+		if !canDeleteMsg(m) {
+			return
+		}
+		cp := *m
+		a.deleteTarget.Set(&cp)
+	}
+
+	editMenuItem := core.Show{
+		When: func() bool { return canEditMsg(msgAt()) },
+		Then: func(*core.Scope) core.Node {
+			return a.adwContextMenuItem(lucide.Pencil, "Edit", editAction)
+		},
+	}
+
+	deleteMenuItem := core.Show{
+		When: func() bool { return canDeleteMsg(msgAt()) },
+		Then: func(*core.Scope) core.Node {
+			return core.Group{
+				a.adwContextMenuSeparator(),
+				a.adwContextMenuDestructiveItem(lucide.Trash, "Delete", deleteAction),
+			}
+		},
+	}
+
+	editedTooltip := func() string {
+		if m := msgAt(); m != nil && !m.EditedAt.IsZero() {
+			return "Edited at " + m.EditedAt.Local().Format("3:04 PM")
+		}
+		return "Edited"
+	}
+
+	editedBadge := func(showTime bool) core.Node {
+		children := []core.Node{
+			core.Icon{
+				SVG: lucide.Pencil(),
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FontSize:   11,
+						Color:      a.palette().Overlay1,
+						FlexShrink: core.NoShrink,
+					}
+				},
+			},
+		}
+		if showTime {
+			children = append(children, core.Show{
+				When: func() bool {
+					m := msgAt()
+					return m != nil && !m.EditedAt.IsZero()
+				},
+				Then: func(*core.Scope) core.Node {
+					return core.Text{
+						ContentFunc: func() string {
+							if m := msgAt(); m != nil && !m.EditedAt.IsZero() {
+								return m.EditedAt.Local().Format("3:04 PM")
+							}
+							return ""
+						},
+						MaxLines: 1,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:   11,
+								Color:      a.palette().Overlay1,
+								FlexShrink: core.NoShrink,
+							}
+						},
+					}
+				},
+			})
+		}
+		return core.View{
+			Label:   "Edited",
+			Tooltip: a.tooltipFunc(editedTooltip),
+			Style: core.Style{
+				Direction:  core.Row,
+				AlignItems: core.AlignCenter,
+				Gap:        3,
+				FlexShrink: core.NoShrink,
+			},
+			Children: children,
+		}
+	}
+
 	replyAction := func() {
 		m := msgAt()
 		if m == nil {
@@ -827,6 +956,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		if runes := []rune(snippet); len(runes) > 80 {
 			snippet = string(runes[:80]) + "…"
 		}
+		a.editingMsg.Set(nil)
 		a.replyTo.Set(&state.ReplyRef{
 			EventID:         m.EventID,
 			Sender:          m.Sender,
@@ -1394,6 +1524,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				}, func() {
 					a.startOrOpenAttachment(cx, msgAt())
 				}),
+				deleteMenuItem,
 			)
 		},
 	}
@@ -1589,6 +1720,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 						a.showToast("Copied file name")
 					}
 				}),
+				deleteMenuItem,
 			)
 		},
 	}
@@ -1768,6 +1900,15 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 													}
 												},
 											},
+											core.Show{
+												When: func() bool {
+													m := msgAt()
+													return m != nil && m.IsEdited && !m.IsRedacted
+												},
+												Then: func(*core.Scope) core.Node {
+													return editedBadge(true)
+												},
+											},
 										},
 									}
 								},
@@ -1818,49 +1959,107 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 													}
 												},
 												Else: func(cx *core.Scope) core.Node {
-													return core.View{
-														Selectable: true,
-														OnTextSelection: func(sel core.TextSelection) {
-															selectedText.Set(sel.Text)
+													return core.Show{
+														When: func() bool {
+															m := msgAt()
+															return m != nil && m.IsRedacted
 														},
-														Style: core.Style{
-															FlexGrow: 1,
-															MinWidth: core.Pt(0),
-															Cursor:   core.CursorText,
+														Then: func(*core.Scope) core.Node {
+															return core.View{
+																Style: core.Style{
+																	FlexGrow:   1,
+																	MinWidth:   core.Pt(0),
+																	Direction:  core.Row,
+																	AlignItems: core.AlignCenter,
+																	Gap:        6,
+																},
+																Children: []core.Node{
+																	core.Icon{
+																		SVG: lucide.Trash(),
+																		StyleFunc: func() core.Style {
+																			return core.Style{
+																				FontSize:   13,
+																				Color:      a.palette().Overlay1,
+																				FlexShrink: core.NoShrink,
+																			}
+																		},
+																	},
+																	core.Text{
+																		ContentFunc: func() string {
+																			if m := msgAt(); m != nil {
+																				return m.Body
+																			}
+																			return ""
+																		},
+																		StyleFunc: func() core.Style {
+																			return core.Style{
+																				FlexGrow:   1,
+																				MinWidth:   core.Pt(0),
+																				FontSize:   13.5,
+																				LineHeight: 20,
+																				FontStyle:  core.FontStyleItalic,
+																				Color:      a.palette().Overlay1,
+																			}
+																		},
+																	},
+																},
+															}
 														},
-														Children: []core.Node{
-															core.Text{
-																ContentFunc: func() string {
-																	if m := msgAt(); m != nil {
-																		return m.Body
-																	}
-																	return ""
+														Else: func(*core.Scope) core.Node {
+															return core.View{
+																Selectable: true,
+																OnTextSelection: func(sel core.TextSelection) {
+																	selectedText.Set(sel.Text)
 																},
-																Selectable: core.SelectableOn,
-																StyleFunc: func() core.Style {
-																	p := a.palette()
-																	c := p.Text
-																	if m := msgAt(); m != nil {
-																		if m.IsRedacted || m.DecryptionError != "" {
-																			c = p.Overlay1
-																		} else if m.IsPending {
-																			c = p.Subtext0
-																		}
-																	}
-																	return core.Style{
-																		FlexGrow:       1,
-																		FontSize:       14,
-																		LineHeight:     21,
-																		Color:          c,
-																		SelectionColor: p.SelectionBG,
-																		Cursor:         core.CursorText,
-																	}
+																Style: core.Style{
+																	FlexGrow: 1,
+																	MinWidth: core.Pt(0),
+																	Cursor:   core.CursorText,
 																},
-															},
+																Children: []core.Node{
+																	core.Text{
+																		ContentFunc: func() string {
+																			if m := msgAt(); m != nil {
+																				return m.Body
+																			}
+																			return ""
+																		},
+																		Selectable: core.SelectableOn,
+																		StyleFunc: func() core.Style {
+																			p := a.palette()
+																			c := p.Text
+																			if m := msgAt(); m != nil {
+																				if m.DecryptionError != "" {
+																					c = p.Overlay1
+																				} else if m.IsPending {
+																					c = p.Subtext0
+																				}
+																			}
+																			return core.Style{
+																				FlexGrow:       1,
+																				FontSize:       14,
+																				LineHeight:     21,
+																				Color:          c,
+																				SelectionColor: p.SelectionBG,
+																				Cursor:         core.CursorText,
+																			}
+																		},
+																	},
+																},
+															}
 														},
 													}
 												},
 											}
+										},
+									},
+									core.Show{
+										When: func() bool {
+											m := msgAt()
+											return m != nil && m.IsEdited && !m.IsRedacted && isCompact()
+										},
+										Then: func(*core.Scope) core.Node {
+											return editedBadge(true)
 										},
 									},
 									receiptsRow,
@@ -1886,6 +2085,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		msgAt,
 		reactWith,
 		a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+		editMenuItem,
 		core.Show{
 			When: func() bool {
 				m := msgAt()
@@ -1909,5 +2109,6 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				})
 			},
 		},
+		deleteMenuItem,
 	)
 }

@@ -2225,3 +2225,118 @@ func TestComposerCustomEmojiAndInlineEmoticonRender(t *testing.T) {
 		t.Fatalf("appendComposerCustomEmoji(\" :foo: \", \"bar\") = %q, want %q", got, " :foo: :bar: ")
 	}
 }
+
+func TestDeleteAndEditMessageUI(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!editdel:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "EditDelRoom"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$own1",
+			RoomID:     rid,
+			Sender:     "@me:example.org",
+			SenderName: "Me",
+			Body:       "Original own message",
+			IsEdited:   true,
+			EditedAt:   t0.Add(10 * time.Second),
+			Timestamp:  t0,
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$own2",
+			RoomID:     rid,
+			Sender:     "@me:example.org",
+			SenderName: "Me",
+			Body:       "Compact edited follow-up",
+			IsEdited:   true,
+			EditedAt:   t0.Add(25 * time.Second),
+			Timestamp:  t0.Add(20 * time.Second),
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:          "$del1",
+			RoomID:           rid,
+			Sender:           "@alice:example.org",
+			SenderName:       "Alice",
+			IsRedacted:       true,
+			RedactedBySender: "@bob:example.org",
+			RedactedByName:   "Bob",
+			RedactedReason:   "off-topic",
+			Body:             "Bob deleted Alice's message (off-topic)",
+			Timestamp:        t0.Add(40 * time.Second),
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$other1",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Body:       "Someone else message",
+			Timestamp:  t0.Add(50 * time.Second),
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Both header edited message and compact edited message show the Edited indicator.
+	if badges := app.Query("label:Edited"); len(badges) != 2 {
+		t.Fatalf("expected 2 Edited badges (normal + compact), got %d", len(badges))
+	}
+	// Verbose deleted message renders clearly.
+	if del := app.Query("text:Bob deleted Alice's message (off-topic)"); len(del) != 1 {
+		t.Fatalf("expected verbose deleted message text, got %d", len(del))
+	}
+
+	// Right-clicking own message shows Edit and Delete.
+	app.RightClick("text:Original own message")
+	app.Advance(0)
+	if len(app.Query("label:Edit")) != 1 {
+		t.Fatalf("expected Edit item on own message")
+	}
+	if len(app.Query("label:Delete")) != 1 {
+		t.Fatalf("expected Delete item on own message")
+	}
+
+	// Clicking Edit enters composer edit mode.
+	app.Press("label:Edit")
+	app.Advance(0)
+	if got := a.composerText.Get(); got != "Original own message" {
+		t.Fatalf("expected composer populated with %q, got %q", "Original own message", got)
+	}
+	if len(app.Query("text:Editing message: Original own message")) != 1 {
+		t.Fatalf("expected Editing banner above composer")
+	}
+	if len(app.Query("label:Save edit")) != 1 {
+		t.Fatalf("expected Save edit pill button while editing")
+	}
+	app.Press("label:Cancel edit")
+	app.Advance(0)
+	if a.editingMsg.Get() != nil || a.composerText.Get() != "" {
+		t.Fatalf("expected Cancel edit to clear edit state and composer")
+	}
+
+	// Clicking Delete opens the Delete Message confirmation dialog.
+	app.RightClick("text:Original own message")
+	app.Advance(0)
+	app.Press("label:Delete")
+	app.Advance(0)
+	if len(app.Query("text:Delete Message")) != 1 {
+		t.Fatalf("expected Delete Message dialog to open")
+	}
+	app.Press("text:Cancel")
+	app.Advance(0)
+
+	// Right-clicking another user's message without mod permissions hides Edit and Delete.
+	app.RightClick("text:Someone else message")
+	app.Advance(0)
+	if len(app.Query("label:Edit")) != 0 {
+		t.Fatalf("expected no Edit item on another user's message")
+	}
+	if len(app.Query("label:Delete")) != 0 {
+		t.Fatalf("expected no Delete item on another user's message without mod power level")
+	}
+}

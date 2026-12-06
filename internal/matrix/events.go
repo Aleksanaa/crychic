@@ -95,6 +95,55 @@ func (s *Service) selfUserID() id.UserID {
 	return uid
 }
 
+type redactionInfo struct {
+	sender id.UserID
+	reason string
+}
+
+// FormatRedactedBody returns a verbose human-readable summary for a deleted
+// message, e.g. "Alice deleted a message" or "Bob deleted Alice's message (spam)".
+func FormatRedactedBody(msgSender id.UserID, msgSenderName string, redactor id.UserID, redactorName, reason string) string {
+	var text string
+	switch {
+	case redactor != "" && redactorName != "":
+		if msgSender == "" || redactor == msgSender {
+			text = redactorName + " deleted a message"
+		} else if msgSenderName != "" {
+			text = redactorName + " deleted " + msgSenderName + "'s message"
+		} else {
+			text = redactorName + " deleted a message"
+		}
+	case msgSenderName != "":
+		text = msgSenderName + " deleted a message"
+	default:
+		text = "Message deleted"
+	}
+	if r := strings.TrimSpace(reason); r != "" {
+		text += " (" + r + ")"
+	}
+	return text
+}
+
+func extractEditNewContent(ev *database.Event) (body, formattedBody, msgType string, ok bool) {
+	if ev == nil {
+		return "", "", "", false
+	}
+	raw := ev.Content
+	if len(ev.Decrypted) > 0 {
+		raw = ev.Decrypted
+	}
+	nc := gjson.GetBytes(raw, "m\\.new_content")
+	if !nc.Exists() || !nc.IsObject() {
+		return "", "", "", false
+	}
+	body = nc.Get("body").Str
+	if nc.Get("format").Str == string(event.FormatHTML) {
+		formattedBody = nc.Get("formatted_body").Str
+	}
+	msgType = nc.Get("msgtype").Str
+	return body, formattedBody, msgType, true
+}
+
 func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 	if syncEvt == nil {
 		return
@@ -110,7 +159,8 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 
 	pendingReplies := make(map[id.RoomID][]id.EventID)
 	reactionTargets := make(map[id.RoomID]map[id.EventID]struct{})
-	redactionTargets := make(map[id.RoomID]map[id.EventID]struct{})
+	redactionTargets := make(map[id.RoomID]map[id.EventID]redactionInfo)
+	editUpdates := make(map[id.RoomID][]*database.Event)
 	addTarget := func(m map[id.RoomID]map[id.EventID]struct{}, roomID id.RoomID, evtID id.EventID) {
 		if roomID == "" || evtID == "" {
 			return
@@ -193,7 +243,25 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 						target = id.EventID(gjson.GetBytes(ev.Content, "redacts").Str)
 					}
 					if target != "" {
-						addTarget(redactionTargets, roomID, target)
+						if redactionTargets[roomID] == nil {
+							redactionTargets[roomID] = make(map[id.EventID]redactionInfo)
+						}
+						redactionTargets[roomID][target] = redactionInfo{
+							sender: ev.Sender,
+							reason: gjson.GetBytes(ev.Content, "reason").Str,
+						}
+					}
+				case event.EventMessage:
+					isReplace := ev.RelationType == event.RelReplace
+					if !isReplace {
+						raw := ev.Content
+						if len(ev.Decrypted) > 0 {
+							raw = ev.Decrypted
+						}
+						isReplace = gjson.GetBytes(raw, "m\\.relates_to.rel_type").Str == string(event.RelReplace)
+					}
+					if isReplace {
+						editUpdates[roomID] = append(editUpdates[roomID], ev)
 					}
 				}
 			}
@@ -239,6 +307,45 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 				}
 			}
 
+			// Apply incoming m.replace edits live onto existing timeline messages.
+			if edits := editUpdates[roomID]; len(edits) > 0 {
+				changed := false
+				for _, editEv := range edits {
+					targetID := editEv.RelatesTo
+					if targetID == "" {
+						raw := editEv.Content
+						if len(editEv.Decrypted) > 0 {
+							raw = editEv.Decrypted
+						}
+						targetID = id.EventID(gjson.GetBytes(raw, "m\\.relates_to.event_id").Str)
+					}
+					if targetID == "" {
+						continue
+					}
+					body, fmtBody, msgType, ok := extractEditNewContent(editEv)
+					if !ok {
+						continue
+					}
+					for _, msg := range st.Timelines[roomID] {
+						if msg != nil && msg.EventID == targetID && !msg.IsRedacted {
+							msg.Body = body
+							msg.FormattedBody = fmtBody
+							if msgType != "" {
+								msg.MsgType = msgType
+							}
+							msg.IsEdited = true
+							if !editEv.Timestamp.Time.IsZero() {
+								msg.EditedAt = editEv.Timestamp.Time
+							}
+							changed = true
+						}
+					}
+				}
+				if changed {
+					st.TimelineRev[roomID]++
+				}
+			}
+
 			// Keep in-memory timelines strictly bounded during long-running sync sessions.
 			limit := maxInactiveTimelineMsgs
 			if roomID == st.SelectedRoom || isLoaded {
@@ -280,16 +387,16 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 
 func (s *Service) applySyncReactionAndRedactionUpdates(
 	reactionTargets map[id.RoomID]map[id.EventID]struct{},
-	redactionTargets map[id.RoomID]map[id.EventID]struct{},
+	redactionTargets map[id.RoomID]map[id.EventID]redactionInfo,
 ) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	// Resolve redactions: if a redacted event was a reaction, refresh its target
 	// message's reaction counts; if it was a timeline message, mark it deleted.
-	redactedMessages := make(map[id.RoomID]map[id.EventID]struct{})
+	redactedMessages := make(map[id.RoomID]map[id.EventID]redactionInfo)
 	for roomID, ids := range redactionTargets {
-		for redactedID := range ids {
+		for redactedID, info := range ids {
 			s.mu.Lock()
 			ev := s.eventCache.GetByID(redactedID)
 			s.mu.Unlock()
@@ -316,9 +423,9 @@ func (s *Service) applySyncReactionAndRedactionUpdates(
 				continue
 			}
 			if redactedMessages[roomID] == nil {
-				redactedMessages[roomID] = make(map[id.EventID]struct{})
+				redactedMessages[roomID] = make(map[id.EventID]redactionInfo)
 			}
-			redactedMessages[roomID][redactedID] = struct{}{}
+			redactedMessages[roomID][redactedID] = info
 		}
 	}
 
@@ -327,10 +434,20 @@ func (s *Service) applySyncReactionAndRedactionUpdates(
 			for roomID, ids := range redactedMessages {
 				changed := false
 				for _, msg := range st.Timelines[roomID] {
-					if _, ok := ids[msg.EventID]; ok && !msg.IsRedacted {
+					if info, ok := ids[msg.EventID]; ok && !msg.IsRedacted {
+						redactorName := ""
+						if info.sender != "" {
+							redactorName = s.resolveMemberName(roomID, info.sender)
+						}
 						msg.IsRedacted = true
-						msg.Body = "Message deleted"
+						msg.IsEdited = false
+						msg.RedactedBySender = info.sender
+						msg.RedactedByName = redactorName
+						msg.RedactedReason = info.reason
+						msg.Body = FormatRedactedBody(msg.Sender, msg.SenderName, info.sender, redactorName, info.reason)
 						msg.FormattedBody = ""
+						msg.MediaMXC = ""
+						msg.MediaFile = nil
 						msg.Reactions = nil
 						changed = true
 					}
@@ -808,7 +925,30 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	}
 
 	if msg.IsRedacted {
-		msg.Body = "Message deleted"
+		redactor := id.UserID(gjson.GetBytes(ev.Unsigned, "redacted_because.sender").Str)
+		reason := gjson.GetBytes(ev.Unsigned, "redacted_because.content.reason").Str
+		if redactor == "" && ev.RedactedBy != "" {
+			s.mu.Lock()
+			redEv := s.eventCache.GetByID(ev.RedactedBy)
+			s.mu.Unlock()
+			if redEv == nil && s.client != nil && s.client.DB != nil {
+				redEv, _ = s.client.DB.Event.GetByID(context.Background(), ev.RoomID, ev.RedactedBy)
+			}
+			if redEv != nil {
+				redactor = redEv.Sender
+				if reason == "" {
+					reason = gjson.GetBytes(redEv.Content, "reason").Str
+				}
+			}
+		}
+		redactorName := ""
+		if redactor != "" {
+			redactorName = s.resolveMemberName(ev.RoomID, redactor)
+		}
+		msg.RedactedBySender = redactor
+		msg.RedactedByName = redactorName
+		msg.RedactedReason = reason
+		msg.Body = FormatRedactedBody(msg.Sender, msg.SenderName, redactor, redactorName, reason)
 		return msg
 	}
 	if ev.DecryptionError != "" && len(ev.Decrypted) == 0 {
@@ -884,6 +1024,22 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 
 	if ev.LastEditRowID != 0 {
 		msg.IsEdited = true
+		s.mu.Lock()
+		editEv := s.eventCache.Get(ev.LastEditRowID)
+		s.mu.Unlock()
+		if editEv == nil && s.client != nil && s.client.DB != nil {
+			editEv, _ = s.client.DB.Event.GetByRowID(context.Background(), ev.LastEditRowID)
+		}
+		if body, fmtBody, msgType, ok := extractEditNewContent(editEv); ok {
+			msg.Body = body
+			msg.FormattedBody = fmtBody
+			if msgType != "" {
+				msg.MsgType = msgType
+			}
+		}
+		if editEv != nil && !editEv.Timestamp.Time.IsZero() {
+			msg.EditedAt = editEv.Timestamp.Time
+		}
 	}
 
 	if msg.Timestamp.IsZero() {

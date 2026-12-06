@@ -1424,3 +1424,121 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		},
 	})
 }
+
+func (a *App) deleteMessageDialog(cx *core.Scope) core.Node {
+	reason := core.NewSignal(cx, "")
+	closeDialog := func() {
+		reason.Set("")
+		a.deleteTarget.Set(nil)
+	}
+	confirmDelete := func() {
+		m := a.deleteTarget.Get()
+		if m == nil {
+			return
+		}
+		r := strings.TrimSpace(reason.Get())
+		roomID, evtID := m.RoomID, m.EventID
+		closeDialog()
+		if a.matrix == nil {
+			return
+		}
+		go func() {
+			if err := a.matrix.RedactMessage(context.Background(), roomID, evtID, r); err != nil {
+				a.showToast("Failed to delete message: " + err.Error())
+			}
+		}()
+	}
+
+	return a.adwPopup(cx, adwPopupSpec{
+		Open: func() bool { return a.deleteTarget.Get() != nil },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				closeDialog()
+			}
+		},
+		Title: "Delete Message",
+		Label: "Delete Message",
+		Width: 420,
+		Body: []core.Node{
+			core.View{
+				Style: core.Style{
+					Direction: core.Column,
+					Padding:   core.Edges{Left: 16, Top: 14, Right: 16, Bottom: 16},
+					Gap:       12,
+				},
+				Children: []core.Node{
+					core.Text{
+						Content: "This message will be permanently deleted for everyone in the room.",
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:   13,
+								LineHeight: 19,
+								Color:      a.palette().Subtext1,
+							}
+						},
+					},
+					core.View{
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							return core.Style{
+								Direction:    core.Column,
+								Gap:          2,
+								Padding:      edgesXY(12, 9),
+								CornerRadius: 10,
+								Background:   p.CardBG,
+								BorderWidth:  1,
+								BorderColor:  p.CardBorder,
+							}
+						},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string {
+									if m := a.deleteTarget.Get(); m != nil {
+										return m.SenderName
+									}
+									return ""
+								},
+								MaxLines: 1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize:   12.5,
+										FontWeight: core.FontWeightSemibold,
+										Color:      a.palette().Text,
+									}
+								},
+							},
+							core.Text{
+								ContentFunc: func() string {
+									if m := a.deleteTarget.Get(); m != nil {
+										if strings.TrimSpace(m.Body) != "" {
+											return m.Body
+										}
+										if m.MediaFilename != "" {
+											return m.MediaFilename
+										}
+									}
+									return ""
+								},
+								MaxLines: 3,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize:   13,
+										LineHeight: 19,
+										Color:      a.palette().Subtext0,
+									}
+								},
+							},
+						},
+					},
+					a.adwBoxedList(cx,
+						a.adwEntryRow(cx, "Reason (optional)", "Why is this message being deleted?", reason, false, confirmDelete),
+					),
+				},
+			},
+		},
+		Footer: []core.Node{
+			a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, closeDialog),
+			a.adwCompactButton(cx, func() string { return "Delete" }, adwButtonDestructive, confirmDelete),
+		},
+	})
+}

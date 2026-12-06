@@ -100,12 +100,14 @@ type App struct {
 	memberQuery       *core.Signal[string]
 	composerText      *core.Signal[string]
 	replyTo           *core.Signal[*state.ReplyRef]
+	editingMsg        *core.Signal[*state.EditRef]
 	toastText         *core.Signal[string]
 
 	// Modals
 	joinOpen        *core.Signal[bool]
 	settingsOpen    *core.Signal[bool]
 	downloadsOpen   *core.Signal[bool]
+	deleteTarget    *core.Signal[*state.Message]
 	lightbox        *core.Signal[*lightboxTarget]
 	detailsRoom     *core.Signal[id.RoomID]
 	detailsData     *core.Signal[*matrix.RoomDetails]
@@ -398,6 +400,7 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	a.savePrefs()
 	a.composerText.Set(nextDraft)
 	a.replyTo.Set(nil)
+	a.editingMsg.Set(nil)
 	if a.rightPopup != nil && a.rightPopup.Get() != "" {
 		a.rightPopup.Set("")
 	}
@@ -479,6 +482,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.memberQuery = core.NewSignal(cx, "")
 	a.composerText = core.NewSignal(cx, "")
 	a.replyTo = core.NewSignal[*state.ReplyRef](cx, nil)
+	a.editingMsg = core.NewSignal[*state.EditRef](cx, nil)
 	a.highlightedEvent = core.NewSignal[id.EventID](cx, "")
 	a.toastText = core.NewSignal(cx, "")
 	a.dlRev = core.NewSignal(cx, uint64(0))
@@ -487,6 +491,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.joinOpen = core.NewSignal(cx, false)
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.downloadsOpen = core.NewSignal(cx, false)
+	a.deleteTarget = core.NewSignal[*state.Message](cx, nil)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
 	a.detailsRoom = core.NewSignal[id.RoomID](cx, "")
 	a.detailsData = core.NewSignal[*matrix.RoomDetails](cx, nil)
@@ -569,6 +574,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.attachmentsDialog(cx),
 					a.detailsDialog(cx),
 					a.userDetailsDialog(cx),
+					a.deleteMessageDialog(cx),
 					a.imageLightboxDialog(cx),
 					a.toastOverlay(cx),
 				},

@@ -466,6 +466,52 @@ func (a *App) adwContextMenuItem(icon func() *core.SVG, text string, onSelect fu
 	}
 }
 
+// adwContextMenuDestructiveItem renders a destructive Libadwaita popover menu item.
+func (a *App) adwContextMenuDestructiveItem(icon func() *core.SVG, text string, onSelect func()) core.Node {
+	var children []core.Node
+	if icon != nil {
+		children = append(children, core.Icon{
+			SVG: icon(),
+			StyleFunc: func() core.Style {
+				return core.Style{
+					FontSize: 14,
+					Color:    a.palette().Red,
+				}
+			},
+		})
+	}
+	children = append(children, core.Text{
+		Content:  text,
+		MaxLines: 1,
+		StyleFunc: func() core.Style {
+			return core.Style{
+				FlexGrow:   1,
+				FlexShrink: core.Shrink(1),
+				FontSize:   13.5,
+				Color:      a.palette().Red,
+			}
+		},
+	})
+	return base.MenuItem{
+		Label:    text,
+		OnSelect: onSelect,
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				MinHeight:    core.Pt(32),
+				Padding:      edgesXY(10, 4),
+				Gap:          9,
+				CornerRadius: 7,
+				Hover:        &core.Style{Background: p.HoverBG},
+				Active:       &core.Style{Background: p.ActiveBG},
+			}
+		},
+		Children: children,
+	}
+}
+
 // adwContextMenuItemFunc renders a Libadwaita popover menu item with a reactive label.
 func (a *App) adwContextMenuItemFunc(icon func() *core.SVG, textFunc func() string, onSelect func()) core.Node {
 	var children []core.Node

@@ -193,6 +193,9 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		if rid == "" {
 			return false
 		}
+		if a.editingMsg.Get() != nil {
+			return strings.TrimSpace(a.composerText.Get()) != ""
+		}
 		total, active, failed := a.roomUploadReadiness(rid)
 		if active > 0 || failed > 0 {
 			return false
@@ -204,6 +207,27 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		rid := a.selectedRoom.Get()
 		text := strings.TrimSpace(a.composerText.Get())
 		if rid == "" || a.matrix == nil {
+			return
+		}
+		if edit := a.editingMsg.Get(); edit != nil {
+			if text == "" {
+				return
+			}
+			a.editingMsg.Set(nil)
+			a.composerText.Set("")
+			if text == strings.TrimSpace(edit.OrigBody) {
+				return
+			}
+			targetID := edit.EventID
+			editRoom := edit.RoomID
+			if editRoom == "" {
+				editRoom = rid
+			}
+			go func() {
+				if err := a.matrix.EditMessage(context.Background(), editRoom, targetID, text, formatted); err != nil {
+					a.showToast("Failed to edit message: " + err.Error())
+				}
+			}()
 			return
 		}
 		total, active, failed := a.roomUploadReadiness(rid)
@@ -833,6 +857,20 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 			sendCurrent(false)
 		}
 	})
+	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() {
+		if !composerFocused.Get() {
+			return
+		}
+		if a.editingMsg.Get() != nil {
+			a.editingMsg.Set(nil)
+			a.composerText.Set("")
+			composerHeight.Set(composerMinH)
+			return
+		}
+		if a.replyTo.Get() != nil {
+			a.replyTo.Set(nil)
+		}
+	})
 	return core.View{
 		Style: core.Style{
 			FlexShrink: core.NoShrink,
@@ -925,12 +963,111 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 				},
 			},
 
+			// Editing banner
+			core.Show{
+				When: func() bool { return a.editingMsg.Get() != nil },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							return core.Style{
+								Direction:      core.Row,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifySpaceBetween,
+								Padding:        edgesXY(14, 7),
+								Background:     p.SidebarBG,
+								BorderWidth:    1,
+								BorderColor:    p.CardBorder,
+								CornerRadii:    core.Corners{TopLeft: 12, TopRight: 12},
+							}
+						},
+						Children: []core.Node{
+							core.View{
+								Label:   "Jump to edited message",
+								Tooltip: a.tooltip("Jump to message"),
+								OnPress: func(core.PressEvent) {
+									if e := a.editingMsg.Get(); e != nil && e.EventID != "" {
+										a.jumpToMessage(a.selectedRoom.Get(), e.EventID)
+									}
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FlexGrow:     1,
+										MinWidth:     core.Pt(0),
+										Direction:    core.Row,
+										AlignItems:   core.AlignCenter,
+										Gap:          6,
+										Padding:      edgesXY(6, 2),
+										CornerRadius: 6,
+										Cursor:       core.CursorPointer,
+										Hover:        &core.Style{Background: a.palette().HoverBG},
+									}
+								},
+								Children: []core.Node{
+									core.Icon{
+										SVG: lucide.Pencil(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 13, Color: a.palette().Subtext0, FlexShrink: core.NoShrink}
+										},
+									},
+									core.Text{
+										ContentFunc: func() string {
+											e := a.editingMsg.Get()
+											if e == nil {
+												return ""
+											}
+											return "Editing message: " + strings.ReplaceAll(strings.TrimSpace(e.OrigBody), "\n", " ")
+										},
+										MaxLines: 1,
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FlexGrow: 1,
+												FontSize: 12.5,
+												Color:    a.palette().Subtext0,
+											}
+										},
+									},
+								},
+							},
+							core.View{
+								Label:   "Cancel edit",
+								Tooltip: a.tooltip("Cancel edit (Esc)"),
+								OnPress: func(core.PressEvent) {
+									a.editingMsg.Set(nil)
+									a.composerText.Set("")
+									composerHeight.Set(composerMinH)
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Width:          core.Pt(22),
+										Height:         core.Pt(22),
+										CornerRadius:   6,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+										Cursor:         core.CursorPointer,
+										Hover:          &core.Style{Background: a.palette().HoverBG},
+									}
+								},
+								Children: []core.Node{
+									core.Icon{
+										SVG: lucide.X(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 13, Color: a.palette().Subtext0}
+										},
+									},
+								},
+							},
+						},
+					}
+				},
+			},
+
 			// Main composer card
 			core.View{
 				StyleFunc: func() core.Style {
 					p := a.palette()
 					radii := core.Corners{TopLeft: 12, TopRight: 12, BottomLeft: 12, BottomRight: 12}
-					if a.replyTo.Get() != nil {
+					if a.replyTo.Get() != nil || a.editingMsg.Get() != nil {
 						radii.TopLeft = 0
 						radii.TopRight = 0
 					}
@@ -1115,9 +1252,14 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 									}
 								},
 							},
-							// Libadwaita .suggested-action pill Send button (anchored at bottom)
+							// Libadwaita .suggested-action pill Send / Save Edit button (anchored at bottom)
 							core.View{
-								Label:   "Send message",
+								LabelFunc: func() string {
+									if a.editingMsg.Get() != nil {
+										return "Save edit"
+									}
+									return "Send message"
+								},
 								Tooltip: a.tooltip("Send message (Ctrl+Enter without format)"),
 								OnPress: func(core.PressEvent) { sendCurrent(true) },
 								StyleFunc: func() core.Style {
@@ -1139,15 +1281,33 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 									}
 								},
 								Children: []core.Node{
-									core.Icon{
-										SVG: lucide.SendHorizontal(),
-										StyleFunc: func() core.Style {
-											p := a.palette()
-											c := p.Overlay0
-											if canSend() {
-												c = p.AccentFG
+									core.Show{
+										When: func() bool { return a.editingMsg.Get() != nil },
+										Then: func(*core.Scope) core.Node {
+											return core.Icon{
+												SVG: lucide.Check(),
+												StyleFunc: func() core.Style {
+													p := a.palette()
+													c := p.Overlay0
+													if canSend() {
+														c = p.AccentFG
+													}
+													return core.Style{FontSize: 15, Color: c}
+												},
 											}
-											return core.Style{FontSize: 14.5, Color: c}
+										},
+										Else: func(*core.Scope) core.Node {
+											return core.Icon{
+												SVG: lucide.SendHorizontal(),
+												StyleFunc: func() core.Style {
+													p := a.palette()
+													c := p.Overlay0
+													if canSend() {
+														c = p.AccentFG
+													}
+													return core.Style{FontSize: 14.5, Color: c}
+												},
+											}
 										},
 									},
 								},
