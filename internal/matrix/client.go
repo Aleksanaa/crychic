@@ -433,15 +433,25 @@ func (s *Service) LoadLocal(ctx context.Context) error {
 	}
 
 	if err := s.client.Load(ctx, userID); err != nil {
-		return fmt.Errorf("load account: %w", err)
+		// hicli.Load fails inside loadPrivateKeys when the device was verified
+		// by a client (e.g. Element X) that never shares m.cross_signing.master,
+		// even though h.Account and h.Crypto are already loaded. Preload the
+		// three stored secrets so Frame 1 opens straight into the workspace.
+		if s.client.Account == nil || !s.hasLocalVerificationSecrets(ctx) {
+			return fmt.Errorf("load account: %w", err)
+		}
+		s.preloadStoredCrossSigningSecrets(ctx)
+		if s.client.Crypto.CrossSigningKeys == nil || s.client.KeyBackupKey == nil {
+			return fmt.Errorf("load account: %w", err)
+		}
 	}
 
 	// Populate account state immediately from local DB so frame 1 renders the workspace.
 	if acc := s.client.Account; acc != nil {
 		s.storeLocalAccount(acc)
 		s.store.WithLock(func(st *state.Store) {
-			// If we already have a sync token or local verification, open straight into the workspace.
-			st.Account.Verified = s.client.VerificationState.IsVerified || acc.NextBatch != ""
+			// If we already have a sync token or local verification secrets, open straight into the workspace.
+			st.Account.Verified = s.client.VerificationState.IsVerified || acc.NextBatch != "" || s.hasLocalVerificationSecrets(ctx)
 		})
 		s.loadInitialFromDB(ctx)
 		s.prewarmVisibleAvatars(ctx)
@@ -512,6 +522,7 @@ func (s *Service) prewarmVisibleAvatars(ctx context.Context) {
 
 // Start begins network operations (server version check, verification check, live sync).
 func (s *Service) Start(ctx context.Context) error {
+	s.preloadStoredCrossSigningSecrets(ctx)
 	if err := s.client.Start(ctx); err != nil {
 		if s.client.Account != nil && s.awaitingSecrets(ctx) {
 			s.log.Info().Msg("Device is verified but its keys are missing, requesting them")
