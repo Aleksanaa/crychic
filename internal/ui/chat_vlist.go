@@ -13,6 +13,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
+	"crychic/internal/uiprof"
 )
 
 const (
@@ -50,7 +51,8 @@ type vlistPin struct {
 type chatVirtualList struct {
 	mu sync.Mutex
 
-	ref *core.Ref
+	ref  *core.Ref
+	prof *uiprof.Recorder
 
 	roomID    id.RoomID
 	msgs      []*state.Message
@@ -375,11 +377,14 @@ func visibleRowsEqual(a, b []visibleRow) bool {
 func (v *chatVirtualList) publishWindow() {
 	v.mu.Lock()
 	topH, botH, rows := v.computeWindowLocked()
+	scrollY := v.scrollY
 	topSig := v.topSpacerSig
 	botSig := v.bottomSpacerSig
 	vSig := v.visibleItemsSig
+	prof := v.prof
 	v.mu.Unlock()
 
+	prof.NoteWindow(float32(topH), float32(botH), float32(scrollY))
 	if topSig != nil && topSig.Get() != topH {
 		topSig.Set(topH)
 	}
@@ -407,7 +412,9 @@ func (v *chatVirtualList) ResetForRoom(nextRoomID id.RoomID) {
 	v.pin = nil
 	v.userMoved = false
 	v.lastLoadStartKey = ""
+	prof := v.prof
 	v.mu.Unlock()
+	prof.OnRoomReset(string(nextRoomID))
 	v.publishWindow()
 }
 
@@ -419,6 +426,7 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 	var scrollTo *core.Points
 
 	v.mu.Lock()
+	oldCount := len(v.msgs)
 	sameRoom := v.roomID == roomID
 	if !sameRoom {
 		v.roomID = roomID
@@ -486,10 +494,43 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 	} else {
 		v.scrollY = v.clampYLocked(v.scrollY)
 	}
+	prof := v.prof
+	newCount := len(v.msgs)
+	totalH := v.totalH
+	curY := v.scrollY
+	hasPin := v.pin != nil
+	topH, botH, rows := v.computeWindowLocked()
 	v.mu.Unlock()
+
+	if prof != nil {
+		visFirst, visLast := -1, -1
+		if len(rows) > 0 {
+			visFirst = rows[0].index
+			visLast = rows[len(rows)-1].index
+		}
+		prof.NoteSetMessages(string(roomID), newCount, float32(topH), float32(botH), float32(curY))
+		prof.Record(uiprof.ActorUI, "vlist.set_messages", string(roomID), map[string]any{
+			"old_count":   oldCount,
+			"new_count":   newCount,
+			"same_room":   sameRoom,
+			"keep_bottom": keepBottom,
+			"has_pin":     hasPin,
+			"total_h":     float32(totalH),
+			"top_spacer":  float32(topH),
+			"bot_spacer":  float32(botH),
+			"vis_first":   visFirst,
+			"vis_last":    visLast,
+			"vis_count":   len(rows),
+			"scroll_y":    float32(curY),
+			"will_scroll": scrollTo != nil,
+		})
+	}
 
 	v.publishWindow()
 	if scrollTo != nil && v.ref != nil {
+		prof.NoteScrollTo("SetMessages", string(roomID), float32(*scrollTo), false, map[string]any{
+			"total_h": float32(totalH),
+		})
 		v.ref.ScrollTo(core.Point{Y: *scrollTo}, false)
 		v.scheduleSync()
 	}
@@ -503,6 +544,8 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 	var scrollTo *core.Points
 
 	v.mu.Lock()
+	roomID := v.roomID
+	prof := v.prof
 	widthChanged := v.viewportW > 0 && math.Abs(float64(w-v.viewportW)) > float64(vlistWidthResetDelta)
 	sizeChanged := widthChanged || math.Abs(float64(h-v.viewportH)) >= float64(vlistHeightEpsilon)
 	v.viewportW = w
@@ -527,12 +570,17 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 			v.scrollY = v.clampYLocked(v.scrollY)
 		}
 	}
+	totalH := v.totalH
 	v.mu.Unlock()
 
 	if sizeChanged {
+		prof.NoteViewportLayout(string(roomID), float32(w), float32(h), keepBottom)
 		v.publishWindow()
 	}
 	if scrollTo != nil && v.ref != nil {
+		prof.NoteScrollTo("OnViewportLayout", string(roomID), float32(*scrollTo), false, map[string]any{
+			"total_h": float32(totalH),
+		})
 		v.ref.ScrollTo(core.Point{Y: *scrollTo}, false)
 	}
 }
@@ -541,13 +589,15 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 // live in normal flex flow inside core.Scroll{AnchorContent: true}, we NEVER
 // call ref.ScrollTo during normal scrolling — AnchorContent compensates any
 // height change above the viewport via ItemScrollBy without stopping glides!
-func (v *chatVirtualList) OnRowMeasured(key string, h core.Points, keepBottom bool) {
+func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keepBottom bool) {
 	if key == "" || h <= 0 {
 		return
 	}
 	var scrollTo *core.Points
 
 	v.mu.Lock()
+	roomID := v.roomID
+	prof := v.prof
 	idx, ok := v.keyIndex[key]
 	if !ok || idx < 0 || idx >= len(v.rowH) {
 		v.mu.Unlock()
@@ -560,6 +610,7 @@ func (v *chatVirtualList) OnRowMeasured(key string, h core.Points, keepBottom bo
 			v.pin = nil
 		}
 		v.mu.Unlock()
+		prof.NoteRowLayout(string(roomID), key, idx, float32(originY), float32(h), float32(prevH))
 		return
 	}
 
@@ -608,10 +659,17 @@ func (v *chatVirtualList) OnRowMeasured(key string, h core.Points, keepBottom bo
 			v.recordExpectedYLocked(newY)
 		}
 	}
+	totalH := v.totalH
 	v.mu.Unlock()
 
+	prof.NoteRowLayout(string(roomID), key, idx, float32(originY), float32(h), float32(prevH))
 	v.publishWindow()
 	if scrollTo != nil && v.ref != nil {
+		prof.NoteScrollTo("OnRowMeasured", string(roomID), float32(*scrollTo), false, map[string]any{
+			"key":     key,
+			"idx":     idx,
+			"total_h": float32(totalH),
+		})
 		v.ref.ScrollTo(core.Point{Y: *scrollTo}, false)
 		v.scheduleSync()
 	}
@@ -624,6 +682,10 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 	var loadMoreFn func()
 
 	v.mu.Lock()
+	roomID := v.roomID
+	prof := v.prof
+	expectedBefore := len(v.expectedYs)
+	clampedZero := false
 	if ev.Size.Height > 0 {
 		v.viewportH = ev.Size.Height
 	}
@@ -636,27 +698,57 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 		// GTK clamped an earlier ScrollTo to 0 before topSpacer laid out;
 		// ignore so the pending SyncScrollTo lands cleanly on the pinned target.
 		isEcho = true
+		clampedZero = true
 	} else {
 		v.expectedYs = v.expectedYs[:0]
 		v.syncSeq++
 		v.userMoved = true
 		v.scrollY = v.clampYLocked(ev.Offset.Y)
 	}
+	pinActive := v.pin != nil
+	var topEvID string
+	var topOff float32
+	if len(v.msgs) > 0 && len(v.offsets) == len(v.msgs) {
+		if idx := v.indexAtYLocked(v.scrollY); idx >= 0 && idx < len(v.msgs) && v.msgs[idx] != nil {
+			topEvID = string(v.msgs[idx].EventID)
+			topOff = float32(v.scrollY - v.offsets[idx])
+		}
+	}
 	firstVis, lastVis, visOK = v.viewableRangeLocked()
 
+	var loadMoreKey string
 	if v.userMoved && v.onLoadMoreAtTop != nil && len(v.msgs) > 0 && v.viewportH > 0 {
 		if v.scrollY <= v.viewportH*vlistLoadMoreScreens {
 			earliestKey := v.keys[0]
 			if earliestKey != "" && earliestKey != v.lastLoadStartKey {
 				v.lastLoadStartKey = earliestKey
+				loadMoreKey = earliestKey
 				loadMoreFn = v.onLoadMoreAtTop
 			}
 		}
 	}
 	v.mu.Unlock()
 
+	prof.NotePlatformScroll(
+		string(roomID),
+		float32(ev.Offset.Y),
+		float32(ev.ContentSize.Height),
+		float32(ev.Size.Height),
+		isEcho,
+		clampedZero,
+		pinActive,
+		expectedBefore,
+		topEvID,
+		topOff,
+	)
+
 	v.publishWindow()
 	if loadMoreFn != nil {
+		prof.Record(uiprof.ActorUI, "vlist.load_more_top", string(roomID), map[string]any{
+			"earliest_key": loadMoreKey,
+			"scroll_y":     float32(ev.Offset.Y),
+			"viewport_h":   float32(ev.Size.Height),
+		})
 		loadMoreFn()
 	}
 	return isEcho, firstVis, lastVis, visOK
@@ -678,6 +770,8 @@ func (v *chatVirtualList) ScrollToIndexAt(index int, viewPos float32, viewOffset
 	var ok bool
 
 	v.mu.Lock()
+	roomID := v.roomID
+	prof := v.prof
 	if len(v.msgs) == 0 {
 		v.mu.Unlock()
 		return
@@ -702,10 +796,18 @@ func (v *chatVirtualList) ScrollToIndexAt(index int, viewPos float32, viewOffset
 			v.pin = nil
 		}
 	}
+	totalH := v.totalH
 	v.mu.Unlock()
 
 	v.publishWindow()
 	if ok && v.ref != nil {
+		prof.NoteScrollTo("ScrollToIndexAt", string(roomID), float32(targetY), animated, map[string]any{
+			"index":       index,
+			"key":         pin.key,
+			"view_pos":    viewPos,
+			"view_offset": float32(viewOffset),
+			"total_h":     float32(totalH),
+		})
 		v.ref.ScrollTo(core.Point{Y: targetY}, animated)
 		if !animated {
 			v.scheduleSync()
@@ -719,6 +821,8 @@ func (v *chatVirtualList) ScrollToEnd(animated bool) {
 	var ok bool
 
 	v.mu.Lock()
+	roomID := v.roomID
+	prof := v.prof
 	pin := &vlistPin{end: true}
 	v.pin = pin
 	target := v.maxScrollYLocked()
@@ -726,10 +830,14 @@ func (v *chatVirtualList) ScrollToEnd(animated bool) {
 	if !animated && v.viewportMeasuredLocked() {
 		v.pin = nil
 	}
+	totalH := v.totalH
 	v.mu.Unlock()
 
 	v.publishWindow()
 	if ok && v.ref != nil {
+		prof.NoteScrollTo("ScrollToEnd", string(roomID), float32(targetY), animated, map[string]any{
+			"total_h": float32(totalH),
+		})
 		v.ref.ScrollTo(core.Point{Y: targetY}, animated)
 		if !animated {
 			v.scheduleSync()
@@ -740,11 +848,14 @@ func (v *chatVirtualList) ScrollToEnd(animated bool) {
 // ScrollToY moves directly to content offset y (used by snappyCurve animation).
 func (v *chatVirtualList) ScrollToY(y core.Points, animated bool) {
 	v.mu.Lock()
+	roomID := v.roomID
+	prof := v.prof
 	targetY, ok := v.issueScrollToLocked(y, animated)
 	v.mu.Unlock()
 
 	v.publishWindow()
 	if ok && v.ref != nil {
+		prof.NoteScrollTo("ScrollToY", string(roomID), float32(targetY), animated, nil)
 		v.ref.ScrollTo(core.Point{Y: targetY}, animated)
 		if !animated {
 			v.scheduleSync()
@@ -759,10 +870,13 @@ func (v *chatVirtualList) SyncScrollTo() {
 	var ok bool
 
 	v.mu.Lock()
+	roomID := v.roomID
+	prof := v.prof
 	if len(v.msgs) == 0 {
 		v.mu.Unlock()
 		return
 	}
+	hadPin := v.pin != nil
 	if v.pin != nil {
 		if target, valid := v.targetForPinLocked(v.pin); valid {
 			targetY, ok = v.issueScrollToLocked(target, false)
@@ -770,9 +884,14 @@ func (v *chatVirtualList) SyncScrollTo() {
 	} else {
 		targetY, ok = v.issueScrollToLocked(v.scrollY, false)
 	}
+	totalH := v.totalH
 	v.mu.Unlock()
 
 	if ok && v.ref != nil {
+		prof.NoteScrollTo("SyncScrollTo", string(roomID), float32(targetY), false, map[string]any{
+			"had_pin": hadPin,
+			"total_h": float32(totalH),
+		})
 		v.ref.ScrollTo(core.Point{Y: targetY}, false)
 	}
 }

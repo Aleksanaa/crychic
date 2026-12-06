@@ -20,6 +20,7 @@ import (
 	"crychic/internal/config"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
+	"crychic/internal/uiprof"
 )
 
 // lightboxTarget holds the image currently open in the full-size preview dialog.
@@ -73,6 +74,7 @@ type App struct {
 	store  *state.Store
 	cache  *cache.Store
 	matrix *matrix.Service
+	prof   *uiprof.Recorder
 
 	scopeMu   sync.RWMutex
 	rootCx    *core.Scope
@@ -138,6 +140,17 @@ func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store, cach
 	}
 	a.chatScroll = newChatScrollController(a)
 	return a
+}
+
+// SetProfiler attaches an optional UI flight recorder (nil disables tracing).
+func (a *App) SetProfiler(p *uiprof.Recorder) {
+	a.prof = p
+	if a.chatScroll != nil {
+		a.chatScroll.prof = p
+		if a.chatScroll.vlist != nil {
+			a.chatScroll.vlist.prof = p
+		}
+	}
 }
 
 // BindMatrix attaches the Matrix service and optional startup callback once initialized.
@@ -276,6 +289,11 @@ func (a *App) isRightPaneActive(pane string) bool {
 }
 
 func (a *App) selectSpace(spaceID id.RoomID) {
+	prevSpace := a.selectedSpace.Get()
+	a.prof.Record(uiprof.ActorUser, "user.select_space", string(a.selectedRoom.Get()), map[string]any{
+		"from_space": string(prevSpace),
+		"to_space":   string(spaceID),
+	})
 	a.selectedSpace.Set(spaceID)
 	a.prefs.LastSpace = string(spaceID)
 	a.store.WithLock(func(st *state.Store) {
@@ -323,6 +341,10 @@ func (a *App) selectRoom(roomID id.RoomID) {
 		return
 	}
 	prev := a.selectedRoom.Get()
+	a.prof.Record(uiprof.ActorUser, "user.select_room", string(roomID), map[string]any{
+		"from_room": string(prev),
+		"to_room":   string(roomID),
+	})
 	if prev != "" {
 		draft := a.composerText.Get()
 		a.store.WithLock(func(st *state.Store) {
@@ -466,6 +488,11 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.rootCx = cx
 	a.scopeMu.Unlock()
 
+	a.prof.Record(uiprof.ActorUI, "startup.root_mounted", string(initialRoom), map[string]any{
+		"initial_space": string(initialSpace),
+		"initial_room":  string(initialRoom),
+	})
+
 	if a.onMount != nil {
 		a.startOnce.Do(a.onMount)
 	}
@@ -473,6 +500,10 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	return core.View{
 		OnLayout: func(b core.Bounds) {
 			if w := float32(b.Size.Width); w > 0 && w != a.rawWidth.Get() {
+				a.prof.Record(uiprof.ActorUser, "user.window_resize", string(a.selectedRoom.Get()), map[string]any{
+					"w": float32(b.Size.Width),
+					"h": float32(b.Size.Height),
+				})
 				a.rawWidth.Set(w)
 				if a.isWide() && a.rightPopup != nil && a.rightPopup.Get() != "" {
 					a.rightPopup.Set("")

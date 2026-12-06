@@ -1,0 +1,7 @@
+name: Crychic
+id: io.crychic.app
+version: 0.1.0
+build:
+  tags:
+    - goolm
+    - sqlite_fts5

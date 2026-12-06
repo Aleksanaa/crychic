@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
+	"crychic/internal/uiprof"
 )
 
 const (
@@ -31,6 +32,7 @@ type chatScrollController struct {
 	app   *App
 	ref   core.Ref
 	vlist *chatVirtualList
+	prof  *uiprof.Recorder
 
 	mu sync.Mutex
 
@@ -208,6 +210,12 @@ func (c *chatScrollController) snapshotRoomAnchor(roomID id.RoomID, queueOnly bo
 	if !changed {
 		return
 	}
+	c.prof.Record(uiprof.ActorUI, "anchor.snapshot", string(roomID), map[string]any{
+		"anchor_id":     string(anchorID),
+		"anchor_offset": anchorOff,
+		"at_bottom":     atBottom,
+		"queue_only":    queueOnly,
+	})
 	if queueOnly {
 		c.mu.Lock()
 		if c.pendingSave == nil {
@@ -252,12 +260,12 @@ func (c *chatScrollController) OnLayout(cx *core.Scope, b core.Bounds) {
 	}
 }
 
-// OnRowMeasured records a row's laid-out height in chatVirtualList.
-func (c *chatScrollController) OnRowMeasured(key string, h core.Points) {
+// OnRowMeasured records a row's laid-out originY and height in chatVirtualList.
+func (c *chatScrollController) OnRowMeasured(key string, originY, h core.Points) {
 	c.mu.Lock()
 	keepBottom := c.restored && c.followBottom && !c.userDragging
 	c.mu.Unlock()
-	c.vlist.OnRowMeasured(key, h, keepBottom)
+	c.vlist.OnRowMeasured(key, originY, h, keepBottom)
 }
 
 // OnTimelineChanged updates the virtualized timeline and runs either the
@@ -291,6 +299,15 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 	}
 	keepBottom := restored && follow && !dragging && (prevTailID == "" || tailID == prevTailID)
 	c.mu.Unlock()
+
+	c.prof.Record(uiprof.ActorUI, "scroll.timeline_changed", string(rid), map[string]any{
+		"msg_count":      len(snap.msgs),
+		"restored":       restored,
+		"follow_bottom":  follow,
+		"viewport_ready": vpReady,
+		"keep_bottom":    keepBottom,
+		"tail_id":        string(tailID),
+	})
 
 	c.vlist.SetMessages(rid, snap.msgs, keepBottom)
 
@@ -366,6 +383,12 @@ func (c *chatScrollController) OnTimelineChanged(cx *core.Scope, snap timelineSn
 		// Tiny initial-sync stub (< 5 msgs) missing saved anchor/read -> wait for EnsureRoomLoaded.
 		if hasPos && len(snap.msgs) < minHydrationMsgCount {
 			if (pos.ScrollAnchorID != "" && anchorIdx < 0) || (pos.EventID != "" && lastReadIdx < 0) {
+				c.prof.Record(uiprof.ActorUI, "scroll.restore_deferred", string(rid), map[string]any{
+					"reason":    "hydration_stub",
+					"msg_count": len(snap.msgs),
+					"anchor_id": string(pos.ScrollAnchorID),
+					"read_id":   string(pos.EventID),
+				})
 				return
 			}
 		}
@@ -436,28 +459,58 @@ func (c *chatScrollController) applyOneShotRestore(
 		c.cachedAnchorID = pos.ScrollAnchorID
 		c.cachedAnchorOffset = pos.ScrollAnchorOffset
 		c.mu.Unlock()
+		c.prof.Record(uiprof.ActorUI, "scroll.restore", string(rid), map[string]any{
+			"branch":        "saved_anchor",
+			"anchor_idx":    anchorIdx,
+			"anchor_id":     string(pos.ScrollAnchorID),
+			"anchor_offset": pos.ScrollAnchorOffset,
+			"unread":        unread,
+		})
 		c.vlist.ScrollToIndexAt(anchorIdx, 0, -core.Points(pos.ScrollAnchorOffset), false)
 	case unread >= autoFollowMaxUnread && lastReadIdx >= 0:
 		c.followBottom = false
 		c.mu.Unlock()
+		c.prof.Record(uiprof.ActorUI, "scroll.restore", string(rid), map[string]any{
+			"branch":        "unread_marker",
+			"last_read_idx": lastReadIdx,
+			"unread":        unread,
+		})
 		c.vlist.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
 	case unread > 0 && unread < autoFollowMaxUnread:
 		if c.isChatFocused(cx, rid) {
 			c.followBottom = true
 			c.mu.Unlock()
+			c.prof.Record(uiprof.ActorUI, "scroll.restore", string(rid), map[string]any{
+				"branch": "unread_auto_follow",
+				"unread": unread,
+			})
 			c.ScrollToBottomAndMarkRead(cx, rid, true)
 		} else if lastReadIdx >= 0 {
 			c.followBottom = false
 			c.mu.Unlock()
+			c.prof.Record(uiprof.ActorUI, "scroll.restore", string(rid), map[string]any{
+				"branch":        "unread_unfocused",
+				"last_read_idx": lastReadIdx,
+				"unread":        unread,
+			})
 			c.vlist.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
 		} else {
 			c.followBottom = true
 			c.mu.Unlock()
+			c.prof.Record(uiprof.ActorUI, "scroll.restore", string(rid), map[string]any{
+				"branch": "unread_bottom_fallback",
+				"unread": unread,
+			})
 			c.vlist.ScrollToEnd(false)
 		}
 	default:
 		c.followBottom = true
 		c.mu.Unlock()
+		c.prof.Record(uiprof.ActorUI, "scroll.restore", string(rid), map[string]any{
+			"branch":  "bottom",
+			"has_pos": hasPos,
+			"unread":  unread,
+		})
 		c.vlist.ScrollToEnd(false)
 		if !hasPos && latest != nil && c.isChatFocused(cx, rid) {
 			c.markRoomReadUpTo(rid, latest, true)
@@ -581,17 +634,21 @@ func (c *chatScrollController) OnScroll(cx *core.Scope, roomID id.RoomID, msgs [
 
 func (c *chatScrollController) OnMomentumStart() {
 	c.mu.Lock()
+	rid := c.roomID
 	if !c.inMomentum {
 		c.inMomentum = true
 		c.momentumDone = make(chan struct{})
 	}
 	c.mu.Unlock()
+	c.prof.Record(uiprof.ActorUser, "user.momentum_start", string(rid), nil)
 }
 
 func (c *chatScrollController) OnMomentumEnd() {
 	c.mu.Lock()
+	rid := c.roomID
 	c.endMomentumLocked()
 	c.mu.Unlock()
+	c.prof.Record(uiprof.ActorUser, "user.momentum_end", string(rid), nil)
 }
 
 func (c *chatScrollController) WaitForMomentumEnd(ctx context.Context) {
@@ -612,6 +669,7 @@ func (c *chatScrollController) WaitForMomentumEnd(ctx context.Context) {
 
 // OnDragStart immediately yields any automatic transition to the user.
 func (c *chatScrollController) OnDragStart(roomID id.RoomID) {
+	c.prof.Record(uiprof.ActorUser, "user.drag_start", string(roomID), nil)
 	c.vlist.ClearPin()
 	c.mu.Lock()
 	c.cancelAnimLocked()
@@ -634,6 +692,7 @@ func (c *chatScrollController) OnScrollEnd() {
 	c.endMomentumLocked()
 	rid := c.roomID
 	c.mu.Unlock()
+	c.prof.Record(uiprof.ActorUser, "user.scroll_end", string(rid), nil)
 	if rid != "" {
 		c.snapshotRoomAnchor(rid, false)
 	}

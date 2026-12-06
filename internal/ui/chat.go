@@ -13,6 +13,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
+	"crychic/internal/uiprof"
 )
 
 const maxNewMsgAvatars = 6
@@ -216,6 +217,10 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		uploads := a.takeRoomReadyUploads(cx, rid)
 		a.composerText.Set("")
 		a.replyTo.Set(nil)
+		a.prof.Record(uiprof.ActorUser, "user.send_message", string(rid), map[string]any{
+			"has_text":     text != "",
+			"upload_count": len(uploads),
+		})
 		a.chatScroll.ScrollToBottomAndMarkRead(cx, rid, true)
 		go func() {
 			ctx := context.Background()
@@ -482,6 +487,9 @@ func (a *App) chatTimeline(
 						},
 					},
 					core.View{
+						OnLayout: func(b core.Bounds) {
+							a.prof.NoteSpacerLayout(string(a.selectedRoom.Get()), "top", float32(b.Origin.Y), float32(b.Size.Height))
+						},
 						StyleFunc: func() core.Style {
 							return core.Style{
 								Width:      core.Pct(100),
@@ -496,7 +504,7 @@ func (a *App) chatTimeline(
 						func(rowCx *core.Scope, itemFn func() visibleRow, _ func() int) core.Node {
 							return core.View{
 								OnLayout: func(b core.Bounds) {
-									a.chatScroll.OnRowMeasured(itemFn().key, b.Size.Height)
+									a.chatScroll.OnRowMeasured(itemFn().key, b.Origin.Y, b.Size.Height)
 								},
 								Style: core.Style{
 									Width:      core.Pct(100),
@@ -509,6 +517,9 @@ func (a *App) chatTimeline(
 						},
 					),
 					core.View{
+						OnLayout: func(b core.Bounds) {
+							a.prof.NoteSpacerLayout(string(a.selectedRoom.Get()), "bottom", float32(b.Origin.Y), float32(b.Size.Height))
+						},
 						StyleFunc: func() core.Style {
 							return core.Style{
 								Width:      core.Pct(100),
@@ -544,6 +555,9 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 						Tooltip: a.tooltip("Jump to latest messages"),
 						OnPress: func(core.PressEvent) {
 							if rid := a.selectedRoom.Get(); rid != "" {
+								a.prof.Record(uiprof.ActorUser, "user.click_new_messages_pill", string(rid), map[string]any{
+									"unread": newMessagesCount(),
+								})
 								a.chatScroll.ScrollToBottomAndMarkRead(cx, rid, true)
 							}
 						},
