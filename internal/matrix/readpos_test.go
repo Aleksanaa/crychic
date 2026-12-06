@@ -11,6 +11,8 @@ import (
 
 	"github.com/liustack/sqlite"
 	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/state"
 )
 
 func TestReadPositionsDBRoundTrip(t *testing.T) {
@@ -31,15 +33,15 @@ func TestReadPositionsDBRoundTrip(t *testing.T) {
 	ts1 := time.UnixMilli(1700000001000)
 	ts2 := time.UnixMilli(1700000002000)
 
-	if err := saveReadPositionDB(ctx, db, rid1, "$ev1", ts1); err != nil {
+	if err := saveReadPositionDB(ctx, db, rid1, state.ReadPosition{EventID: "$ev1", Timestamp: ts1}); err != nil {
 		t.Fatalf("save rid1: %v", err)
 	}
-	if err := saveReadPositionDB(ctx, db, rid2, "$ev2", ts2); err != nil {
+	if err := saveReadPositionDB(ctx, db, rid2, state.ReadPosition{EventID: "$ev2", Timestamp: ts2, ScrollAnchorID: "$old2"}); err != nil {
 		t.Fatalf("save rid2: %v", err)
 	}
-	// Upsert rid1 to a newer event.
+	// Upsert rid1 to a newer event with a scroll anchor.
 	ts1New := time.UnixMilli(1700000005000)
-	if err := saveReadPositionDB(ctx, db, rid1, "$ev1b", ts1New); err != nil {
+	if err := saveReadPositionDB(ctx, db, rid1, state.ReadPosition{EventID: "$ev1b", Timestamp: ts1New, ScrollAnchorID: "$anchor1"}); err != nil {
 		t.Fatalf("update rid1: %v", err)
 	}
 
@@ -50,11 +52,11 @@ func TestReadPositionsDBRoundTrip(t *testing.T) {
 	if len(loaded) != 2 {
 		t.Fatalf("loaded %d positions, want 2", len(loaded))
 	}
-	if loaded[rid1].EventID != "$ev1b" || loaded[rid1].Timestamp.UnixMilli() != ts1New.UnixMilli() {
-		t.Fatalf("rid1 = %+v, want $ev1b @ %v", loaded[rid1], ts1New)
+	if loaded[rid1].EventID != "$ev1b" || loaded[rid1].Timestamp.UnixMilli() != ts1New.UnixMilli() || loaded[rid1].ScrollAnchorID != "$anchor1" {
+		t.Fatalf("rid1 = %+v, want $ev1b @ %v anchor $anchor1", loaded[rid1], ts1New)
 	}
-	if loaded[rid2].EventID != "$ev2" || loaded[rid2].Timestamp.UnixMilli() != ts2.UnixMilli() {
-		t.Fatalf("rid2 = %+v, want $ev2 @ %v", loaded[rid2], ts2)
+	if loaded[rid2].EventID != "$ev2" || loaded[rid2].Timestamp.UnixMilli() != ts2.UnixMilli() || loaded[rid2].ScrollAnchorID != "$old2" {
+		t.Fatalf("rid2 = %+v, want $ev2 @ %v anchor $old2", loaded[rid2], ts2)
 	}
 
 	if err := clearReadPositionsDB(ctx, db); err != nil {

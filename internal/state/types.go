@@ -98,10 +98,12 @@ type Receipt struct {
 	ColorIndex int
 }
 
-// ReadPosition records the user's last read message in a room.
+// ReadPosition records the user's last read message and optional scrolled-up
+// viewport anchor in a room.
 type ReadPosition struct {
-	EventID   id.EventID
-	Timestamp time.Time
+	EventID        id.EventID
+	Timestamp      time.Time
+	ScrollAnchorID id.EventID // non-empty when the user left the room scrolled up
 }
 
 // Message represents a single timeline item in a room.

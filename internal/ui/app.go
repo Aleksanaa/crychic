@@ -113,29 +113,10 @@ type App struct {
 	toastMu    sync.Mutex
 	toastTimer *time.Timer
 
-	chatListRef      core.Ref
+	chatScroll       *chatScrollController
 	highlightedEvent *core.Signal[id.EventID]
 	highlightMu      sync.Mutex
 	highlightTimer   *time.Timer
-
-	readPosMu      sync.Mutex
-	restoringRoom  id.RoomID
-	restoreTimer   *time.Timer
-	pendingReadPos map[id.RoomID]state.ReadPosition
-	readSaveTimer  *time.Timer
-
-	scrollMu           sync.Mutex
-	scrollOffsetY      core.Points
-	scrollContentH     core.Points
-	scrollViewportH    core.Points
-	scrollMetricsValid bool
-	scrollAnimating    bool
-	scrollAnimLastY    core.Points
-	userScrolling      bool
-	userActedRoom      id.RoomID
-	jumpSeq            uint64
-	chatAtBottom       bool
-	scrollAnimCancel   chan struct{}
 
 	dlMu      sync.RWMutex
 	downloads []downloadItem
@@ -149,13 +130,14 @@ type App struct {
 
 // NewApp constructs the UI controller.
 func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store, cacheStore *cache.Store) *App {
-	return &App{
-		dirs:         dirs,
-		prefs:        prefs,
-		store:        store,
-		cache:        cacheStore,
-		chatAtBottom: true,
+	a := &App{
+		dirs:  dirs,
+		prefs: prefs,
+		store: store,
+		cache: cacheStore,
 	}
+	a.chatScroll = newChatScrollController(a)
+	return a
 }
 
 // BindMatrix attaches the Matrix service and optional startup callback once initialized.
@@ -342,21 +324,23 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	}
 	prev := a.selectedRoom.Get()
 	if prev != "" {
-		a.flushReadPositions()
 		draft := a.composerText.Get()
 		a.store.WithLock(func(st *state.Store) {
 			st.Drafts[prev] = draft
 		})
 	}
+	a.chatScroll.SnapshotAndLeaveRoom(prev, roomID)
 
 	var nextDraft string
 	var latestEvtID id.EventID
 	var unreadAfterRead int
+	var hasScrollAnchor bool
 	a.store.WithLock(func(st *state.Store) {
 		st.SelectedRoom = roomID
 		nextDraft = st.Drafts[roomID]
+		hasScrollAnchor = st.ReadPositions[roomID].ScrollAnchorID != ""
 		unreadAfterRead, _ = st.UnreadCountAfterReadLocked(roomID)
-		if unreadAfterRead == 0 {
+		if unreadAfterRead == 0 && !hasScrollAnchor {
 			if r, ok := st.Rooms[roomID]; ok {
 				r.UnreadMessages = 0
 				r.UnreadNotifs = 0
@@ -368,13 +352,6 @@ func (a *App) selectRoom(roomID id.RoomID) {
 		}
 		st.RebuildSpacesLocked()
 	})
-
-	if unreadAfterRead > 0 {
-		a.beginRestoringRoom(roomID)
-	} else {
-		a.clearRestoringRoom()
-	}
-	a.resetScrollState(unreadAfterRead < autoFollowMaxUnread)
 
 	a.selectedRoom.Set(roomID)
 	curSpace := a.selectedSpace.Get()

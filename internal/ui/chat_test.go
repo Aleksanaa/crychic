@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"maunium.net/go/mautrix/id"
 
@@ -381,7 +382,9 @@ func TestScrolledUpDoesNotAutoFollow(t *testing.T) {
 	app.Advance(0)
 
 	// Simulate user scrolled up reading history.
-	a.setChatAtBottom(false)
+	a.chatScroll.mu.Lock()
+	a.chatScroll.mode = modeScrolledUp
+	a.chatScroll.mu.Unlock()
 
 	// Two new messages arrive while scrolled up.
 	st.WithLock(func(s *state.Store) {
@@ -475,7 +478,7 @@ func TestUserScrollYieldsAutoTransitions(t *testing.T) {
 	a := NewApp(config.Dirs{}, prefs, st, nil)
 
 	// User begins scrolling before restore runs -> restore must not override user.
-	a.beginUserScroll(rid)
+	a.chatScroll.OnDragStart(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
 
@@ -485,5 +488,181 @@ func TestUserScrollYieldsAutoTransitions(t *testing.T) {
 	})
 	if lastRead != "$m16" {
 		t.Fatalf("restore overrode active user scroll: lastRead=%q, want $m16", lastRead)
+	}
+}
+
+func TestUpwardWheelScrollCancelsAutoFollow(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!test:example.org")
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+
+	a.chatScroll.mu.Lock()
+	a.chatScroll.roomID = rid
+	a.chatScroll.restored = true
+	a.chatScroll.mode = modeFollowBottom
+	a.chatScroll.mu.Unlock()
+
+	// Start at bottom of a 2000pt list in a 600pt viewport (maxOffset = 1400).
+	a.chatScroll.OnScroll(rid, core.ScrollEvent{
+		Offset:      core.Point{Y: 1400},
+		ContentSize: core.Size{Width: 600, Height: 2000},
+		Size:        core.Size{Width: 600, Height: 600},
+	})
+	a.chatScroll.mu.Lock()
+	modeAtBottom := a.chatScroll.mode
+	a.chatScroll.mu.Unlock()
+	if modeAtBottom != modeFollowBottom {
+		t.Fatalf("mode = %v, want modeFollowBottom at y=1400", modeAtBottom)
+	}
+
+	// Single upward wheel tick (even a small 20pt move) must immediately switch
+	// to modeScrolledUp and engage the upward-scroll grace window.
+	a.chatScroll.OnScroll(rid, core.ScrollEvent{
+		Offset:      core.Point{Y: 1380},
+		ContentSize: core.Size{Width: 600, Height: 2000},
+		Size:        core.Size{Width: 600, Height: 600},
+	})
+	a.chatScroll.mu.Lock()
+	modeAfterUp := a.chatScroll.mode
+	active := a.chatScroll.isUserActiveLocked()
+	a.chatScroll.mu.Unlock()
+	if modeAfterUp != modeScrolledUp {
+		t.Fatalf("mode = %v, want modeScrolledUp immediately after upward wheel scroll", modeAfterUp)
+	}
+	if !active {
+		t.Fatal("expected isUserActiveLocked=true during upward wheel scroll grace window")
+	}
+}
+
+func TestScrollAnchorRestoredAcrossRoomSwitch(t *testing.T) {
+	st := state.NewStore()
+	roomA := id.RoomID("!a:example.org")
+	roomB := id.RoomID("!b:example.org")
+	base := time.Now().Add(-time.Hour)
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[roomA] = &state.Room{ID: roomA, Name: "Room A"}
+		s.Rooms[roomB] = &state.Room{ID: roomB, Name: "Room B"}
+		s.SelectedRoom = roomA
+		for i := 0; i < 30; i++ {
+			s.Timelines[roomA] = append(s.Timelines[roomA], &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$a%d", i)),
+				RoomID:     roomA,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("A %d", i),
+			})
+		}
+		s.Timelines[roomB] = []*state.Message{{
+			EventID:    "$b0",
+			RoomID:     roomB,
+			Sender:     "@bob:example.org",
+			SenderName: "Bob",
+			Timestamp:  base,
+			Body:       "Hello B",
+		}}
+		// User had read all of Room A, then scrolled up to $a10.
+		s.ReadPositions[roomA] = state.ReadPosition{
+			EventID:        "$a29",
+			Timestamp:      base.Add(29 * time.Second),
+			ScrollAnchorID: "$a10",
+		}
+	})
+	prefs := config.DefaultPreferences()
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	app.Advance(0)
+
+	// Room A must restore in modeScrolledUp at $a10 (not jump to bottom).
+	a.chatScroll.mu.Lock()
+	modeA := a.chatScroll.mode
+	a.chatScroll.mu.Unlock()
+	if modeA != modeScrolledUp {
+		t.Fatalf("room A mode = %v, want modeScrolledUp for saved ScrollAnchorID", modeA)
+	}
+
+	// Switch to Room B and back to Room A -> ScrollAnchorID $a10 must persist.
+	a.selectRoom(roomB)
+	app.Advance(0)
+	a.selectRoom(roomA)
+	app.Advance(0)
+
+	var anchor id.EventID
+	st.WithRLock(func(s *state.Store) {
+		anchor = s.ReadPositions[roomA].ScrollAnchorID
+	})
+	if anchor != "$a10" {
+		t.Fatalf("room A ScrollAnchorID = %q, want $a10", anchor)
+	}
+}
+
+func TestHydrationWaitsForSavedAnchor(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!hyd:example.org")
+	base := time.Now().Add(-time.Hour)
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Hydrate Room"}
+		s.SelectedRoom = rid
+		// Initial sync stub: only the latest message is loaded so far.
+		s.Timelines[rid] = []*state.Message{{
+			EventID:    "$m29",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Timestamp:  base.Add(29 * time.Second),
+			Body:       "Latest",
+		}}
+		// Saved read position is $m15 (14 unread messages once full history loads).
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$m15",
+			Timestamp: base.Add(15 * time.Second),
+		}
+	})
+	prefs := config.DefaultPreferences()
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	app.Advance(0)
+
+	// Controller must wait for hydration instead of prematurely marking restored on 1-msg stub.
+	a.chatScroll.mu.Lock()
+	restoredBefore := a.chatScroll.restored
+	a.chatScroll.mu.Unlock()
+	if restoredBefore {
+		t.Fatal("expected controller to wait for EnsureRoomLoaded hydration before finalizing restore")
+	}
+
+	// Simulate EnsureRoomLoaded hydrating the 29 earlier messages.
+	st.WithLock(func(s *state.Store) {
+		for i := 0; i < 29; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("Msg %d", i),
+			})
+		}
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+
+	a.chatScroll.mu.Lock()
+	restoredAfter := a.chatScroll.restored
+	modeAfter := a.chatScroll.mode
+	a.chatScroll.mu.Unlock()
+	if !restoredAfter || modeAfter != modeScrolledUp {
+		t.Fatalf("after hydration: restored=%v mode=%v, want true and modeScrolledUp", restoredAfter, modeAfter)
+	}
+	if txt := app.Find("text:14 new messages"); txt.Frame.Size.Width <= 0 {
+		t.Fatalf("expected '14 new messages' pill after hydration, got frame=%+v", txt.Frame)
 	}
 }

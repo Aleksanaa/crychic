@@ -6,6 +6,7 @@ package matrix
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 
 	"maunium.net/go/mautrix/id"
@@ -19,34 +20,44 @@ func ensureReadPositionSchema(ctx context.Context, db *sql.DB) error {
 	}
 	const schema = `
 		CREATE TABLE IF NOT EXISTS crychic_read_positions (
-			room_id         TEXT PRIMARY KEY,
-			last_read_event TEXT NOT NULL,
-			last_read_ts    INTEGER NOT NULL,
-			updated_at      INTEGER NOT NULL
+			room_id             TEXT PRIMARY KEY,
+			last_read_event     TEXT NOT NULL,
+			last_read_ts        INTEGER NOT NULL,
+			scroll_anchor_event TEXT NOT NULL DEFAULT '',
+			updated_at          INTEGER NOT NULL
 		);
 	`
-	_, err := db.ExecContext(ctx, schema)
-	return err
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		return err
+	}
+	// Migrate tables created before scroll_anchor_event was added.
+	if _, err := db.ExecContext(ctx, `ALTER TABLE crychic_read_positions ADD COLUMN scroll_anchor_event TEXT NOT NULL DEFAULT ''`); err != nil {
+		if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return err
+		}
+	}
+	return nil
 }
 
-func saveReadPositionDB(ctx context.Context, db *sql.DB, roomID id.RoomID, eventID id.EventID, ts time.Time) error {
-	if db == nil || roomID == "" || eventID == "" {
+func saveReadPositionDB(ctx context.Context, db *sql.DB, roomID id.RoomID, pos state.ReadPosition) error {
+	if db == nil || roomID == "" || (pos.EventID == "" && pos.ScrollAnchorID == "") {
 		return nil
 	}
 	var tsMs int64
-	if !ts.IsZero() {
-		tsMs = ts.UnixMilli()
+	if !pos.Timestamp.IsZero() {
+		tsMs = pos.Timestamp.UnixMilli()
 	}
 	now := time.Now().UnixMilli()
 	_, err := db.ExecContext(
 		ctx,
-		`INSERT INTO crychic_read_positions (room_id, last_read_event, last_read_ts, updated_at)
-		 VALUES (?, ?, ?, ?)
+		`INSERT INTO crychic_read_positions (room_id, last_read_event, last_read_ts, scroll_anchor_event, updated_at)
+		 VALUES (?, ?, ?, ?, ?)
 		 ON CONFLICT(room_id) DO UPDATE SET
 		   last_read_event = excluded.last_read_event,
 		   last_read_ts = excluded.last_read_ts,
+		   scroll_anchor_event = excluded.scroll_anchor_event,
 		   updated_at = excluded.updated_at`,
-		string(roomID), string(eventID), tsMs, now,
+		string(roomID), string(pos.EventID), tsMs, string(pos.ScrollAnchorID), now,
 	)
 	return err
 }
@@ -55,7 +66,7 @@ func loadReadPositionsDB(ctx context.Context, db *sql.DB) (map[id.RoomID]state.R
 	if db == nil {
 		return nil, nil
 	}
-	rows, err := db.QueryContext(ctx, `SELECT room_id, last_read_event, last_read_ts FROM crychic_read_positions`)
+	rows, err := db.QueryContext(ctx, `SELECT room_id, last_read_event, last_read_ts, scroll_anchor_event FROM crychic_read_positions`)
 	if err != nil {
 		return nil, err
 	}
@@ -63,12 +74,12 @@ func loadReadPositionsDB(ctx context.Context, db *sql.DB) (map[id.RoomID]state.R
 
 	out := make(map[id.RoomID]state.ReadPosition)
 	for rows.Next() {
-		var roomStr, eventStr string
+		var roomStr, eventStr, anchorStr string
 		var tsMs int64
-		if err := rows.Scan(&roomStr, &eventStr, &tsMs); err != nil {
+		if err := rows.Scan(&roomStr, &eventStr, &tsMs, &anchorStr); err != nil {
 			return nil, err
 		}
-		if roomStr == "" || eventStr == "" {
+		if roomStr == "" || (eventStr == "" && anchorStr == "") {
 			continue
 		}
 		var ts time.Time
@@ -76,8 +87,9 @@ func loadReadPositionsDB(ctx context.Context, db *sql.DB) (map[id.RoomID]state.R
 			ts = time.UnixMilli(tsMs)
 		}
 		out[id.RoomID(roomStr)] = state.ReadPosition{
-			EventID:   id.EventID(eventStr),
-			Timestamp: ts,
+			EventID:        id.EventID(eventStr),
+			Timestamp:      ts,
+			ScrollAnchorID: id.EventID(anchorStr),
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -110,12 +122,12 @@ func (s *Service) loadReadPositions(ctx context.Context) {
 	})
 }
 
-// SaveReadPosition persists a room's last read event to the local SQLite database.
-func (s *Service) SaveReadPosition(ctx context.Context, roomID id.RoomID, eventID id.EventID, ts time.Time) error {
-	if s == nil || s.sqlDB == nil || roomID == "" || eventID == "" {
+// SaveReadPosition persists a room's last read event and viewport anchor to SQLite.
+func (s *Service) SaveReadPosition(ctx context.Context, roomID id.RoomID, pos state.ReadPosition) error {
+	if s == nil || s.sqlDB == nil || roomID == "" || (pos.EventID == "" && pos.ScrollAnchorID == "") {
 		return nil
 	}
-	return saveReadPositionDB(ctx, s.sqlDB, roomID, eventID, ts)
+	return saveReadPositionDB(ctx, s.sqlDB, roomID, pos)
 }
 
 // ClearReadPositions deletes all persisted room read positions (e.g. on logout).

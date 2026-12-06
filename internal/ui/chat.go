@@ -209,7 +209,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		uploads := a.takeRoomReadyUploads(cx, rid)
 		a.composerText.Set("")
 		a.replyTo.Set(nil)
-		a.scrollToBottomAndMarkRead(cx, rid, true)
+		a.chatScroll.ScrollToBottomAndMarkRead(cx, rid, true)
 		go func() {
 			ctx := context.Background()
 			switch len(uploads) {
@@ -260,106 +260,18 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 }
 
 func (a *App) bindChatAutoFollowEffects(cx *core.Scope, timelineMemo *core.Memo[timelineSnapshot]) {
-	var (
-		restoredRoom   id.RoomID
-		lastSeenRoom   id.RoomID
-		lastSeenTailID id.EventID
-	)
 	cx.Effect(func() {
-		snap := timelineMemo.Get()
-		if snap.roomID == "" {
-			restoredRoom = ""
-			lastSeenRoom = ""
-			lastSeenTailID = ""
-			return
-		}
-		if len(snap.msgs) == 0 {
-			if restoredRoom != snap.roomID {
-				restoredRoom = ""
-			}
-			lastSeenRoom = snap.roomID
-			lastSeenTailID = ""
-			return
-		}
-
-		tailID := snap.msgs[len(snap.msgs)-1].EventID
-		if restoredRoom != snap.roomID {
-			restoredRoom = snap.roomID
-			lastSeenRoom = snap.roomID
-			lastSeenTailID = tailID
-			rid := snap.roomID
-			var unread int
-			a.store.WithRLock(func(st *state.Store) {
-				unread, _ = st.UnreadCountAfterReadLocked(rid)
-			})
-			if unread > 0 {
-				a.beginRestoringRoom(rid)
-			}
-			cx.Post(func() {
-				if a.selectedRoom.Get() == rid {
-					a.restoreRoomReadPosition(cx, rid)
-				}
-			})
-			return
-		}
-
-		// Live new message(s) appended to the currently open room.
-		if lastSeenRoom == snap.roomID && tailID != "" && tailID != lastSeenTailID {
-			lastSeenTailID = tailID
-			rid := snap.roomID
-			var unread, lastReadIdx int
-			a.store.WithRLock(func(st *state.Store) {
-				unread, lastReadIdx = st.UnreadCountAfterReadLocked(rid)
-			})
-			if unread > 0 && a.isChatFocused(cx, rid) && a.isChatAtBottom() && !a.isUserScrolling() && unread < autoFollowMaxUnread {
-				cx.Post(func() {
-					if a.selectedRoom.Get() == rid && a.isChatFocused(cx, rid) && a.isChatAtBottom() && !a.isUserScrolling() {
-						a.scrollToBottomAndMarkRead(cx, rid, true)
-					}
-				})
-			} else if unread >= autoFollowMaxUnread && a.isChatFocused(cx, rid) && a.isChatAtBottom() && !a.isUserScrolling() && lastReadIdx >= 0 {
-				a.beginRestoringRoom(rid)
-				a.setChatAtBottom(false)
-				cx.Post(func() {
-					if a.selectedRoom.Get() == rid && !a.isUserScrolling() {
-						a.chatListRef.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
-					}
-				})
-			}
-		}
+		a.chatScroll.OnTimelineChanged(cx, timelineMemo.Get())
 	})
 
-	// React when the window or chat pane regains foreground focus.
 	prevFocused := true
 	cx.Effect(func() {
 		rid := a.selectedRoom.Get()
-		focused := a.isChatFocused(cx, rid)
+		focused := a.chatScroll.isChatFocused(cx, rid)
 		wasFocused := prevFocused
 		prevFocused = focused
-		if !focused || wasFocused || rid == "" {
-			return
-		}
-		var unread, lastReadIdx int
-		a.store.WithRLock(func(st *state.Store) {
-			unread, lastReadIdx = st.UnreadCountAfterReadLocked(rid)
-		})
-		if unread == 0 || !a.isChatAtBottom() || a.isUserScrolling() {
-			return
-		}
-		if unread < autoFollowMaxUnread {
-			cx.Post(func() {
-				if a.selectedRoom.Get() == rid && a.isChatFocused(cx, rid) && a.isChatAtBottom() && !a.isUserScrolling() {
-					a.scrollToBottomAndMarkRead(cx, rid, true)
-				}
-			})
-		} else if lastReadIdx >= 0 {
-			a.beginRestoringRoom(rid)
-			a.setChatAtBottom(false)
-			cx.Post(func() {
-				if a.selectedRoom.Get() == rid && !a.isUserScrolling() {
-					a.chatListRef.ScrollToIndexAt(lastReadIdx, 1.0, 0, false)
-				}
-			})
+		if focused && !wasFocused && rid != "" {
+			a.chatScroll.OnFocusRegained(cx, rid)
 		}
 	})
 }
@@ -534,7 +446,7 @@ func (a *App) chatTimeline(
 		},
 		Children: []core.Node{
 			core.List{
-				Ref:           &a.chatListRef,
+				Ref:           &a.chatScroll.ref,
 				Style:         core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0), Padding: edgesXY(0, 10)},
 				Alignment:     core.ListAlignEnd,
 				EstimatedSize: 72,
@@ -553,38 +465,16 @@ func (a *App) chatTimeline(
 					ItemVisiblePercentThreshold: 30,
 				},
 				OnScroll: func(ev core.ScrollEvent) {
-					a.updateScrollMetrics(a.selectedRoom.Get(), ev)
+					a.chatScroll.OnScroll(a.selectedRoom.Get(), ev)
 				},
 				OnScrollDragStart: func(core.ScrollEvent) {
-					a.beginUserScroll(a.selectedRoom.Get())
+					a.chatScroll.OnDragStart(a.selectedRoom.Get())
 				},
 				OnViewableItemsChange: func(vi core.ViewableItems) {
-					rid := a.selectedRoom.Get()
-					if rid == "" || a.isRestoringRoom(rid) || !a.isChatFocused(cx, rid) {
-						return
-					}
-					maxIdx := -1
-					for _, tok := range vi.Viewable {
-						if tok.IsViewable && tok.Index > maxIdx {
-							maxIdx = tok.Index
-						}
-					}
-					if maxIdx < 0 {
-						return
-					}
-					msgs := timelineMemo.Get().msgs
-					if maxIdx >= len(msgs) {
-						return
-					}
-					atBottom := maxIdx >= len(msgs)-1
-					if !a.isScrollAnimating() {
-						a.setChatAtBottom(atBottom)
-					}
-					a.markRoomReadUpTo(rid, msgs[maxIdx], atBottom)
+					a.chatScroll.OnViewableItemsChange(cx, a.selectedRoom.Get(), timelineMemo.Get().msgs, vi)
 				},
 				OnScrollEnd: func(core.ScrollEvent) {
-					a.endUserScroll()
-					a.flushReadPositions()
+					a.chatScroll.OnScrollEnd()
 				},
 				OnLoadMoreAtStart: func() {
 					rid := a.selectedRoom.Get()
@@ -623,7 +513,7 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 						Tooltip: a.tooltip("Jump to latest messages"),
 						OnPress: func(core.PressEvent) {
 							if rid := a.selectedRoom.Get(); rid != "" {
-								a.scrollToBottomAndMarkRead(cx, rid, true)
+								a.chatScroll.ScrollToBottomAndMarkRead(cx, rid, true)
 							}
 						},
 						StyleFunc: func() core.Style {

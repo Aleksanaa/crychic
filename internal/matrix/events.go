@@ -466,18 +466,21 @@ func (s *Service) ingestSingleEvent(roomID id.RoomID, ev *database.Event) {
 	if msg == nil {
 		return
 	}
+	var savePos state.ReadPosition
 	var saveRead bool
 	s.store.WithLock(func(st *state.Store) {
 		st.UpsertMessageLocked(roomID, msg)
 		if !msg.IsPending && st.Account.UserID != "" && msg.Sender == st.Account.UserID {
 			if st.AdvanceReadPositionLocked(roomID, msg) {
+				st.SetScrollAnchorLocked(roomID, "")
+				savePos = st.ReadPositions[roomID]
 				saveRead = true
 			}
 		}
 	})
 	if saveRead {
 		go func() {
-			_ = s.SaveReadPosition(context.Background(), roomID, msg.EventID, msg.Timestamp)
+			_ = s.SaveReadPosition(context.Background(), roomID, savePos)
 		}()
 	}
 }
