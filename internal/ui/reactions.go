@@ -184,6 +184,20 @@ func (a *App) adwMessageContextMenu(
 		EndingStyle:   core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.97}},
 		PopupStyleFunc: func() core.Style {
 			p := a.palette()
+			if showPicker.Get() {
+				return core.Style{
+					Padding:      core.All(0),
+					CornerRadius: 10,
+					Background:   core.Transparent,
+					BorderWidth:  0,
+					Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
+					Transition: core.Transition{
+						Duration:   140 * time.Millisecond,
+						Easing:     snappyCurve,
+						Properties: core.TransitionOpacity | core.TransitionTransform,
+					},
+				}
+			}
 			return core.Style{
 				MinWidth:     core.Pt(184),
 				Padding:      core.All(5),
@@ -208,7 +222,15 @@ func (a *App) adwMessageContextMenu(
 				Then: func(pickerCx *core.Scope) core.Node {
 					return nsui.EmojiPicker{
 						AutoFocus: true,
-						OnCancel:  closeMenu,
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							return core.Style{
+								CornerRadius: 10,
+								Background:   p.PopoverBG,
+								BorderColor:  p.CardBorder,
+							}
+						},
+						OnCancel: closeMenu,
 						OnSelect: func(em base.Emoji) {
 							closeMenu()
 							if em.Emoji != "" {
