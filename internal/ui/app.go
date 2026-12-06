@@ -502,6 +502,10 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.rootCx = cx
 	a.scopeMu.Unlock()
 
+	cx.Effect(func() {
+		syncInputMenuTheme(a.palette())
+	})
+
 	a.prof.Record(uiprof.ActorUI, "startup.root_mounted", string(initialRoom), map[string]any{
 		"initial_space": string(initialSpace),
 		"initial_room":  string(initialRoom),
