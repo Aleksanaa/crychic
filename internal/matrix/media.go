@@ -79,6 +79,7 @@ type MediaManager struct {
 	httpClient  *http.Client
 	imageClient *http.Client
 	sem         chan struct{}
+	decodeSem   chan struct{}
 
 	mu       sync.Mutex
 	lru      *list.List
@@ -101,13 +102,14 @@ func NewMediaManager(client *hicli.HiClient, cacheStore *cache.Store) *MediaMana
 		imageClient: &http.Client{
 			Timeout: 20 * time.Second,
 		},
-		sem:      make(chan struct{}, maxConcurrentFetches),
-		lru:      list.New(),
-		mem:      make(map[string]*list.Element),
-		inFlight: make(map[string]*inflightFetch),
-		failed:   make(map[string]failedFetch),
-		maxItems: maxMemoryAvatars,
-		maxBytes: maxMemoryAvatarBytes,
+		sem:       make(chan struct{}, maxConcurrentFetches),
+		decodeSem: make(chan struct{}, 4),
+		lru:       list.New(),
+		mem:       make(map[string]*list.Element),
+		inFlight:  make(map[string]*inflightFetch),
+		failed:    make(map[string]failedFetch),
+		maxItems:  maxMemoryAvatars,
+		maxBytes:  maxMemoryAvatarBytes,
 	}
 }
 
@@ -329,10 +331,11 @@ func (m *MediaManager) runImageFetch(memKey string, mxc id.ContentURIString, enc
 
 	diskKey := imageDiskKey(mxc, encFile != nil, maxEdge)
 
-	// 1. Check local disk cache (fast, no network semaphore needed).
+	// 1. Check local disk cache (bounded decode concurrency so opening large
+	// sticker/emoji packs never saturates all CPU cores).
 	if m.cache != nil {
 		if data, _, ok, err := m.cache.GetMedia(ctx, diskKey); err == nil && ok && len(data) > 0 {
-			if rgba, err := decodeAndScaleToRGBA(data, maxEdge); err == nil {
+			if rgba, err := m.decodeImageBounded(ctx, data, maxEdge); err == nil {
 				m.storeMem(memKey, rgba)
 				call.img = rgba
 				return
@@ -380,7 +383,7 @@ func (m *MediaManager) runImageFetch(memKey string, mxc id.ContentURIString, enc
 		}
 	}
 
-	rgba, err := decodeAndScaleToRGBA(res.data, maxEdge)
+	rgba, err := m.decodeImageBounded(ctx, res.data, maxEdge)
 	if err != nil {
 		m.markFailed(memKey, permanentBackoff)
 		call.err = err
@@ -392,6 +395,18 @@ func (m *MediaManager) runImageFetch(memKey string, mxc id.ContentURIString, enc
 	}
 	m.storeMem(memKey, rgba)
 	call.img = rgba
+}
+
+func (m *MediaManager) decodeImageBounded(ctx context.Context, data []byte, maxEdge int) (*image.RGBA, error) {
+	if m.decodeSem != nil {
+		select {
+		case m.decodeSem <- struct{}{}:
+			defer func() { <-m.decodeSem }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return decodeAndScaleToRGBA(data, maxEdge)
 }
 
 func (m *MediaManager) downloadScaledOrFull(ctx context.Context, parsed id.ContentURI, maxEdge int, maxBytes int64) mediaFetchResult {

@@ -79,6 +79,50 @@ type emojiPickerOptions struct {
 //   - "Inline": MSC2545 inline custom emoji packs
 //
 // The outer popover owns the single card border so there is never a double edge.
+type pickerGridRow struct {
+	key    string
+	header string
+	pack   state.CustomEmojiPack
+	items  []state.CustomEmoji
+}
+
+func buildPickerGridRows(packs []state.CustomEmojiPack, query string, cols int, matchPackName bool) []pickerGridRow {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if cols <= 0 {
+		cols = 1
+	}
+	var rows []pickerGridRow
+	for pi, pack := range packs {
+		packMatches := matchPackName && q != "" && strings.Contains(strings.ToLower(pack.Name), q)
+		var matched []state.CustomEmoji
+		for _, em := range pack.Emojis {
+			if q == "" || packMatches ||
+				strings.Contains(strings.ToLower(em.Shortcode), q) ||
+				strings.Contains(strings.ToLower(em.Body), q) {
+				matched = append(matched, em)
+			}
+		}
+		if len(matched) == 0 {
+			continue
+		}
+		rows = append(rows, pickerGridRow{
+			key:    fmt.Sprintf("hdr:%d:%s:%s", pi, pack.RoomID, pack.StateKey),
+			header: pack.Name,
+			pack:   pack,
+		})
+		for start := 0; start < len(matched); start += cols {
+			end := min(start+cols, len(matched))
+			chunk := matched[start:end]
+			rows = append(rows, pickerGridRow{
+				key:   fmt.Sprintf("row:%d:%s:%d:%s", pi, q, start, chunk[0].Shortcode),
+				pack:  pack,
+				items: chunk,
+			})
+		}
+	}
+	return rows
+}
+
 func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Node {
 	var rid id.RoomID
 	if opts.RoomID != nil {
@@ -276,11 +320,17 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		},
 	}
 
-	customEmojiTile := func(tileCx *core.Scope, em state.CustomEmoji) core.Node {
+	type fetchedTileImage struct {
+		url id.ContentURIString
+		img *image.RGBA
+	}
+
+	customEmojiTile := func(tileCx *core.Scope, itemAt func() (state.CustomEmoji, bool)) core.Node {
 		res := core.NewResource(
 			tileCx,
 			func() (id.ContentURIString, bool) {
-				if a.matrix == nil || em.URL == "" {
+				em, ok := itemAt()
+				if !ok || a.matrix == nil || em.URL == "" {
 					return "", false
 				}
 				if a.matrix.Media().PeekImage(em.URL, customEmojiThumbMaxEdge) != nil {
@@ -288,78 +338,115 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 				}
 				return em.URL, true
 			},
-			func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
-				return a.matrix.Media().FetchImage(ctx, mxc, nil, customEmojiThumbMaxEdge)
+			func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (fetchedTileImage, error) {
+				img, err := a.matrix.Media().FetchImage(ctx, mxc, nil, customEmojiThumbMaxEdge)
+				return fetchedTileImage{url: mxc, img: img}, err
 			},
 		)
 		currentPixels := func() *image.RGBA {
-			if a.matrix == nil || em.URL == "" {
+			em, ok := itemAt()
+			if !ok || a.matrix == nil || em.URL == "" {
 				return nil
 			}
 			if rgba := a.matrix.Media().PeekImage(em.URL, customEmojiThumbMaxEdge); rgba != nil {
 				return rgba
 			}
-			if rgba, ok := res.Get(); ok && rgba != nil {
-				return rgba
+			if got, ok := res.Get(); ok && got.url == em.URL && got.img != nil {
+				return got.img
 			}
 			return nil
 		}
-		return core.View{
-			Label:   ":" + em.Shortcode + ":",
-			Tooltip: a.tooltip(":" + em.Shortcode + ":"),
-			Role:    core.RoleButton,
-			OnPress: func(core.PressEvent) {
-				if opts.OnSelectCustom != nil {
-					opts.OnSelectCustom(em)
-					return
-				}
-				selectKey(string(em.URL))
+		return core.Show{
+			When: func() bool {
+				_, ok := itemAt()
+				return ok
 			},
-			StyleFunc: func() core.Style {
-				p := a.palette()
-				return core.Style{
-					Width:          core.Pt(40),
-					Height:         core.Pt(40),
-					CornerRadius:   7,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyCenter,
-					Cursor:         core.CursorPointer,
-					Hover:          &core.Style{Background: p.HoverBG},
-				}
-			},
-			Children: []core.Node{
-				core.Show{
-					When: func() bool { return currentPixels() != nil },
-					Then: func(*core.Scope) core.Node {
-						return core.Image{
-							SourceFunc: func() core.ImageSource {
-								rgba := currentPixels()
-								if rgba == nil {
-									return core.ImageSource{}
+			Then: func(*core.Scope) core.Node {
+				return core.View{
+					LabelFunc: func() string {
+						if em, ok := itemAt(); ok {
+							return ":" + em.Shortcode + ":"
+						}
+						return ""
+					},
+					Tooltip: a.tooltipFunc(func() string {
+						if em, ok := itemAt(); ok {
+							return ":" + em.Shortcode + ":"
+						}
+						return ""
+					}),
+					Role: core.RoleButton,
+					OnPress: func(core.PressEvent) {
+						em, ok := itemAt()
+						if !ok {
+							return
+						}
+						if opts.OnSelectCustom != nil {
+							opts.OnSelectCustom(em)
+							return
+						}
+						selectKey(string(em.URL))
+					},
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						return core.Style{
+							Width:          core.Pt(40),
+							Height:         core.Pt(40),
+							CornerRadius:   7,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							Cursor:         core.CursorPointer,
+							Hover:          &core.Style{Background: p.HoverBG},
+						}
+					},
+					Children: []core.Node{
+						core.Show{
+							When: func() bool { return currentPixels() != nil },
+							Then: func(*core.Scope) core.Node {
+								return core.Image{
+									SourceFunc: func() core.ImageSource {
+										rgba := currentPixels()
+										if rgba == nil {
+											return core.ImageSource{}
+										}
+										return core.ImageSource{Pixels: rgba, Version: 1}
+									},
+									ResizeMode: core.Contain,
+									Style: core.Style{
+										Width:  core.Pt(28),
+										Height: core.Pt(28),
+									},
 								}
-								return core.ImageSource{Pixels: rgba, Version: 1}
 							},
-							ResizeMode: core.Contain,
-							Style: core.Style{
-								Width:  core.Pt(28),
-								Height: core.Pt(28),
+							Else: func(*core.Scope) core.Node {
+								return core.Icon{
+									SVG: lucide.Image(),
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 16, Color: a.palette().Subtext0}
+									},
+								}
 							},
-						}
+						},
 					},
-					Else: func(*core.Scope) core.Node {
-						return core.Icon{
-							SVG: lucide.Image(),
-							StyleFunc: func() core.Style {
-								return core.Style{FontSize: 16, Color: a.palette().Subtext0}
-							},
-						}
-					},
-				},
+				}
 			},
 		}
 	}
 
 	customTab := func(tabCx *core.Scope) core.Node {
+		rowsMemo := core.NewMemoFunc(tabCx, func() []pickerGridRow {
+			return buildPickerGridRows(inlinePacks, customQuery.Get(), 7, false)
+		}, func(a, b []pickerGridRow) bool {
+			if len(a) != len(b) {
+				return false
+			}
+			for i := range a {
+				if a[i].key != b[i].key {
+					return false
+				}
+			}
+			return true
+		})
 		return core.View{
 			Style: core.Style{
 				Direction: core.Column,
@@ -420,95 +507,110 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 						},
 					},
 				},
-				// Scrollable pack grid
-				core.Scroll{
-					Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-					Children: []core.Node{
-						core.Dynamic(func(listCx *core.Scope) core.Node {
-							q := strings.ToLower(strings.TrimSpace(customQuery.Get()))
-							var sections []core.Node
-							for _, pack := range inlinePacks {
-								var matched []state.CustomEmoji
-								for _, em := range pack.Emojis {
-									if q == "" ||
-										strings.Contains(strings.ToLower(em.Shortcode), q) ||
-										strings.Contains(strings.ToLower(em.Body), q) {
-										matched = append(matched, em)
-									}
-								}
-								if len(matched) == 0 {
-									continue
-								}
-								tiles := make([]core.Node, 0, len(matched))
-								for _, em := range matched {
-									tiles = append(tiles, customEmojiTile(listCx, em))
-								}
-								sections = append(sections, core.View{
-									Style: core.Style{
-										Direction: core.Column,
-										Gap:       4,
+				// Virtualized pack grid (only visible rows mount and fetch thumbnails)
+				core.Show{
+					When: func() bool { return len(rowsMemo.Get()) == 0 },
+					Then: func(*core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{
+								FlexGrow:       1,
+								Padding:        core.All(24),
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+							},
+							Children: []core.Node{
+								core.Text{
+									Content: "No matching custom emojis",
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 13, Color: a.palette().Subtext0}
 									},
-									Children: []core.Node{
-										core.Text{
-											Content:  pack.Name,
-											MaxLines: 1,
+								},
+							},
+						}
+					},
+					Else: func(*core.Scope) core.Node {
+						return core.List{
+							TestID:        "custom-emoji-picker-list",
+							EstimatedSize: 42,
+							Count:         func() int { return len(rowsMemo.Get()) },
+							Key: func(i int) any {
+								rows := rowsMemo.GetUntracked()
+								if i >= 0 && i < len(rows) {
+									return rows[i].key
+								}
+								return i
+							},
+							Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+							Row: func(rowCx *core.Scope, r core.ListRow) core.Node {
+								rowAt := func() pickerGridRow {
+									rows := rowsMemo.Get()
+									if idx := r.Index(); idx >= 0 && idx < len(rows) {
+										return rows[idx]
+									}
+									return pickerGridRow{}
+								}
+								return core.Show{
+									When: func() bool { return rowAt().header != "" },
+									Then: func(*core.Scope) core.Node {
+										return core.View{
 											StyleFunc: func() core.Style {
-												return core.Style{
-													FontSize:   11.5,
-													FontWeight: core.FontWeightSemibold,
-													Color:      a.palette().Subtext0,
-													Padding:    edgesXY(4, 2),
+												topPad := core.Points(8)
+												if r.Index() == 0 {
+													topPad = 6
 												}
+												return core.Style{Padding: core.Edges{Left: 12, Right: 12, Top: topPad, Bottom: 4}}
 											},
-										},
-										core.View{
+											Children: []core.Node{
+												core.Text{
+													ContentFunc: func() string { return rowAt().header },
+													MaxLines:    1,
+													StyleFunc: func() core.Style {
+														return core.Style{
+															FontSize:   11.5,
+															FontWeight: core.FontWeightSemibold,
+															Color:      a.palette().Subtext0,
+														}
+													},
+												},
+											},
+										}
+									},
+									Else: func(gridCx *core.Scope) core.Node {
+										tiles := make([]core.Node, 7)
+										for col := range 7 {
+											c := col
+											tiles[c] = customEmojiTile(gridCx, func() (state.CustomEmoji, bool) {
+												row := rowAt()
+												if row.header != "" || c >= len(row.items) {
+													return state.CustomEmoji{}, false
+												}
+												return row.items[c], true
+											})
+										}
+										return core.View{
 											Style: core.Style{
 												Direction: core.Row,
-												Wrap:      core.Wrap,
 												Gap:       2,
+												Padding:   core.Edges{Left: 8, Right: 8, Bottom: 2},
 											},
 											Children: tiles,
-										},
-									},
-								})
-							}
-							if len(sections) == 0 {
-								return core.View{
-									Style: core.Style{
-										Padding:        core.All(24),
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
-									},
-									Children: []core.Node{
-										core.Text{
-											Content: "No matching custom emojis",
-											StyleFunc: func() core.Style {
-												return core.Style{FontSize: 13, Color: a.palette().Subtext0}
-											},
-										},
+										}
 									},
 								}
-							}
-							return core.View{
-								Style: core.Style{
-									Direction: core.Column,
-									Padding:   edgesXY(8, 8),
-									Gap:       10,
-								},
-								Children: sections,
-							}
-						}),
+							},
+						}
 					},
 				},
 			},
 		}
 	}
 
-	stickerTile := func(tileCx *core.Scope, pack state.CustomEmojiPack, em state.CustomEmoji) core.Node {
+	stickerTile := func(tileCx *core.Scope, itemAt func() (state.CustomEmojiPack, state.CustomEmoji, bool)) core.Node {
 		res := core.NewResource(
 			tileCx,
 			func() (id.ContentURIString, bool) {
-				if a.matrix == nil || em.URL == "" {
+				_, em, ok := itemAt()
+				if !ok || a.matrix == nil || em.URL == "" {
 					return "", false
 				}
 				if a.matrix.Media().PeekImage(em.URL, stickerThumbMaxEdge) != nil {
@@ -516,92 +618,130 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 				}
 				return em.URL, true
 			},
-			func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
-				return a.matrix.Media().FetchImage(ctx, mxc, nil, stickerThumbMaxEdge)
+			func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (fetchedTileImage, error) {
+				img, err := a.matrix.Media().FetchImage(ctx, mxc, nil, stickerThumbMaxEdge)
+				return fetchedTileImage{url: mxc, img: img}, err
 			},
 		)
 		currentPixels := func() *image.RGBA {
-			if a.matrix == nil || em.URL == "" {
+			_, em, ok := itemAt()
+			if !ok || a.matrix == nil || em.URL == "" {
 				return nil
 			}
 			if rgba := a.matrix.Media().PeekImage(em.URL, stickerThumbMaxEdge); rgba != nil {
 				return rgba
 			}
-			if rgba, ok := res.Get(); ok && rgba != nil {
-				return rgba
+			if got, ok := res.Get(); ok && got.url == em.URL && got.img != nil {
+				return got.img
 			}
 			return nil
 		}
-		tip := em.Body
-		if tip == "" {
-			tip = em.Shortcode
+		tipFn := func() string {
+			_, em, ok := itemAt()
+			if !ok {
+				return ""
+			}
+			if em.Body != "" {
+				return em.Body
+			}
+			return em.Shortcode
 		}
-		return core.View{
-			Label:   "Sticker " + tip,
-			Tooltip: a.tooltip(tip),
-			Role:    core.RoleButton,
-			OnPress: func(core.PressEvent) {
-				if opts.OnSelectSticker != nil {
-					opts.OnSelectSticker(pack, em)
-				}
+		return core.Show{
+			When: func() bool {
+				_, _, ok := itemAt()
+				return ok
 			},
-			StyleFunc: func() core.Style {
-				p := a.palette()
-				return core.Style{
-					Width:          core.Pt(72),
-					Height:         core.Pt(72),
-					CornerRadius:   9,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyCenter,
-					Cursor:         core.CursorPointer,
-					Hover:          &core.Style{Background: p.HoverBG},
-				}
-			},
-			Children: []core.Node{
-				core.Show{
-					When: func() bool { return currentPixels() != nil },
-					Then: func(*core.Scope) core.Node {
-						return core.Image{
-							SourceFunc: func() core.ImageSource {
-								rgba := currentPixels()
-								if rgba == nil {
-									return core.ImageSource{}
-								}
-								return core.ImageSource{Pixels: rgba, Version: 1}
-							},
-							ResizeMode: core.Contain,
-							Style: core.Style{
-								Width:  core.Pt(62),
-								Height: core.Pt(62),
-							},
+			Then: func(*core.Scope) core.Node {
+				return core.View{
+					LabelFunc: func() string {
+						if t := tipFn(); t != "" {
+							return "Sticker " + t
+						}
+						return ""
+					},
+					Tooltip: a.tooltipFunc(tipFn),
+					Role:    core.RoleButton,
+					OnPress: func(core.PressEvent) {
+						pack, em, ok := itemAt()
+						if !ok {
+							return
+						}
+						if opts.OnSelectSticker != nil {
+							opts.OnSelectSticker(pack, em)
 						}
 					},
-					Else: func(*core.Scope) core.Node {
-						return core.Show{
-							When: func() bool { return res.Loading() },
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						return core.Style{
+							Width:          core.Pt(72),
+							Height:         core.Pt(72),
+							CornerRadius:   9,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							Cursor:         core.CursorPointer,
+							Hover:          &core.Style{Background: p.HoverBG},
+						}
+					},
+					Children: []core.Node{
+						core.Show{
+							When: func() bool { return currentPixels() != nil },
 							Then: func(*core.Scope) core.Node {
-								return nsui.Spinner{
-									Size:      16,
-									LineWidth: 1.8,
-									Tint:      func() core.Color { return a.palette().Overlay1 },
-								}
-							},
-							Else: func(*core.Scope) core.Node {
-								return core.Icon{
-									SVG: lucide.Image(),
-									StyleFunc: func() core.Style {
-										return core.Style{FontSize: 22, Color: a.palette().Overlay0}
+								return core.Image{
+									SourceFunc: func() core.ImageSource {
+										rgba := currentPixels()
+										if rgba == nil {
+											return core.ImageSource{}
+										}
+										return core.ImageSource{Pixels: rgba, Version: 1}
+									},
+									ResizeMode: core.Contain,
+									Style: core.Style{
+										Width:  core.Pt(62),
+										Height: core.Pt(62),
 									},
 								}
 							},
-						}
+							Else: func(*core.Scope) core.Node {
+								return core.Show{
+									When: func() bool { return res.Loading() },
+									Then: func(*core.Scope) core.Node {
+										return nsui.Spinner{
+											Size:      16,
+											LineWidth: 1.8,
+											Tint:      func() core.Color { return a.palette().Overlay1 },
+										}
+									},
+									Else: func(*core.Scope) core.Node {
+										return core.Icon{
+											SVG: lucide.Image(),
+											StyleFunc: func() core.Style {
+												return core.Style{FontSize: 22, Color: a.palette().Overlay0}
+											},
+										}
+									},
+								}
+							},
+						},
 					},
-				},
+				}
 			},
 		}
 	}
 
 	stickerTab := func(tabCx *core.Scope) core.Node {
+		rowsMemo := core.NewMemoFunc(tabCx, func() []pickerGridRow {
+			return buildPickerGridRows(stickerPacks, stickerQuery.Get(), 4, true)
+		}, func(a, b []pickerGridRow) bool {
+			if len(a) != len(b) {
+				return false
+			}
+			for i := range a {
+				if a[i].key != b[i].key {
+					return false
+				}
+			}
+			return true
+		})
 		return core.View{
 			Style: core.Style{
 				Direction: core.Column,
@@ -662,88 +802,101 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 						},
 					},
 				},
-				core.Scroll{
-					Style: core.Style{
-						FlexGrow:  1,
-						MinHeight: core.Pt(0),
-					},
-					Children: []core.Node{
-						core.Dynamic(func(listCx *core.Scope) core.Node {
-							q := strings.ToLower(strings.TrimSpace(stickerQuery.Get()))
-							var sections []core.Node
-							for _, pack := range stickerPacks {
-								var tiles []core.Node
-								for _, em := range pack.Emojis {
-									if q != "" &&
-										!strings.Contains(strings.ToLower(em.Shortcode), q) &&
-										!strings.Contains(strings.ToLower(em.Body), q) &&
-										!strings.Contains(strings.ToLower(pack.Name), q) {
-										continue
-									}
-									tiles = append(tiles, stickerTile(listCx, pack, em))
-								}
-								if len(tiles) == 0 {
-									continue
-								}
-								sections = append(sections, core.View{
-									Style: core.Style{
-										Direction: core.Column,
-										Gap:       4,
+				core.Show{
+					When: func() bool { return len(rowsMemo.Get()) == 0 },
+					Then: func(*core.Scope) core.Node {
+						emptyMsg := "No sticker packs available"
+						if len(stickerPacks) > 0 {
+							emptyMsg = "No matching stickers"
+						}
+						return core.View{
+							Style: core.Style{
+								FlexGrow:       1,
+								Padding:        core.All(24),
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+							},
+							Children: []core.Node{
+								core.Text{
+									Content: emptyMsg,
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 13, Color: a.palette().Subtext0}
 									},
-									Children: []core.Node{
-										core.Text{
-											Content:  pack.Name,
-											MaxLines: 1,
+								},
+							},
+						}
+					},
+					Else: func(*core.Scope) core.Node {
+						return core.List{
+							TestID:        "sticker-picker-list",
+							EstimatedSize: 76,
+							Count:         func() int { return len(rowsMemo.Get()) },
+							Key: func(i int) any {
+								rows := rowsMemo.GetUntracked()
+								if i >= 0 && i < len(rows) {
+									return rows[i].key
+								}
+								return i
+							},
+							Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+							Row: func(rowCx *core.Scope, r core.ListRow) core.Node {
+								rowAt := func() pickerGridRow {
+									rows := rowsMemo.Get()
+									if idx := r.Index(); idx >= 0 && idx < len(rows) {
+										return rows[idx]
+									}
+									return pickerGridRow{}
+								}
+								return core.Show{
+									When: func() bool { return rowAt().header != "" },
+									Then: func(*core.Scope) core.Node {
+										return core.View{
 											StyleFunc: func() core.Style {
-												return core.Style{
-													FontSize:   11.5,
-													FontWeight: core.FontWeightSemibold,
-													Color:      a.palette().Subtext0,
-													Padding:    edgesXY(4, 2),
+												topPad := core.Points(8)
+												if r.Index() == 0 {
+													topPad = 6
 												}
+												return core.Style{Padding: core.Edges{Left: 12, Right: 12, Top: topPad, Bottom: 4}}
 											},
-										},
-										core.View{
+											Children: []core.Node{
+												core.Text{
+													ContentFunc: func() string { return rowAt().header },
+													MaxLines:    1,
+													StyleFunc: func() core.Style {
+														return core.Style{
+															FontSize:   11.5,
+															FontWeight: core.FontWeightSemibold,
+															Color:      a.palette().Subtext0,
+														}
+													},
+												},
+											},
+										}
+									},
+									Else: func(gridCx *core.Scope) core.Node {
+										tiles := make([]core.Node, 4)
+										for col := range 4 {
+											c := col
+											tiles[c] = stickerTile(gridCx, func() (state.CustomEmojiPack, state.CustomEmoji, bool) {
+												row := rowAt()
+												if row.header != "" || c >= len(row.items) {
+													return state.CustomEmojiPack{}, state.CustomEmoji{}, false
+												}
+												return row.pack, row.items[c], true
+											})
+										}
+										return core.View{
 											Style: core.Style{
 												Direction: core.Row,
-												Wrap:      core.Wrap,
 												Gap:       4,
+												Padding:   core.Edges{Left: 8, Right: 8, Bottom: 4},
 											},
 											Children: tiles,
-										},
-									},
-								})
-							}
-							if len(sections) == 0 {
-								emptyMsg := "No sticker packs available"
-								if len(stickerPacks) > 0 {
-									emptyMsg = "No matching stickers"
-								}
-								return core.View{
-									Style: core.Style{
-										Padding:        core.All(24),
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
-									},
-									Children: []core.Node{
-										core.Text{
-											Content: emptyMsg,
-											StyleFunc: func() core.Style {
-												return core.Style{FontSize: 13, Color: a.palette().Subtext0}
-											},
-										},
+										}
 									},
 								}
-							}
-							return core.View{
-								Style: core.Style{
-									Direction: core.Column,
-									Padding:   edgesXY(8, 8),
-									Gap:       10,
-								},
-								Children: sections,
-							}
-						}),
+							},
+						}
 					},
 				},
 			},

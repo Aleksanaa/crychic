@@ -3476,3 +3476,109 @@ func TestStatusGroupCollapsesMoreThanThreeAndToggles(t *testing.T) {
 		t.Fatalf("expected 0 expanded status-message-row after collapse, got %d", got)
 	}
 }
+
+func TestStickerPickerVirtualizesLargePacks(t *testing.T) {
+	rid := id.RoomID("!stickers:example.org")
+	emojis := make([]state.CustomEmoji, 2000)
+	for i := range emojis {
+		emojis[i] = state.CustomEmoji{
+			Shortcode: fmt.Sprintf("stk_%04d", i),
+			Body:      fmt.Sprintf("Sticker %d", i),
+			URL:       id.ContentURIString(fmt.Sprintf("mxc://example.org/s%d", i)),
+		}
+	}
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@alice:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Stickers", Abbr: "S"}
+		s.SelectedRoom = rid
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a.stickerPacksFn = func(id.RoomID) []state.CustomEmojiPack {
+		return []state.CustomEmojiPack{
+			{Name: "Mega Pack", RoomID: rid, StateKey: "mega", Emojis: emojis},
+		}
+	}
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 650))
+	app.Advance(0)
+
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	app.Press("id:emoji-picker-tab-sticker")
+	app.Advance(0)
+
+	if len(app.Query("label:Sticker Sticker 0")) != 1 {
+		t.Fatalf("expected first sticker to be mounted")
+	}
+	if len(app.Query("label:Sticker Sticker 1999")) != 0 {
+		t.Fatalf("expected far off-screen sticker #1999 not to be mounted")
+	}
+	if buttons := len(app.Query("role:button")); buttons >= 200 {
+		t.Fatalf("expected virtualized sticker picker to mount only visible rows (< 200 buttons total), got %d for 2000 stickers", buttons)
+	}
+}
+
+func TestStickerPickerScrollRecyclingShowsCorrectPacks(t *testing.T) {
+	rid := id.RoomID("!stickers-recycle:example.org")
+	makePack := func(name, sk string, count int) state.CustomEmojiPack {
+		items := make([]state.CustomEmoji, count)
+		for i := range items {
+			items[i] = state.CustomEmoji{
+				Shortcode: fmt.Sprintf("%s_%02d", sk, i),
+				Body:      fmt.Sprintf("%s item %d", name, i),
+				URL:       id.ContentURIString(fmt.Sprintf("mxc://example.org/%s/%d", sk, i)),
+			}
+		}
+		return state.CustomEmojiPack{Name: name, RoomID: rid, StateKey: sk, Emojis: items}
+	}
+
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@alice:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Stickers", Abbr: "S"}
+		s.SelectedRoom = rid
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a.stickerPacksFn = func(id.RoomID) []state.CustomEmojiPack {
+		return []state.CustomEmojiPack{
+			makePack("Personal", "user", 20),
+			makePack("Cats", "cats", 20),
+			makePack("Dogs", "dogs", 20),
+			makePack("Birds", "birds", 20),
+		}
+	}
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 650))
+	app.Advance(0)
+
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	app.Press("id:emoji-picker-tab-sticker")
+	app.Advance(0)
+
+	if len(app.Query("text:Personal")) != 1 {
+		t.Fatalf("expected Personal header initially, got %d", len(app.Query("text:Personal")))
+	}
+
+	// Scroll the sticker list down past Personal, Cats, and Dogs into Birds.
+	for i := 0; i < 10; i++ {
+		app.Scroll("id:sticker-picker-list", 120)
+		app.Advance(0)
+	}
+
+	if got := len(app.Query("text:Personal")); got != 0 {
+		t.Fatalf("expected Personal header to scroll off-screen (not reappear via recycled rows), got %d", got)
+	}
+	if got := len(app.Query("text:Birds")); got != 1 {
+		t.Fatalf("expected Birds header after scrolling down, got %d", got)
+	}
+	if got := len(app.Query("label:Sticker Birds item 0")); got != 1 {
+		t.Fatalf("expected 'Sticker Birds item 0' button after scrolling down, got %d", got)
+	}
+}
