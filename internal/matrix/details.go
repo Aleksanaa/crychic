@@ -242,11 +242,7 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 					d.TombstoneReplacement = c.ReplacementRoom
 				}
 			case event.StatePowerLevels.Type:
-				var pl event.PowerLevelsEventContent
-				if json.Unmarshal(evt.Content, &pl) == nil && ownUser != "" {
-					lvl := pl.GetUserLevel(ownUser)
-					d.YourRole = formatPowerRole(lvl)
-				}
+				// Computed below via roomPowerLevels so room v12+ creator power is respected.
 			case event.StateSpaceChild.Type:
 				if evt.StateKey != nil && *evt.StateKey != "" {
 					var c event.SpaceChildEventContent
@@ -255,6 +251,12 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 					}
 				}
 			}
+		}
+	}
+
+	if ownUser != "" {
+		if pl := s.roomPowerLevels(ctx, roomID); pl != nil {
+			d.YourRole = formatPowerRole(pl.GetUserLevel(ownUser))
 		}
 	}
 

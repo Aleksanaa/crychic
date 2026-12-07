@@ -57,6 +57,7 @@ type Service struct {
 	roomLRU             *roomLRU
 	memberNames         map[id.RoomID]map[id.UserID]memberMeta
 	powerLevels         map[id.RoomID]*event.PowerLevelsEventContent
+	createEvents        map[id.RoomID]*event.Event
 	eventCache          *eventLRU
 	replyFetching       map[id.EventID]bool
 	replyMisses         map[id.EventID]bool
@@ -84,6 +85,7 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		roomLRU:          newRoomLRU(maxLoadedRoomsInMemory),
 		memberNames:      make(map[id.RoomID]map[id.UserID]memberMeta),
 		powerLevels:      make(map[id.RoomID]*event.PowerLevelsEventContent),
+		createEvents:     make(map[id.RoomID]*event.Event),
 		eventCache:       newEventLRU(maxCachedEvents),
 		replyFetching:    make(map[id.EventID]bool),
 		replyMisses:      make(map[id.EventID]bool),
@@ -736,6 +738,7 @@ func (s *Service) clearMemoryCaches() {
 	s.roomLRU.Clear()
 	clear(s.memberNames)
 	clear(s.powerLevels)
+	clear(s.createEvents)
 	s.eventCache.Clear()
 	clear(s.replyFetching)
 	clear(s.replyMisses)
@@ -754,6 +757,7 @@ func (s *Service) evictInactiveRooms(roomIDs []id.RoomID) {
 		delete(s.loadedRooms, rid)
 		delete(s.memberNames, rid)
 		delete(s.powerLevels, rid)
+		delete(s.createEvents, rid)
 	}
 	s.mu.Unlock()
 

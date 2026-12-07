@@ -235,6 +235,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 				s.roomLRU.Remove(rid)
 				delete(s.memberNames, rid)
 				delete(s.powerLevels, rid)
+				delete(s.createEvents, rid)
 			}
 			s.mu.Unlock()
 			for _, rid := range syncEvt.LeftRooms {
@@ -928,11 +929,42 @@ func (s *Service) cacheStateEventLocked(roomID id.RoomID, ev *database.Event) {
 			meta.AvatarMXC = prev.AvatarMXC
 		}
 		s.memberNames[roomID][uid] = meta
+	case event.StateCreate.Type:
+		if createEvt := parseCreateEvent(roomID, ev); createEvt != nil {
+			if s.createEvents == nil {
+				s.createEvents = make(map[id.RoomID]*event.Event)
+			}
+			s.createEvents[roomID] = createEvt
+			if pl := s.powerLevels[roomID]; pl != nil {
+				pl.CreateEvent = createEvt
+			}
+		}
 	case event.StatePowerLevels.Type:
 		var pl event.PowerLevelsEventContent
 		if err := json.Unmarshal(ev.Content, &pl); err == nil {
+			pl.CreateEvent = s.createEvents[roomID]
+			if s.powerLevels == nil {
+				s.powerLevels = make(map[id.RoomID]*event.PowerLevelsEventContent)
+			}
 			s.powerLevels[roomID] = &pl
 		}
+	}
+}
+
+func parseCreateEvent(roomID id.RoomID, ev *database.Event) *event.Event {
+	if ev == nil || len(ev.Content) == 0 {
+		return nil
+	}
+	var cc event.CreateEventContent
+	if err := json.Unmarshal(ev.Content, &cc); err != nil {
+		return nil
+	}
+	return &event.Event{
+		Type:    event.StateCreate,
+		ID:      ev.ID,
+		RoomID:  roomID,
+		Sender:  ev.Sender,
+		Content: event.Content{Parsed: &cc},
 	}
 }
 

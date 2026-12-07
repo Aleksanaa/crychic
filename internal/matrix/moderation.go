@@ -55,6 +55,36 @@ type BannedMember struct {
 	Reason      string
 }
 
+func (s *Service) roomCreateEvent(ctx context.Context, roomID id.RoomID) *event.Event {
+	if roomID == "" {
+		return nil
+	}
+	s.mu.Lock()
+	cached := s.createEvents[roomID]
+	s.mu.Unlock()
+	if cached != nil {
+		return cached
+	}
+	if s.client == nil || s.client.DB == nil {
+		return nil
+	}
+	evt, err := s.client.DB.CurrentState.Get(ctx, roomID, event.StateCreate, "")
+	if err != nil || evt == nil {
+		return nil
+	}
+	createEvt := parseCreateEvent(roomID, evt)
+	if createEvt == nil {
+		return nil
+	}
+	s.mu.Lock()
+	if s.createEvents == nil {
+		s.createEvents = make(map[id.RoomID]*event.Event)
+	}
+	s.createEvents[roomID] = createEvt
+	s.mu.Unlock()
+	return createEvt
+}
+
 func (s *Service) roomPowerLevels(ctx context.Context, roomID id.RoomID) *event.PowerLevelsEventContent {
 	if roomID == "" {
 		return nil
@@ -63,20 +93,41 @@ func (s *Service) roomPowerLevels(ctx context.Context, roomID id.RoomID) *event.
 	cached := s.powerLevels[roomID]
 	s.mu.Unlock()
 	if cached != nil {
+		if cached.CreateEvent == nil {
+			if createEvt := s.roomCreateEvent(ctx, roomID); createEvt != nil {
+				s.mu.Lock()
+				cached.CreateEvent = createEvt
+				s.mu.Unlock()
+			}
+		}
 		return cached
 	}
+	createEvt := s.roomCreateEvent(ctx, roomID)
 	if s.client == nil || s.client.DB == nil {
+		if createEvt != nil {
+			return &event.PowerLevelsEventContent{CreateEvent: createEvt}
+		}
 		return nil
 	}
 	evt, err := s.client.DB.CurrentState.Get(ctx, roomID, event.StatePowerLevels, "")
 	if err != nil || evt == nil || len(evt.Content) == 0 {
+		if createEvt != nil {
+			return &event.PowerLevelsEventContent{CreateEvent: createEvt}
+		}
 		return nil
 	}
 	var pl event.PowerLevelsEventContent
 	if err := json.Unmarshal(evt.Content, &pl); err != nil {
+		if createEvt != nil {
+			return &event.PowerLevelsEventContent{CreateEvent: createEvt}
+		}
 		return nil
 	}
+	pl.CreateEvent = createEvt
 	s.mu.Lock()
+	if s.powerLevels == nil {
+		s.powerLevels = make(map[id.RoomID]*event.PowerLevelsEventContent)
+	}
 	s.powerLevels[roomID] = &pl
 	s.mu.Unlock()
 	return &pl
@@ -184,30 +235,27 @@ func (s *Service) SetMemberPowerLevel(ctx context.Context, roomID id.RoomID, use
 	if s.client == nil || s.client.Client == nil || roomID == "" || userID == "" {
 		return fmt.Errorf("client unavailable")
 	}
-	var pl event.PowerLevelsEventContent
-	if err := s.client.Client.StateEvent(ctx, roomID, event.StatePowerLevels, "", &pl); err != nil {
+	pl := &event.PowerLevelsEventContent{}
+	if err := s.client.Client.StateEvent(ctx, roomID, event.StatePowerLevels, "", pl); err != nil {
 		// Fall back to local cached power levels if server state fetch fails.
 		if cached := s.roomPowerLevels(ctx, roomID); cached != nil {
-			pl = *cached
+			pl = cached.Clone()
 		} else {
 			return fmt.Errorf("fetch power levels: %w", err)
 		}
 	}
-	if pl.Users == nil {
-		pl.Users = make(map[id.UserID]int)
-	}
-	if level == pl.UsersDefault {
-		delete(pl.Users, userID)
-	} else {
-		pl.Users[userID] = level
-	}
-	if _, err := s.client.Client.SendStateEvent(ctx, roomID, event.StatePowerLevels, "", &pl); err != nil {
+	pl.CreateEvent = s.roomCreateEvent(ctx, roomID)
+	pl.SetUserLevel(userID, level)
+	if _, err := s.client.Client.SendStateEvent(ctx, roomID, event.StatePowerLevels, "", pl); err != nil {
 		return err
 	}
 
-	plCopy := pl
+	plCopy := pl.Clone()
 	s.mu.Lock()
-	s.powerLevels[roomID] = &plCopy
+	if s.powerLevels == nil {
+		s.powerLevels = make(map[id.RoomID]*event.PowerLevelsEventContent)
+	}
+	s.powerLevels[roomID] = plCopy
 	s.mu.Unlock()
 
 	// Optimistically update the member list power level and role label.
