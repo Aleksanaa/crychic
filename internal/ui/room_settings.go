@@ -17,12 +17,50 @@ import (
 	"crychic/internal/matrix"
 )
 
-func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDetails func()) core.Node {
+// roomSettingsSections holds power-level gated interactive settings widgets
+// merged directly into the single-page Room/Space Details dialog.
+type roomSettingsSections struct {
+	caps          matrix.RoomSettingsCaps
+	general       []core.Node
+	joinRuleRow   core.Node
+	directoryRow  core.Node
+	aliasRows     []core.Node
+	upgradeButton core.Node
+}
+
+// roomGeneralController holds the live Name/Topic draft state shared between
+// the Settings form in the scroll body and the Save Changes button in the footer.
+type roomGeneralController struct {
+	canSave    func() bool
+	hasChanges func() bool
+	saving     func() bool
+	save       func()
+}
+
+func (a *App) buildRoomSettingsSections(
+	cx *core.Scope,
+	d *matrix.RoomDetails,
+	refreshDetails func(),
+	copyValue func(label, val string),
+	onGeneralReady func(roomGeneralController),
+) roomSettingsSections {
 	if d == nil || a.matrix == nil {
-		return core.View{}
+		return roomSettingsSections{}
 	}
 	rid := d.ID
 	caps := a.matrix.GetRoomSettingsCaps(context.Background(), rid)
+	if !caps.CanEditAny() {
+		if onGeneralReady != nil {
+			onGeneralReady(roomGeneralController{})
+		}
+		return roomSettingsSections{caps: caps}
+	}
+	res := roomSettingsSections{caps: caps}
+
+	entityNoun := "room"
+	if d.IsSpace {
+		entityNoun = "space"
+	}
 
 	nameInput := core.NewSignal(cx, d.Name)
 	topicInput := core.NewSignal(cx, d.Topic)
@@ -54,6 +92,14 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 		}()
 	}
 
+	hasGeneralChanges := func() bool {
+		newName := strings.TrimSpace(nameInput.Get())
+		newTopic := strings.TrimSpace(topicInput.Get())
+		nameChanged := caps.CanEditName && newName != d.Name && newName != ""
+		topicChanged := caps.CanEditTopic && newTopic != d.Topic
+		return nameChanged || topicChanged
+	}
+
 	saveGeneral := func() {
 		if savingGeneral.Get() || a.matrix == nil {
 			return
@@ -63,7 +109,6 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 		nameChanged := caps.CanEditName && newName != d.Name && newName != ""
 		topicChanged := caps.CanEditTopic && newTopic != d.Topic
 		if !nameChanged && !topicChanged {
-			a.showToast("No changes to save")
 			return
 		}
 		savingGeneral.Set(true)
@@ -81,10 +126,20 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 					a.showToast("Could not save settings: " + err.Error())
 					return
 				}
-				a.showToast("Room settings saved")
+				a.showToast("Settings saved")
 				refreshDetails()
 			})
 		}()
+	}
+
+	if onGeneralReady != nil {
+		canSave := caps.CanEditName || caps.CanEditTopic
+		onGeneralReady(roomGeneralController{
+			canSave:    func() bool { return canSave },
+			hasChanges: hasGeneralChanges,
+			saving:     savingGeneral.Get,
+			save:       saveGeneral,
+		})
 	}
 
 	pickAvatar := func() {
@@ -93,7 +148,7 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 		}
 		cx.PickFiles(core.PickFilesOptions{
 			Multiple: false,
-			Title:    "Choose room avatar",
+			Title:    "Choose " + entityNoun + " avatar",
 			Button:   "Select",
 		}, func(files []core.File, err error) {
 			if err != nil || len(files) == 0 {
@@ -112,7 +167,7 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 						a.showToast("Could not update avatar: " + uErr.Error())
 						return
 					}
-					a.showToast("Room avatar updated")
+					a.showToast("Avatar updated")
 					refreshDetails()
 				})
 			}()
@@ -132,104 +187,63 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 					a.showToast("Could not remove avatar: " + err.Error())
 					return
 				}
-				a.showToast("Room avatar removed")
+				a.showToast("Avatar removed")
 				refreshDetails()
 			})
 		}()
 	}
 
-	var sections []core.Node
-
-	// 1. General (Avatar, Name, Topic)
+	// 1. General settings (Avatar icon actions, Name, Topic) — Save Changes lives in the footer
 	var generalRows []core.Node
 	if caps.CanEditAvatar {
-		radius := core.Points(999)
-		if d.IsSpace {
-			radius = 12
-		}
-		generalRows = append(generalRows, core.View{
-			Style: core.Style{
-				Direction:      core.Row,
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifySpaceBetween,
-				Gap:            12,
-				Padding:        edgesXY(14, 12),
-			},
-			Children: []core.Node{
-				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12},
-					Children: []core.Node{
-						a.adwAvatar(
-							cx,
-							func() id.ContentURIString { return d.AvatarMXC },
-							func() string { return d.Abbr },
-							func() int { return d.ColorIndex },
-							44, radius, 16,
-						),
-						core.View{
-							Style: core.Style{Gap: 2},
-							Children: []core.Node{
-								core.Text{
-									Content: "Room Avatar",
-									StyleFunc: func() core.Style {
-										return core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, Color: a.palette().Text}
-									},
-								},
-								core.Text{
-									Content: "Shown in the room list and header",
-									StyleFunc: func() core.Style {
-										return core.Style{FontSize: 12, Color: a.palette().Subtext0}
-									},
-								},
-							},
+		generalRows = append(generalRows, a.adwActionRow(
+			cx,
+			"Avatar",
+			func() string { return "Shown in the list and header" },
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return d.AvatarMXC != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return a.adwIconButton(cx, lucide.Trash, "Remove avatar", nil, clearAvatar)
 						},
 					},
-				},
-				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-					Children: []core.Node{
-						core.Show{
-							When: func() bool { return d.AvatarMXC != "" },
-							Then: func(cx *core.Scope) core.Node {
-								return a.adwCompactButton(cx, func() string { return "Remove" }, adwButtonFlat, clearAvatar)
-							},
-						},
-						a.adwCompactButton(cx, func() string {
-							if uploadingAvatar.Get() {
-								return "Uploading..."
+					core.Show{
+						When: uploadingAvatar.Get,
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{
+									Width:          core.Pt(32),
+									Height:         core.Pt(32),
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+								},
+								Children: []core.Node{
+									nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }},
+								},
 							}
-							return "Change"
-						}, adwButtonRegular, pickAvatar),
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return a.adwIconButton(cx, lucide.Upload, "Change avatar", nil, pickAvatar)
+						},
 					},
 				},
 			},
-		})
+			nil,
+		))
 	}
 	if caps.CanEditName {
-		generalRows = append(generalRows, a.adwEntryRow(cx, "Name", "Room name", nameInput, false, saveGeneral))
+		generalRows = append(generalRows, a.adwEntryRow(cx, "Name", strings.ToUpper(entityNoun[:1])+entityNoun[1:]+" name", nameInput, false, saveGeneral))
 	}
 	if caps.CanEditTopic {
-		generalRows = append(generalRows, a.adwEntryRow(cx, "Topic", "What is this room about?", topicInput, false, saveGeneral))
+		generalRows = append(generalRows, a.adwEntryRow(cx, "Topic", "What is this "+entityNoun+" about?", topicInput, false, saveGeneral))
 	}
 	if len(generalRows) > 0 {
-		sections = append(sections, a.adwPreferencesGroup(cx, "General", "", generalRows...))
-		if caps.CanEditName || caps.CanEditTopic {
-			sections = append(sections, core.View{
-				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
-				Children: []core.Node{
-					a.adwCompactButton(cx, func() string {
-						if savingGeneral.Get() {
-							return "Saving..."
-						}
-						return "Save Changes"
-					}, adwButtonSuggested, saveGeneral),
-				},
-			})
-		}
+		res.general = append(res.general, a.adwPreferencesGroup(cx, "Settings", "", generalRows...))
 	}
 
-	// 2. Access & Discovery (Join rules + Room directory visibility)
-	var accessRows []core.Node
+	// 2. Editable Who Can Join segmented exclusive toggle group (replaces read-only Who Can Join)
 	if caps.CanEditJoinRule {
 		type ruleChoice struct {
 			label string
@@ -241,11 +255,13 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 			{label: "Public", rule: event.JoinRulePublic},
 			{label: "Restricted", rule: event.JoinRuleRestricted},
 		}
-		ruleBtns := make([]core.Node, 0, len(choices))
+		opts := make([]adwToggleOption, 0, len(choices))
 		for _, ch := range choices {
 			choice := ch
-			ruleBtns = append(ruleBtns, core.View{
-				OnPress: func(core.PressEvent) {
+			opts = append(opts, adwToggleOption{
+				Label:  choice.label,
+				Active: func() bool { return joinRule.Get() == choice.rule },
+				OnPress: func() {
 					if savingRule.Get() || joinRule.Get() == choice.rule {
 						return
 					}
@@ -264,39 +280,9 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 						})
 					}()
 				},
-				StyleFunc: func() core.Style {
-					p := a.palette()
-					active := joinRule.Get() == choice.rule
-					bg := p.HoverBG
-					if active {
-						bg = p.ActiveBG
-					}
-					return core.Style{
-						Padding:      edgesXY(10, 6),
-						CornerRadius: 6,
-						Background:   bg,
-						Hover:        &core.Style{Background: p.ActiveBG},
-					}
-				},
-				Children: []core.Node{
-					core.Text{
-						Content: choice.label,
-						StyleFunc: func() core.Style {
-							p := a.palette()
-							active := joinRule.Get() == choice.rule
-							c := p.Subtext1
-							w := core.FontWeightMedium
-							if active {
-								c = p.Text
-								w = core.FontWeightBold
-							}
-							return core.Style{FontSize: 12.5, FontWeight: w, Color: c}
-						},
-					},
-				},
 			})
 		}
-		accessRows = append(accessRows, core.View{
+		res.joinRuleRow = core.View{
 			Style: core.Style{Padding: edgesXY(14, 12), Gap: 8},
 			Children: []core.Node{
 				core.View{
@@ -316,17 +302,16 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 						},
 					},
 				},
-				core.View{
-					Style:    core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
-					Children: ruleBtns,
-				},
+				a.adwToggleGroup(cx, opts...),
 			},
-		})
+		}
 	}
+
+	// 3. Public directory visibility row (merged into Access & Privacy)
 	if caps.CanEditVisibility {
-		accessRows = append(accessRows, a.adwActionRow(
+		res.directoryRow = a.adwActionRow(
 			cx,
-			"Public Room Directory",
+			"Public Directory",
 			func() string {
 				if !dirLoaded.Get() {
 					return "Checking directory status..."
@@ -363,79 +348,62 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 						}
 						dirPublic.Set(next)
 						if next {
-							a.showToast("Published to room directory")
+							a.showToast("Published to public directory")
 						} else {
-							a.showToast("Removed from room directory")
+							a.showToast("Removed from public directory")
 						}
 					})
 				}()
 			}),
 			nil,
-		))
-	}
-	if len(accessRows) > 0 {
-		sections = append(sections, a.adwPreferencesGroup(cx, "Access & Discovery", "", accessRows...))
+		)
 	}
 
-	// 3. Room Aliases & Canonical Alias
+	// 4. Editable aliases rows (merged at the top of Addresses, above Room/Space ID)
 	if caps.CanEditAliases {
-		var aliasRows []core.Node
 		if d.CanonicalAlias != "" {
 			canon := d.CanonicalAlias
-			aliasRows = append(aliasRows, core.View{
-				Style: core.Style{
-					Direction:      core.Row,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifySpaceBetween,
-					Gap:            8,
-					Padding:        edgesXY(14, 10),
-				},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
-						Children: []core.Node{
-							core.Text{
-								Content:  string(canon),
-								MaxLines: 1,
-								StyleFunc: func() core.Style {
-									return core.Style{FontFamily: core.FontMonospace, FontSize: 13, FontWeight: core.FontWeightSemibold, Color: a.palette().Text}
-								},
-							},
-							core.Text{
-								Content: "Primary address",
-								StyleFunc: func() core.Style {
-									return core.Style{FontSize: 11.5, Color: a.palette().Subtext0}
-								},
-							},
-						},
+			canonStr := string(canon)
+			res.aliasRows = append(res.aliasRows, a.adwActionRow(
+				cx,
+				"Main Address",
+				func() string { return canonStr },
+				core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+					Children: []core.Node{
+						a.adwIconButton(cx, lucide.Copy, "Copy address", nil, func() {
+							copyValue("address", canonStr)
+						}),
+						a.adwIconButton(cx, lucide.Trash, "Remove address", nil, func() {
+							if aliasBusy.Get() {
+								return
+							}
+							aliasBusy.Set(true)
+							go func() {
+								err := a.matrix.RemoveRoomAlias(context.Background(), rid, canon)
+								cx.Post(func() {
+									aliasBusy.Set(false)
+									if err != nil {
+										a.showToast("Could not remove address: " + err.Error())
+										return
+									}
+									a.showToast("Removed " + canonStr)
+									refreshDetails()
+								})
+							}()
+						}),
 					},
-					a.adwIconButton(cx, lucide.Trash, "Remove address", nil, func() {
-						if aliasBusy.Get() {
-							return
-						}
-						aliasBusy.Set(true)
-						go func() {
-							err := a.matrix.RemoveRoomAlias(context.Background(), rid, canon)
-							cx.Post(func() {
-								aliasBusy.Set(false)
-								if err != nil {
-									a.showToast("Could not remove address: " + err.Error())
-									return
-								}
-								a.showToast("Removed " + string(canon))
-								refreshDetails()
-							})
-						}()
-					}),
 				},
-			})
+				nil,
+			))
 		}
 		for _, alt := range d.AltAliases {
 			if alt == "" || alt == d.CanonicalAlias {
 				continue
 			}
 			al := alt
-			aliasRows = append(aliasRows, core.View{
+			alStr := string(al)
+			res.aliasRows = append(res.aliasRows, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -445,48 +413,56 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 				},
 				Children: []core.Node{
 					core.Text{
-						Content:  string(al),
+						Content:  alStr,
 						MaxLines: 1,
 						StyleFunc: func() core.Style {
-							return core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FontFamily: core.FontMonospace, FontSize: 13, Color: a.palette().Subtext1}
+							return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), FontFamily: core.FontMonospace, FontSize: 13, Color: a.palette().Subtext1}
 						},
 					},
-					a.adwCompactButton(cx, func() string { return "Make Primary" }, adwButtonFlat, func() {
-						if aliasBusy.Get() {
-							return
-						}
-						aliasBusy.Set(true)
-						go func() {
-							err := a.matrix.SetRoomCanonicalAlias(context.Background(), rid, al)
-							cx.Post(func() {
-								aliasBusy.Set(false)
-								if err != nil {
-									a.showToast("Could not set primary address: " + err.Error())
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+						Children: []core.Node{
+							a.adwCompactButton(cx, func() string { return "Make Primary" }, adwButtonFlat, func() {
+								if aliasBusy.Get() {
 									return
 								}
-								a.showToast("Primary address set to " + string(al))
-								refreshDetails()
-							})
-						}()
-					}),
-					a.adwIconButton(cx, lucide.Trash, "Remove address", nil, func() {
-						if aliasBusy.Get() {
-							return
-						}
-						aliasBusy.Set(true)
-						go func() {
-							err := a.matrix.RemoveRoomAlias(context.Background(), rid, al)
-							cx.Post(func() {
-								aliasBusy.Set(false)
-								if err != nil {
-									a.showToast("Could not remove address: " + err.Error())
+								aliasBusy.Set(true)
+								go func() {
+									err := a.matrix.SetRoomCanonicalAlias(context.Background(), rid, al)
+									cx.Post(func() {
+										aliasBusy.Set(false)
+										if err != nil {
+											a.showToast("Could not set primary address: " + err.Error())
+											return
+										}
+										a.showToast("Primary address set to " + alStr)
+										refreshDetails()
+									})
+								}()
+							}),
+							a.adwIconButton(cx, lucide.Copy, "Copy address", nil, func() {
+								copyValue("address", alStr)
+							}),
+							a.adwIconButton(cx, lucide.Trash, "Remove address", nil, func() {
+								if aliasBusy.Get() {
 									return
 								}
-								a.showToast("Removed " + string(al))
-								refreshDetails()
-							})
-						}()
-					}),
+								aliasBusy.Set(true)
+								go func() {
+									err := a.matrix.RemoveRoomAlias(context.Background(), rid, al)
+									cx.Post(func() {
+										aliasBusy.Set(false)
+										if err != nil {
+											a.showToast("Could not remove address: " + err.Error())
+											return
+										}
+										a.showToast("Removed " + alStr)
+										refreshDetails()
+									})
+								}()
+							}),
+						},
+					},
 				},
 			})
 		}
@@ -512,7 +488,7 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 			}()
 		}
 
-		aliasRows = append(aliasRows, core.View{
+		res.aliasRows = append(res.aliasRows, core.View{
 			Style: core.Style{
 				Direction:  core.Row,
 				AlignItems: core.AlignCenter,
@@ -544,20 +520,14 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 				}, adwButtonRegular, addAlias),
 			},
 		})
-		sections = append(sections, a.adwPreferencesGroup(cx, "Addresses", "", aliasRows...))
 	}
 
-	// 4. Advanced (Room Version Upgrade)
+	// 5. Room Version upgrade trailing button (merged into Details -> Room Version row)
 	if caps.CanUpgrade {
 		const targetVersion = id.RoomVersion("11")
 		curVer := d.RoomVersion
-		if curVer == "" {
-			curVer = "Unknown"
-		}
-		canUpgradeVer := curVer != string(targetVersion) && curVer != "12"
-		var trailing core.Node
-		if canUpgradeVer {
-			trailing = a.adwCompactButton(cx, func() string {
+		if curVer != string(targetVersion) && curVer != "12" {
+			res.upgradeButton = a.adwCompactButton(cx, func() string {
 				if upgrading.Get() {
 					return "Upgrading..."
 				}
@@ -584,7 +554,7 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 							return
 						}
 						a.detailsRoom.Set("")
-						a.showToast("Room upgraded to version " + string(targetVersion))
+						a.showToast("Upgraded to version " + string(targetVersion))
 						if newRoomID != "" {
 							a.selectRoom(newRoomID)
 						}
@@ -592,19 +562,7 @@ func (a *App) roomSettingsBody(cx *core.Scope, d *matrix.RoomDetails, refreshDet
 				}()
 			})
 		}
-		sections = append(sections, a.adwPreferencesGroup(cx, "Advanced", "",
-			a.adwActionRow(
-				cx,
-				"Room Version",
-				func() string { return "Version " + curVer },
-				trailing,
-				nil,
-			),
-		))
 	}
 
-	return core.View{
-		Style:    core.Style{Padding: core.All(16), Gap: 16},
-		Children: sections,
-	}
+	return res
 }

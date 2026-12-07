@@ -35,14 +35,33 @@ func (a *App) openDetails(cx *core.Scope, roomID id.RoomID) {
 	a.detailsData.Set(d)
 }
 
+func clamp01(v float32) float32 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
 func (a *App) detailsDialog(cx *core.Scope) core.Node {
 	confirmLeave := core.NewSignal(cx, false)
 	leaving := core.NewSignal(cx, false)
-	activeTab := core.NewSignal(cx, "overview")
+	scrollProgress := core.NewSignal[float32](cx, 0)
+	generalCtrl := core.NewSignal[*roomGeneralController](cx, nil)
+	var scrollRef core.Ref
 
 	getDetails := func() *matrix.RoomDetails {
 		return a.detailsData.Get()
 	}
+
+	cx.Effect(func() {
+		_ = a.detailsRoom.Get()
+		scrollProgress.Set(0)
+		confirmLeave.Set(false)
+		generalCtrl.Set(nil)
+	})
 
 	refreshDetails := func() {
 		if a.matrix == nil {
@@ -64,7 +83,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 	closePopup := func() {
 		confirmLeave.Set(false)
 		leaving.Set(false)
-		activeTab.Set("overview")
+		scrollProgress.Set(0)
 		a.detailsRoom.Set("")
 	}
 
@@ -107,84 +126,134 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 				closePopup()
 			}
 		},
-		Label: "Details",
-		TitleFunc: func() string {
-			if d := getDetails(); d != nil && d.IsSpace {
-				return "Space Details"
-			}
-			return "Room Details"
-		},
-		Width:  460,
-		Height: 540,
-		Body: []core.Node{
-			core.Show{
-				When: func() bool {
-					d := getDetails()
-					return d != nil && a.matrix != nil && a.matrix.GetRoomSettingsCaps(context.Background(), d.ID).CanEditAny()
-				},
-				Then: func(cx *core.Scope) core.Node {
-					tabBtn := func(key, label string) core.Node {
-						return core.View{
-							OnPress: func(core.PressEvent) { activeTab.Set(key) },
-							StyleFunc: func() core.Style {
-								p := a.palette()
-								selected := activeTab.Get() == key
-								var bg core.Color
-								if selected {
-									bg = p.ActiveBG
-								}
-								return core.Style{
-									FlexGrow:       1,
-									Height:         core.Pt(30),
-									CornerRadius:   7,
-									Background:     bg,
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifyCenter,
-									Hover:          &core.Style{Background: p.HoverBG},
-								}
-							},
-							Children: []core.Node{
-								core.Text{
-									Content: label,
-									StyleFunc: func() core.Style {
-										p := a.palette()
-										selected := activeTab.Get() == key
-										c := p.Subtext0
-										w := core.FontWeightMedium
-										if selected {
-											c = p.Text
-											w = core.FontWeightBold
-										}
-										return core.Style{FontSize: 13, FontWeight: w, Color: c}
-									},
-								},
-							},
-						}
-					}
-					return core.View{
-						StyleFunc: func() core.Style {
-							return core.Style{
-								FlexShrink:  core.NoShrink,
-								Direction:   core.Row,
-								Gap:         4,
-								Padding:     core.Edges{Left: 16, Right: 16, Top: 10, Bottom: 10},
-								Borders:     core.Edges{Bottom: 1},
-								BorderColor: a.palette().Hairline,
-							}
-						},
-						Children: []core.Node{
-							tabBtn("overview", "Overview"),
-							tabBtn("settings", "Settings"),
-						},
+		Label:     "Details",
+		Width:     460,
+		Height:    500,
+		Immersive: true,
+		Overlay: []core.Node{
+			core.View{
+				OnPress: func(core.PressEvent) {
+					if scrollProgress.Get() > 0.1 {
+						scrollRef.ScrollTo(core.Point{Y: 0}, true)
 					}
 				},
-			},
-			core.Scroll{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					prog := scrollProgress.Get()
+					pe := core.PointerEventsAuto
+					if prog < 0.05 {
+						pe = core.PointerEventsNone
+					}
+					return core.Style{
+						Position:      core.Absolute,
+						Top:           core.Pt(0),
+						Left:          core.Pt(0),
+						Right:         core.Pt(0),
+						Height:        core.Pt(48),
+						Direction:     core.Row,
+						AlignItems:    core.AlignCenter,
+						Gap:           10,
+						Padding:       core.Edges{Left: 16, Right: 52},
+						Background:    p.SidebarBG,
+						Borders:       core.Edges{Bottom: 1},
+						BorderColor:   p.Hairline,
+						Opacity:       core.Alpha(prog),
+						PointerEvents: pe,
+					}
+				},
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						d := getDetails()
 						if d == nil {
+							return core.View{}
+						}
+						radius := core.Points(999)
+						if d.IsSpace {
+							radius = 7
+						}
+						return core.View{
+							Style: core.Style{
+								FlexGrow:   1,
+								FlexShrink: core.Shrink(1),
+								FlexBasis:  core.Pt(0),
+								MinWidth:   core.Pt(0),
+								Direction:  core.Row,
+								AlignItems: core.AlignCenter,
+								Gap:        10,
+							},
+							Children: []core.Node{
+								core.View{
+									StyleFunc: func() core.Style {
+										prog := scrollProgress.Get()
+										return core.Style{
+											FlexShrink: core.NoShrink,
+											Transform: core.Transform{
+												Scale:      1.22 - 0.22*prog,
+												TranslateY: core.Points((1 - prog) * 10),
+											},
+										}
+									},
+									Children: []core.Node{
+										a.adwAvatar(
+											cx,
+											func() id.ContentURIString { return d.AvatarMXC },
+											func() string { return d.Abbr },
+											func() int { return d.ColorIndex },
+											28, radius, 11,
+										),
+									},
+								},
+								core.View{
+									StyleFunc: func() core.Style {
+										prog := scrollProgress.Get()
+										nameProg := clamp01((prog - 0.15) / 0.85)
+										return core.Style{
+											FlexGrow:   1,
+											FlexShrink: core.Shrink(1),
+											FlexBasis:  core.Pt(0),
+											MinWidth:   core.Pt(0),
+											Opacity:    core.Alpha(nameProg),
+											Transform: core.Transform{
+												TranslateY: core.Points((1 - nameProg) * 8),
+											},
+										}
+									},
+									Children: []core.Node{
+										core.Text{
+											Content:  d.Name,
+											MaxLines: 1,
+											StyleFunc: func() core.Style {
+												return core.Style{
+													FontSize:   14,
+													FontWeight: core.FontWeightBold,
+													Color:      a.palette().Text,
+												}
+											},
+										},
+									},
+								},
+							},
+						}
+					}),
+				},
+			},
+		},
+		Body: []core.Node{
+			core.Scroll{
+				Ref:   &scrollRef,
+				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Margin: core.Edges{Top: 14}},
+				OnScroll: func(ev core.ScrollEvent) {
+					next := clamp01(float32(ev.Offset.Y-28) / 48)
+					cur := scrollProgress.GetUntracked()
+					if next != cur && (next == 0 || next == 1 || math.Abs(float64(next-cur)) >= 0.005) {
+						scrollProgress.Set(next)
+					}
+				},
+				Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						d := getDetails()
+						if d == nil {
+							generalCtrl.Set(nil)
 							return core.View{
 								Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
 								Children: []core.Node{
@@ -197,9 +266,11 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 								},
 							}
 						}
-						if activeTab.Get() == "settings" {
-							return a.roomSettingsBody(cx, d, refreshDetails)
-						}
+
+						rs := a.buildRoomSettingsSections(cx, d, refreshDetails, copyValue, func(ctrl roomGeneralController) {
+							c := ctrl
+							generalCtrl.Set(&c)
+						})
 
 						var sections []core.Node
 
@@ -269,6 +340,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							core.Text{
 								Content:    d.Name,
 								Selectable: core.SelectableOn,
+								MaxLines:   2,
 								StyleFunc: func() core.Style {
 									return core.Style{
 										FontSize:   17,
@@ -291,7 +363,8 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						}
 						if len(stats) > 0 {
 							heroMeta = append(heroMeta, core.Text{
-								Content: strings.Join(stats, " · "),
+								Content:  strings.Join(stats, " · "),
+								MaxLines: 1,
 								StyleFunc: func() core.Style {
 									return core.Style{
 										FontSize: 12,
@@ -306,11 +379,35 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 								Direction:  core.Row,
 								AlignItems: core.AlignCenter,
 								Gap:        14,
+								Padding:    core.Edges{Right: 40},
 							},
 							Children: []core.Node{
-								avatarNode,
 								core.View{
-									Style:    core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+									StyleFunc: func() core.Style {
+										prog := scrollProgress.Get()
+										fade := clamp01(1 - prog*1.4)
+										return core.Style{
+											FlexShrink: core.NoShrink,
+											Opacity:    core.Alpha(fade),
+											Transform:  core.Transform{Scale: 1 - 0.22*prog},
+										}
+									},
+									Children: []core.Node{avatarNode},
+								},
+								core.View{
+									StyleFunc: func() core.Style {
+										prog := scrollProgress.Get()
+										fade := clamp01(1 - prog*1.4)
+										return core.Style{
+											FlexGrow:   1,
+											FlexShrink: core.Shrink(1),
+											FlexBasis:  core.Pt(0),
+											MinWidth:   core.Pt(0),
+											Gap:        2,
+											Opacity:    core.Alpha(fade),
+											Transform:  core.Transform{TranslateY: core.Points(-4 * prog)},
+										}
+									},
 									Children: heroMeta,
 								},
 							},
@@ -354,61 +451,70 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							})
 						}
 
-						// 3. About / Topic (Markdown + bare links, selectable, with link hover tooltips & context menu)
-						if topic := strings.TrimSpace(d.Topic); topic != "" {
-							doc := rewriteDocumentLinks(textview.ParseWith(topic, textview.Options{NoHTML: true}))
-							highlighter := highlight.New(cx)
-							sections = append(sections, a.adwPreferencesGroup(cx, "About", "",
-								core.View{
-									Style: core.Style{Padding: edgesXY(14, 12)},
-									Children: []core.Node{
-										textview.TextView{
-											Document: doc,
-											CustomSpan: func(c textview.Custom) core.Span {
-												return a.linkCustomSpan(cx, c, nil, nil)
-											},
-											Selectable:  true,
-											OpenLinks:   true,
-											Highlighter: highlighter,
-											StyleOf: func(part textview.Part) core.Style {
-												return a.messageTextViewStyle(part, nil)
+						// 3. Settings first when the user can edit avatar/name/topic
+						sections = append(sections, rs.general...)
+
+						// 4. About / Topic (shown when topic is read-only to avoid duplicating the editable Topic field)
+						if !rs.caps.CanEditTopic {
+							if topic := strings.TrimSpace(d.Topic); topic != "" {
+								doc := rewriteDocumentLinks(textview.ParseWith(topic, textview.Options{NoHTML: true}))
+								highlighter := highlight.New(cx)
+								sections = append(sections, a.adwPreferencesGroup(cx, "About", "",
+									core.View{
+										Style: core.Style{Padding: edgesXY(14, 12)},
+										Children: []core.Node{
+											textview.TextView{
+												Document: doc,
+												CustomSpan: func(c textview.Custom) core.Span {
+													return a.linkCustomSpan(cx, c, nil, nil)
+												},
+												Selectable:  true,
+												OpenLinks:   true,
+												Highlighter: highlighter,
+												StyleOf: func(part textview.Part) core.Style {
+													return a.messageTextViewStyle(part, nil)
+												},
 											},
 										},
 									},
-								},
-							))
+								))
+							}
 						}
 
-						// 4. Addresses & Identity
+						// 5. Addresses & Identity (editable or read-only addresses at the top, followed by Room/Space ID)
 						var idRows []core.Node
-						if d.CanonicalAlias != "" {
-							aliasStr := string(d.CanonicalAlias)
-							idRows = append(idRows, a.adwActionRow(
-								cx,
-								"Main Address",
-								func() string { return aliasStr },
-								a.adwIconButton(cx, lucide.Copy, "Copy address", nil, func() {
-									copyValue("address", aliasStr)
-								}),
-								nil,
-							))
-						}
-						if len(d.AltAliases) > 0 {
-							altParts := make([]string, 0, len(d.AltAliases))
-							for _, al := range d.AltAliases {
-								if al != "" {
-									altParts = append(altParts, string(al))
-								}
-							}
-							if len(altParts) > 0 {
-								altText := strings.Join(altParts, ", ")
+						if len(rs.aliasRows) > 0 {
+							idRows = append(idRows, rs.aliasRows...)
+						} else {
+							if d.CanonicalAlias != "" {
+								aliasStr := string(d.CanonicalAlias)
 								idRows = append(idRows, a.adwActionRow(
 									cx,
-									"Other Addresses",
-									func() string { return altText },
-									nil,
+									"Main Address",
+									func() string { return aliasStr },
+									a.adwIconButton(cx, lucide.Copy, "Copy address", nil, func() {
+										copyValue("address", aliasStr)
+									}),
 									nil,
 								))
+							}
+							if len(d.AltAliases) > 0 {
+								altParts := make([]string, 0, len(d.AltAliases))
+								for _, al := range d.AltAliases {
+									if al != "" {
+										altParts = append(altParts, string(al))
+									}
+								}
+								if len(altParts) > 0 {
+									altText := strings.Join(altParts, ", ")
+									idRows = append(idRows, a.adwActionRow(
+										cx,
+										"Other Addresses",
+										func() string { return altText },
+										nil,
+										nil,
+									))
+								}
 							}
 						}
 						idLabel := "Room ID"
@@ -464,8 +570,17 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						}
 						sections = append(sections, a.adwPreferencesGroup(cx, "Addresses", "", idRows...))
 
-						// 5. Access & Privacy
+						// 6. Access & Privacy (interactive controls first, deduplicated with read-only fields)
 						var accessRows []core.Node
+						if rs.joinRuleRow != nil {
+							accessRows = append(accessRows, rs.joinRuleRow)
+						} else if d.JoinRule != "" {
+							jr := d.JoinRule
+							accessRows = append(accessRows, a.adwActionRow(cx, "Who Can Join", func() string { return jr }, nil, nil))
+						}
+						if rs.directoryRow != nil {
+							accessRows = append(accessRows, rs.directoryRow)
+						}
 						if !d.IsSpace {
 							encText := "Not encrypted"
 							if d.IsEncrypted {
@@ -476,10 +591,6 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 								}
 							}
 							accessRows = append(accessRows, a.adwActionRow(cx, "Encryption", func() string { return encText }, nil, nil))
-						}
-						if d.JoinRule != "" {
-							jr := d.JoinRule
-							accessRows = append(accessRows, a.adwActionRow(cx, "Who Can Join", func() string { return jr }, nil, nil))
 						}
 						if d.HistoryVisibility != "" {
 							hv := d.HistoryVisibility
@@ -500,52 +611,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							sections = append(sections, a.adwPreferencesGroup(cx, "Access & Privacy", "", accessRows...))
 						}
 
-						// 6. Technical & Membership Details
-						var metaRows []core.Node
-						if d.YourRole != "" {
-							role := d.YourRole
-							metaRows = append(metaRows, a.adwActionRow(cx, "Your Role", func() string { return role }, nil, nil))
-						}
-						if d.JoinedMembers > 0 || d.InvitedMembers > 0 {
-							memText := fmt.Sprintf("%d joined", d.JoinedMembers)
-							if d.InvitedMembers > 0 {
-								memText = fmt.Sprintf("%d joined, %d invited", d.JoinedMembers, d.InvitedMembers)
-							}
-							metaRows = append(metaRows, a.adwActionRow(cx, "Members", func() string { return memText }, nil, nil))
-						}
-						if d.Creator != "" {
-							creatorID := d.Creator
-							creatorName := d.CreatorName
-							creatorMXC := d.CreatorAvatarMXC
-							roomID := d.ID
-							metaRows = append(metaRows, a.adwActionRow(
-								cx,
-								"Creator",
-								nil,
-								a.adwUserPill(cx, adwUserPillOptions{
-									UserID:       func() id.UserID { return creatorID },
-									RoomID:       func() id.RoomID { return roomID },
-									FallbackName: func() string { return creatorName },
-									FallbackMXC:  func() id.ContentURIString { return creatorMXC },
-									LabelPrefix:  "Creator ",
-									TestID:       "details-creator-pill",
-								}),
-								nil,
-							))
-						}
-						if !d.CreatedAt.IsZero() {
-							created := d.CreatedAt.Local().Format("Jan 2, 2006")
-							metaRows = append(metaRows, a.adwActionRow(cx, "Created", func() string { return created }, nil, nil))
-						}
-						if d.RoomVersion != "" {
-							ver := "Version " + d.RoomVersion
-							metaRows = append(metaRows, a.adwActionRow(cx, "Room Version", func() string { return ver }, nil, nil))
-						}
-						if len(metaRows) > 0 {
-							sections = append(sections, a.adwPreferencesGroup(cx, "Details", "", metaRows...))
-						}
-
-						// Custom emoji & sticker packs published in this room
+						// 7. Custom emoji & sticker packs published in this room
 						if a.matrix != nil && !d.IsSpace {
 							if packs := a.matrix.GetRoomEmotePacks(context.Background(), d.ID); len(packs) > 0 {
 								packRows := make([]core.Node, 0, len(packs))
@@ -604,8 +670,57 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							}
 						}
 
+						// 8. Technical & Membership Details (with inline Room Version upgrade when permitted)
+						var metaRows []core.Node
+						if d.YourRole != "" {
+							role := d.YourRole
+							metaRows = append(metaRows, a.adwActionRow(cx, "Your Role", func() string { return role }, nil, nil))
+						}
+						if d.JoinedMembers > 0 || d.InvitedMembers > 0 {
+							memText := fmt.Sprintf("%d joined", d.JoinedMembers)
+							if d.InvitedMembers > 0 {
+								memText = fmt.Sprintf("%d joined, %d invited", d.JoinedMembers, d.InvitedMembers)
+							}
+							metaRows = append(metaRows, a.adwActionRow(cx, "Members", func() string { return memText }, nil, nil))
+						}
+						if d.Creator != "" {
+							creatorID := d.Creator
+							creatorName := d.CreatorName
+							creatorMXC := d.CreatorAvatarMXC
+							roomID := d.ID
+							metaRows = append(metaRows, a.adwActionRow(
+								cx,
+								"Creator",
+								nil,
+								a.adwUserPill(cx, adwUserPillOptions{
+									UserID:       func() id.UserID { return creatorID },
+									RoomID:       func() id.RoomID { return roomID },
+									FallbackName: func() string { return creatorName },
+									FallbackMXC:  func() id.ContentURIString { return creatorMXC },
+									LabelPrefix:  "Creator ",
+									TestID:       "details-creator-pill",
+								}),
+								nil,
+							))
+						}
+						if !d.CreatedAt.IsZero() {
+							created := d.CreatedAt.Local().Format("Jan 2, 2006")
+							metaRows = append(metaRows, a.adwActionRow(cx, "Created", func() string { return created }, nil, nil))
+						}
+						if d.RoomVersion != "" || rs.upgradeButton != nil {
+							curVer := d.RoomVersion
+							if curVer == "" {
+								curVer = "Unknown"
+							}
+							ver := "Version " + curVer
+							metaRows = append(metaRows, a.adwActionRow(cx, "Room Version", func() string { return ver }, rs.upgradeButton, nil))
+						}
+						if len(metaRows) > 0 {
+							sections = append(sections, a.adwPreferencesGroup(cx, "Details", "", metaRows...))
+						}
+
 						return core.View{
-							Style:    core.Style{Padding: core.All(16), Gap: 16},
+							Style:    core.Style{Padding: core.Edges{Left: 16, Top: 2, Right: 16, Bottom: 16}, Gap: 16},
 							Children: sections,
 						}
 					}),
@@ -613,14 +728,6 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			core.Show{
-				When: confirmLeave.Get,
-				Then: func(cx *core.Scope) core.Node {
-					return a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, func() {
-						confirmLeave.Set(false)
-					})
-				},
-			},
 			a.adwCompactButton(cx, func() string {
 				if leaving.Get() {
 					return "Leaving..."
@@ -633,6 +740,73 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 				}
 				return "Leave Room"
 			}, adwButtonDestructive, doLeave),
+			core.Show{
+				When: confirmLeave.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, func() {
+						confirmLeave.Set(false)
+					})
+				},
+			},
+			core.View{Style: core.Style{FlexGrow: 1}},
+			core.Show{
+				When: func() bool {
+					ctrl := generalCtrl.Get()
+					return ctrl != nil && ctrl.canSave != nil && ctrl.canSave()
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						OnPress: func(core.PressEvent) {
+							if ctrl := generalCtrl.Get(); ctrl != nil && ctrl.hasChanges != nil && ctrl.hasChanges() && ctrl.save != nil {
+								ctrl.save()
+							}
+						},
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							ctrl := generalCtrl.Get()
+							dirty := ctrl != nil && ctrl.hasChanges != nil && ctrl.hasChanges()
+							st := core.Style{
+								Height:         core.Pt(34),
+								Padding:        edgesXY(16, 0),
+								CornerRadius:   8,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+							}
+							if dirty {
+								st.Background = p.Blue
+								st.Hover = &core.Style{Opacity: core.Alpha(0.9)}
+							} else {
+								st.Background = p.HoverBG
+							}
+							return st
+						},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string {
+									if ctrl := generalCtrl.Get(); ctrl != nil && ctrl.saving != nil && ctrl.saving() {
+										return "Saving..."
+									}
+									return "Save Changes"
+								},
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									ctrl := generalCtrl.Get()
+									dirty := ctrl != nil && ctrl.hasChanges != nil && ctrl.hasChanges()
+									c := p.Subtext0
+									if dirty {
+										c = p.AccentFG
+									}
+									return core.Style{
+										Color:      c,
+										FontSize:   13,
+										FontWeight: core.FontWeightSemibold,
+									}
+								},
+							},
+						},
+					}
+				},
+			},
 		},
 	})
 }
@@ -803,16 +977,6 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 		}()
 	}
 
-	clamp01 := func(v float32) float32 {
-		if v < 0 {
-			return 0
-		}
-		if v > 1 {
-			return 1
-		}
-		return v
-	}
-
 	return a.adwPopup(cx, adwPopupSpec{
 		Open: func() bool { return a.userDetailsID.Get() != "" },
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -931,7 +1095,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 		Body: []core.Node{
 			core.Scroll{
 				Ref:   &scrollRef,
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Margin: core.Edges{Top: 14}},
 				OnScroll: func(ev core.ScrollEvent) {
 					next := clamp01(float32(ev.Offset.Y-28) / 48)
 					cur := scrollProgress.GetUntracked()
@@ -1197,24 +1361,12 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 									},
 								})
 							}
-							trailingIcon := func(icon core.Node) core.Node {
-								return core.View{
-									Style: core.Style{
-										Width:          core.Pt(32),
-										Height:         core.Pt(32),
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
-										FlexShrink:     core.NoShrink,
-									},
-									Children: []core.Node{icon},
-								}
-							}
 							if caps.CanKickUser(d.PowerLevel) {
 								modRows = append(modRows, a.adwActionRow(
 									cx,
 									"Kick from Room",
 									func() string { return "Remove this member from the room" },
-									trailingIcon(core.Icon{
+									adwRowTrailingIcon(core.Icon{
 										SVG: lucide.UserMinus(),
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 16, Color: a.palette().Subtext0}
@@ -1228,7 +1380,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 									cx,
 									"Ban from Room",
 									func() string { return "Remove and prevent from rejoining" },
-									trailingIcon(core.Icon{
+									adwRowTrailingIcon(core.Icon{
 										SVG: lucide.Ban(),
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 16, Color: a.palette().Red}
@@ -1263,24 +1415,12 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								case enc.MasterKey != "":
 									statusLabel = "Trusted (TOFU)"
 								}
-								trailingIcon := func(icon core.Node) core.Node {
-									return core.View{
-										Style: core.Style{
-											Width:          core.Pt(32),
-											Height:         core.Pt(32),
-											AlignItems:     core.AlignCenter,
-											JustifyContent: core.JustifyCenter,
-											FlexShrink:     core.NoShrink,
-										},
-										Children: []core.Node{icon},
-									}
-								}
 								var secRows []core.Node
 								secRows = append(secRows, a.adwActionRow(
 									cx,
 									"Identity Status",
 									func() string { return statusLabel },
-									trailingIcon(core.Icon{
+									adwRowTrailingIcon(core.Icon{
 										SVG: func() *core.SVG {
 											if enc.KeyChanged {
 												return lucide.ShieldAlert()
@@ -1366,7 +1506,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 										cx,
 										"Devices",
 										func() string { return devSummary },
-										trailingIcon(core.Icon{
+										adwRowTrailingIcon(core.Icon{
 											SVG: chevronSVG,
 											StyleFunc: func() core.Style {
 												return core.Style{FontSize: 16, Color: a.palette().Subtext0}
@@ -1383,7 +1523,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 												cx,
 												dev.Name,
 												func() string { return devSub },
-												trailingIcon(core.Icon{
+												adwRowTrailingIcon(core.Icon{
 													SVG: func() *core.SVG {
 														if dev.Verified {
 															return lucide.ShieldCheck()
@@ -1409,7 +1549,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 						}
 
 						return core.View{
-							Style:    core.Style{Padding: core.All(16), Gap: 16},
+							Style:    core.Style{Padding: core.Edges{Left: 16, Top: 2, Right: 16, Bottom: 16}, Gap: 16},
 							Children: groups,
 						}
 					}),

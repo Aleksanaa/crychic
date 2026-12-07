@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/config"
 	"crychic/internal/state"
 )
 
@@ -599,6 +600,101 @@ func (a *App) adwCompactButton(cx *core.Scope, label func() string, kind adwButt
 				},
 			},
 		},
+	}
+}
+
+// adwRowTrailingIcon centers a non-interactive trailing icon inside a 32x32
+// slot so it aligns vertically with adwIconButton controls in sibling rows.
+func adwRowTrailingIcon(icon core.Node) core.Node {
+	return core.View{
+		Style: core.Style{
+			Width:          core.Pt(32),
+			Height:         core.Pt(32),
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			FlexShrink:     core.NoShrink,
+		},
+		Children: []core.Node{icon},
+	}
+}
+
+type adwToggleOption struct {
+	Label   string
+	Active  func() bool
+	OnPress func()
+}
+
+// adwToggleGroup renders a Libadwaita-style exclusive segmented toggle group
+// (recessed EntryBG track with a raised Surface1/CardBG active segment).
+func (a *App) adwToggleGroup(cx *core.Scope, options ...adwToggleOption) core.Node {
+	segs := make([]core.Node, 0, len(options))
+	for _, opt := range options {
+		o := opt
+		segs = append(segs, core.View{
+			OnPress: func(core.PressEvent) {
+				if o.OnPress != nil {
+					o.OnPress()
+				}
+			},
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				active := o.Active != nil && o.Active()
+				st := core.Style{
+					FlexGrow:       1,
+					FlexShrink:     core.Shrink(1),
+					FlexBasis:      core.Pt(0),
+					Height:         core.Pt(30),
+					Padding:        edgesXY(8, 0),
+					CornerRadius:   7,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+				}
+				if active {
+					if p.Mode == config.ThemeLatte {
+						st.Background = p.CardBG
+					} else {
+						st.Background = p.Surface1
+					}
+					st.Shadows = []core.BoxShadow{{Offset: core.Point{Y: 1}, Blur: 3, Color: p.ShadowColor}}
+				} else {
+					st.Background = core.Transparent
+					st.Hover = &core.Style{Background: p.HoverBG}
+				}
+				return st
+			},
+			Children: []core.Node{
+				core.Text{
+					Content:  o.Label,
+					MaxLines: 1,
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						active := o.Active != nil && o.Active()
+						c := p.Subtext0
+						w := core.FontWeightMedium
+						if active {
+							c = p.Text
+							w = core.FontWeightBold
+						}
+						return core.Style{FontSize: 12.5, FontWeight: w, Color: c}
+					},
+				},
+			},
+		})
+	}
+	return core.View{
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Direction:    core.Row,
+				Gap:          2,
+				Padding:      core.All(3),
+				CornerRadius: 9,
+				Background:   p.EntryBG,
+				BorderWidth:  1,
+				BorderColor:  p.Hairline,
+			}
+		},
+		Children: segs,
 	}
 }
 
