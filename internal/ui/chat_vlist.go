@@ -493,14 +493,11 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 			newY := v.clampYLocked(v.offsets[newIdx] - anchorScreenY)
 			if shift := newY - v.scrollY; math.Abs(float64(shift)) >= float64(vlistHeightEpsilon) {
 				anchorShift = shift
-				if v.hasPlatformScroll {
-					if y, hasRef := v.issueScrollToLocked(newY, false); hasRef {
-						scrollTo = &y
-					}
-				} else {
-					v.scrollY = newY
-					v.setExpectedYLocked(newY)
-				}
+				// AnchorContent (with NoScrollAnchor on the top header and topSpacer)
+				// shifts the platform scroll atomically via ItemScrollBy without
+				// interrupting active wheel/touchpad glides or scrollbar drags.
+				v.scrollY = newY
+				v.setExpectedYLocked(newY)
 			}
 		}
 	} else {
@@ -602,9 +599,10 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 	}
 }
 
-// OnRowMeasured records a mounted row's laid-out height and preserves the
-// visible anchor when a row strictly above the viewport changes height.
-func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keepBottom, allowAnchorScroll bool) {
+// OnRowMeasured records a mounted row's laid-out height and updates internal
+// scrollY when a row strictly above the viewport changes height; AnchorContent
+// shifts the platform scroll atomically via ItemScrollBy.
+func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keepBottom bool) {
 	if key == "" || h <= 0 {
 		return
 	}
@@ -658,14 +656,8 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 	} else if hasAnchor {
 		if aIdx, ok := v.keyIndex[anchorKey]; ok {
 			if newY := v.clampYLocked(v.offsets[aIdx] - anchorScreenY); math.Abs(float64(newY-v.scrollY)) >= float64(vlistHeightEpsilon) {
-				if allowAnchorScroll {
-					if y, hasRef := v.issueScrollToLocked(newY, false); hasRef {
-						scrollTo = &y
-					}
-				} else {
-					v.scrollY = newY
-					v.setExpectedYLocked(newY)
-				}
+				v.scrollY = newY
+				v.setExpectedYLocked(newY)
 			}
 		}
 	}
@@ -686,6 +678,12 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 
 // OnPlatformScroll updates scrollY from a native core.ScrollEvent.
 func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, firstVis, lastVis int, visOK bool) {
+	if ev.Stale {
+		v.mu.Lock()
+		firstVis, lastVis, visOK = v.viewableRangeLocked()
+		v.mu.Unlock()
+		return false, firstVis, lastVis, visOK
+	}
 	var loadMoreFn func()
 
 	v.mu.Lock()
@@ -700,8 +698,6 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 	v.lastPlatformY, v.hasPlatformScroll = ev.Offset.Y, true
 	if v.hasExpectedY && math.Abs(float64(ev.Offset.Y-v.expectedY)) <= 2 {
 		isEcho, v.hasExpectedY = true, false
-		v.scrollY = v.clampYLocked(ev.Offset.Y)
-	} else if ev.Stale {
 		v.scrollY = v.clampYLocked(ev.Offset.Y)
 	} else {
 		v.hasExpectedY, v.needsSync, v.userMoved = false, false, true

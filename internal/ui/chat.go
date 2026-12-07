@@ -165,7 +165,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 	a.chatScroll.vlist.SetOnLoadMoreAtStart(func() {
 		rid := a.selectedRoom.Get()
 		if rid != "" && a.matrix != nil {
-			go a.matrix.PaginateOlder(context.Background(), rid, a.chatScroll.WaitForMomentumEnd)
+			go a.matrix.PaginateOlder(context.Background(), rid)
 		}
 	})
 	a.bindChatAutoFollowEffects(cx, timelineMemo)
@@ -823,16 +823,9 @@ func (a *App) chatTimeline(
 		},
 		Children: []core.Node{
 			core.Scroll{
-				TestID: "chat-timeline-scroll",
-				Ref:    &a.chatScroll.ref,
-				// AnchorContent is intentionally disabled: nsgo v0.5.0's scrollanchor.go
-				// sums Origin.Y top-down in firstShowing and bottom-up in contentAt with
-				// exact float32 equality (at == a.at). On fractional DPI (e.g. 1.5x),
-				// 0.3333/0.6667 origins cause non-zero ULP drift that triggers a 4,000 Hz
-				// ItemScrollBy -> EventScroll feedback loop. chatVirtualList handles
-				// prepend and above-viewport row-resize anchoring explicitly with a 0.5pt
-				// threshold instead.
-				AnchorContent: false,
+				TestID:        "chat-timeline-scroll",
+				Ref:           &a.chatScroll.ref,
+				AnchorContent: true,
 				Style:         core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0)},
 				OnLayout: func(b core.Bounds) {
 					a.chatScroll.OnLayout(cx, b)
@@ -884,6 +877,7 @@ func (a *App) chatTimeline(
 										return r.LoadingOlder || r.CanPaginate
 									}
 									return core.View{
+										NoScrollAnchor: true,
 										Style: core.Style{
 											Width:          core.Pct(100),
 											Height:         core.Pt(vlistPadTop),
@@ -923,6 +917,7 @@ func (a *App) chatTimeline(
 								},
 							},
 							core.View{
+								NoScrollAnchor: true,
 								OnLayout: func(b core.Bounds) {
 									a.prof.NoteSpacerLayout(string(a.selectedRoom.Get()), "top", float32(b.Origin.Y), float32(b.Size.Height))
 									a.chatScroll.vlist.OnTopSpacerLayout(b.Size.Height)

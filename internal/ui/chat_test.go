@@ -1019,7 +1019,7 @@ func TestStraddlingRowMeasurementCausesZeroJump(t *testing.T) {
 	v.mu.Unlock()
 
 	// Row 10 (straddling the top edge!) now measures much taller (180pt).
-	v.OnRowMeasured("$s10", 0, 180, false, true)
+	v.OnRowMeasured("$s10", 0, 180, false)
 
 	v.mu.Lock()
 	screenYAfter := v.offsets[11] - v.scrollY
@@ -1414,13 +1414,17 @@ func TestPrependAtTopZeroOffsetIssuesScrollTo(t *testing.T) {
 	v.SetMessages(rid, prepended, false)
 	v.mu.Lock()
 	gotSyncAtZero := v.needsSync
+	gotScrollAtZero := v.scrollY
 	v.mu.Unlock()
-	if !gotSyncAtZero {
-		t.Fatalf("prepend at Y=0 did not issue explicit ScrollTo: needsSync=%v", gotSyncAtZero)
+	if gotSyncAtZero {
+		t.Fatalf("prepend at Y=0 should rely on AnchorContent rather than ScrollTo: needsSync=%v", gotSyncAtZero)
+	}
+	if gotScrollAtZero <= 0 {
+		t.Fatalf("prepend at Y=0 should advance internal scrollY to match anchor shift, got %.1f", gotScrollAtZero)
 	}
 
-	// Mid-list prepends also issue explicit ScrollTo (AnchorContent is disabled
-	// to avoid nsgo v0.5.0 fractional-DPI float32 drift loops).
+	// Mid-list prepends also rely on AnchorContent (with NoScrollAnchor on the
+	// top header and topSpacer) so active glides and drags are never interrupted.
 	v.OnPlatformScroll(core.ScrollEvent{
 		Offset:      core.Point{Y: 2000},
 		Size:        core.Size{Width: 800, Height: 600},
@@ -1430,13 +1434,17 @@ func TestPrependAtTopZeroOffsetIssuesScrollTo(t *testing.T) {
 	v.SetMessages(rid, moreOld, false)
 	v.mu.Lock()
 	gotSyncMid := v.needsSync
+	gotScrollMid := v.scrollY
 	v.mu.Unlock()
-	if !gotSyncMid {
-		t.Fatalf("mid-list prepend should issue explicit ScrollTo: needsSync=%v", gotSyncMid)
+	if gotSyncMid {
+		t.Fatalf("mid-list prepend should rely on AnchorContent rather than ScrollTo: needsSync=%v", gotSyncMid)
+	}
+	if gotScrollMid <= 2000 {
+		t.Fatalf("mid-list prepend should advance internal scrollY beyond 2000, got %.1f", gotScrollMid)
 	}
 }
 
-func TestStaleScrollEventWithoutPinStillRewindowsViewport(t *testing.T) {
+func TestStaleScrollEventPreservesAnchorAndWindow(t *testing.T) {
 	rid := id.RoomID("!stale:example.org")
 	st := state.NewStore()
 	makeMsgs := func(prefix string, start, count int) []*state.Message {
@@ -1465,37 +1473,37 @@ func TestStaleScrollEventWithoutPinStillRewindowsViewport(t *testing.T) {
 	})
 	prepended := append(makeMsgs("old", 0, 40), initial...)
 	c.vlist.SetMessages(rid, prepended, false)
-	_, totalAfter, _ := c.vlist.Metrics()
-	if c.vlist.targetTopSpacer <= 0 {
-		t.Fatalf("expected non-zero targetTopSpacer after prepend, got %v", c.vlist.targetTopSpacer)
+	shiftedY, totalAfter, _ := c.vlist.Metrics()
+	shiftedSpacer := c.vlist.targetTopSpacer
+	if shiftedSpacer <= 0 {
+		t.Fatalf("expected non-zero targetTopSpacer after prepend, got %v", shiftedSpacer)
 	}
 
-	// Simulate user dragging scrollbar to Y = 0 while AnchorContent's ItemScrollBy
-	// is still in flight (ev.Stale == true, new post-prepend ContentSize).
+	// Simulate an in-flight pre-ItemScrollBy platform scroll event (ev.Stale == true)
+	// arriving with the old pre-shift offset before AnchorContent's ItemScrollBy lands.
 	c.OnScroll(nil, rid, prepended, core.ScrollEvent{
-		Offset:      core.Point{Y: 0},
+		Offset:      core.Point{Y: 760},
 		Size:        core.Size{Width: 800, Height: 600},
 		ContentSize: core.Size{Width: 800, Height: totalAfter},
 		Stale:       true,
 	})
 
 	scrollY, _, _ := c.vlist.Metrics()
-	if scrollY != 0 || c.vlist.targetTopSpacer != 0 {
-		t.Fatalf("stale scroll event without pin left viewport blank: scrollY=%.1f targetTopSpacer=%.1f", scrollY, c.vlist.targetTopSpacer)
+	if scrollY != shiftedY || c.vlist.targetTopSpacer != shiftedSpacer {
+		t.Fatalf("stale pre-ItemScrollBy event corrupted window: scrollY=%.1f (want %.1f) targetTopSpacer=%.1f (want %.1f)",
+			scrollY, shiftedY, c.vlist.targetTopSpacer, shiftedSpacer)
 	}
 
-	// When a pin IS active (e.g. jump/restore), a stale Y=0 event must still be ignored.
-	c.vlist.ScrollToIndexAt(len(prepended)-1, 1.0, 0, false)
-	pinnedY, _, _ := c.vlist.Metrics()
+	// Once the settled (Stale: false) scroll event arrives, vlist updates normally.
 	c.OnScroll(nil, rid, prepended, core.ScrollEvent{
 		Offset:      core.Point{Y: 0},
 		Size:        core.Size{Width: 800, Height: 600},
 		ContentSize: core.Size{Width: 800, Height: totalAfter},
-		Stale:       true,
+		Stale:       false,
 	})
-	afterPinY, _, _ := c.vlist.Metrics()
-	if afterPinY != pinnedY {
-		t.Fatalf("stale scroll event during active pin overwrote pinned scrollY: got %.1f want %.1f", afterPinY, pinnedY)
+	settledY, _, _ := c.vlist.Metrics()
+	if settledY != 0 || c.vlist.targetTopSpacer != 0 {
+		t.Fatalf("settled scroll event did not update window: scrollY=%.1f targetTopSpacer=%.1f", settledY, c.vlist.targetTopSpacer)
 	}
 }
 
