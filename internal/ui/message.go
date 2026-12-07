@@ -163,14 +163,14 @@ func isCompactMessage(msgs []*state.Message, idx int) bool {
 		return false
 	}
 	m := msgs[idx]
-	if m == nil || m.Sender == "" || m.ReplyTo != nil || m.Timestamp.IsZero() {
+	if m == nil || m.IsStatus || m.Sender == "" || m.ReplyTo != nil || m.Timestamp.IsZero() {
 		return false
 	}
 	start := idx
 	for start > 0 {
 		prev := msgs[start-1]
 		cur := msgs[start]
-		if prev == nil || prev.Sender != m.Sender || prev.Timestamp.IsZero() || cur.ReplyTo != nil {
+		if prev == nil || prev.IsStatus || prev.Sender != m.Sender || prev.Timestamp.IsZero() || cur.ReplyTo != nil {
 			break
 		}
 		if cur.Timestamp.Sub(prev.Timestamp) > messageGroupWindow {
@@ -1121,6 +1121,428 @@ func (a *App) adwReplySnippetContextMenu(
 	)
 }
 
+const statusGroupCollapseThreshold = 3
+
+// groupConsecutiveStatusMessages collapses runs of more than 3 consecutive
+// room status events into a single expandable summary item keyed by the first
+// event in the run.
+func groupConsecutiveStatusMessages(msgs []*state.Message) []*state.Message {
+	if len(msgs) <= statusGroupCollapseThreshold {
+		return append([]*state.Message(nil), msgs...)
+	}
+	out := make([]*state.Message, 0, len(msgs))
+	for i := 0; i < len(msgs); {
+		m := msgs[i]
+		if m == nil || !m.IsStatus {
+			out = append(out, m)
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(msgs) && msgs[j] != nil && msgs[j].IsStatus {
+			j++
+		}
+		run := msgs[i:j]
+		if len(run) > statusGroupCollapseThreshold {
+			groupCopy := append([]*state.Message(nil), run...)
+			first, last := run[0], run[len(run)-1]
+			out = append(out, &state.Message{
+				EventID:     id.EventID("status-group:" + string(first.EventID)),
+				RowID:       first.RowID,
+				RoomID:      first.RoomID,
+				Timestamp:   last.Timestamp,
+				Body:        fmt.Sprintf("%d room updates", len(groupCopy)),
+				IsStatus:    true,
+				StatusGroup: groupCopy,
+			})
+		} else {
+			out = append(out, run...)
+		}
+		i = j
+	}
+	return out
+}
+
+type statusGroupActor struct {
+	UserID     id.UserID
+	AvatarMXC  id.ContentURIString
+	Abbr       string
+	ColorIndex int
+}
+
+func uniqueStatusGroupActors(items []*state.Message, limit int) []statusGroupActor {
+	seen := make(map[id.UserID]struct{}, limit)
+	out := make([]statusGroupActor, 0, limit)
+	for _, it := range items {
+		if it == nil || it.Sender == "" {
+			continue
+		}
+		if _, ok := seen[it.Sender]; ok {
+			continue
+		}
+		seen[it.Sender] = struct{}{}
+		abbr := it.SenderAbbr
+		if abbr == "" {
+			abbr = state.AbbrFor(it.SenderName)
+		}
+		out = append(out, statusGroupActor{
+			UserID:     it.Sender,
+			AvatarMXC:  it.SenderAvatarMXC,
+			Abbr:       abbr,
+			ColorIndex: it.SenderColorIdx,
+		})
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+func (a *App) statusLineNode(cx *core.Scope, m *state.Message, roomIDFn func() id.RoomID) core.Node {
+	if m == nil {
+		return core.View{}
+	}
+	var spans []core.Span
+	if m.Sender != "" {
+		senderID := m.Sender
+		senderFallback := m.SenderName
+		if senderFallback == "" {
+			senderFallback = string(senderID)
+		}
+		spans = append(spans,
+			core.Span{
+				Content: senderFallback,
+				Style:   core.Style{VerticalAlign: core.VerticalAlignMiddle},
+				Attachment: a.adwUserPill(cx, adwUserPillOptions{
+					UserID:       func() id.UserID { return senderID },
+					RoomID:       roomIDFn,
+					FallbackName: func() string { return senderFallback },
+				}),
+			},
+			core.Span{Content: " "},
+		)
+	}
+	if m.StatusAction != "" {
+		spans = append(spans, core.Span{Content: m.StatusAction})
+	}
+	if m.StatusTarget != "" {
+		targetID := m.StatusTarget
+		targetFallback := m.StatusTargetName
+		if targetFallback == "" {
+			targetFallback = string(targetID)
+		}
+		spans = append(spans,
+			core.Span{Content: " "},
+			core.Span{
+				Content: targetFallback,
+				Style:   core.Style{VerticalAlign: core.VerticalAlignMiddle},
+				Attachment: a.adwUserPill(cx, adwUserPillOptions{
+					UserID:       func() id.UserID { return targetID },
+					RoomID:       roomIDFn,
+					FallbackName: func() string { return targetFallback },
+				}),
+			},
+		)
+	}
+	if m.StatusSuffix != "" {
+		spans = append(spans, core.Span{Content: m.StatusSuffix})
+	}
+
+	var tip core.Node
+	if !m.Timestamp.IsZero() {
+		tip = a.tooltip(m.Timestamp.Local().Format("2006-01-02 15:04"))
+	}
+
+	return core.View{
+		TestID:  "status-message-row",
+		Tooltip: tip,
+		Style: core.Style{
+			Width:          core.Pct(100),
+			Padding:        core.Edges{Left: 12, Right: 12, Top: 4, Bottom: 4},
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+		},
+		Children: []core.Node{
+			core.Text{
+				Spans: spans,
+				StyleFunc: func() core.Style {
+					return core.Style{
+						MaxWidth:   core.Pct(100),
+						FontSize:   12.5,
+						LineHeight: 20,
+						Color:      a.palette().Subtext0,
+						TextAlign:  core.TextAlignCenter,
+					}
+				},
+			},
+		},
+	}
+}
+
+func (a *App) statusGroupRow(cx *core.Scope, msgAt func() *state.Message) core.Node {
+	expanded := core.NewSignal(cx, false)
+	roomIDFn := func() id.RoomID {
+		if cur := msgAt(); cur != nil && cur.RoomID != "" {
+			return cur.RoomID
+		}
+		return a.selectedRoom.Get()
+	}
+	groupItemsFn := func() []*state.Message {
+		if cur := msgAt(); cur != nil {
+			return cur.StatusGroup
+		}
+		return nil
+	}
+	actorsFn := func() []statusGroupActor {
+		return uniqueStatusGroupActors(groupItemsFn(), 3)
+	}
+	summaryTextFn := func() string {
+		n := len(groupItemsFn())
+		if n == 1 {
+			return "1 room update"
+		}
+		return fmt.Sprintf("%d room updates", n)
+	}
+	avatarStack := func(stackCx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
+			Children: []core.Node{
+				core.Each(actorsFn, func(ac statusGroupActor) id.UserID { return ac.UserID }, func(itemCx *core.Scope, item func() statusGroupActor, idxFn func() int) core.Node {
+					return core.View{
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							marginLeft := core.Points(0)
+							if idxFn() > 0 {
+								marginLeft = -4
+							}
+							return core.Style{
+								Width:        core.Pt(17),
+								Height:       core.Pt(17),
+								CornerRadius: 999,
+								BorderWidth:  1.5,
+								BorderColor:  p.Surface0,
+								Margin:       core.Edges{Left: marginLeft},
+								Overflow:     core.Hidden,
+							}
+						},
+						Children: []core.Node{
+							a.adwAvatar(
+								itemCx,
+								func() id.ContentURIString { return item().AvatarMXC },
+								func() string { return item().Abbr },
+								func() int { return item().ColorIndex },
+								14, 999, 8.5,
+							),
+						},
+					}
+				}),
+			},
+		}
+	}
+	hairline := func() core.Node {
+		return core.View{
+			StyleFunc: func() core.Style {
+				return core.Style{
+					Height:     core.Pt(1),
+					FlexGrow:   1,
+					MaxWidth:   core.Pt(72),
+					Background: a.palette().Surface1,
+					Opacity:    core.Alpha(0.7),
+				}
+			},
+		}
+	}
+
+	return core.View{
+		TestID: "status-group-row",
+		Style: core.Style{
+			Width:          core.Pct(100),
+			Padding:        core.Edges{Left: 24, Right: 24, Top: 6, Bottom: 6},
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+		},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return !expanded.Get() },
+				Then: func(cCx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{
+							Width:          core.Pct(100),
+							Direction:      core.Row,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							Gap:            10,
+						},
+						Children: []core.Node{
+							hairline(),
+							core.View{
+								TestID:  "status-group-toggle",
+								Role:    core.RoleButton,
+								Label:   "Expand room updates",
+								OnPress: func(core.PressEvent) { expanded.Set(true) },
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Direction:    core.Row,
+										AlignItems:   core.AlignCenter,
+										Gap:          6,
+										Padding:      edgesXY(10, 4),
+										CornerRadius: 999,
+										Background:   p.Surface0,
+										Cursor:       core.CursorPointer,
+										Hover:        &core.Style{Background: p.Surface1},
+									}
+								},
+								Children: []core.Node{
+									avatarStack(cCx),
+									core.Text{
+										ContentFunc: summaryTextFn,
+										MaxLines:    1,
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FontSize: 12.5,
+												Color:    a.palette().Subtext0,
+											}
+										},
+									},
+									core.Icon{
+										SVG: lucide.ChevronDown(),
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FontSize:   12,
+												Color:      a.palette().Subtext0,
+												FlexShrink: core.NoShrink,
+											}
+										},
+									},
+								},
+							},
+							hairline(),
+						},
+					}
+				},
+				Else: func(eCx *core.Scope) core.Node {
+					return core.View{
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Width:        core.Pct(100),
+								MaxWidth:     core.Pt(560),
+								CornerRadius: 12,
+								Background:   a.palette().Surface0,
+								Padding:      core.Edges{Left: 8, Right: 8, Top: 6, Bottom: 8},
+								Gap:          2,
+							}
+						},
+						Children: []core.Node{
+							core.View{
+								TestID:  "status-group-collapse",
+								Role:    core.RoleButton,
+								Label:   "Collapse room updates",
+								OnPress: func(core.PressEvent) { expanded.Set(false) },
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Width:          core.Pct(100),
+										Direction:      core.Row,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifySpaceBetween,
+										Padding:        edgesXY(8, 4),
+										CornerRadius:   8,
+										Cursor:         core.CursorPointer,
+										Hover:          &core.Style{Background: p.HoverBG},
+									}
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+										Children: []core.Node{
+											avatarStack(eCx),
+											core.Text{
+												ContentFunc: summaryTextFn,
+												MaxLines:    1,
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FontSize:   12,
+														FontWeight: core.FontWeightSemibold,
+														Color:      a.palette().Subtext0,
+													}
+												},
+											},
+										},
+									},
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+										Children: []core.Node{
+											core.Text{
+												Content: "Hide",
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FontSize: 12,
+														Color:    a.palette().Subtext0,
+													}
+												},
+											},
+											core.Icon{
+												SVG: lucide.ChevronUp(),
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FontSize:   12,
+														Color:      a.palette().Subtext0,
+														FlexShrink: core.NoShrink,
+													}
+												},
+											},
+										},
+									},
+								},
+							},
+							core.View{
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Width:      core.Pct(100),
+										Height:     core.Pt(1),
+										Background: a.palette().Surface1,
+										Margin:     core.Edges{Top: 2, Bottom: 4},
+										Opacity:    core.Alpha(0.7),
+									}
+								},
+							},
+							core.Each(groupItemsFn, func(it *state.Message) id.EventID { return it.EventID }, func(rowCx *core.Scope, itemFn func() *state.Message, _ func() int) core.Node {
+								return a.statusLineNode(rowCx, itemFn(), roomIDFn)
+							}),
+						},
+					}
+				},
+			},
+		},
+	}
+}
+
+func (a *App) statusMessageRow(cx *core.Scope, msgAt func() *state.Message) core.Node {
+	m := msgAt()
+	if m == nil {
+		return core.View{}
+	}
+	if len(m.StatusGroup) > 0 {
+		return a.statusGroupRow(cx, msgAt)
+	}
+	roomIDFn := func() id.RoomID {
+		if cur := msgAt(); cur != nil && cur.RoomID != "" {
+			return cur.RoomID
+		}
+		return a.selectedRoom.Get()
+	}
+	return core.View{
+		Style: core.Style{
+			Width:   core.Pct(100),
+			Padding: core.Edges{Left: 12, Right: 12, Top: 1, Bottom: 1},
+		},
+		Children: []core.Node{
+			a.statusLineNode(cx, m, roomIDFn),
+		},
+	}
+}
+
 func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn func() int, highlighter textview.Highlighter) core.Node {
 	msgAt := func() *state.Message {
 		list := listFn()
@@ -1129,6 +1551,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			return nil
 		}
 		return list[idx]
+	}
+	if m := msgAt(); m != nil && m.IsStatus {
+		return a.statusMessageRow(cx, msgAt)
 	}
 	isCompact := func() bool {
 		return isCompactMessage(listFn(), indexFn())

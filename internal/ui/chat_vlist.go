@@ -140,6 +140,14 @@ func estimateMessageHeight(m *state.Message, width core.Points, compact bool) co
 	if m == nil {
 		return minH
 	}
+	if m.IsStatus {
+		if len(m.StatusGroup) > 0 {
+			return 36
+		}
+		charsPerLine := max(20, int(max(core.Points(180), width-64)/7.0))
+		lines := max(1, (len([]rune(m.Body))+charsPerLine-1)/charsPerLine)
+		return 14 + core.Points(lines)*20
+	}
 	h := baseH
 	if m.ReplyTo != nil {
 		h += 26
@@ -185,7 +193,7 @@ func (v *chatVirtualList) rebuildLayoutLocked() {
 	var headTS time.Time
 	for i, m := range v.msgs {
 		compact := false
-		if m != nil && m.Sender != "" && !m.Timestamp.IsZero() {
+		if m != nil && !m.IsStatus && m.Sender != "" && !m.Timestamp.IsZero() {
 			if m.ReplyTo == nil && m.Sender == headSender && !headTS.IsZero() {
 				if d := m.Timestamp.Sub(headTS); d >= 0 && d <= messageGroupWindow {
 					compact = true

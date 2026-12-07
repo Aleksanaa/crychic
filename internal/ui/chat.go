@@ -120,7 +120,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		snap := timelineSnapshot{roomID: rid}
 		a.store.WithRLock(func(st *state.Store) {
 			snap.rev = st.TimelineRev[rid]
-			snap.msgs = append([]*state.Message(nil), st.Timelines[rid]...)
+			snap.msgs = groupConsecutiveStatusMessages(st.Timelines[rid])
 		})
 		return snap
 	}, func(x, y timelineSnapshot) bool {

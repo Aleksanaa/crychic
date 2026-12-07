@@ -3345,3 +3345,134 @@ func TestPinnedMessageBarCycleAndPinUnpin(t *testing.T) {
 		t.Fatalf("expected $p2 to be unpinned")
 	}
 }
+
+func TestInlineStatusMessageRendersPillsAndWraps(t *testing.T) {
+	rid := id.RoomID("!status-ui:example.org")
+	now := time.Now()
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@alice:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test", Abbr: "T"}
+		s.SelectedRoom = rid
+		s.Members[rid] = []state.Member{
+			{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "A", ColorIndex: 1},
+			{UserID: "@bob:example.org", DisplayName: "Bob", Abbr: "B", ColorIndex: 2},
+		}
+		s.Timelines[rid] = []*state.Message{
+			{
+				EventID:    "$m1",
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  now,
+				Body:       "Hello",
+			},
+			{
+				EventID:          "$st1",
+				RoomID:           rid,
+				Sender:           "@alice:example.org",
+				SenderName:       "Alice",
+				Timestamp:        now.Add(5 * time.Second),
+				Body:             "Alice invited Bob",
+				IsStatus:         true,
+				StatusAction:     "invited",
+				StatusTarget:     "@bob:example.org",
+				StatusTargetName: "Bob",
+			},
+			{
+				EventID:      "$st2",
+				RoomID:       rid,
+				Sender:       "@alice:example.org",
+				SenderName:   "Alice",
+				Timestamp:    now.Add(10 * time.Second),
+				Body:         `Alice changed the topic to "A deliberately very long room topic that must wrap onto multiple lines inside a narrow chat viewport without overflowing"`,
+				IsStatus:     true,
+				StatusAction: `changed the topic to "A deliberately very long room topic that must wrap onto multiple lines inside a narrow chat viewport without overflowing"`,
+			},
+			{
+				EventID:    "$m2",
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  now.Add(15 * time.Second),
+				Body:       "After status",
+			},
+		}
+		s.TimelineRev[rid] = 1
+	})
+
+	// Status message must break sender grouping for $m2.
+	var tl []*state.Message
+	st.WithRLock(func(s *state.Store) { tl = s.Timelines[rid] })
+	if isCompactMessage(tl, 3) {
+		t.Fatalf("expected message after status event not to be compacted into previous sender group")
+	}
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(420, 600))
+	app.Advance(0)
+
+	rows := app.Query("id:status-message-row")
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 inline status-message-row nodes, got %d", len(rows))
+	}
+	// Long topic status row must wrap onto multiple lines (taller than single-line ~30pt).
+	if h := rows[1].Bounds().Size.Height; h <= 40 {
+		t.Fatalf("expected long status row to wrap onto multiple lines in 420pt window, got height %.1f", h)
+	}
+}
+
+func TestStatusGroupCollapsesMoreThanThreeAndToggles(t *testing.T) {
+	rid := id.RoomID("!status-group:example.org")
+	now := time.Now()
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@alice:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test", Abbr: "T"}
+		s.SelectedRoom = rid
+		s.Members[rid] = []state.Member{
+			{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "A", ColorIndex: 1},
+			{UserID: "@bob:example.org", DisplayName: "Bob", Abbr: "B", ColorIndex: 2},
+		}
+		s.Timelines[rid] = []*state.Message{
+			{EventID: "$s1", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now, Body: "Alice created the room", IsStatus: true, StatusAction: "created the room"},
+			{EventID: "$s2", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now.Add(time.Second), Body: "Alice joined the room", IsStatus: true, StatusAction: "joined the room"},
+			{EventID: "$s3", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now.Add(2 * time.Second), Body: "Alice enabled end-to-end encryption", IsStatus: true, StatusAction: "enabled end-to-end encryption"},
+			{EventID: "$s4", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now.Add(3 * time.Second), Body: "Alice invited Bob", IsStatus: true, StatusAction: "invited", StatusTarget: "@bob:example.org", StatusTargetName: "Bob"},
+			{EventID: "$s5", RoomID: rid, Sender: "@bob:example.org", SenderName: "Bob", Timestamp: now.Add(4 * time.Second), Body: "Bob joined the room", IsStatus: true, StatusAction: "joined the room"},
+			{EventID: "$m1", RoomID: rid, Sender: "@bob:example.org", SenderName: "Bob", Timestamp: now.Add(5 * time.Second), Body: "Hi!"},
+		}
+		s.TimelineRev[rid] = 1
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(640, 600))
+	app.Advance(0)
+
+	// 5 consecutive status events collapse into 1 group row with 0 expanded status lines.
+	if got := len(app.Query("id:status-group-row")); got != 1 {
+		t.Fatalf("expected 1 status-group-row, got %d", got)
+	}
+	if got := len(app.Query("id:status-message-row")); got != 0 {
+		t.Fatalf("expected 0 expanded status-message-row while collapsed, got %d", got)
+	}
+	app.Find("text:5 room updates")
+
+	// Clicking the toggle expands all 5 status lines inline.
+	app.Press("id:status-group-toggle")
+	app.Advance(0)
+	if got := len(app.Query("id:status-message-row")); got != 5 {
+		t.Fatalf("expected 5 expanded status-message-row after expand, got %d", got)
+	}
+
+	// Clicking the header collapses them back.
+	app.Press("id:status-group-collapse")
+	app.Advance(0)
+	if got := len(app.Query("id:status-message-row")); got != 0 {
+		t.Fatalf("expected 0 expanded status-message-row after collapse, got %d", got)
+	}
+}

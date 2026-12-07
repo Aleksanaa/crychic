@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -1043,6 +1044,9 @@ func formatRoomPreview(msg *state.Message, selfUser id.UserID, isDM bool) (sende
 	if msg == nil {
 		return "", ""
 	}
+	if msg.IsStatus {
+		return "", collapsePreviewSpaces(msg.Body)
+	}
 	senderName := strings.TrimSpace(msg.SenderName)
 	if senderName == "" && msg.Sender != "" {
 		senderName = strings.TrimPrefix(string(msg.Sender), "@")
@@ -1113,6 +1117,206 @@ func updateRoomPreviewFromTimelineLocked(st *state.Store, roomID id.RoomID) bool
 	return r.PreviewText != ""
 }
 
+func (s *Service) convertStateEvent(ev *database.Event) *state.Message {
+	if ev == nil || ev.StateKey == nil {
+		return nil
+	}
+	raw := ev.Content
+	if ev.RedactedBy != "" {
+		return nil
+	}
+
+	var action string
+	var target id.UserID
+	var targetName string
+	var suffix string
+
+	switch ev.Type {
+	case event.StateMember.Type:
+		target = id.UserID(*ev.StateKey)
+		membership := gjson.GetBytes(raw, "membership").Str
+		prevMembership := gjson.GetBytes(ev.Unsigned, "prev_content.membership").Str
+		displayName := strings.TrimSpace(gjson.GetBytes(raw, "displayname").Str)
+		prevDisplayName := strings.TrimSpace(gjson.GetBytes(ev.Unsigned, "prev_content.displayname").Str)
+		reason := strings.TrimSpace(gjson.GetBytes(raw, "reason").Str)
+		if reason != "" {
+			suffix = " (" + reason + ")"
+		}
+		switch membership {
+		case "join":
+			if prevMembership == "join" {
+				if displayName == prevDisplayName {
+					// Skip noisy avatar-only or no-op member profile updates.
+					return nil
+				}
+				target = ""
+				switch {
+				case displayName == "":
+					action = "removed their display name"
+				case prevDisplayName == "":
+					action = fmt.Sprintf("set their display name to %q", displayName)
+				default:
+					action = fmt.Sprintf("changed their display name from %q to %q", prevDisplayName, displayName)
+				}
+			} else {
+				target = ""
+				action = "joined the room"
+			}
+		case "invite":
+			action = "invited"
+		case "leave":
+			if ev.Sender == target {
+				target = ""
+				switch prevMembership {
+				case "invite":
+					action = "rejected the invitation"
+				case "knock":
+					action = "retracted their request to join"
+				default:
+					action = "left the room"
+				}
+			} else {
+				switch prevMembership {
+				case "ban":
+					action = "unbanned"
+				case "invite":
+					action = "withdrew the invitation for"
+				default:
+					action = "kicked"
+				}
+			}
+		case "ban":
+			action = "banned"
+		case "knock":
+			target = ""
+			action = "requested to join the room"
+		default:
+			return nil
+		}
+		if target != "" {
+			targetName = s.resolveMemberName(ev.RoomID, target)
+			if targetName == string(target) && displayName != "" {
+				targetName = displayName
+			}
+		}
+	case event.StateCreate.Type:
+		if gjson.GetBytes(raw, "type").Str == string(event.RoomTypeSpace) {
+			action = "created the space"
+		} else {
+			action = "created the room"
+		}
+	case event.StateRoomName.Type:
+		name := strings.TrimSpace(gjson.GetBytes(raw, "name").Str)
+		if name == "" {
+			action = "removed the room name"
+		} else {
+			action = fmt.Sprintf("changed the room name to %q", name)
+		}
+	case event.StateTopic.Type:
+		topic := strings.TrimSpace(gjson.GetBytes(raw, "topic").Str)
+		if topic == "" {
+			action = "removed the room topic"
+		} else {
+			action = fmt.Sprintf("changed the topic to %q", topic)
+		}
+	case event.StateRoomAvatar.Type:
+		if strings.TrimSpace(gjson.GetBytes(raw, "url").Str) == "" {
+			action = "removed the room avatar"
+		} else {
+			action = "changed the room avatar"
+		}
+	case event.StateEncryption.Type:
+		action = "enabled end-to-end encryption"
+	case event.StateJoinRules.Type:
+		rule := formatJoinRule(event.JoinRule(gjson.GetBytes(raw, "join_rule").Str))
+		if rule == "" {
+			action = "updated who can join"
+		} else {
+			action = "changed who can join to " + strings.ToLower(rule)
+		}
+	case event.StateHistoryVisibility.Type:
+		vis := formatHistoryVisibility(event.HistoryVisibility(gjson.GetBytes(raw, "history_visibility").Str))
+		if vis == "" {
+			action = "updated history visibility"
+		} else {
+			action = "changed history visibility to " + strings.ToLower(vis)
+		}
+	case event.StateGuestAccess.Type:
+		if gjson.GetBytes(raw, "guest_access").Str == string(event.GuestAccessCanJoin) {
+			action = "allowed guests to join"
+		} else {
+			action = "disallowed guests from joining"
+		}
+	case event.StateCanonicalAlias.Type:
+		alias := strings.TrimSpace(gjson.GetBytes(raw, "alias").Str)
+		if alias == "" {
+			action = "removed the primary room address"
+		} else {
+			action = "set the primary address to " + alias
+		}
+	case event.StatePowerLevels.Type:
+		action = "updated room permissions"
+	case event.StatePinnedEvents.Type:
+		action = "updated pinned messages"
+	case event.StateTombstone.Type:
+		if body := strings.TrimSpace(gjson.GetBytes(raw, "body").Str); body != "" {
+			action = "upgraded the room: " + body
+		} else {
+			action = "upgraded the room"
+		}
+	case event.StateServerACL.Type:
+		action = "updated server access rules"
+	case event.StateSpaceChild.Type:
+		if gjson.GetBytes(raw, "via").IsArray() && len(gjson.GetBytes(raw, "via").Array()) > 0 {
+			action = "added a room to this space"
+		} else {
+			action = "removed a room from this space"
+		}
+	case event.StateSpaceParent.Type:
+		return nil
+	default:
+		action = "updated " + ev.Type
+	}
+
+	senderName := s.resolveMemberName(ev.RoomID, ev.Sender)
+	var body strings.Builder
+	if senderName != "" {
+		body.WriteString(senderName)
+		body.WriteByte(' ')
+	}
+	body.WriteString(action)
+	if target != "" {
+		body.WriteByte(' ')
+		if targetName != "" {
+			body.WriteString(targetName)
+		} else {
+			body.WriteString(string(target))
+		}
+	}
+	if suffix != "" {
+		body.WriteString(suffix)
+	}
+
+	return &state.Message{
+		EventID:          ev.ID,
+		RowID:            ev.RowID,
+		TimelineRowID:    ev.TimelineRowID,
+		RoomID:           ev.RoomID,
+		Sender:           ev.Sender,
+		SenderName:       senderName,
+		SenderAbbr:       state.AbbrFor(senderName),
+		SenderAvatarMXC:  s.resolveMemberAvatar(ev.RoomID, ev.Sender),
+		SenderColorIdx:   state.ColorIndexFor(string(ev.Sender)),
+		Timestamp:        ev.Timestamp.Time,
+		Body:             body.String(),
+		IsStatus:         true,
+		StatusAction:     action,
+		StatusTarget:     target,
+		StatusTargetName: targetName,
+		StatusSuffix:     suffix,
+	}
+}
+
 func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	if ev == nil {
 		return nil
@@ -1122,6 +1326,10 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	if ev.DecryptedType != "" {
 		evtType = ev.DecryptedType
 		raw = ev.Decrypted
+	}
+
+	if ev.StateKey != nil {
+		return s.convertStateEvent(ev)
 	}
 
 	// Only render message-like events in the chat timeline.

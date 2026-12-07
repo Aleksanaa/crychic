@@ -190,6 +190,12 @@ type Message struct {
 	IsPending        bool
 	SendError        string
 	DecryptionError  string
+	IsStatus         bool
+	StatusAction     string
+	StatusTarget     id.UserID
+	StatusTargetName string
+	StatusSuffix     string
+	StatusGroup      []*Message
 }
 
 // Member represents a room participant in the right sidebar.
