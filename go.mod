@@ -42,3 +42,5 @@ require (
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 	mvdan.cc/xurls/v2 v2.6.0 // indirect
 )
+
+replace github.com/nsgo-dev/nsgo => github.com/Aleksanaa/nsgo v0.0.0-20261207161213-1cd2ae2e9371
