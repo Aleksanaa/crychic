@@ -31,9 +31,79 @@ type adwPopupSpec struct {
 	Label        string
 	Width        core.Points
 	Height       core.Points
+	Immersive    bool
 	HeaderExtra  []core.Node
+	Overlay      []core.Node
 	Body         []core.Node
 	Footer       []core.Node
+}
+
+// adwImmersiveCloseButton renders a circular floating close button with a
+// persistent neutral surface background that shifts to palette red on hover
+// and press.
+func (a *App) adwImmersiveCloseButton(cx *core.Scope, onPress func()) core.Node {
+	hovered := core.NewSignal(cx, false)
+	pressed := core.NewSignal(cx, false)
+	return core.View{
+		Label:   "Close",
+		Tooltip: a.tooltip("Close"),
+		OnMouseEnter: func(core.MouseEvent) {
+			hovered.Set(true)
+		},
+		OnMouseLeave: func(core.MouseEvent) {
+			hovered.Set(false)
+			pressed.Set(false)
+		},
+		OnMouseDown: func(core.MouseButtonEvent) {
+			pressed.Set(true)
+		},
+		OnMouseUp: func(core.MouseButtonEvent) {
+			pressed.Set(false)
+		},
+		OnPress: func(core.PressEvent) {
+			hovered.Set(false)
+			pressed.Set(false)
+			onPress()
+		},
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			bg := p.Surface0
+			if pressed.Get() {
+				bg = p.Maroon
+			} else if hovered.Get() {
+				bg = p.Red
+			}
+			return core.Style{
+				Position:       core.Absolute,
+				Top:            core.Pt(8),
+				Right:          core.Pt(10),
+				Width:          core.Pt(32),
+				Height:         core.Pt(32),
+				CornerRadius:   8,
+				Background:     bg,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Transition: core.Transition{
+					Duration:   120 * time.Millisecond,
+					Easing:     snappyCurve,
+					Properties: core.TransitionBackground,
+				},
+			}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG: lucide.X(),
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					fg := p.Text
+					if hovered.Get() || pressed.Get() {
+						fg = p.AccentFG
+					}
+					return core.Style{FontSize: 15, Color: fg}
+				},
+			},
+		},
+	}
 }
 
 // adwPopup renders a unified modal popup following the Downloads dialog chrome:
@@ -50,50 +120,69 @@ func (a *App) adwPopup(cx *core.Scope, spec adwPopupSpec) core.Node {
 		}
 	}
 
-	headerRight := make([]core.Node, 0, len(spec.HeaderExtra)+1)
-	headerRight = append(headerRight, spec.HeaderExtra...)
-	headerRight = append(headerRight, a.adwIconButton(cx, lucide.X, "Close", nil, closeDialog))
-
-	children := make([]core.Node, 0, 1+len(spec.Body)+1)
-	children = append(children,
-		core.View{
-			StyleFunc: func() core.Style {
-				p := a.palette()
-				return core.Style{
-					Height:         core.Pt(48),
-					FlexShrink:     core.NoShrink,
-					Direction:      core.Row,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifySpaceBetween,
-					Padding:        core.Edges{Left: 16, Right: 8},
-					Gap:            8,
-					Borders:        core.Edges{Bottom: 1},
-					BorderColor:    p.Hairline,
-				}
+	var children []core.Node
+	if spec.Immersive {
+		stageChildren := make([]core.Node, 0, len(spec.Body)+len(spec.Overlay)+1)
+		stageChildren = append(stageChildren, spec.Body...)
+		stageChildren = append(stageChildren, spec.Overlay...)
+		stageChildren = append(stageChildren, a.adwImmersiveCloseButton(cx, closeDialog))
+		children = append(children, core.View{
+			Style: core.Style{
+				FlexGrow:   1,
+				FlexShrink: core.Shrink(1),
+				FlexBasis:  core.Pt(0),
+				MinHeight:  core.Pt(0),
+				Position:   core.Relative,
+				Direction:  core.Column,
 			},
-			Children: []core.Node{
-				core.Text{
-					Content:     spec.Title,
-					ContentFunc: spec.TitleFunc,
-					MaxLines:    1,
-					StyleFunc: func() core.Style {
-						return core.Style{
-							FlexGrow:   1,
-							MinWidth:   core.Pt(0),
-							FontSize:   14.5,
-							FontWeight: core.FontWeightBold,
-							Color:      a.palette().Text,
-						}
+			Children: stageChildren,
+		})
+	} else {
+		headerRight := make([]core.Node, 0, len(spec.HeaderExtra)+1)
+		headerRight = append(headerRight, spec.HeaderExtra...)
+		headerRight = append(headerRight, a.adwIconButton(cx, lucide.X, "Close", nil, closeDialog))
+
+		children = make([]core.Node, 0, 1+len(spec.Body)+1)
+		children = append(children,
+			core.View{
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						Height:         core.Pt(48),
+						FlexShrink:     core.NoShrink,
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifySpaceBetween,
+						Padding:        core.Edges{Left: 16, Right: 8},
+						Gap:            8,
+						Borders:        core.Edges{Bottom: 1},
+						BorderColor:    p.Hairline,
+					}
+				},
+				Children: []core.Node{
+					core.Text{
+						Content:     spec.Title,
+						ContentFunc: spec.TitleFunc,
+						MaxLines:    1,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FlexGrow:   1,
+								MinWidth:   core.Pt(0),
+								FontSize:   14.5,
+								FontWeight: core.FontWeightBold,
+								Color:      a.palette().Text,
+							}
+						},
+					},
+					core.View{
+						Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+						Children: headerRight,
 					},
 				},
-				core.View{
-					Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
-					Children: headerRight,
-				},
 			},
-		},
-	)
-	children = append(children, spec.Body...)
+		)
+		children = append(children, spec.Body...)
+	}
 	if len(spec.Footer) > 0 {
 		children = append(children, core.View{
 			StyleFunc: func() core.Style {

@@ -6,6 +6,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -715,6 +716,9 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 	encUser := core.NewSignal[id.UserID](cx, "")
 	encLoading := core.NewSignal(cx, false)
 	resettingTOFU := core.NewSignal(cx, false)
+	devicesExpanded := core.NewSignal(cx, false)
+	scrollProgress := core.NewSignal[float32](cx, 0)
+	var scrollRef core.Ref
 
 	getUser := func() *matrix.UserDetails {
 		return a.userDetailsData.Get()
@@ -722,6 +726,8 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 
 	cx.Effect(func() {
 		uid := a.userDetailsID.Get()
+		scrollProgress.Set(0)
+		devicesExpanded.Set(false)
 		if uid == "" || a.matrix == nil {
 			encInfo.Set(nil)
 			encUser.Set("")
@@ -751,6 +757,8 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 	closePopup := func() {
 		startingDM.Set(false)
 		resettingTOFU.Set(false)
+		devicesExpanded.Set(false)
+		scrollProgress.Set(0)
 		a.userDetailsID.Set("")
 	}
 
@@ -795,6 +803,16 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 		}()
 	}
 
+	clamp01 := func(v float32) float32 {
+		if v < 0 {
+			return 0
+		}
+		if v > 1 {
+			return 1
+		}
+		return v
+	}
+
 	return a.adwPopup(cx, adwPopupSpec{
 		Open: func() bool { return a.userDetailsID.Get() != "" },
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -802,12 +820,125 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 				closePopup()
 			}
 		},
-		Title:  "User Details",
-		Width:  420,
-		Height: 520,
+		Label:     "User Details",
+		Width:     420,
+		Height:    480,
+		Immersive: true,
+		Overlay: []core.Node{
+			core.View{
+				OnPress: func(core.PressEvent) {
+					if scrollProgress.Get() > 0.1 {
+						scrollRef.ScrollTo(core.Point{Y: 0}, true)
+					}
+				},
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					prog := scrollProgress.Get()
+					pe := core.PointerEventsAuto
+					if prog < 0.05 {
+						pe = core.PointerEventsNone
+					}
+					return core.Style{
+						Position:      core.Absolute,
+						Top:           core.Pt(0),
+						Left:          core.Pt(0),
+						Right:         core.Pt(0),
+						Height:        core.Pt(48),
+						Direction:     core.Row,
+						AlignItems:    core.AlignCenter,
+						Gap:           10,
+						Padding:       core.Edges{Left: 16, Right: 52},
+						Background:    p.SidebarBG,
+						Borders:       core.Edges{Bottom: 1},
+						BorderColor:   p.Hairline,
+						Opacity:       core.Alpha(prog),
+						PointerEvents: pe,
+					}
+				},
+				Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						d := getUser()
+						if d == nil {
+							return core.View{}
+						}
+						return core.View{
+							Style: core.Style{
+								FlexGrow:   1,
+								FlexShrink: core.Shrink(1),
+								FlexBasis:  core.Pt(0),
+								MinWidth:   core.Pt(0),
+								Direction:  core.Row,
+								AlignItems: core.AlignCenter,
+								Gap:        10,
+							},
+							Children: []core.Node{
+								core.View{
+									StyleFunc: func() core.Style {
+										prog := scrollProgress.Get()
+										return core.Style{
+											FlexShrink: core.NoShrink,
+											Transform: core.Transform{
+												Scale:      1.22 - 0.22*prog,
+												TranslateY: core.Points((1 - prog) * 10),
+											},
+										}
+									},
+									Children: []core.Node{
+										a.adwAvatar(
+											cx,
+											func() id.ContentURIString { return d.AvatarMXC },
+											func() string { return d.Abbr },
+											func() int { return d.ColorIndex },
+											28, 999, 11,
+										),
+									},
+								},
+								core.View{
+									StyleFunc: func() core.Style {
+										prog := scrollProgress.Get()
+										nameProg := clamp01((prog - 0.15) / 0.85)
+										return core.Style{
+											FlexGrow:   1,
+											FlexShrink: core.Shrink(1),
+											FlexBasis:  core.Pt(0),
+											MinWidth:   core.Pt(0),
+											Opacity:    core.Alpha(nameProg),
+											Transform: core.Transform{
+												TranslateY: core.Points((1 - nameProg) * 8),
+											},
+										}
+									},
+									Children: []core.Node{
+										core.Text{
+											Content:  d.DisplayName,
+											MaxLines: 1,
+											StyleFunc: func() core.Style {
+												return core.Style{
+													FontSize:   14,
+													FontWeight: core.FontWeightBold,
+													Color:      a.palette().Text,
+												}
+											},
+										},
+									},
+								},
+							},
+						}
+					}),
+				},
+			},
+		},
 		Body: []core.Node{
 			core.Scroll{
+				Ref:   &scrollRef,
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				OnScroll: func(ev core.ScrollEvent) {
+					next := clamp01(float32(ev.Offset.Y-28) / 48)
+					cur := scrollProgress.GetUntracked()
+					if next != cur && (next == 0 || next == 1 || math.Abs(float64(next-cur)) >= 0.005) {
+						scrollProgress.Set(next)
+					}
+				},
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						d := getUser()
@@ -829,6 +960,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 							core.Text{
 								Content:    d.DisplayName,
 								Selectable: core.SelectableOn,
+								MaxLines:   2,
 								StyleFunc: func() core.Style {
 									return core.Style{
 										FontSize:   17,
@@ -923,19 +1055,45 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 									Direction:  core.Row,
 									AlignItems: core.AlignCenter,
 									Gap:        14,
+									Padding:    core.Edges{Right: 40},
 								},
 								Children: []core.Node{
-									a.adwAvatarWithPresence(
-										cx,
-										func() id.UserID { return d.UserID },
-										func() id.ContentURIString { return d.AvatarMXC },
-										func() string { return d.Abbr },
-										func() int { return d.ColorIndex },
-										56, 20,
-										func() core.Color { return a.palette().SidebarBG },
-									),
 									core.View{
-										Style:    core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+										StyleFunc: func() core.Style {
+											prog := scrollProgress.Get()
+											fade := clamp01(1 - prog*1.4)
+											return core.Style{
+												FlexShrink: core.NoShrink,
+												Opacity:    core.Alpha(fade),
+												Transform:  core.Transform{Scale: 1 - 0.22*prog},
+											}
+										},
+										Children: []core.Node{
+											a.adwAvatarWithPresence(
+												cx,
+												func() id.UserID { return d.UserID },
+												func() id.ContentURIString { return d.AvatarMXC },
+												func() string { return d.Abbr },
+												func() int { return d.ColorIndex },
+												56, 20,
+												func() core.Color { return a.palette().SidebarBG },
+											),
+										},
+									},
+									core.View{
+										StyleFunc: func() core.Style {
+											prog := scrollProgress.Get()
+											fade := clamp01(1 - prog*1.4)
+											return core.Style{
+												FlexGrow:   1,
+												FlexShrink: core.Shrink(1),
+												FlexBasis:  core.Pt(0),
+												MinWidth:   core.Pt(0),
+												Gap:        2,
+												Opacity:    core.Alpha(fade),
+												Transform:  core.Transform{TranslateY: core.Points(-4 * prog)},
+											}
+										},
 										Children: heroMeta,
 									},
 								},
@@ -1039,17 +1197,29 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 									},
 								})
 							}
+							trailingIcon := func(icon core.Node) core.Node {
+								return core.View{
+									Style: core.Style{
+										Width:          core.Pt(32),
+										Height:         core.Pt(32),
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+										FlexShrink:     core.NoShrink,
+									},
+									Children: []core.Node{icon},
+								}
+							}
 							if caps.CanKickUser(d.PowerLevel) {
 								modRows = append(modRows, a.adwActionRow(
 									cx,
 									"Kick from Room",
 									func() string { return "Remove this member from the room" },
-									core.Icon{
+									trailingIcon(core.Icon{
 										SVG: lucide.UserMinus(),
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 16, Color: a.palette().Subtext0}
 										},
-									},
+									}),
 									func() { a.openModerationConfirm(d.RoomID, d.UserID, d.DisplayName, "kick") },
 								))
 							}
@@ -1058,12 +1228,12 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 									cx,
 									"Ban from Room",
 									func() string { return "Remove and prevent from rejoining" },
-									core.Icon{
+									trailingIcon(core.Icon{
 										SVG: lucide.Ban(),
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 16, Color: a.palette().Red}
 										},
-									},
+									}),
 									func() { a.openModerationConfirm(d.RoomID, d.UserID, d.DisplayName, "ban") },
 								))
 							}
@@ -1093,12 +1263,24 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								case enc.MasterKey != "":
 									statusLabel = "Trusted (TOFU)"
 								}
+								trailingIcon := func(icon core.Node) core.Node {
+									return core.View{
+										Style: core.Style{
+											Width:          core.Pt(32),
+											Height:         core.Pt(32),
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+											FlexShrink:     core.NoShrink,
+										},
+										Children: []core.Node{icon},
+									}
+								}
 								var secRows []core.Node
 								secRows = append(secRows, a.adwActionRow(
 									cx,
 									"Identity Status",
 									func() string { return statusLabel },
-									core.Icon{
+									trailingIcon(core.Icon{
 										SVG: func() *core.SVG {
 											if enc.KeyChanged {
 												return lucide.ShieldAlert()
@@ -1118,7 +1300,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 											}
 											return core.Style{FontSize: 16, Color: c}
 										},
-									},
+									}),
 									nil,
 								))
 								if enc.MasterKey != "" {
@@ -1175,39 +1357,51 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 										}
 									}
 									devSummary := fmt.Sprintf("%d of %d devices verified", verifiedCount, len(enc.Devices))
+									expanded := devicesExpanded.Get()
+									chevronSVG := lucide.ChevronDown()
+									if expanded {
+										chevronSVG = lucide.ChevronUp()
+									}
 									secRows = append(secRows, a.adwActionRow(
 										cx,
 										"Devices",
 										func() string { return devSummary },
-										nil,
-										nil,
-									))
-									limit := min(len(enc.Devices), 5)
-									for i := range limit {
-										dev := enc.Devices[i]
-										devSub := fmt.Sprintf("%s · %s", dev.DeviceID, dev.TrustLabel)
-										secRows = append(secRows, a.adwActionRow(
-											cx,
-											dev.Name,
-											func() string { return devSub },
-											core.Icon{
-												SVG: func() *core.SVG {
-													if dev.Verified {
-														return lucide.ShieldCheck()
-													}
-													return lucide.ShieldAlert()
-												}(),
-												StyleFunc: func() core.Style {
-													p := a.palette()
-													c := p.Overlay1
-													if dev.Verified {
-														c = p.Green
-													}
-													return core.Style{FontSize: 15, Color: c}
-												},
+										trailingIcon(core.Icon{
+											SVG: chevronSVG,
+											StyleFunc: func() core.Style {
+												return core.Style{FontSize: 16, Color: a.palette().Subtext0}
 											},
-											nil,
-										))
+										}),
+										func() {
+											devicesExpanded.Set(!devicesExpanded.GetUntracked())
+										},
+									))
+									if expanded {
+										for _, dev := range enc.Devices {
+											devSub := fmt.Sprintf("%s · %s", dev.DeviceID, dev.TrustLabel)
+											secRows = append(secRows, a.adwActionRow(
+												cx,
+												dev.Name,
+												func() string { return devSub },
+												trailingIcon(core.Icon{
+													SVG: func() *core.SVG {
+														if dev.Verified {
+															return lucide.ShieldCheck()
+														}
+														return lucide.ShieldAlert()
+													}(),
+													StyleFunc: func() core.Style {
+														p := a.palette()
+														c := p.Overlay1
+														if dev.Verified {
+															c = p.Green
+														}
+														return core.Style{FontSize: 15, Color: c}
+													},
+												}),
+												nil,
+											))
+										}
 									}
 								}
 								return a.adwPreferencesGroup(cx, "Encryption & Security", "", secRows...)
