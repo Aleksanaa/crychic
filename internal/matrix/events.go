@@ -259,6 +259,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			}
 			// Index events by row ID for state/timeline resolution
 			localEvents := make(map[database.EventRowID]*database.Event, len(sr.Events))
+			memberStateChanged := false
 			s.mu.Lock()
 			for _, ev := range sr.Events {
 				if ev == nil {
@@ -267,6 +268,12 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 				localEvents[ev.RowID] = ev
 				s.eventCache.Put(ev.RowID, ev)
 				s.cacheStateEventLocked(roomID, ev)
+				if ev.StateKey != nil {
+					switch ev.Type {
+					case event.StateMember.Type, event.StatePowerLevels.Type, event.StateCreate.Type:
+						memberStateChanged = true
+					}
+				}
 				switch ev.GetType() {
 				case event.EventReaction:
 					if target := ev.RelatesTo; target != "" {
@@ -316,7 +323,20 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 				delete(s.loadedRooms, roomID)
 			}
 			isLoaded := s.loadedRooms[roomID]
+			var updatedMembers []state.Member
+			if memberStateChanged {
+				updatedMembers = s.buildMembersLocked(roomID)
+			}
 			s.mu.Unlock()
+
+			if memberStateChanged {
+				st.Members[roomID] = updatedMembers
+				st.MembersRev[roomID]++
+				if r, ok := st.Rooms[roomID]; ok && len(updatedMembers) > 0 {
+					r.MemberCount = len(updatedMembers)
+				}
+				s.backfillTimelineProfilesLocked(st, roomID)
+			}
 
 			// Apply account data (tags -> favourites / lowpriority, marked_unread)
 			if tagData, ok := sr.AccountData[event.AccountDataRoomTags]; ok && tagData != nil {
@@ -765,17 +785,10 @@ func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationRes
 	return changed
 }
 
-func (s *Service) ingestRoomState(roomID id.RoomID, evts []*database.Event) {
-	var members []state.Member
-	s.mu.Lock()
-	for _, ev := range evts {
-		if ev == nil {
-			continue
-		}
-		s.cacheStateEventLocked(roomID, ev)
-	}
+func (s *Service) buildMembersLocked(roomID id.RoomID) []state.Member {
 	pl := s.powerLevels[roomID]
 	metaMap := s.memberNames[roomID]
+	members := make([]state.Member, 0, len(metaMap))
 	for uid, meta := range metaMap {
 		if meta.Membership == "leave" || meta.Membership == "ban" {
 			continue
@@ -798,14 +811,25 @@ func (s *Service) ingestRoomState(roomID id.RoomID, evts []*database.Event) {
 			ColorIndex:  state.ColorIndexFor(string(uid)),
 		})
 	}
-	s.mu.Unlock()
-
 	slices.SortFunc(members, func(a, b state.Member) int {
 		if a.PowerLevel != b.PowerLevel {
 			return cmp.Compare(b.PowerLevel, a.PowerLevel)
 		}
 		return cmp.Compare(strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName))
 	})
+	return members
+}
+
+func (s *Service) ingestRoomState(roomID id.RoomID, evts []*database.Event) {
+	s.mu.Lock()
+	for _, ev := range evts {
+		if ev == nil {
+			continue
+		}
+		s.cacheStateEventLocked(roomID, ev)
+	}
+	members := s.buildMembersLocked(roomID)
+	s.mu.Unlock()
 
 	s.store.WithLock(func(st *state.Store) {
 		st.Members[roomID] = members

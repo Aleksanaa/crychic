@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
+	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
 	"go.mau.fi/util/ptr"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -68,4 +69,55 @@ func TestRoomV12CreatorHasFullSettingsAndModerationCaps(t *testing.T) {
 	if otherCaps.CanEditAny() {
 		t.Fatalf("expected regular member in room v12 not to have settings caps, got %+v", otherCaps)
 	}
+}
+
+func TestSyncMemberJoinUpdatesMemberListCache(t *testing.T) {
+	rid := id.RoomID("!join-sync:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test", MemberCount: 1}
+		s.Members[rid] = []state.Member{{UserID: "@alice:example.org", DisplayName: "Alice"}}
+		s.MembersRev[rid] = 1
+	})
+	svc := &Service{
+		store: st,
+		memberNames: map[id.RoomID]map[id.UserID]memberMeta{
+			rid: {"@alice:example.org": {DisplayName: "Alice", Membership: "join"}},
+		},
+		powerLevels:  make(map[id.RoomID]*event.PowerLevelsEventContent),
+		createEvents: make(map[id.RoomID]*event.Event),
+		eventCache:   newEventLRU(64),
+		loadedRooms:  make(map[id.RoomID]bool),
+		roomLRU:      newRoomLRU(16),
+	}
+
+	svc.applySyncComplete(&jsoncmd.SyncComplete{
+		Rooms: map[id.RoomID]*jsoncmd.SyncRoom{
+			rid: {
+				Events: []*database.Event{
+					{
+						ID:       "$join-bob",
+						RowID:    42,
+						RoomID:   rid,
+						Sender:   "@bob:example.org",
+						Type:     event.StateMember.Type,
+						StateKey: ptr.Ptr("@bob:example.org"),
+						Content:  []byte(`{"membership":"join","displayname":"Bob"}`),
+					},
+				},
+			},
+		},
+	})
+
+	st.WithRLock(func(s *state.Store) {
+		if len(s.Members[rid]) != 2 {
+			t.Fatalf("expected 2 members after join sync event, got %d (%+v)", len(s.Members[rid]), s.Members[rid])
+		}
+		if s.MembersRev[rid] != 2 {
+			t.Fatalf("expected MembersRev to increment to 2, got %d", s.MembersRev[rid])
+		}
+		if s.Rooms[rid].MemberCount != 2 {
+			t.Fatalf("expected room MemberCount=2, got %d", s.Rooms[rid].MemberCount)
+		}
+	})
 }
