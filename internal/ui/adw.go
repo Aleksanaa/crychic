@@ -603,6 +603,73 @@ func (a *App) adwCompactButton(cx *core.Scope, label func() string, kind adwButt
 	}
 }
 
+// adwCloseButton renders the unified 32x32 close button with a persistent
+// neutral Surface0 background that transitions to palette red on hover/press.
+func (a *App) adwCloseButton(cx *core.Scope, onPress func()) core.Node {
+	hovered := core.NewSignal(cx, false)
+	pressed := core.NewSignal(cx, false)
+	return core.View{
+		Label:   "Close",
+		Tooltip: a.tooltip("Close"),
+		OnMouseEnter: func(core.MouseEvent) {
+			hovered.Set(true)
+		},
+		OnMouseLeave: func(core.MouseEvent) {
+			hovered.Set(false)
+			pressed.Set(false)
+		},
+		OnMouseDown: func(core.MouseButtonEvent) {
+			pressed.Set(true)
+		},
+		OnMouseUp: func(core.MouseButtonEvent) {
+			pressed.Set(false)
+		},
+		OnPress: func(core.PressEvent) {
+			hovered.Set(false)
+			pressed.Set(false)
+			if onPress != nil {
+				onPress()
+			}
+		},
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			bg := p.Surface0
+			if pressed.Get() {
+				bg = p.Maroon
+			} else if hovered.Get() {
+				bg = p.Red
+			}
+			return core.Style{
+				Width:          core.Pt(32),
+				Height:         core.Pt(32),
+				CornerRadius:   8,
+				Background:     bg,
+				FlexShrink:     core.NoShrink,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Transition: core.Transition{
+					Duration:   120 * time.Millisecond,
+					Easing:     snappyCurve,
+					Properties: core.TransitionBackground,
+				},
+			}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG: lucide.X(),
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					fg := p.Text
+					if hovered.Get() || pressed.Get() {
+						fg = p.AccentFG
+					}
+					return core.Style{FontSize: 15, Color: fg}
+				},
+			},
+		},
+	}
+}
+
 // adwRowTrailingIcon centers a non-interactive trailing icon inside a 32x32
 // slot so it aligns vertically with adwIconButton controls in sibling rows.
 func adwRowTrailingIcon(icon core.Node) core.Node {

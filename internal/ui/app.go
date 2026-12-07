@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -1062,7 +1061,7 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 							}
 						},
 					},
-					a.adwIconButton(cx, lucide.X, "Close", nil, func() {
+					a.adwCloseButton(cx, func() {
 						a.rightPane.Set("")
 						a.prefs.ShowMembers = false
 						a.savePrefs()
