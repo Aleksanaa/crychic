@@ -43,4 +43,4 @@ require (
 	mvdan.cc/xurls/v2 v2.6.0 // indirect
 )
 
-replace github.com/nsgo-dev/nsgo => github.com/Aleksanaa/nsgo v0.0.0-20261207164244-84e40217d085
+replace github.com/nsgo-dev/nsgo => github.com/Aleksanaa/nsgo v0.0.0-20261207173948-09dcaa0bb900
