@@ -58,11 +58,13 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 	}
 
 	cx.Effect(func() {
-		_ = a.detailsRoom.Get()
+		rid := a.detailsRoom.Get()
 		scrollProgress.Set(0)
 		confirmLeave.Set(false)
 		addressesExpanded.Set(false)
-		generalCtrl.Set(nil)
+		if rid == "" {
+			generalCtrl.Set(nil)
+		}
 	})
 
 	refreshDetails := func() {
