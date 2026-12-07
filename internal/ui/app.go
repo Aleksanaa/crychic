@@ -361,6 +361,14 @@ func (a *App) selectSpace(spaceID id.RoomID) {
 		st.SelectedSpace = spaceID
 	})
 
+	// In compact/mobile view, switching spaces shows that space's room list
+	// instead of pushing straight into the chat view.
+	if a.isCompact() {
+		a.mobilePane.Set("list")
+		a.savePrefs()
+		return
+	}
+
 	// Restore the last opened room in this space if it still belongs to the space.
 	allFavs, allRooms := a.store.RoomsForSelectedSpace(false)
 	if remembered := id.RoomID(a.prefs.LastSpaceRooms[string(spaceID)]); remembered != "" {
