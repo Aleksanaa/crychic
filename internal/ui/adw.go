@@ -1475,9 +1475,7 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 		}
 		if r.joined && r.roomID != "" {
 			if r.isSpace {
-				if a.selectedSpace != nil {
-					a.selectedSpace.Set(r.roomID)
-				}
+				a.selectSpace(r.roomID)
 				return
 			}
 			a.selectRoom(r.roomID)
