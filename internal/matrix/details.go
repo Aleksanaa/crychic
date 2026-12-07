@@ -563,9 +563,9 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 }
 
 // OpenOrCreateDM returns an existing direct chat with userID or creates a new
-// encrypted direct message room.
+// encrypted direct message room and records it in m.direct account data.
 func (s *Service) OpenOrCreateDM(ctx context.Context, userID id.UserID) (id.RoomID, error) {
-	if userID == "" || s.client == nil || s.client.Client == nil {
+	if userID == "" || s.client == nil || s.client.API == nil {
 		return "", fmt.Errorf("client unavailable")
 	}
 	var existing id.RoomID
@@ -581,7 +581,7 @@ func (s *Service) OpenOrCreateDM(ctx context.Context, userID id.UserID) (id.Room
 		return existing, nil
 	}
 
-	resp, err := s.client.Client.CreateRoom(ctx, &mautrix.ReqCreateRoom{
+	resp, err := s.client.API.CreateRoom(ctx, &mautrix.ReqCreateRoom{
 		Preset:   "trusted_private_chat",
 		IsDirect: true,
 		Invite:   []id.UserID{userID},
