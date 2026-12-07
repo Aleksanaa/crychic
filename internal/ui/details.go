@@ -315,6 +315,27 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							primarySub = "Room"
 						}
 
+						roomIDForMembers := d.ID
+						openMembers := func() {
+							closePopup()
+							if a.selectedRoom.Get() != roomIDForMembers {
+								a.selectRoom(roomIDForMembers)
+							}
+							a.openRightPane("members")
+						}
+
+						var memberItems []adwAvatarStackItem
+						a.store.WithRLock(func(st *state.Store) {
+							for _, m := range st.Members[d.ID] {
+								memberItems = append(memberItems, adwAvatarStackItem{
+									Key:        string(m.UserID),
+									AvatarMXC:  m.AvatarMXC,
+									Abbr:       m.Abbr,
+									ColorIndex: m.ColorIndex,
+								})
+							}
+						})
+
 						var stats []string
 						if d.IsSpace {
 							if d.ChildRooms > 0 {
@@ -332,7 +353,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 								}
 							}
 						}
-						if d.JoinedMembers > 0 {
+						if len(memberItems) == 0 && d.JoinedMembers > 0 {
 							if d.JoinedMembers == 1 {
 								stats = append(stats, "1 member")
 							} else {
@@ -372,16 +393,58 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 								},
 							},
 						}
-						if len(stats) > 0 {
-							heroMeta = append(heroMeta, core.Text{
-								Content:  strings.Join(stats, " · "),
-								MaxLines: 1,
-								StyleFunc: func() core.Style {
-									return core.Style{
-										FontSize: 12,
-										Color:    a.palette().Overlay1,
-									}
+
+						if len(memberItems) > 0 || len(stats) > 0 {
+							var metaRowChildren []core.Node
+							if len(memberItems) > 0 {
+								metaRowChildren = append(metaRowChildren, core.View{
+									TestID:  "details-hero-members",
+									Label:   "View members",
+									Tooltip: a.tooltip("View members"),
+									Role:    core.RoleButton,
+									OnPress: func(core.PressEvent) { openMembers() },
+									StyleFunc: func() core.Style {
+										return core.Style{
+											Direction:    core.Row,
+											AlignItems:   core.AlignCenter,
+											Margin:       core.Edges{Left: -3},
+											Padding:      core.Edges{Left: 3, Right: 4, Top: 2, Bottom: 2},
+											CornerRadius: 999,
+											Cursor:       core.CursorPointer,
+											Hover:        &core.Style{Background: a.palette().HoverBG},
+										}
+									},
+									Children: []core.Node{
+										a.adwAvatarStack(cx, memberItems, d.JoinedMembers, 10, func() core.Color {
+											return a.palette().SidebarBG
+										}),
+									},
+								})
+							}
+							if len(stats) > 0 {
+								statText := strings.Join(stats, " · ")
+								if len(memberItems) > 0 {
+									statText = "· " + statText
+								}
+								metaRowChildren = append(metaRowChildren, core.Text{
+									Content:  statText,
+									MaxLines: 1,
+									StyleFunc: func() core.Style {
+										return core.Style{
+											FontSize: 12,
+											Color:    a.palette().Overlay1,
+										}
+									},
+								})
+							}
+							heroMeta = append(heroMeta, core.View{
+								Style: core.Style{
+									Direction:  core.Row,
+									AlignItems: core.AlignCenter,
+									Gap:        6,
+									Margin:     core.Edges{Top: 2},
 								},
+								Children: metaRowChildren,
 							})
 						}
 
@@ -824,7 +887,13 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							if d.InvitedMembers > 0 {
 								memText = fmt.Sprintf("%d joined, %d invited", d.JoinedMembers, d.InvitedMembers)
 							}
-							metaRows = append(metaRows, a.adwActionRow(cx, "Members", func() string { return memText }, nil, nil))
+							metaRows = append(metaRows, a.adwActionRow(
+								cx,
+								"Members",
+								func() string { return memText },
+								a.adwIconButton(cx, lucide.Users, "View members", nil, openMembers),
+								openMembers,
+							))
 						}
 						if d.Creator != "" {
 							creatorID := d.Creator

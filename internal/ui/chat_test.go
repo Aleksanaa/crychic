@@ -3582,3 +3582,53 @@ func TestStickerPickerScrollRecyclingShowsCorrectPacks(t *testing.T) {
 		t.Fatalf("expected 'Sticker Birds item 0' button after scrolling down, got %d", got)
 	}
 }
+
+func TestRoomDetailsMembersRowShowsAvatarStackAndOpensMembers(t *testing.T) {
+	rid := id.RoomID("!members-row:example.org")
+	members := make([]state.Member, 15)
+	for i := range members {
+		members[i] = state.Member{
+			UserID:      id.UserID(fmt.Sprintf("@u%d:example.org", i)),
+			DisplayName: fmt.Sprintf("User %d", i),
+			Abbr:        "U",
+			ColorIndex:  i % 10,
+		}
+	}
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@u0:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Group", Abbr: "G", MemberCount: 15}
+		s.SelectedRoom = rid
+		s.Members[rid] = members
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1100, 700))
+	app.Advance(0)
+
+	a.detailsRoom.Set(rid)
+	a.detailsData.Set(&matrix.RoomDetails{
+		ID:            rid,
+		Name:          "Group",
+		Abbr:          "G",
+		JoinedMembers: 15,
+	})
+	app.Advance(0)
+
+	// 15 members -> 10 shown + "+5" overflow badge.
+	if len(app.Query("text:+5")) != 1 {
+		t.Fatalf("expected +5 overflow badge on Members row")
+	}
+
+	// Clicking the Members row closes Room Details and opens the Members panel.
+	app.Press("text:+5")
+	app.Advance(0)
+	if a.detailsRoom.Get() != "" {
+		t.Fatalf("expected Room Details to close after clicking Members row")
+	}
+	if a.rightPane.Get() != "members" {
+		t.Fatalf("expected Members panel to open after clicking Members row, got %q", a.rightPane.Get())
+	}
+}

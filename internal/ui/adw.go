@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -1754,5 +1755,109 @@ func (a *App) inlineError(errMsg *core.Signal[string]) core.Node {
 				},
 			},
 		},
+	}
+}
+
+type adwAvatarStackItem struct {
+	Key        string
+	AvatarMXC  id.ContentURIString
+	Abbr       string
+	ColorIndex int
+}
+
+// adwAvatarStack renders overlapping circular mini-avatars with an optional
+// "+N" overflow pill badge, matching the read-receipt stack style.
+func (a *App) adwAvatarStack(
+	cx *core.Scope,
+	items []adwAvatarStackItem,
+	totalCount int,
+	maxShown int,
+	ringColor func() core.Color,
+) core.Node {
+	if maxShown <= 0 {
+		maxShown = 3
+	}
+	shown := items
+	if len(shown) > maxShown {
+		shown = shown[:maxShown]
+	}
+	overflow := totalCount - len(shown)
+	if len(items)-len(shown) > overflow {
+		overflow = len(items) - len(shown)
+	}
+
+	children := make([]core.Node, 0, len(shown)+1)
+	for i, it := range shown {
+		item := it
+		idx := i
+		children = append(children, core.View{
+			StyleFunc: func() core.Style {
+				marginLeft := core.Points(0)
+				if idx > 0 {
+					marginLeft = -4
+				}
+				rc := a.palette().CardBG
+				if ringColor != nil {
+					rc = ringColor()
+				}
+				return core.Style{
+					Width:        core.Pt(19),
+					Height:       core.Pt(19),
+					CornerRadius: 999,
+					BorderWidth:  1.5,
+					BorderColor:  rc,
+					Margin:       core.Edges{Left: marginLeft},
+					Overflow:     core.Hidden,
+				}
+			},
+			Children: []core.Node{
+				a.adwAvatar(
+					cx,
+					func() id.ContentURIString { return item.AvatarMXC },
+					func() string { return item.Abbr },
+					func() int { return item.ColorIndex },
+					16, 999, 9,
+				),
+			},
+		})
+	}
+	if overflow > 0 {
+		overflowText := fmt.Sprintf("+%d", overflow)
+		children = append(children, core.View{
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				return core.Style{
+					Height:         core.Pt(19),
+					Padding:        edgesXY(6, 0),
+					Margin:         core.Edges{Left: 4},
+					CornerRadius:   999,
+					Background:     p.Surface0,
+					BorderWidth:    1,
+					BorderColor:    p.CardBorder,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+				}
+			},
+			Children: []core.Node{
+				core.Text{
+					Content: overflowText,
+					StyleFunc: func() core.Style {
+						return core.Style{
+							Color:      a.palette().Subtext0,
+							FontSize:   10.5,
+							FontWeight: core.FontWeightSemibold,
+						}
+					},
+				},
+			},
+		})
+	}
+	return core.View{
+		Style: core.Style{
+			Direction:  core.Row,
+			AlignItems: core.AlignCenter,
+			FlexShrink: core.NoShrink,
+		},
+		Children: children,
 	}
 }
