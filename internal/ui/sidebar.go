@@ -23,7 +23,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 	spaceName := func() string {
 		_ = a.rev.Get()
 		sid := a.selectedSpace.Get()
-		name := "Rooms outside spaces"
+		name := "Outer Space"
 		a.store.WithRLock(func(st *state.Store) {
 			for _, sp := range st.Spaces {
 				if sp.ID == sid {
