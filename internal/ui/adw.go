@@ -493,6 +493,67 @@ func (a *App) adwActionRow(cx *core.Scope, title string, subtitle func() string,
 	return v
 }
 
+// adwMonoActionRow renders an adwActionRow whose subtitle is a monospace,
+// single-line technical value (e.g. Matrix ID, homeserver URL, device ID, key).
+func (a *App) adwMonoActionRow(cx *core.Scope, title string, subtitle func() string, suffix core.Node, onPress func()) core.Node {
+	v := core.View{
+		StyleFunc: func() core.Style {
+			st := core.Style{
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifySpaceBetween,
+				MinHeight:      core.Pt(52),
+				Padding:        edgesXY(14, 10),
+				Gap:            12,
+			}
+			if onPress != nil {
+				st.Hover = &core.Style{Background: a.palette().HoverBG}
+			}
+			return st
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2},
+				Children: []core.Node{
+					core.Text{
+						Content:  title,
+						MaxLines: 1,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:   14,
+								FontWeight: core.FontWeightMedium,
+								Color:      a.palette().Text,
+							}
+						},
+					},
+					core.Show{
+						When: func() bool { return subtitle != nil && subtitle() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{
+								ContentFunc: subtitle,
+								Selectable:  core.SelectableOn,
+								MaxLines:    1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontFamily: core.FontMonospace,
+										FontSize:   12,
+										Color:      a.palette().Subtext0,
+									}
+								},
+							}
+						},
+					},
+				},
+			},
+			suffix,
+		},
+	}
+	if onPress != nil {
+		v.OnPress = func(core.PressEvent) { onPress() }
+	}
+	return v
+}
+
 // adwPillButton renders a GNOME HIG .pill button sized to its label.
 func (a *App) adwPillButton(cx *core.Scope, label func() string, kind adwButtonKind, onPress func()) core.Node {
 	return core.View{

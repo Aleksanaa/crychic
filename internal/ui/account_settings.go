@@ -440,7 +440,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 											Content:  localpart,
 											MaxLines: 1,
 											StyleFunc: func() core.Style {
-												return core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: 11.5, Color: a.palette().Subtext0}
+												return core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontFamily: core.FontMonospace, FontSize: 11.5, Color: a.palette().Subtext0}
 											},
 										},
 									},
@@ -524,7 +524,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 				Content:  localpart,
 				MaxLines: 1,
 				StyleFunc: func() core.Style {
-					return core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, Color: a.palette().Subtext1}
+					return core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontFamily: core.FontMonospace, FontSize: 12, FontWeight: core.FontWeightMedium, Color: a.palette().Subtext1}
 				},
 			},
 		}
@@ -533,7 +533,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 				core.Text{
 					Content: ":",
 					StyleFunc: func() core.Style {
-						return core.Style{FontSize: 12.5, Color: a.palette().Overlay1}
+						return core.Style{FontFamily: core.FontMonospace, FontSize: 12, Color: a.palette().Overlay1, FlexShrink: core.NoShrink}
 					},
 				},
 				core.View{
@@ -542,6 +542,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							Padding:      edgesXY(6, 1),
 							CornerRadius: 5,
 							Background:   a.palette().HoverBG,
+							FlexShrink:   core.Shrink(1),
+							MinWidth:     core.Pt(0),
 						}
 					},
 					Children: []core.Node{
@@ -549,7 +551,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							Content:  server,
 							MaxLines: 1,
 							StyleFunc: func() core.Style {
-								return core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, Color: a.palette().Subtext0}
+								return core.Style{FontFamily: core.FontMonospace, FontSize: 11.5, FontWeight: core.FontWeightMedium, Color: a.palette().Subtext0}
 							},
 						},
 					},
@@ -812,7 +814,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						},
 						nil,
 					),
-					a.adwActionRow(
+					a.adwMonoActionRow(
 						cx,
 						"Matrix ID",
 						func() string { return uidStr },
@@ -822,7 +824,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						}),
 						nil,
 					),
-					a.adwActionRow(
+					a.adwMonoActionRow(
 						cx,
 						"Homeserver",
 						func() string { return hsStr },
@@ -832,7 +834,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						}),
 						nil,
 					),
-					a.adwActionRow(
+					a.adwMonoActionRow(
 						cx,
 						"Current Device",
 						func() string { return devStr },
@@ -1052,7 +1054,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 											Content:  sub,
 											MaxLines: 1,
 											StyleFunc: func() core.Style {
-												return core.Style{FontSize: 11.5, Color: a.palette().Subtext0}
+												return core.Style{FontFamily: core.FontMonospace, FontSize: 11.5, Color: a.palette().Subtext0}
 											},
 										},
 									},

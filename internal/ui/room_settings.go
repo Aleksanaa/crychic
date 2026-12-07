@@ -20,12 +20,14 @@ import (
 // roomSettingsSections holds power-level gated interactive settings widgets
 // merged directly into the single-page Room/Space Details dialog.
 type roomSettingsSections struct {
-	caps          matrix.RoomSettingsCaps
-	general       []core.Node
-	joinRuleRow   core.Node
-	directoryRow  core.Node
-	aliasRows     []core.Node
-	upgradeButton core.Node
+	caps            matrix.RoomSettingsCaps
+	general         []core.Node
+	joinRuleRow     core.Node
+	directoryRow    core.Node
+	aliasAddRow     core.Node
+	setPrimaryAlias func(id.RoomAlias)
+	removeAlias     func(id.RoomAlias)
+	upgradeButton   core.Node
 }
 
 // roomGeneralController holds the live Name/Topic draft state shared between
@@ -359,112 +361,45 @@ func (a *App) buildRoomSettingsSections(
 		)
 	}
 
-	// 4. Editable aliases rows (merged at the top of Addresses, above Room/Space ID)
+	// 4. Editable alias actions + Add row (merged into the unified Addresses block in details.go)
 	if caps.CanEditAliases {
-		if d.CanonicalAlias != "" {
-			canon := d.CanonicalAlias
-			canonStr := string(canon)
-			res.aliasRows = append(res.aliasRows, a.adwActionRow(
-				cx,
-				"Main Address",
-				func() string { return canonStr },
-				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
-					Children: []core.Node{
-						a.adwIconButton(cx, lucide.Copy, "Copy address", nil, func() {
-							copyValue("address", canonStr)
-						}),
-						a.adwIconButton(cx, lucide.Trash, "Remove address", nil, func() {
-							if aliasBusy.Get() {
-								return
-							}
-							aliasBusy.Set(true)
-							go func() {
-								err := a.matrix.RemoveRoomAlias(context.Background(), rid, canon)
-								cx.Post(func() {
-									aliasBusy.Set(false)
-									if err != nil {
-										a.showToast("Could not remove address: " + err.Error())
-										return
-									}
-									a.showToast("Removed " + canonStr)
-									refreshDetails()
-								})
-							}()
-						}),
-					},
-				},
-				nil,
-			))
-		}
-		for _, alt := range d.AltAliases {
-			if alt == "" || alt == d.CanonicalAlias {
-				continue
+		res.setPrimaryAlias = func(al id.RoomAlias) {
+			if aliasBusy.Get() {
+				return
 			}
-			al := alt
+			aliasBusy.Set(true)
 			alStr := string(al)
-			res.aliasRows = append(res.aliasRows, core.View{
-				Style: core.Style{
-					Direction:      core.Row,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifySpaceBetween,
-					Gap:            6,
-					Padding:        edgesXY(14, 10),
-				},
-				Children: []core.Node{
-					core.Text{
-						Content:  alStr,
-						MaxLines: 1,
-						StyleFunc: func() core.Style {
-							return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), FontFamily: core.FontMonospace, FontSize: 13, Color: a.palette().Subtext1}
-						},
-					},
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
-						Children: []core.Node{
-							a.adwCompactButton(cx, func() string { return "Make Primary" }, adwButtonFlat, func() {
-								if aliasBusy.Get() {
-									return
-								}
-								aliasBusy.Set(true)
-								go func() {
-									err := a.matrix.SetRoomCanonicalAlias(context.Background(), rid, al)
-									cx.Post(func() {
-										aliasBusy.Set(false)
-										if err != nil {
-											a.showToast("Could not set primary address: " + err.Error())
-											return
-										}
-										a.showToast("Primary address set to " + alStr)
-										refreshDetails()
-									})
-								}()
-							}),
-							a.adwIconButton(cx, lucide.Copy, "Copy address", nil, func() {
-								copyValue("address", alStr)
-							}),
-							a.adwIconButton(cx, lucide.Trash, "Remove address", nil, func() {
-								if aliasBusy.Get() {
-									return
-								}
-								aliasBusy.Set(true)
-								go func() {
-									err := a.matrix.RemoveRoomAlias(context.Background(), rid, al)
-									cx.Post(func() {
-										aliasBusy.Set(false)
-										if err != nil {
-											a.showToast("Could not remove address: " + err.Error())
-											return
-										}
-										a.showToast("Removed " + alStr)
-										refreshDetails()
-									})
-								}()
-							}),
-						},
-					},
-				},
-			})
+			go func() {
+				err := a.matrix.SetRoomCanonicalAlias(context.Background(), rid, al)
+				cx.Post(func() {
+					aliasBusy.Set(false)
+					if err != nil {
+						a.showToast("Could not set primary address: " + err.Error())
+						return
+					}
+					a.showToast("Primary address set to " + alStr)
+					refreshDetails()
+				})
+			}()
+		}
+		res.removeAlias = func(al id.RoomAlias) {
+			if aliasBusy.Get() {
+				return
+			}
+			aliasBusy.Set(true)
+			alStr := string(al)
+			go func() {
+				err := a.matrix.RemoveRoomAlias(context.Background(), rid, al)
+				cx.Post(func() {
+					aliasBusy.Set(false)
+					if err != nil {
+						a.showToast("Could not remove address: " + err.Error())
+						return
+					}
+					a.showToast("Removed " + alStr)
+					refreshDetails()
+				})
+			}()
 		}
 
 		addAlias := func() {
@@ -488,7 +423,7 @@ func (a *App) buildRoomSettingsSections(
 			}()
 		}
 
-		res.aliasRows = append(res.aliasRows, core.View{
+		res.aliasAddRow = core.View{
 			Style: core.Style{
 				Direction:  core.Row,
 				AlignItems: core.AlignCenter,
@@ -519,7 +454,7 @@ func (a *App) buildRoomSettingsSections(
 					return "Add"
 				}, adwButtonRegular, addAlias),
 			},
-		})
+		}
 	}
 
 	// 5. Room Version upgrade trailing button (merged into Details -> Room Version row)
