@@ -104,7 +104,18 @@ func main() {
 		}()
 	})
 
+	windowOpts := []nsgo.Option{nsgo.WindowFrame(core.WindowFrame{
+		X:      core.Points(prefs.WindowX),
+		Y:      core.Points(prefs.WindowY),
+		Move:   prefs.WindowPlaced,
+		Width:  core.Points(prefs.WindowWidth),
+		Height: core.Points(prefs.WindowHeight),
+	})}
+	if prefs.WindowMaximized {
+		windowOpts = append(windowOpts, nsgo.WindowMaximized())
+	}
 	nsgo.Run(func(cx *core.Scope) core.Node {
 		return app.Root(cx)
-	}, nsgo.WindowSize(core.Points(prefs.WindowWidth), core.Points(prefs.WindowHeight)))
+	}, windowOpts...)
+	app.FlushPreferences()
 }

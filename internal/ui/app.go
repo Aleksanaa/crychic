@@ -93,6 +93,11 @@ type App struct {
 	matrix *matrix.Service
 	prof   *uiprof.Recorder
 
+	// prefsSeq numbers prefs snapshots so a slow write never replaces a newer one.
+	prefsSeq     uint64
+	prefsWriteMu sync.Mutex
+	prefsWritten uint64
+
 	scopeMu   sync.RWMutex
 	rootCx    *core.Scope
 	startOnce sync.Once
@@ -302,8 +307,48 @@ func (a *App) toggleTheme(cx *core.Scope) {
 }
 
 func (a *App) savePrefs() {
-	snap := a.prefs.Clone()
-	go func() { _ = config.SavePreferences(a.dirs.Config, snap) }()
+	a.prefsSeq++
+	go a.writePrefs(a.prefsSeq, a.prefs.Clone())
+}
+
+// FlushPreferences writes the preferences, the window frame included, before
+// the process exits. Call it after nsgo.Run returns.
+func (a *App) FlushPreferences() {
+	a.prefsSeq++
+	a.writePrefs(a.prefsSeq, a.prefs.Clone())
+}
+
+func (a *App) writePrefs(seq uint64, snap config.Preferences) {
+	a.prefsWriteMu.Lock()
+	defer a.prefsWriteMu.Unlock()
+	if seq <= a.prefsWritten {
+		return
+	}
+	a.prefsWritten = seq
+	_ = config.SavePreferences(a.dirs.Config, snap)
+}
+
+// trackWindowFrame keeps the window's last normal frame and maximized state
+// in prefs for FlushPreferences. Full screen is not restored, so a full screen
+// window keeps the state it had before.
+func (a *App) trackWindowFrame(cx *core.Scope) {
+	cx.Effect(func() {
+		frame, maximized := desktop.Frame(cx), desktop.Maximized(cx)
+		if desktop.FullScreen(cx) || desktop.Minimized(cx) {
+			return
+		}
+		a.prefs.WindowMaximized = maximized
+		if maximized || frame.Width <= 0 || frame.Height <= 0 {
+			return
+		}
+		a.prefs.WindowWidth = int(math.Round(float64(frame.Width)))
+		a.prefs.WindowHeight = int(math.Round(float64(frame.Height)))
+		a.prefs.WindowPlaced = frame.Move
+		if frame.Move {
+			a.prefs.WindowX = int(math.Round(float64(frame.X)))
+			a.prefs.WindowY = int(math.Round(float64(frame.Y)))
+		}
+	})
 }
 
 func (a *App) toggleRightPane(pane string) {
@@ -586,6 +631,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		desktop.SetTitle(cx, windowTitle.Get())
 	})
+	a.trackWindowFrame(cx)
 
 	a.prof.Record(uiprof.ActorUI, "startup.root_mounted", string(initialRoom), map[string]any{
 		"initial_space": string(initialSpace),

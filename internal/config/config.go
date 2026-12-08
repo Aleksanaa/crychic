@@ -38,6 +38,10 @@ type Preferences struct {
 	ShowMembers       bool              `json:"show_members"`
 	WindowWidth       int               `json:"window_width"`
 	WindowHeight      int               `json:"window_height"`
+	WindowX           int               `json:"window_x,omitempty"`
+	WindowY           int               `json:"window_y,omitempty"`
+	WindowPlaced      bool              `json:"window_placed,omitempty"`
+	WindowMaximized   bool              `json:"window_maximized,omitempty"`
 	LeftSidebarWidth  int               `json:"left_sidebar_width,omitempty"`
 	RightSidebarWidth int               `json:"right_sidebar_width,omitempty"`
 	LastHomeserver    string            `json:"last_homeserver,omitempty"`
