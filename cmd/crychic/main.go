@@ -114,8 +114,8 @@ func main() {
 	if prefs.WindowMaximized {
 		windowOpts = append(windowOpts, nsgo.WindowMaximized())
 	}
-	nsgo.Run(func(cx *core.Scope) core.Node {
-		return app.Root(cx)
+	nsgo.Run(func(cx *core.Scope) {
+		nsgo.SetMainView(cx, app.Root)
 	}, windowOpts...)
 	app.FlushPreferences()
 }
