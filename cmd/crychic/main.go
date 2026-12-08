@@ -5,10 +5,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo"
@@ -18,6 +20,7 @@ import (
 
 	"crychic/internal/cache"
 	"crychic/internal/config"
+	"crychic/internal/instance"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 	"crychic/internal/ui"
@@ -41,82 +44,147 @@ func main() {
 		Logger().
 		Level(zerolog.InfoLevel)
 
-	var prof *uiprof.Recorder
-	traceEnv := strings.TrimSpace(os.Getenv("CRYCHIC_TRACE"))
-	if *traceFlag || *traceOut != "" || (traceEnv != "" && traceEnv != "0" && strings.ToLower(traceEnv) != "false") {
-		var pErr error
-		prof, pErr = uiprof.Open(dirs.Cache, *traceOut)
-		if pErr != nil {
-			log.Warn().Err(pErr).Msg("Failed to open UI trace recorder")
-		} else {
-			log.Info().Str("path", prof.Path()).Msg("UI trace recording enabled")
-			defer func() {
-				counts, anomalies := prof.Summary()
-				_ = prof.Close()
-				log.Info().
-					Str("path", prof.Path()).
-					Interface("counts", counts).
-					Interface("anomalies", anomalies).
-					Msg("UI trace saved")
-			}()
+	// On Linux and Windows with an app ID, nsgo claims the single-instance lock
+	// and hands duplicate launches to the running window inside nsgo.Run.
+	// Without an app ID (plain go run/go build) or on macOS direct launches,
+	// acquire the data-directory lock before starting the GUI runtime.
+	nsgoHandoff := core.App().ID != "" && (runtime.GOOS == "linux" || runtime.GOOS == "windows")
+
+	var dataLock *instance.Lock
+	if !nsgoHandoff {
+		dataLock, err = instance.Acquire(dirs.Data)
+		if errors.Is(err, instance.ErrAlreadyRunning) {
+			log.Info().Str("data_dir", dirs.Data).Msg("Another Crychic instance is already running")
+			return
+		}
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to acquire instance lock")
+			os.Exit(1)
 		}
 	}
 
 	prefs := config.LoadPreferences(dirs.Config)
-
-	cacheStore, err := cache.Open(filepath.Join(dirs.Cache, "cache.db"), int64(prefs.MediaCacheMB)*1024*1024)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to open cache database")
-		os.Exit(1)
+	windowOpts := []nsgo.Option{
+		nsgo.InstanceKey(instance.CanonicalDir(dirs.Data)),
+		nsgo.WindowFrame(core.WindowFrame{
+			X:      core.Points(prefs.WindowX),
+			Y:      core.Points(prefs.WindowY),
+			Move:   prefs.WindowPlaced,
+			Width:  core.Points(prefs.WindowWidth),
+			Height: core.Points(prefs.WindowHeight),
+		}),
 	}
-	defer func() { _ = cacheStore.Close() }()
-
-	store := state.NewStore()
-	app := ui.NewApp(dirs, prefs, store, cacheStore)
-	app.SetProfiler(prof)
-
-	svc, err := matrix.NewService(dirs, log, store, cacheStore, app.NotifyStateChanged)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to initialize Matrix service")
-		os.Exit(1)
-	}
-	defer svc.Stop()
-	defer app.FlushReadPositions()
-	lastRoom := prefs.LastRoom
-	if r := prefs.LastSpaceRooms[prefs.LastSpace]; r != "" {
-		lastRoom = r
-	}
-	svc.SetPreferredSelection(id.RoomID(prefs.LastSpace), id.RoomID(lastRoom))
-	if err := svc.LoadLocal(context.Background()); err != nil {
-		log.Warn().Err(err).Msg("Local session preload warning")
-	}
-	prof.Record(uiprof.ActorUI, "startup.local_db_loaded", lastRoom, map[string]any{
-		"last_space": prefs.LastSpace,
-		"last_room":  lastRoom,
-	})
-
-	app.BindMatrix(svc, func() {
-		prof.Record(uiprof.ActorUI, "startup.matrix_sync_start", lastRoom, nil)
-		go func() {
-			if err := svc.Start(context.Background()); err != nil {
-				log.Warn().Err(err).Msg("Matrix startup warning")
-			}
-		}()
-	})
-
-	windowOpts := []nsgo.Option{nsgo.WindowFrame(core.WindowFrame{
-		X:      core.Points(prefs.WindowX),
-		Y:      core.Points(prefs.WindowY),
-		Move:   prefs.WindowPlaced,
-		Width:  core.Points(prefs.WindowWidth),
-		Height: core.Points(prefs.WindowHeight),
-	})}
 	if prefs.WindowMaximized {
 		windowOpts = append(windowOpts, nsgo.WindowMaximized())
 	}
+
+	var (
+		prof       *uiprof.Recorder
+		cacheStore *cache.Store
+		app        *ui.App
+		svc        *matrix.Service
+		initErr    error
+	)
+
+	// Stateful initialization lives inside the nsgo.Run callback so a duplicate
+	// launch that hands off to the running instance never opens cache.db,
+	// matrix.db, or flushes preferences over the active instance.
 	nsgo.Run(func(cx *core.Scope) {
+		if dataLock == nil {
+			var lockErr error
+			dataLock, lockErr = instance.Acquire(dirs.Data)
+			if errors.Is(lockErr, instance.ErrAlreadyRunning) {
+				log.Info().Str("data_dir", dirs.Data).Msg("Another Crychic instance is already running")
+				cx.Quit()
+				return
+			}
+			if lockErr != nil {
+				initErr = fmt.Errorf("acquire instance lock: %w", lockErr)
+				cx.Quit()
+				return
+			}
+		}
+
+		traceEnv := strings.TrimSpace(os.Getenv("CRYCHIC_TRACE"))
+		if *traceFlag || *traceOut != "" || (traceEnv != "" && traceEnv != "0" && strings.ToLower(traceEnv) != "false") {
+			var pErr error
+			prof, pErr = uiprof.Open(dirs.Cache, *traceOut)
+			if pErr != nil {
+				log.Warn().Err(pErr).Msg("Failed to open UI trace recorder")
+			} else {
+				log.Info().Str("path", prof.Path()).Msg("UI trace recording enabled")
+			}
+		}
+
+		var err error
+		cacheStore, err = cache.Open(filepath.Join(dirs.Cache, "cache.db"), int64(prefs.MediaCacheMB)*1024*1024)
+		if err != nil {
+			initErr = fmt.Errorf("open cache database: %w", err)
+			cx.Quit()
+			return
+		}
+
+		store := state.NewStore()
+		app = ui.NewApp(dirs, prefs, store, cacheStore)
+		app.SetProfiler(prof)
+
+		svc, err = matrix.NewService(dirs, log, store, cacheStore, app.NotifyStateChanged)
+		if err != nil {
+			initErr = fmt.Errorf("initialize Matrix service: %w", err)
+			cx.Quit()
+			return
+		}
+
+		lastRoom := prefs.LastRoom
+		if r := prefs.LastSpaceRooms[prefs.LastSpace]; r != "" {
+			lastRoom = r
+		}
+		svc.SetPreferredSelection(id.RoomID(prefs.LastSpace), id.RoomID(lastRoom))
+		if err := svc.LoadLocal(context.Background()); err != nil {
+			log.Warn().Err(err).Msg("Local session preload warning")
+		}
+		prof.Record(uiprof.ActorUI, "startup.local_db_loaded", lastRoom, map[string]any{
+			"last_space": prefs.LastSpace,
+			"last_room":  lastRoom,
+		})
+
+		app.BindMatrix(svc, func() {
+			prof.Record(uiprof.ActorUI, "startup.matrix_sync_start", lastRoom, nil)
+			go func() {
+				if err := svc.Start(context.Background()); err != nil {
+					log.Warn().Err(err).Msg("Matrix startup warning")
+				}
+			}()
+		})
+
 		nsgo.SetMainView(cx, app.Root)
 		app.InstallTray(cx)
 	}, windowOpts...)
-	app.FlushPreferences()
+
+	if app != nil && initErr == nil {
+		app.FlushPreferences()
+		app.FlushReadPositions()
+	}
+	if svc != nil {
+		svc.Stop()
+	}
+	if cacheStore != nil {
+		_ = cacheStore.Close()
+	}
+	if prof != nil {
+		counts, anomalies := prof.Summary()
+		_ = prof.Close()
+		log.Info().
+			Str("path", prof.Path()).
+			Interface("counts", counts).
+			Interface("anomalies", anomalies).
+			Msg("UI trace saved")
+	}
+	if dataLock != nil {
+		_ = dataLock.Close()
+	}
+	if initErr != nil {
+		log.Error().Err(initErr).Msg("Failed to start Crychic")
+		os.Exit(1)
+	}
 }

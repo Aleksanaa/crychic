@@ -67,7 +67,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
 
     cat > $out/bin/crychic << EOF
     #!${stdenvNoCC.shell}
-    exec open -na "$out/Applications/Crychic.app" --args "\$@"
+    exec open -a "$out/Applications/Crychic.app" --args "\$@"
     EOF
     chmod +x $out/bin/crychic
   ''
