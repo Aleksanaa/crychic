@@ -986,6 +986,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						func(on bool) { update(func(p *config.NotificationPrefs) { p.Sound = on }) },
 					),
 				),
+				core.Group(a.accountNotifyGroups(cx)),
 			},
 		}
 	}
