@@ -63,6 +63,7 @@ func (s *Service) RejectInvite(ctx context.Context, roomID id.RoomID) error {
 	}
 	s.store.WithLock(func(st *state.Store) {
 		delete(st.Invites, roomID)
+		st.RebuildSpacesLocked()
 	})
 	s.notify()
 	return nil

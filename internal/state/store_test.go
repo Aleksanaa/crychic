@@ -4,6 +4,7 @@
 package state_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -191,4 +192,70 @@ func TestApplyReceiptsSingleLatestPerUser(t *testing.T) {
 			t.Fatalf("own user receipt should not be shown on timeline")
 		}
 	})
+}
+
+func TestInvitesForSelectedSpace(t *testing.T) {
+	st := state.NewStore()
+	now := time.Now()
+	st.WithLock(func(s *state.Store) {
+		s.Invites["!old:example.org"] = state.Invite{RoomID: "!old:example.org", ReceivedAt: now.Add(-time.Hour)}
+		s.Invites["!new:example.org"] = state.Invite{RoomID: "!new:example.org", ReceivedAt: now}
+		s.Invites["!dm:example.org"] = state.Invite{RoomID: "!dm:example.org", IsDirect: true, ReceivedAt: now}
+		s.Invites["!space:example.org"] = state.Invite{RoomID: "!space:example.org", IsSpace: true, ReceivedAt: now}
+	})
+	ids := func() []id.RoomID {
+		var out []id.RoomID
+		for _, inv := range st.InvitesForSelectedSpace() {
+			out = append(out, inv.RoomID)
+		}
+		return out
+	}
+
+	if got, want := ids(), []id.RoomID{"!new:example.org", "!old:example.org"}; !slices.Equal(got, want) {
+		t.Fatalf("Home invites = %v, want %v", got, want)
+	}
+	st.WithLock(func(s *state.Store) { s.SelectedSpace = state.SpaceIDDMs })
+	if got, want := ids(), []id.RoomID{"!dm:example.org"}; !slices.Equal(got, want) {
+		t.Fatalf("DM invites = %v, want %v", got, want)
+	}
+	st.WithLock(func(s *state.Store) { s.SelectedSpace = "!space:example.org" })
+	if got := ids(); len(got) != 0 {
+		t.Fatalf("Matrix space invites = %v, want none", got)
+	}
+}
+
+func TestRebuildSpacesUnreadFromInvites(t *testing.T) {
+	st := state.NewStore()
+	spaceUnread := func(sid id.RoomID) bool {
+		var unread bool
+		st.WithRLock(func(s *state.Store) {
+			for _, sp := range s.Spaces {
+				if sp.ID == sid {
+					unread = sp.HasUnread
+				}
+			}
+		})
+		return unread
+	}
+
+	st.WithLock(func(s *state.Store) {
+		s.Invites["!grp:example.org"] = state.Invite{RoomID: "!grp:example.org"}
+		s.Invites["!dm:example.org"] = state.Invite{RoomID: "!dm:example.org", IsDirect: true}
+		s.Invites["!sp:example.org"] = state.Invite{RoomID: "!sp:example.org", IsSpace: true}
+		s.RebuildSpacesLocked()
+	})
+	if !spaceUnread(state.SpaceIDHome) || !spaceUnread(state.SpaceIDDMs) {
+		t.Fatalf("expected Home and DMs unread with pending invites, got home=%v dm=%v",
+			spaceUnread(state.SpaceIDHome), spaceUnread(state.SpaceIDDMs))
+	}
+
+	st.WithLock(func(s *state.Store) {
+		delete(s.Invites, "!grp:example.org")
+		delete(s.Invites, "!dm:example.org")
+		s.RebuildSpacesLocked()
+	})
+	if spaceUnread(state.SpaceIDHome) || spaceUnread(state.SpaceIDDMs) {
+		t.Fatalf("space invite alone should not mark Home or DMs unread, got home=%v dm=%v",
+			spaceUnread(state.SpaceIDHome), spaceUnread(state.SpaceIDDMs))
+	}
 }
