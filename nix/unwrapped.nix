@@ -15,13 +15,15 @@
 })
   (finalAttrs: {
     pname = "crychic-unwrapped";
-    version = "0.1.0";
+    version = lib.trim (builtins.readFile ../VERSION);
 
     __structuredAttrs = true;
 
     src = lib.fileset.toSource {
       root = ../.;
       fileset = lib.fileset.unions [
+        ../VERSION
+        ../version.go
         ../cmd
         ../internal
         ../go.mod
