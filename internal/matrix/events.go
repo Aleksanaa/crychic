@@ -1398,9 +1398,9 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	}
 
 	sendErr := ev.SendError
-	// hicli initializes new optimistic local echoes with SendError = "not sent"
-	// while the HTTP request is still in flight; treat that as pending/sending,
-	// not an error.
+	// hicli sets SendError = "not sent" on new local echoes and leaves it set
+	// after a successful send, so it means neither pending nor failed. Only the
+	// "~" local event ID prefix marks a message as still sending.
 	if sendErr == "not sent" {
 		sendErr = ""
 	}
@@ -1418,7 +1418,7 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		SenderColorIdx:  state.ColorIndexFor(string(ev.Sender)),
 		Timestamp:       ev.Timestamp.Time,
 		IsRedacted:      ev.RedactedBy != "",
-		IsPending:       strings.HasPrefix(string(ev.ID), "~") || ev.SendError == "not sent",
+		IsPending:       strings.HasPrefix(string(ev.ID), "~"),
 		SendError:       sendErr,
 		DecryptionError: ev.DecryptionError,
 	}
