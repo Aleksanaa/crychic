@@ -251,6 +251,8 @@ func (v *chatVirtualList) compactAtLocked(i int) bool {
 
 // avatarGroupsLocked returns the avatar placement of every group with a row
 // in the mounted window, including a group whose head scrolled out above it.
+// Status rows are neither compact nor group heads: they render without an
+// avatar gutter.
 func (v *chatVirtualList) avatarGroupsLocked() []avatarGroup {
 	first, last := v.winFirst, v.winLast
 	if first < 0 || last < first || last >= len(v.msgs) {
@@ -261,7 +263,7 @@ func (v *chatVirtualList) avatarGroupsLocked() []avatarGroup {
 	}
 	var groups []avatarGroup
 	for i := first; i <= last; i++ {
-		if v.compactAtLocked(i) || v.msgs[i] == nil {
+		if m := v.msgs[i]; m == nil || m.IsStatus || v.compactAtLocked(i) {
 			continue
 		}
 		end := i

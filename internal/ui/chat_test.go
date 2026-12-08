@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -1625,6 +1626,32 @@ func TestCompactMessageGrouping(t *testing.T) {
 	}
 	if v.rowH[1] >= v.rowH[0] {
 		t.Errorf("expected compact row estimated height (%.1f) < head row height (%.1f)", v.rowH[1], v.rowH[0])
+	}
+}
+
+func TestStickyAvatarSkipsStatusRows(t *testing.T) {
+	t0 := time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!stickystatus:example.org")
+	alice, bob := id.UserID("@alice:example.org"), id.UserID("@bob:example.org")
+	msgs := []*state.Message{
+		{EventID: "$m0", RoomID: rid, Sender: alice, Timestamp: t0, Body: "a0"},
+		{EventID: "$s0", RoomID: rid, Sender: bob, Timestamp: t0.Add(time.Second), Body: "Bob joined the room", IsStatus: true, StatusAction: "joined the room"},
+		{EventID: "$m1", RoomID: rid, Sender: bob, Timestamp: t0.Add(2 * time.Second), Body: "b0"},
+	}
+	v := newChatVirtualList(nil)
+	v.OnViewportLayout(800, 600, false)
+	v.SetMessages(rid, msgs, false)
+	v.publishWindow()
+
+	v.mu.Lock()
+	groups := v.avatarGroupsLocked()
+	v.mu.Unlock()
+	var keys []string
+	for _, g := range groups {
+		keys = append(keys, g.key)
+	}
+	if want := []string{"$m0", "$m1"}; !slices.Equal(keys, want) {
+		t.Fatalf("avatar groups = %v, want %v", keys, want)
 	}
 }
 
