@@ -1,0 +1,26 @@
+// nsgo loads the app icon as group 1.
+1 ICON "crychic.ico"
+
+1 VERSIONINFO
+FILEVERSION @versionParts@
+PRODUCTVERSION @versionParts@
+FILEOS 0x40004 // VOS_NT_WINDOWS32
+FILETYPE 0x1 // VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0" // U.S. English, Unicode
+    BEGIN
+      VALUE "FileDescription", "Crychic"
+      VALUE "FileVersion", "@version@"
+      VALUE "InternalName", "crychic.exe"
+      VALUE "OriginalFilename", "crychic.exe"
+      VALUE "ProductName", "Crychic"
+      VALUE "ProductVersion", "@version@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

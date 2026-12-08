@@ -44,7 +44,8 @@
       "-X github.com/nsgo-dev/nsgo/core.appVersion=${finalAttrs.version}"
       "-X github.com/nsgo-dev/nsgo/core.appBuild=${finalAttrs.version}"
       "-X github.com/nsgo-dev/nsgo/core.appRelease=1"
-    ];
+    ]
+    ++ lib.optionals stdenvNoCC.hostPlatform.isWindows [ "-H=windowsgui" ];
     env = {
       CGO_ENABLED = "0";
     }
@@ -57,6 +58,11 @@
         }
         .${stdenvNoCC.hostPlatform.system};
     };
+
+    # Not preBuild, which the go-modules derivation also runs.
+    postConfigure = lib.optionalString stdenvNoCC.hostPlatform.isWindows ''
+      cp ${finalAttrs.passthru.windowsResources} cmd/crychic/crychic_windows.syso
+    '';
 
     # Build platform tools; the host's would need darwin's cctools.
     nativeBuildInputs = lib.optionals forDistribution (
@@ -98,6 +104,32 @@
           "Chat"
         ];
       };
+
+      # Icon and version resources for go build to link in.
+      windowsResources =
+        pkgsBuildBuild.runCommand "crychic-windows-resources"
+          {
+            nativeBuildInputs = with pkgsBuildBuild; [
+              librsvg
+              icoutils
+              llvm
+            ];
+            rc = pkgsBuildBuild.replaceVars ../assets/contrib/windows/crychic.rc.in {
+              inherit (finalAttrs) version;
+              versionParts = lib.concatStringsSep "," (
+                lib.take 4 (lib.splitVersion finalAttrs.version ++ lib.replicate 4 "0")
+              );
+            };
+          }
+          ''
+            # nsgo's icon sizes; Windows takes PNG only at 256.
+            for size in 16 20 24 32 40 48 64 256; do
+              rsvg-convert -w $size -h $size ${../assets/logo/windows/crychic.svg} -o icon-$size.png
+            done
+            icotool -c -o crychic.ico icon-{16,20,24,32,40,48,64}.png -r icon-256.png
+            llvm-windres --no-preprocess --target=${stdenvNoCC.hostPlatform.config} \
+              -O coff "$rc" $out
+          '';
     };
 
     meta = {
