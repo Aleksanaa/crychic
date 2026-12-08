@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # git-cliff needs the full history and tags.
+          fetch-depth: 0
+      - uses: wimpysworld/nothing-but-nix@v12
+      - uses: NixOS/nix-installer-action@v1
+        with:
+          extra-conf: |
+            experimental-features = nix-command flakes
+      - uses: cachix/cachix-action@v18
+        with:
+          name: crychic
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Check tag matches package version
+        run: |
+          version=$(nix eval --raw .#crychic-unwrapped.version)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag $TAG does not match package version $version"
+            exit 1
+          fi
+
+      - name: Build release files
+        run: |
+          nix build --print-build-logs .#dist
+          mkdir assets
+          cp -L result/* assets/
+          (cd assets && sha256sum -- * > SHA256SUMS)
+
+      - name: Generate release notes
+        run: nix run --inputs-from . nixpkgs#git-cliff -- --current --strip all --output notes.md
+
+      # Immutable releases lock assets once a release is published, so upload
+      # everything to a draft first and publish last.
+      - name: Publish release
+        run: |
+          gh() { nix run --inputs-from . nixpkgs#gh -- "$@"; }
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::error::release $TAG is already published"
+              exit 1
+            fi
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file notes.md
+          fi
+          gh release upload "$TAG" assets/* --clobber
+          gh release edit "$TAG" --draft=false
