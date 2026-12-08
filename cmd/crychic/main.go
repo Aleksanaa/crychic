@@ -116,6 +116,7 @@ func main() {
 	}
 	nsgo.Run(func(cx *core.Scope) {
 		nsgo.SetMainView(cx, app.Root)
+		app.InstallTray(cx)
 	}, windowOpts...)
 	app.FlushPreferences()
 }

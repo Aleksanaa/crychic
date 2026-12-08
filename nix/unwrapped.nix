@@ -28,6 +28,8 @@
         ../internal
         ../go.mod
         ../go.sum
+        ../assets/assets.go
+        ../assets/logo/tray
       ];
     };
 
