@@ -563,7 +563,15 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	} else {
 		cx.SetAppearance(core.AppearanceDark)
 	}
-	base.SetScrollbarTheme(cx, nsui.ScrollbarTheme(cx))
+	sbTheme := nsui.ScrollbarTheme(cx)
+	sbTheme.Mode = base.ScrollbarHover
+	if sbTheme.Vertical != nil {
+		sbTheme.Vertical.Style.Width = core.Pt(12)
+	}
+	if sbTheme.Horizontal != nil {
+		sbTheme.Horizontal.Style.Height = core.Pt(12)
+	}
+	base.SetScrollbarTheme(cx, sbTheme)
 
 	var initialSpace, initialRoom id.RoomID
 	a.store.WithRLock(func(st *state.Store) {
