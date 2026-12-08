@@ -41,14 +41,16 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 	checkingTarget := core.NewSignal(cx, "")
 	busy := core.NewSignal(cx, false)
 	waitingBrowser := core.NewSignal(cx, false)
+	waitingDevice := core.NewSignal(cx, false)
+	deviceCode := core.NewSignal[*matrix.DeviceCode](cx, nil)
 	errMsg := core.NewSignal(cx, "")
 
 	var cancelMu sync.Mutex
-	var browserCancel context.CancelFunc
-	cancelBrowser := func() {
+	var loginCancel context.CancelFunc
+	cancelLoginWait := func() {
 		cancelMu.Lock()
-		fn := browserCancel
-		browserCancel = nil
+		fn := loginCancel
+		loginCancel = nil
 		cancelMu.Unlock()
 		if fn != nil {
 			fn()
@@ -87,35 +89,42 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 		}()
 	}
 
-	doBrowserLogin := func() {
+	// loginAttempt identifies the current browser or device login, so results
+	// from a cancelled attempt never touch the state of a newer one.
+	loginAttempt := 0
+	isWaiting := func() bool { return waitingBrowser.Get() || waitingDevice.Get() }
+	stopLoginWait := func() {
+		cancelLoginWait()
+		loginAttempt++
+		waitingBrowser.Set(false)
+		waitingDevice.Set(false)
+		deviceCode.Set(nil)
+	}
+	// startLoginWait runs login in the background and reports its result on
+	// the UI thread unless the user cancelled it first.
+	startLoginWait := func(waiting *core.Signal[bool], login func(ctx context.Context, attempt int) error, onError func(error)) {
 		info := loginInfo.Get()
-		if info == nil || busy.Get() || waitingBrowser.Get() || a.matrix == nil {
-			return
-		}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancelMu.Lock()
-		browserCancel = cancel
+		loginCancel = cancel
 		cancelMu.Unlock()
+		loginAttempt++
+		attempt := loginAttempt
 
-		waitingBrowser.Set(true)
+		waiting.Set(true)
 		errMsg.Set("")
 		go func() {
 			defer cancel()
-			err := a.matrix.LoginBrowser(ctx, info, func(authURL string) {
-				cx.Post(func() {
-					cx.OpenURL(authURL, nil)
-				})
-			})
+			err := login(ctx, attempt)
 			cx.Post(func() {
-				waitingBrowser.Set(false)
-				cancelMu.Lock()
-				browserCancel = nil
-				cancelMu.Unlock()
+				if attempt != loginAttempt {
+					return
+				}
+				stopLoginWait()
 				if err != nil {
-					if errors.Is(err, context.Canceled) {
-						return
+					if !errors.Is(err, context.Canceled) {
+						onError(err)
 					}
-					errMsg.Set(err.Error())
 					return
 				}
 				a.prefs.LastHomeserver = info.HomeserverURL
@@ -123,10 +132,50 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 			})
 		}()
 	}
+	showError := func(err error) { errMsg.Set(err.Error()) }
+
+	doBrowserLogin := func() {
+		info := loginInfo.Get()
+		if info == nil || busy.Get() || isWaiting() || a.matrix == nil {
+			return
+		}
+		startLoginWait(waitingBrowser, func(ctx context.Context, _ int) error {
+			return a.matrix.LoginBrowser(ctx, info, func(authURL string) {
+				cx.Post(func() {
+					cx.OpenURL(authURL, nil)
+				})
+			})
+		}, showError)
+	}
+
+	doDeviceLogin := func() {
+		info := loginInfo.Get()
+		if info == nil || busy.Get() || isWaiting() || a.matrix == nil {
+			return
+		}
+		startLoginWait(waitingDevice, func(ctx context.Context, attempt int) error {
+			return a.matrix.LoginDeviceCode(ctx, info, func(code matrix.DeviceCode) {
+				cx.Post(func() {
+					if attempt == loginAttempt {
+						deviceCode.Set(&code)
+					}
+				})
+			})
+		}, func(err error) {
+			switch {
+			case errors.Is(err, matrix.ErrDeviceCodeExpired):
+				errMsg.Set("The code expired. Try again.")
+			case errors.Is(err, matrix.ErrDeviceCodeDenied):
+				errMsg.Set("The login was declined.")
+			default:
+				showError(err)
+			}
+		})
+	}
 
 	doPasswordLogin := func() {
 		info := loginInfo.Get()
-		if info == nil || busy.Get() || waitingBrowser.Get() || a.matrix == nil {
+		if info == nil || busy.Get() || isWaiting() || a.matrix == nil {
 			return
 		}
 		user := username.Get()
@@ -223,8 +272,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 											recoveryMode.Set(false)
 											return
 										}
-										cancelBrowser()
-										waitingBrowser.Set(false)
+										stopLoginWait()
 										loginInfo.Set(nil)
 									})
 								},
@@ -467,6 +515,9 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 												if info == nil {
 													return core.View{}
 												}
+												if code := deviceCode.Get(); code != nil {
+													return a.deviceCodeStep(cx, *code, stopLoginWait)
+												}
 
 												var children []core.Node
 												children = append(children, core.View{
@@ -495,74 +546,31 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 												})
 
 												if info.SupportsBrowser() {
-													children = append(children, core.View{
-														Style: core.Style{AlignItems: core.AlignCenter, Gap: 8},
+													methods := []core.Node{
+														a.loginMethodButton("Continue in Browser", "Waiting for Browser", waitingBrowser.Get, adwButtonSuggested, doBrowserLogin),
+													}
+													if info.SupportsDeviceCode {
+														methods = append(methods, a.loginMethodButton("Log In with Another Device", "Requesting Code", waitingDevice.Get, adwButtonRegular, doDeviceLogin))
+													}
+													// Fixed-height slot for Cancel so the buttons never shift layout
+													methods = append(methods, core.View{
+														Style: core.Style{
+															Height:         core.Pt(34),
+															AlignItems:     core.AlignCenter,
+															JustifyContent: core.JustifyCenter,
+														},
 														Children: []core.Node{
-															core.View{
-																OnPress: func(core.PressEvent) { doBrowserLogin() },
-																StyleFunc: func() core.Style {
-																	p := a.palette()
-																	return core.Style{
-																		Height:         core.Pt(38),
-																		MinWidth:       core.Pt(190),
-																		Padding:        edgesXY(22, 0),
-																		CornerRadius:   999,
-																		Background:     p.Blue,
-																		Direction:      core.Row,
-																		AlignItems:     core.AlignCenter,
-																		JustifyContent: core.JustifyCenter,
-																		Gap:            8,
-																		Hover:          &core.Style{Opacity: core.Alpha(0.9)},
-																	}
-																},
-																Children: []core.Node{
-																	core.Show{
-																		When: waitingBrowser.Get,
-																		Then: func(cx *core.Scope) core.Node {
-																			return nsui.Spinner{
-																				Size:      15,
-																				LineWidth: 2,
-																				Tint:      func() core.Color { return a.palette().AccentFG },
-																			}
-																		},
-																	},
-																	core.Text{
-																		ContentFunc: func() string {
-																			if waitingBrowser.Get() {
-																				return "Waiting for Browser"
-																			}
-																			return "Continue in Browser"
-																		},
-																		StyleFunc: func() core.Style {
-																			return core.Style{
-																				Color:      a.palette().AccentFG,
-																				FontSize:   14,
-																				FontWeight: core.FontWeightBold,
-																			}
-																		},
-																	},
-																},
-															},
-															// Fixed-height slot for Cancel so button never shifts layout
-															core.View{
-																Style: core.Style{
-																	Height:         core.Pt(34),
-																	AlignItems:     core.AlignCenter,
-																	JustifyContent: core.JustifyCenter,
-																},
-																Children: []core.Node{
-																	core.Show{
-																		When: waitingBrowser.Get,
-																		Then: func(cx *core.Scope) core.Node {
-																			return a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonFlat, func() {
-																				cancelBrowser()
-																				waitingBrowser.Set(false)
-																			})
-																		},
-																	},
+															core.Show{
+																When: isWaiting,
+																Then: func(cx *core.Scope) core.Node {
+																	return a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonFlat, stopLoginWait)
 																},
 															},
 														},
+													})
+													children = append(children, core.View{
+														Style:    core.Style{AlignItems: core.AlignCenter, Gap: 8},
+														Children: methods,
 													})
 												}
 
@@ -627,6 +635,60 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 							a.inlineError(errMsg),
 						},
 					},
+				},
+			},
+		},
+	}
+}
+
+// loginMethodButton is a pill button that shows an in-place spinner and a
+// waiting label while its login method runs.
+func (a *App) loginMethodButton(label, waitingLabel string, waiting func() bool, kind adwButtonKind, onPress func()) core.Node {
+	foreground := func() core.Color {
+		if kind == adwButtonSuggested {
+			return a.palette().AccentFG
+		}
+		return a.palette().Text
+	}
+	return core.View{
+		OnPress: func(core.PressEvent) { onPress() },
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			st := core.Style{
+				Height:         core.Pt(38),
+				MinWidth:       core.Pt(240),
+				Padding:        edgesXY(22, 0),
+				CornerRadius:   999,
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Gap:            8,
+			}
+			if kind == adwButtonSuggested {
+				st.Background = p.Blue
+				st.Hover = &core.Style{Opacity: core.Alpha(0.9)}
+			} else {
+				st.Background = p.Surface0
+				st.Hover = &core.Style{Background: p.Surface1}
+			}
+			return st
+		},
+		Children: []core.Node{
+			core.Show{
+				When: waiting,
+				Then: func(cx *core.Scope) core.Node {
+					return nsui.Spinner{Size: 15, LineWidth: 2, Tint: foreground}
+				},
+			},
+			core.Text{
+				ContentFunc: func() string {
+					if waiting() {
+						return waitingLabel
+					}
+					return label
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{Color: foreground(), FontSize: 14, FontWeight: core.FontWeightBold}
 				},
 			},
 		},

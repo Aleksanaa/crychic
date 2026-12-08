@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,11 +31,50 @@ type LoginInfo struct {
 	SupportsOAuth    bool
 	SupportsSSO      bool
 	SupportsPassword bool
+	// SupportsDeviceCode reports whether the user can approve this login from
+	// another device with the OAuth 2.0 device authorization grant.
+	SupportsDeviceCode bool
 }
 
 // SupportsBrowser reports whether the server supports OAuth 2.0 or SSO browser login.
 func (l *LoginInfo) SupportsBrowser() bool {
 	return l != nil && (l.SupportsOAuth || l.SupportsSSO)
+}
+
+func (l *LoginInfo) userIDHint() id.UserID {
+	if l.PrefillUser == "" {
+		return ""
+	}
+	return id.NewUserID(l.PrefillUser, l.ServerName)
+}
+
+func supportsDeviceCode(meta *oauth.ServerMetadata) bool {
+	return meta != nil && meta.DeviceAuthorizationEndpoint != "" &&
+		slices.Contains(meta.GrantTypesSupported, oauth.GrantTypeDeviceCode)
+}
+
+// crychicClientMetadata describes Crychic as a public native client; each
+// login flow adds the grant types and redirects it uses.
+func crychicClientMetadata() oauth.ClientMetadata {
+	return oauth.ClientMetadata{
+		ApplicationType:         oauth.ApplicationTypeNative,
+		ClientName:              "Crychic",
+		ClientURI:               "https://matrix.org/",
+		TokenEndpointAuthMethod: oauth.AuthMethodNone,
+	}
+}
+
+// newDeviceScopes requests full API access for a newly allocated device ID,
+// which OAuth 2.0 clients choose themselves.
+func newDeviceScopes() oauth.ScopeList {
+	deviceID := id.DeviceID(random.StringCharset(10, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))
+	return oauth.ScopeList{oauth.ScopeClientAPI, oauth.ScopeDevice(deviceID)}
+}
+
+// finishLogin publishes the logged-in state after hicli stored a new session.
+func (s *Service) finishLogin() {
+	s.handleEvent(s.client.State())
+	go s.loadInitialFromDB(context.Background())
 }
 
 // DiscoverAndGetFlows resolves a homeserver domain, URL, or Matrix ID (@user:server)
@@ -88,10 +128,11 @@ func (s *Service) DiscoverAndGetFlows(ctx context.Context, raw string) (*LoginIn
 	}
 
 	info := &LoginInfo{
-		HomeserverURL: baseURL,
-		ServerName:    serverName,
-		PrefillUser:   prefillUser,
-		SupportsOAuth: resp.OAuth != nil,
+		HomeserverURL:      baseURL,
+		ServerName:         serverName,
+		PrefillUser:        prefillUser,
+		SupportsOAuth:      resp.OAuth != nil,
+		SupportsDeviceCode: supportsDeviceCode(resp.OAuth),
 	}
 	if resp.RespLoginFlows != nil {
 		for _, f := range resp.Flows {
@@ -138,34 +179,24 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, openUR
 	// server accepts any port at authorization time. Some servers reject a registered port.
 	registeredRedirectURI := "http://127.0.0.1/callback"
 
+	clientMetadata := crychicClientMetadata()
+	clientMetadata.RedirectURIs = []string{registeredRedirectURI}
+	clientMetadata.GrantTypes = []oauth.GrantType{oauth.GrantTypeAuthorizationCode, oauth.GrantTypeRefreshToken}
+	clientMetadata.ResponseTypes = []oauth.ResponseType{oauth.ResponseTypeCode}
 	clientMeta, err := s.client.API.OAuthRegisterClient(ctx, &jsoncmd.OAuthRegisterClientParams{
-		HomeserverURL: info.HomeserverURL,
-		ClientMetadata: oauth.ClientMetadata{
-			ApplicationType:         oauth.ApplicationTypeNative,
-			ClientName:              "Crychic",
-			ClientURI:               "https://matrix.org/",
-			RedirectURIs:            []string{registeredRedirectURI},
-			GrantTypes:              []oauth.GrantType{oauth.GrantTypeAuthorizationCode, oauth.GrantTypeRefreshToken},
-			ResponseTypes:           []oauth.ResponseType{oauth.ResponseTypeCode},
-			TokenEndpointAuthMethod: oauth.AuthMethodNone,
-		},
+		HomeserverURL:  info.HomeserverURL,
+		ClientMetadata: clientMetadata,
 	})
 	if err != nil {
 		return fmt.Errorf("register client: %w", err)
-	}
-
-	deviceID := id.DeviceID(random.StringCharset(10, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))
-	var userHint id.UserID
-	if info.PrefillUser != "" {
-		userHint = id.NewUserID(info.PrefillUser, info.ServerName)
 	}
 
 	authResp, err := s.client.API.OAuthGetAuthorizationURL(ctx, &jsoncmd.OAuthGetAuthorizationURLParams{
 		HomeserverURL: info.HomeserverURL,
 		GetAuthorizationURLParams: oauth.GetAuthorizationURLParams{
 			RedirectURI:  redirectURI,
-			Scopes:       oauth.ScopeList{oauth.ScopeClientAPI, oauth.ScopeDevice(deviceID)},
-			UserIDHint:   userHint,
+			Scopes:       newDeviceScopes(),
+			UserIDHint:   info.userIDHint(),
 			ClientID:     clientMeta.ClientID,
 			ResponseMode: oauth.ResponseModeQuery,
 		},
@@ -257,8 +288,7 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, openUR
 			return fmt.Errorf("exchange token: %w", err)
 		}
 		s.log.Info().Bool("logged_in", s.client.IsLoggedIn()).Bool("verified", s.client.VerificationState.IsVerified).Msg("OAuth login completed")
-		s.handleEvent(s.client.State())
-		go s.loadInitialFromDB(context.Background())
+		s.finishLogin()
 		return nil
 	}
 }
@@ -330,8 +360,7 @@ func (s *Service) loginSSOBrowser(ctx context.Context, info *LoginInfo, openURL 
 		}); err != nil {
 			return fmt.Errorf("complete SSO login: %w", err)
 		}
-		s.handleEvent(s.client.State())
-		go s.loadInitialFromDB(context.Background())
+		s.finishLogin()
 		return nil
 	}
 }
