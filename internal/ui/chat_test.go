@@ -5,6 +5,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -1624,6 +1625,83 @@ func TestCompactMessageGrouping(t *testing.T) {
 	}
 	if v.rowH[1] >= v.rowH[0] {
 		t.Errorf("expected compact row estimated height (%.1f) < head row height (%.1f)", v.rowH[1], v.rowH[0])
+	}
+}
+
+func TestStickyAvatarFollowsGroupThenLeavesWithIt(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!sticky:example.org")
+	const groupLen = 30
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Sticky"}
+		s.SelectedRoom = rid
+		add := func(evID id.EventID, sender id.UserID, name, abbr string, at time.Time) {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID: evID, RoomID: rid, Sender: sender, SenderName: name, SenderAbbr: abbr,
+				Body: string(evID), Timestamp: at,
+			})
+		}
+		add("$b0", "@bob:example.org", "Bob", "B", t0)
+		for i := 0; i < groupLen; i++ {
+			add(id.EventID(fmt.Sprintf("$a%d", i)), "@alice:example.org", "Alice", "A", t0.Add(time.Minute+time.Duration(i)*3*time.Second))
+		}
+		for i := 0; i < 20; i++ {
+			add(id.EventID(fmt.Sprintf("$c%d", i)), "@carol:example.org", "Carol", "C", t0.Add(time.Hour+time.Duration(i)*5*time.Minute))
+		}
+		s.ReadPositions[rid] = state.ReadPosition{EventID: "$c19", Timestamp: t0.Add(time.Hour + 95*time.Minute)}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	settle := func() {
+		for i := 0; i < 4; i++ {
+			app.Advance(0)
+		}
+	}
+	settle()
+
+	v := a.chatScroll.vlist
+	groupSpan := func() (top, bottom core.Points) {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		head, end := v.keyIndex["$a0"], v.keyIndex[fmt.Sprintf("$a%d", groupLen-1)]
+		return v.offsets[head] + v.avatarTopInRowLocked(head), v.offsets[end] + v.rowH[end] - messageRowPadBottom
+	}
+	scrollTo := func(y core.Points) {
+		app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: y})
+		settle()
+	}
+	viewportTop := app.Find("id:chat-timeline-scroll").WindowFrame().Origin.Y
+	// WindowFrame leaves out the sticky shift the platform applies on scroll.
+	avatarY := func() core.Points {
+		avatar := app.Find("id:sticky-avatar:$a0")
+		return avatar.WindowFrame().Origin.Y + app.Find("id:chat-timeline-scroll").StickyShift(avatar.ID)
+	}
+
+	// Head row in view: the avatar sits at its natural place in the row.
+	scrollTo(0)
+	top, _ := groupSpan()
+	if got, want := avatarY(), viewportTop+top; math.Abs(float64(got-want)) > 3 {
+		t.Fatalf("avatar with head row in view at y=%.1f, want about %.1f", got, want)
+	}
+
+	// Head row scrolled out while the group still fills the viewport: the
+	// avatar pins to the viewport top.
+	scrollTo(top + 200)
+	if got, want := avatarY(), viewportTop+avatarStickyInset; math.Abs(float64(got-want)) > 3 {
+		t.Fatalf("avatar after head row left at y=%.1f, want pinned near %.1f", got, want)
+	}
+
+	// Only the group's last 20pt remain: the group's bottom pushes the
+	// avatar up instead of letting it cover the next group.
+	_, bottom := groupSpan()
+	scrollTo(bottom - 20)
+	if got, want := avatarY(), viewportTop+20-messageAvatarSize; math.Abs(float64(got-want)) > 3 {
+		t.Fatalf("avatar at group end at y=%.1f, want pushed up to about %.1f", got, want)
 	}
 }
 

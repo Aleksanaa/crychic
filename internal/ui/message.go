@@ -151,6 +151,16 @@ func inlineImageBoxSize(w, h int, isSticker bool) (core.Points, core.Points) {
 	return core.Points(outW), core.Points(outH)
 }
 
+// Message row geometry shared by the row and the sticky avatar layer, which
+// places each group's avatar over the row gutter.
+const (
+	messageRowPadLeft      = core.Points(20)
+	messageRowPadTop       = core.Points(8)
+	messageRowPadBottom    = core.Points(2)
+	messageAvatarSize      = core.Points(36)
+	messageAvatarMarginTop = core.Points(2)
+)
+
 // messageGroupWindow is the maximum time from the first message in a
 // continuous same-sender group within which subsequent messages are collapsed.
 const messageGroupWindow = 2 * time.Minute
@@ -1116,6 +1126,66 @@ func (a *App) adwReplySnippetContextMenu(
 						a.startDeleteMessage(targetMsgAt())
 					}),
 				}
+			},
+		},
+	)
+}
+
+// messageSenderAvatar renders the clickable sender avatar of a message group.
+func (a *App) messageSenderAvatar(cx *core.Scope, msgAt func() *state.Message) core.Node {
+	senderIDFn := func() id.UserID {
+		if m := msgAt(); m != nil {
+			return m.Sender
+		}
+		return ""
+	}
+	msgRoomIDFn := func() id.RoomID {
+		if m := msgAt(); m != nil {
+			return m.RoomID
+		}
+		return ""
+	}
+	return a.adwUserContextMenu(
+		cx,
+		core.Style{},
+		senderIDFn,
+		msgRoomIDFn,
+		core.View{
+			Label: "View user details",
+			OnPress: func(core.PressEvent) {
+				if m := msgAt(); m != nil && m.Sender != "" {
+					a.openUserDetails(cx, m.Sender, m.RoomID)
+				}
+			},
+			Style: core.Style{
+				CornerRadius: 999,
+				Hover:        &core.Style{Opacity: core.Alpha(0.88)},
+			},
+			Children: []core.Node{
+				a.adwAvatarWithPresence(
+					cx,
+					senderIDFn,
+					func() id.ContentURIString {
+						if m := msgAt(); m != nil {
+							return m.SenderAvatarMXC
+						}
+						return ""
+					},
+					func() string {
+						if m := msgAt(); m != nil {
+							return m.SenderAbbr
+						}
+						return "?"
+					},
+					func() int {
+						if m := msgAt(); m != nil {
+							return m.SenderColorIdx
+						}
+						return 0
+					},
+					messageAvatarSize, 14,
+					func() core.Color { return a.palette().ViewBG },
+				),
 			},
 		},
 	)
@@ -2795,9 +2865,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			if m := msgAt(); m != nil && m.EventID != "" && a.highlightedEvent != nil && a.highlightedEvent.Get() == m.EventID {
 				bg = p.ActiveBG
 			}
-			pad := core.Edges{Left: 20, Right: 20, Top: 8, Bottom: 2}
+			pad := core.Edges{Left: messageRowPadLeft, Right: 20, Top: messageRowPadTop, Bottom: messageRowPadBottom}
 			if isCompact() {
-				pad = core.Edges{Left: 20, Right: 20, Top: 2, Bottom: 2}
+				pad.Top = 2
 			}
 			return core.Style{
 				Width:      core.Pct(100),
@@ -2815,69 +2885,23 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		Children: []core.Node{
 			replyNode,
 			core.View{
+				// Report where a group head's avatar sits in the row; the sticky
+				// avatar layer draws it there over the empty gutter.
+				OnLayout: func(b core.Bounds) {
+					if !isCompact() {
+						a.chatScroll.vlist.OnAvatarLayout(messageRowKey(msgAt()), b.Origin.Y+messageAvatarMarginTop)
+					}
+				},
 				Style: core.Style{
 					Direction:  core.Row,
 					AlignItems: core.AlignStart,
 					Gap:        12,
 				},
 				Children: []core.Node{
-					// Circular AdwAvatar (shown once per continuous 2-minute group;
-					// collapsed messages keep a 36pt gutter for clean body alignment).
-					core.Show{
-						When: func() bool { return !isCompact() },
-						Then: func(cx *core.Scope) core.Node {
-							return a.adwUserContextMenu(
-								cx,
-								core.Style{Margin: core.Edges{Top: 2}},
-								senderIDFn,
-								msgRoomIDFn,
-								core.View{
-									Label: "View user details",
-									OnPress: func(core.PressEvent) {
-										if m := msgAt(); m != nil && m.Sender != "" {
-											a.openUserDetails(cx, m.Sender, m.RoomID)
-										}
-									},
-									Style: core.Style{
-										CornerRadius: 999,
-										Hover:        &core.Style{Opacity: core.Alpha(0.88)},
-									},
-									Children: []core.Node{
-										a.adwAvatarWithPresence(
-											cx,
-											senderIDFn,
-											func() id.ContentURIString {
-												if m := msgAt(); m != nil {
-													return m.SenderAvatarMXC
-												}
-												return ""
-											},
-											func() string {
-												if m := msgAt(); m != nil {
-													return m.SenderAbbr
-												}
-												return "?"
-											},
-											func() int {
-												if m := msgAt(); m != nil {
-													return m.SenderColorIdx
-												}
-												return 0
-											},
-											36, 14,
-											func() core.Color { return a.palette().ViewBG },
-										),
-									},
-								},
-							)
-						},
-						Else: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{
-									Width:      core.Pt(36),
-									FlexShrink: core.NoShrink,
-								},
-							}
+					core.View{
+						Style: core.Style{
+							Width:      core.Pt(messageAvatarSize),
+							FlexShrink: core.NoShrink,
 						},
 					},
 					core.View{

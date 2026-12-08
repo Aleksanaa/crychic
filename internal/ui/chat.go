@@ -866,6 +866,7 @@ func (a *App) chatTimeline(
 								MinHeight:  core.Pt(a.chatScroll.vlist.totalHSig.Get()),
 								Direction:  core.Column,
 								FlexShrink: core.NoShrink,
+								Position:   core.Relative,
 							}
 						},
 						Children: []core.Node{
@@ -948,11 +949,66 @@ func (a *App) chatTimeline(
 									}
 								},
 							),
+							a.chatStickyAvatars(cx, messagesFn),
 						},
 					},
 				},
 			},
 			a.chatNewMessagesPill(cx, newMessagesCount, newMsgSenders),
+		},
+	}
+}
+
+// chatStickyAvatars draws each message group's avatar over the row gutter, in
+// a box spanning the group, so the avatar pins to the viewport top while the
+// group's later messages are still in view.
+func (a *App) chatStickyAvatars(cx *core.Scope, messagesFn func() []*state.Message) core.Node {
+	return core.View{
+		Style: core.Style{
+			Position:      core.Absolute,
+			Top:           core.Pt(0),
+			Bottom:        core.Pt(0),
+			Left:          core.Pt(0),
+			Width:         core.Pt(messageRowPadLeft + messageAvatarSize),
+			PointerEvents: core.PointerEventsBoxNone,
+		},
+		Children: []core.Node{
+			core.Each(
+				func() []avatarGroup { return a.chatScroll.vlist.avatarGroupsSig.Get() },
+				func(g avatarGroup) string { return g.key },
+				func(groupCx *core.Scope, group func() avatarGroup, _ func() int) core.Node {
+					msgAt := func() *state.Message {
+						list, idx := messagesFn(), group().index
+						if idx < 0 || idx >= len(list) {
+							return nil
+						}
+						return list[idx]
+					}
+					return core.View{
+						StyleFunc: func() core.Style {
+							g := group()
+							return core.Style{
+								Position:      core.Absolute,
+								Top:           core.Pt(g.top),
+								Left:          core.Pt(messageRowPadLeft),
+								Width:         core.Pt(messageAvatarSize),
+								Height:        core.Pt(g.bottom - g.top),
+								PointerEvents: core.PointerEventsBoxNone,
+							}
+						},
+						Children: []core.Node{
+							core.View{
+								TestID: "sticky-avatar:" + group().key,
+								Style: core.Style{
+									Position: core.Sticky,
+									Top:      core.Pt(avatarStickyInset),
+								},
+								Children: []core.Node{a.messageSenderAvatar(groupCx, msgAt)},
+							},
+						},
+					}
+				},
+			),
 		},
 	}
 }
