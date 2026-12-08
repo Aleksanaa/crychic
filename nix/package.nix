@@ -3,6 +3,9 @@
   stdenv,
   buildGoModule,
   makeWrapper,
+  makeDesktopItem,
+  copyDesktopItems,
+  desktopToDarwinBundle,
   gtk4,
   libadwaita,
   graphene,
@@ -27,7 +30,14 @@
 
 let
   inherit (lib.fileset) toSource unions;
-  inherit (stdenv.hostPlatform) isLinux;
+  inherit (stdenv.hostPlatform) isLinux isDarwin;
+  appID = "moe.aleksana.crychic";
+  # The macOS artwork already carries the platform's squircle and margins.
+  appIcon =
+    if isDarwin then
+      "assets/logo/darwin/crychic.svg"
+    else
+      "assets/logo/linux/hicolor/scalable/apps/crychic.svg";
 in
 buildGoModule (finalAttrs: {
   pname = "crychic";
@@ -42,6 +52,8 @@ buildGoModule (finalAttrs: {
       ../internal
       ../go.mod
       ../go.sum
+      ../assets/logo/linux
+      ../assets/logo/darwin
     ];
   };
 
@@ -56,14 +68,39 @@ buildGoModule (finalAttrs: {
   # the window is titled "NSGo" and has no app ID.
   ldflags = [
     "-X github.com/nsgo-dev/nsgo/core.appName=Crychic"
-    "-X github.com/nsgo-dev/nsgo/core.appID=moe.aleksana.crychic"
+    "-X github.com/nsgo-dev/nsgo/core.appID=${appID}"
     "-X github.com/nsgo-dev/nsgo/core.appVersion=${finalAttrs.version}"
   ];
   env.CGO_ENABLED = "0";
 
-  nativeBuildInputs = lib.optionals isLinux [ makeWrapper ];
+  nativeBuildInputs = [
+    copyDesktopItems
+  ]
+  ++ lib.optionals isLinux [ makeWrapper ]
+  ++ lib.optionals isDarwin [ desktopToDarwinBundle ];
 
-  postInstall = lib.optionalString isLinux ''
+  desktopItems = [
+    (makeDesktopItem {
+      name = appID;
+      desktopName = "Crychic";
+      comment = finalAttrs.meta.description;
+      exec = "crychic";
+      icon = appID;
+      startupWMClass = appID;
+      categories = [
+        "Network"
+        "InstantMessaging"
+        "Chat"
+      ];
+    })
+  ];
+
+  postInstall = ''
+    install -Dm644 ${appIcon} $out/share/icons/hicolor/scalable/apps/${appID}.svg
+    install -Dm644 assets/logo/linux/hicolor/symbolic/apps/crychic-symbolic.svg \
+      $out/share/icons/hicolor/symbolic/apps/${appID}-symbolic.svg
+  ''
+  + lib.optionalString isLinux ''
     wrapProgram $out/bin/crychic \
       --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath finalAttrs.passthru.runtimeLibs}"
   '';
