@@ -511,9 +511,10 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 											p := a.palette()
 											r := item()
 											bg := p.Blue
-											if r.UnreadHighlights > 0 {
+											level := a.displayNotifyLevel(r.ID, r.NotifyLevel)
+											if r.UnreadHighlights > 0 && level != state.RoomNotifyMute {
 												bg = p.Red
-											} else if r.NotifyLevel.Quiet() {
+											} else if level.Quiet() {
 												bg = p.Surface1
 											}
 											return core.Style{
@@ -541,7 +542,8 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 													p := a.palette()
 													r := item()
 													fg := p.AccentFG
-													if r.NotifyLevel.Quiet() && r.UnreadHighlights == 0 {
+													level := a.displayNotifyLevel(r.ID, r.NotifyLevel)
+													if level.Quiet() && (r.UnreadHighlights == 0 || level == state.RoomNotifyMute) {
 														fg = p.Subtext1
 													}
 													return core.Style{
@@ -562,7 +564,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 												StyleFunc: func() core.Style {
 													p := a.palette()
 													bg := p.Blue
-													if item().NotifyLevel.Quiet() {
+													if it := item(); a.displayNotifyLevel(it.ID, it.NotifyLevel).Quiet() {
 														bg = p.Overlay1
 													}
 													return core.Style{
@@ -577,7 +579,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 										},
 										Else: func(*core.Scope) core.Node {
 											return core.Show{
-												When: func() bool { return item().NotifyLevel == state.RoomNotifyMute },
+												When: func() bool { it := item(); return a.displayNotifyLevel(it.ID, it.NotifyLevel) == state.RoomNotifyMute },
 												Then: func(*core.Scope) core.Node {
 													return core.Icon{
 														SVG: lucide.BellOff(),

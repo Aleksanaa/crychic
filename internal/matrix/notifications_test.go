@@ -19,8 +19,9 @@ func newRecordedNotifications() *recordedNotifications {
 	return &recordedNotifications{shown: make(chan Notification, 8), dismissed: make(chan id.RoomID, 8)}
 }
 
-func (r *recordedNotifications) OnNotification(n Notification)          { r.shown <- n }
-func (r *recordedNotifications) OnNotificationsDismissed(rid id.RoomID) { r.dismissed <- rid }
+func (r *recordedNotifications) AcceptsNotification(id.RoomID, bool) bool { return true }
+func (r *recordedNotifications) OnNotification(n Notification)            { r.shown <- n }
+func (r *recordedNotifications) OnNotificationsDismissed(rid id.RoomID)   { r.dismissed <- rid }
 
 func (r *recordedNotifications) next(t *testing.T) Notification {
 	t.Helper()

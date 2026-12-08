@@ -34,6 +34,9 @@ type Notification struct {
 
 // NotificationHandler receives notifications from sync, on background goroutines.
 type NotificationHandler interface {
+	// AcceptsNotification reports whether this device announces a message
+	// in roomID; highlight tells that the message mentions the user.
+	AcceptsNotification(roomID id.RoomID, highlight bool) bool
 	OnNotification(Notification)
 	OnNotificationsDismissed(roomID id.RoomID)
 }
@@ -43,10 +46,14 @@ func (s *Service) SetNotificationHandler(h NotificationHandler) {
 	s.notifications.handler = h
 }
 
-// dispatchNotifications announces the newest notification of each room in
-// evt, playing a sound if any of the room's new notifications asks for one,
-// and dismisses those of rooms that were read.
+// dispatchNotifications announces the newest notification this device
+// accepts in each room of evt, playing a sound if any accepted one asks for
+// it, and dismisses those of rooms that were read.
 func (s *Service) dispatchNotifications(evt *jsoncmd.SyncComplete) {
+	handler := s.notifications.handler
+	if handler == nil {
+		return
+	}
 	for roomID, sr := range evt.Rooms {
 		if sr == nil {
 			continue
@@ -58,7 +65,7 @@ func (s *Service) dispatchNotifications(evt *jsoncmd.SyncComplete) {
 		var newest *jsoncmd.SyncNotification
 		sound := false
 		for _, sn := range sr.Notifications {
-			if sn == nil || sn.Event == nil {
+			if sn == nil || sn.Event == nil || !handler.AcceptsNotification(roomID, sn.Highlight) {
 				continue
 			}
 			newest = sn

@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"maps"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -21,6 +22,26 @@ const roomNotificationPrefix = "room:"
 
 func roomNotificationID(roomID id.RoomID) string {
 	return roomNotificationPrefix + string(roomID)
+}
+
+// AcceptsNotification implements matrix.NotificationHandler.
+func (a *App) AcceptsNotification(roomID id.RoomID, highlight bool) bool {
+	var override config.RoomNotifyOverride
+	if rooms := a.notifyRooms.Load(); rooms != nil {
+		override = (*rooms)[string(roomID)]
+	}
+	return acceptsNotification(override, highlight)
+}
+
+func acceptsNotification(override config.RoomNotifyOverride, highlight bool) bool {
+	switch override {
+	case config.RoomNotifyOff:
+		return false
+	case config.RoomNotifyMentions:
+		return highlight
+	default:
+		return true
+	}
 }
 
 // OnNotification implements matrix.NotificationHandler.
@@ -120,8 +141,51 @@ func notificationText(n matrix.Notification, showContent bool) (title, body stri
 	return title, body
 }
 
+// setNotificationPrefs replaces this device's notification settings. Rooms
+// is shared with the sync goroutine and must not be changed afterwards.
 func (a *App) setNotificationPrefs(next config.NotificationPrefs) {
 	a.prefs.Notifications = next
+	rooms := next.Rooms
+	a.notifyRooms.Store(&rooms)
 	a.notifyPrefs.Set(next)
 	a.savePrefs()
+}
+
+func (a *App) roomNotifyOverride(roomID id.RoomID) config.RoomNotifyOverride {
+	return a.notifyPrefs.Get().Rooms[string(roomID)]
+}
+
+func (a *App) setRoomNotifyOverride(roomID id.RoomID, override config.RoomNotifyOverride) {
+	next := a.prefs.Notifications
+	rooms := maps.Clone(next.Rooms)
+	if override == config.RoomNotifyFollow {
+		delete(rooms, string(roomID))
+	} else {
+		if rooms == nil {
+			rooms = make(map[string]config.RoomNotifyOverride)
+		}
+		rooms[string(roomID)] = override
+	}
+	if len(rooms) == 0 {
+		rooms = nil
+	}
+	next.Rooms = rooms
+	a.setNotificationPrefs(next)
+	if override == config.RoomNotifyOff {
+		a.closeRoomNotification(roomID)
+	}
+}
+
+// displayNotifyLevel is the level the room list shows for a room: its
+// shared level, narrowed by this device's override.
+func (a *App) displayNotifyLevel(roomID id.RoomID, shared state.RoomNotifyLevel) state.RoomNotifyLevel {
+	switch a.roomNotifyOverride(roomID) {
+	case config.RoomNotifyOff:
+		return state.RoomNotifyMute
+	case config.RoomNotifyMentions:
+		if shared != state.RoomNotifyMute {
+			return state.RoomNotifyMentions
+		}
+	}
+	return shared
 }

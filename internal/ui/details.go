@@ -558,7 +558,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						}
 
 						if !d.IsSpace {
-							sections = append(sections, a.adwPreferencesGroup(cx, "Notifications", "", a.adwRoomNotifyToggle(cx, d.ID)))
+							sections = append(sections, a.adwPreferencesGroup(cx, "Notifications", "", a.adwRoomNotifyRows(cx, d.ID)...))
 						}
 
 						// 5. Addresses & Identity (expressive unified list: Primary badge + all addresses copyable + Room/Space ID)
