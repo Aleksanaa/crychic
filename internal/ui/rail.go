@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/assets/icons"
 	"crychic/internal/state"
 )
 
@@ -108,7 +109,12 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 	switch kind {
 	case state.SpaceHome:
 		contentNode = core.Icon{
-			SVG: lucide.House(),
+			SVGFunc: func() *core.SVG {
+				if isSelected() {
+					return icons.HouseSolid()
+				}
+				return lucide.House()
+			},
 			StyleFunc: func() core.Style {
 				p := a.palette()
 				c := p.Subtext0
@@ -120,7 +126,12 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 		}
 	case state.SpaceDMs:
 		contentNode = core.Icon{
-			SVG: lucide.Users(),
+			SVGFunc: func() *core.SVG {
+				if isSelected() {
+					return icons.UsersSolid()
+				}
+				return lucide.Users()
+			},
 			StyleFunc: func() core.Style {
 				p := a.palette()
 				c := p.Subtext0
