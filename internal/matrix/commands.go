@@ -5,12 +5,14 @@ package matrix
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/format"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
@@ -30,6 +32,8 @@ var SlashCommands = []SlashCommand{
 	{Name: "me", Usage: "<action>", Description: "Send an action message", TakesArgs: true},
 	{Name: "notice", Usage: "<message>", Description: "Send a notice message", TakesArgs: true},
 	{Name: "plain", Usage: "<message>", Description: "Send an unformatted plain-text message", TakesArgs: true},
+	{Name: "html", Usage: "<html>", Description: "Send a message written in HTML", TakesArgs: true},
+	{Name: "rawmsg", Usage: "<json>", Description: "Send a message from raw JSON content", TakesArgs: true},
 	{Name: "shrug", Usage: "[message]", Description: `Send a message ending with ¯\_(ツ)_/¯`, TakesArgs: true},
 	{Name: "tableflip", Usage: "[message]", Description: "Send a message ending with (╯°□°)╯︵ ┻━┻", TakesArgs: true},
 	{Name: "unflip", Usage: "[message]", Description: "Send a message ending with ┬─┬ノ( º _ ºノ)", TakesArgs: true},
@@ -92,6 +96,38 @@ type CommandResult struct {
 	LeftRoom   bool
 }
 
+// BuildHTMLContent builds a text message whose formatted body is html as
+// written, with the plain-text body and mentions derived from it.
+func BuildHTMLContent(html string) *event.MessageEventContent {
+	body, mentions := format.HTMLToMarkdownFull(nil, html)
+	if strings.TrimSpace(body) == "" {
+		body = html
+	}
+	return &event.MessageEventContent{
+		MsgType:       event.MsgText,
+		Body:          body,
+		Format:        event.FormatHTML,
+		FormattedBody: html,
+		Mentions:      mentions,
+	}
+}
+
+// ParseRawMessageContent validates that args is a JSON object and returns it
+// unchanged for use as m.room.message content.
+func ParseRawMessageContent(args string) (json.RawMessage, error) {
+	if strings.TrimSpace(args) == "" {
+		return nil, errors.New("usage: /rawmsg <json>")
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(args), &obj); err != nil {
+		return nil, fmt.Errorf("/rawmsg expects a JSON object: %w", err)
+	}
+	if obj == nil {
+		return nil, errors.New("/rawmsg expects a JSON object")
+	}
+	return json.RawMessage(args), nil
+}
+
 func splitFirstArg(args string) (first, rest string) {
 	args = strings.TrimSpace(args)
 	if args == "" {
@@ -114,14 +150,25 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		return CommandResult{Handled: true}, errors.New("client unavailable")
 	}
 
+	var relatesTo *event.RelatesTo
+	if replyTo != nil && replyTo.EventID != "" {
+		relatesTo = &event.RelatesTo{InReplyTo: &event.InReplyTo{EventID: replyTo.EventID}}
+	}
+	sendContent := func(content *event.MessageEventContent) (CommandResult, error) {
+		evt, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, nil, nil)
+		if err != nil {
+			return CommandResult{Handled: true}, err
+		}
+		if evt != nil {
+			s.ingestSingleEvent(roomID, evt)
+			s.notify()
+		}
+		return CommandResult{Handled: true}, nil
+	}
 	sendCustomMsg := func(msgType event.MessageType, body string, formatted bool) (CommandResult, error) {
 		body = strings.TrimSpace(body)
 		if body == "" {
 			return CommandResult{Handled: true}, fmt.Errorf("usage: /%s <message>", name)
-		}
-		var relatesTo *event.RelatesTo
-		if replyTo != nil && replyTo.EventID != "" {
-			relatesTo = &event.RelatesTo{InReplyTo: &event.InReplyTo{EventID: replyTo.EventID}}
 		}
 		var packs []state.CustomEmojiPack
 		if formatted && strings.Contains(body, ":") {
@@ -133,15 +180,7 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		}
 		content := BuildTextContentFull(body, formatted, packs, members)
 		content.MsgType = msgType
-		evt, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, nil, nil)
-		if err != nil {
-			return CommandResult{Handled: true}, err
-		}
-		if evt != nil {
-			s.ingestSingleEvent(roomID, evt)
-			s.notify()
-		}
-		return CommandResult{Handled: true}, nil
+		return sendContent(content)
 	}
 
 	switch name {
@@ -151,6 +190,25 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		return sendCustomMsg(event.MsgNotice, args, true)
 	case "plain":
 		return sendCustomMsg(event.MsgText, args, false)
+	case "html":
+		if args == "" {
+			return CommandResult{Handled: true}, errors.New("usage: /html <html>")
+		}
+		return sendContent(BuildHTMLContent(args))
+	case "rawmsg":
+		content, err := ParseRawMessageContent(args)
+		if err != nil {
+			return CommandResult{Handled: true}, err
+		}
+		evt, err := s.client.Send(ctx, roomID, event.EventMessage, content, false, false)
+		if err != nil {
+			return CommandResult{Handled: true}, err
+		}
+		if evt != nil {
+			s.ingestSingleEvent(roomID, evt)
+			s.notify()
+		}
+		return CommandResult{Handled: true}, nil
 	case "shrug":
 		const shrug = `¯\_(ツ)_/¯`
 		if args != "" {

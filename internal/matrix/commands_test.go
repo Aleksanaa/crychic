@@ -3,7 +3,12 @@
 
 package matrix
 
-import "testing"
+import (
+	"testing"
+
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+)
 
 func TestParseSlashCommand(t *testing.T) {
 	if name, args, ok := ParseSlashCommand("/me waves hello"); !ok || name != "me" || args != "waves hello" {
@@ -17,6 +22,44 @@ func TestParseSlashCommand(t *testing.T) {
 	}
 	if _, _, ok := ParseSlashCommand("hello /me"); ok {
 		t.Fatalf("expected mid-message slash to not be parsed as command")
+	}
+}
+
+func TestBuildHTMLContent(t *testing.T) {
+	html := "<b>bold</b>\n<a href=\"https://matrix.to/#/@alice:example.org\">Alice</a> *not md*"
+	c := BuildHTMLContent(html)
+	if c.MsgType != event.MsgText || c.Format != event.FormatHTML {
+		t.Fatalf("got msgtype %q format %q", c.MsgType, c.Format)
+	}
+	if c.FormattedBody != html {
+		t.Fatalf("formatted body changed: %q", c.FormattedBody)
+	}
+	if c.Body == "" || c.Body == html {
+		t.Fatalf("expected plain-text body derived from HTML, got %q", c.Body)
+	}
+	if c.Mentions == nil || len(c.Mentions.UserIDs) != 1 || c.Mentions.UserIDs[0] != id.UserID("@alice:example.org") {
+		t.Fatalf("expected mention of @alice:example.org, got %+v", c.Mentions)
+	}
+
+	img := `<img data-mx-emoticon src="mxc://example.org/abc" alt="">`
+	if got := BuildHTMLContent(img).Body; got != img {
+		t.Fatalf("expected raw HTML body fallback when text is empty, got %q", got)
+	}
+}
+
+func TestParseRawMessageContent(t *testing.T) {
+	raw := "{\n  \"body\": \"测试\",\n  \"m.mentions\": {},\n  \"msgtype\": \"m.notice\"\n}"
+	got, err := ParseRawMessageContent(raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if string(got) != raw {
+		t.Fatalf("content changed: %s", got)
+	}
+	for _, bad := range []string{"", "   ", "null", "[1]", "\"text\"", "{\"body\":", "not json"} {
+		if _, err := ParseRawMessageContent(bad); err == nil {
+			t.Fatalf("expected error for %q", bad)
+		}
 	}
 }
 
