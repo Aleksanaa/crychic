@@ -56,7 +56,14 @@ func acceptsNotification(override config.RoomNotifyOverride, highlight bool) boo
 func (a *App) OnNotification(n matrix.Notification) {
 	a.postToRoot(func(cx *core.Scope) {
 		prefs := a.prefs.Notifications
-		if !prefs.Enabled || a.chatScroll.isChatFocused(cx, n.RoomID) {
+		if !prefs.Enabled {
+			return
+		}
+		if n.IsInvite {
+			if a.isInviteFocused(cx, n.RoomID) {
+				return
+			}
+		} else if (a.selectedInvite == nil || a.selectedInvite.Get() == "") && a.chatScroll.isChatFocused(cx, n.RoomID) {
 			return
 		}
 		title, body := notificationText(n, prefs.ShowContent)
@@ -70,6 +77,22 @@ func (a *App) OnNotification(n matrix.Notification) {
 			},
 		}, nil)
 	})
+}
+
+func (a *App) isInviteFocused(cx *core.Scope, roomID id.RoomID) bool {
+	if roomID == "" || a.selectedInvite == nil || a.selectedInvite.Get() != roomID {
+		return false
+	}
+	if a.isCompact() && a.mobilePane != nil && a.mobilePane.Get() != "chat" {
+		return false
+	}
+	if cx != nil {
+		env := cx.Env()
+		if env.Lifecycle() != core.LifecycleActive || env.Minimized() {
+			return false
+		}
+	}
+	return true
 }
 
 // OnNotificationsDismissed implements matrix.NotificationHandler.
@@ -173,8 +196,26 @@ func (a *App) setNotificationsEnabled(cx *core.Scope, enabled bool) {
 
 func (a *App) handleNotificationPresses(cx *core.Scope) {
 	cx.OnNotificationPress(func(notificationID string) {
-		if rid, ok := roomOfNotification(notificationID); ok {
-			a.selectRoom(rid)
+		if roomID, ok := roomOfNotification(notificationID); ok {
+			var inv state.Invite
+			var isInvite bool
+			a.store.WithRLock(func(st *state.Store) {
+				inv, isInvite = st.Invites[roomID]
+			})
+			if isInvite {
+				if !inv.IsSpace {
+					targetSpace := state.SpaceIDHome
+					if inv.IsDirect {
+						targetSpace = state.SpaceIDDMs
+					}
+					if a.selectedSpace.Get() != targetSpace {
+						a.selectSpace(targetSpace)
+					}
+				}
+				a.selectInvite(roomID)
+				return
+			}
+			a.selectRoom(roomID)
 		}
 	})
 	cx.OnNotificationAction(func(r core.NotificationResponse) {
@@ -205,6 +246,23 @@ func notificationText(n matrix.Notification, showContent bool) (title, body stri
 	title = n.RoomName
 	if title == "" {
 		title = string(n.RoomID)
+	}
+	if n.IsInvite {
+		switch {
+		case !showContent:
+			return title, "New invitation"
+		case n.IsDM:
+			return title, "Invited you to chat"
+		case n.IsSpace:
+			if n.Sender != "" {
+				return title, n.Sender + " invited you to this space"
+			}
+			return title, "Space invitation"
+		case n.Sender != "":
+			return title, n.Sender + " invited you"
+		default:
+			return title, "Room invitation"
+		}
 	}
 	switch {
 	case !showContent:

@@ -11,6 +11,7 @@ import (
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+	"maunium.net/go/mautrix/pushrules"
 
 	"crychic/internal/state"
 )
@@ -26,6 +27,8 @@ type Notification struct {
 	RoomID    id.RoomID
 	RoomName  string
 	IsDM      bool
+	IsSpace   bool
+	IsInvite  bool
 	Sender    string
 	Text      string
 	Encrypted bool
@@ -52,10 +55,32 @@ func (s *Service) SetNotificationHandler(h NotificationHandler) {
 // dispatchNotifications announces the newest notification this device
 // accepts in each room of evt, playing a sound if any accepted one asks for
 // it, and dismisses those of rooms that were read.
-func (s *Service) dispatchNotifications(evt *jsoncmd.SyncComplete) {
+func (s *Service) dispatchNotifications(evt *jsoncmd.SyncComplete, addedInvites []state.Invite, removedInvites []id.RoomID) {
 	handler := s.notifications.handler
 	if handler == nil {
 		return
+	}
+	for _, roomID := range removedInvites {
+		s.notifications.dismiss(roomID)
+	}
+	if len(addedInvites) > 0 && !evt.ClearState && !evt.Catchup && evt.Since != nil && *evt.Since != "" {
+		var rs *pushrules.PushRuleset
+		if s.client != nil {
+			rs = s.client.PushRules.Load()
+		}
+		if notify, sound := inviteNotifyAction(rs); notify {
+			for _, inv := range addedInvites {
+				s.notifications.show(Notification{
+					RoomID:   inv.RoomID,
+					RoomName: inv.Name,
+					IsDM:     inv.IsDirect,
+					IsSpace:  inv.IsSpace,
+					IsInvite: true,
+					Sender:   inv.InviterName,
+					Sound:    sound,
+				})
+			}
+		}
 	}
 	for roomID, sr := range evt.Rooms {
 		if sr == nil {
@@ -105,6 +130,30 @@ func (s *Service) releaseDecryptedNotifications(roomID id.RoomID, evts []*databa
 			return true
 		})
 	}
+}
+
+// inviteNotifyAction checks the account's push rules for .m.rule.master and
+// .m.rule.invite_for_me. When push rules are absent it follows Matrix's default
+// invite rule (notify with sound).
+func inviteNotifyAction(rs *pushrules.PushRuleset) (notify, sound bool) {
+	if rs == nil {
+		return true, true
+	}
+	for _, rule := range rs.Override {
+		if rule != nil && rule.RuleID == ".m.rule.master" && rule.Enabled {
+			return false, false
+		}
+	}
+	for _, rule := range rs.Underride {
+		if rule != nil && rule.RuleID == ".m.rule.invite_for_me" {
+			if !rule.Enabled {
+				return false, false
+			}
+			should := rule.Actions.Should()
+			return should.Notify, should.PlaySound
+		}
+	}
+	return true, true
 }
 
 func (s *Service) buildNotification(roomID id.RoomID, ev *database.Event) Notification {
