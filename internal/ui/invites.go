@@ -67,6 +67,7 @@ func (a *App) selectInvite(roomID id.RoomID) {
 	if roomID == "" {
 		return
 	}
+	a.closeRoomNotification(roomID)
 	a.selectedInvite.Set(roomID)
 	if a.isCompact() {
 		a.mobilePane.Set("chat")

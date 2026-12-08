@@ -23,18 +23,31 @@ import (
 // applyInvitesLocked mirrors hicli's invited_room table. hicli announces new
 // invites but never announces their removal: a joined room shows up in Rooms
 // and a rejected or revoked invite shows up in LeftRooms.
-func applyInvitesLocked(st *state.Store, syncEvt *jsoncmd.SyncComplete) {
+func applyInvitesLocked(st *state.Store, syncEvt *jsoncmd.SyncComplete) (added []state.Invite, removed []id.RoomID) {
 	for _, ir := range syncEvt.InvitedRooms {
-		if ir != nil {
-			st.Invites[ir.ID] = convertInvite(ir, st.Account.UserID)
+		if ir == nil {
+			continue
+		}
+		_, existed := st.Invites[ir.ID]
+		inv := convertInvite(ir, st.Account.UserID)
+		st.Invites[ir.ID] = inv
+		if !existed {
+			added = append(added, inv)
 		}
 	}
 	for roomID := range syncEvt.Rooms {
-		delete(st.Invites, roomID)
+		if _, existed := st.Invites[roomID]; existed {
+			delete(st.Invites, roomID)
+			removed = append(removed, roomID)
+		}
 	}
 	for _, roomID := range syncEvt.LeftRooms {
-		delete(st.Invites, roomID)
+		if _, existed := st.Invites[roomID]; existed {
+			delete(st.Invites, roomID)
+			removed = append(removed, roomID)
+		}
 	}
+	return added, removed
 }
 
 // AcceptInvite joins an invited room. The invite leaves the store when the
@@ -66,6 +79,9 @@ func (s *Service) RejectInvite(ctx context.Context, roomID id.RoomID) error {
 		st.RebuildSpacesLocked()
 	})
 	s.notify()
+	if s.notifications != nil {
+		s.notifications.dismiss(roomID)
+	}
 	return nil
 }
 

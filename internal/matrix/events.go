@@ -60,9 +60,9 @@ func (s *Service) handleEvent(raw any) {
 		s.notify()
 
 	case *jsoncmd.SyncComplete:
-		s.applySyncComplete(evt)
+		addedInvites, removedInvites := s.applySyncComplete(evt)
 		s.notify()
-		s.dispatchNotifications(evt)
+		s.dispatchNotifications(evt, addedInvites, removedInvites)
 		s.dispatchDeviceNotificationSettings(evt.AccountData)
 		ctx := s.log.WithContext(context.Background())
 		for _, td := range evt.ToDevice {
@@ -159,9 +159,9 @@ func extractEditNewContent(ev *database.Event) (body, formattedBody, msgType str
 	return body, formattedBody, msgType, true
 }
 
-func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
+func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites []state.Invite, removedInvites []id.RoomID) {
 	if syncEvt == nil {
-		return
+		return nil, nil
 	}
 	if syncEvt.ClearState {
 		s.clearMemoryCaches()
@@ -457,7 +457,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			}
 		}
 
-		applyInvitesLocked(st, syncEvt)
+		addedInvites, removedInvites = applyInvitesLocked(st, syncEvt)
 		st.RebuildSpacesLocked()
 	})
 
@@ -479,6 +479,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 	for roomID, ids := range pendingReplies {
 		s.resolvePendingRepliesAsync(roomID, ids)
 	}
+	return addedInvites, removedInvites
 }
 
 func (s *Service) resolveMissingRoomPreviews(missingPreviewRows map[database.EventRowID]id.RoomID) {
