@@ -3792,3 +3792,67 @@ func TestRoomDetailsMembersRowShowsAvatarStackAndOpensMembers(t *testing.T) {
 		t.Fatalf("expected Members panel to open after clicking Members row, got %q", a.rightPane.Get())
 	}
 }
+
+func TestUpArrowEditsLastOwnMessage(t *testing.T) {
+	t0 := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!uparrow:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "UpRoom"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID: "$old", RoomID: rid, Sender: "@me:example.org", SenderName: "Me",
+			Body: "Older own text", Timestamp: t0,
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID: "$img", RoomID: rid, Sender: "@me:example.org", SenderName: "Me",
+			Body: "photo.png", MsgType: "m.image", MediaMXC: "mxc://example.org/img", Timestamp: t0.Add(10 * time.Second),
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID: "$alice", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice",
+			Body: "Alice reply", Timestamp: t0.Add(20 * time.Second),
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Up in an empty composer skips others' messages and own media.
+	app.Focus("text:Message UpRoom")
+	app.Key("up")
+	app.Advance(0)
+	if e := a.editingMsg.Get(); e == nil || e.EventID != "$old" {
+		t.Fatalf("expected Up to edit $old, got %+v", e)
+	}
+	if got := a.composerText.Get(); got != "Older own text" {
+		t.Fatalf("expected composer populated with own text, got %q", got)
+	}
+	app.Key("escape")
+	app.Advance(0)
+	if a.editingMsg.Get() != nil || a.composerText.Get() != "" {
+		t.Fatalf("expected Escape to cancel edit")
+	}
+
+	// Up while an input method composes is the input method's.
+	app.Compose("text:Message UpRoom", "ni")
+	app.Key("up")
+	app.Advance(0)
+	if a.editingMsg.Get() != nil {
+		t.Fatalf("expected Up to be ignored while composing")
+	}
+	app.Compose("text:Message UpRoom", "")
+	app.Advance(0)
+
+	// Up with text in the composer moves the caret, not into edit mode.
+	app.Type("text:Message UpRoom", "draft")
+	app.Advance(0)
+	app.Key("up")
+	app.Advance(0)
+	if a.editingMsg.Get() != nil || a.composerText.Get() != "draft" {
+		t.Fatalf("expected Up with a draft to leave it alone, editing=%+v text=%q", a.editingMsg.Get(), a.composerText.Get())
+	}
+}

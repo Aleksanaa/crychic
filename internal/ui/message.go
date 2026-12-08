@@ -924,14 +924,35 @@ func (a *App) selfUserID() id.UserID {
 }
 
 func (a *App) canEditMessage(m *state.Message) bool {
-	if m == nil || m.IsRedacted || m.IsPending || m.EventID == "" {
+	return messageEditableBy(m, a.selfUserID())
+}
+
+func messageEditableBy(m *state.Message, uid id.UserID) bool {
+	if m == nil || m.IsStatus || m.IsRedacted || m.IsPending || m.EventID == "" {
 		return false
 	}
 	if isImageMessage(m) || isAttachmentMessage(m) {
 		return false
 	}
-	uid := a.selfUserID()
 	return uid != "" && m.Sender == uid
+}
+
+// lastEditableMessage returns a copy of the newest loaded message in roomID
+// that the user can edit, or nil.
+func (a *App) lastEditableMessage(roomID id.RoomID) *state.Message {
+	var found *state.Message
+	a.store.WithRLock(func(st *state.Store) {
+		uid := st.Account.UserID
+		tl := st.Timelines[roomID]
+		for i := len(tl) - 1; i >= 0; i-- {
+			if messageEditableBy(tl[i], uid) {
+				cp := *tl[i]
+				found = &cp
+				return
+			}
+		}
+	})
+	return found
 }
 
 func (a *App) canDeleteMessage(m *state.Message) bool {

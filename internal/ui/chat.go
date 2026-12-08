@@ -1234,6 +1234,7 @@ func appendComposerCustomEmoji(existing, shortcode string) string {
 
 func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSend func() bool, sendCurrent func(formatted bool)) core.Node {
 	composerFocused := core.NewSignal(cx, false)
+	composing := core.NewSignal(cx, false)
 	composerHeight := core.NewSignal(cx, composerMinH)
 	emojiPickerOpen := core.NewSignal(cx, false)
 	dragOver := core.NewSignal(cx, false)
@@ -1676,10 +1677,11 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 									}
 									composerHeight.Set(composerHeightForContent(sz.Height))
 								},
-								OnFocus:  func() { composerFocused.Set(true) },
-								OnBlur:   func() { composerFocused.Set(false) },
-								OnPaste:  func(pe core.PasteEvent) { a.handleComposerPaste(cx, pe) },
-								OnSubmit: func(string) { sendCurrent(true) },
+								OnFocus:             func() { composerFocused.Set(true) },
+								OnBlur:              func() { composerFocused.Set(false) },
+								OnCompositionChange: func(c core.Composition) { composing.Set(c.Composing) },
+								OnPaste:             func(pe core.PasteEvent) { a.handleComposerPaste(cx, pe) },
+								OnSubmit:            func(string) { sendCurrent(true) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
 									h := composerMinH
@@ -1874,6 +1876,16 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 					},
 				},
 			},
+			// Up in an empty composer edits the newest own message. Bound only
+			// while empty so it never steals caret movement from typed text.
+			core.Show{When: func() bool {
+				return composerFocused.Get() && !composing.Get() && a.composerText.Get() == "" && a.editingMsg.Get() == nil
+			}, Then: func(cx *core.Scope) core.Node {
+				cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() {
+					a.startEditMessage(a.lastEditableMessage(a.selectedRoom.Get()))
+				})
+				return nil
+			}},
 			a.composerSuggestPopup(cx, suggest, func(trigger, query string) []composerSuggestItem {
 				switch trigger {
 				case "/":
