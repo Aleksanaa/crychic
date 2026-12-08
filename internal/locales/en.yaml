@@ -13,6 +13,24 @@ languageSystem:
 appearanceColorScheme:
   message: Color Scheme
   description: Title of the theme selection group in Appearance settings.
+
+# Common actions and labels
+commonBack: Back
+commonCancel: Cancel
+commonClose: Close
+commonContinue: Continue
+commonYes: Yes
+commonNo: No
+commonClear: Clear
+commonSelect: Select
+commonOr: or
+commonUser: User
+commonUnavailable: Unavailable
+commonCalculating: Calculating...
+commonLogOut: Log Out
+commonLoggedOut: Logged out
+
+# Tray & notifications
 trayShowApp:
   message: Show Crychic
   description: System tray menu item to focus the main window.
@@ -49,3 +67,258 @@ notifInviteRoomFrom:
 notifInviteRoom:
   message: Room invitation
   description: Invite notification body for a room invite without a known inviter.
+
+
+# Dates & times
+timeShort: "{t, time, short}"
+dateYesterday: Yesterday
+dateWeekdayShort: "{t, date, ::E}"
+dateMonthDay: "{t, date, ::MMMd}"
+dateYearMonthDay: "{t, date, ::yMMMd}"
+dateMonthDayTime: "{t, date, ::MMMd} {t, time, short}"
+
+# Theme & window chrome
+themeToastLatte: "Theme: Catppuccin Latte"
+themeToastMocha: "Theme: Catppuccin Mocha"
+themeSwitchAction: Switch color scheme
+themeSwitchMenu: Switch Color Scheme
+appResizeRoomSidebar: Resize room sidebar
+appResizeRightSidebar: Resize right sidebar
+
+# Spaces, rail & sidebar
+spaceHome: Outer Space
+spaceDMs: Direct Messages
+spaceJoinTooltip: Join room or space
+spaceDetails: Space Details
+spaceDetailsTooltip: Space details
+spaceOpen: Open Space
+spaceCopyID: Copy Space ID
+spaceCopiedID: Copied space ID
+spaceLabel: "Space {name}"
+spaceInviteLabel: "Space invite: {name}"
+spaceInviteTooltip: "{name} (Invite)"
+spaceNameWithKind: "{name} (Space)"
+sidebarSortRooms: "Sort rooms (Activity / A-Z)"
+sidebarSortedAlpha: Sorted alphabetically
+sidebarSortedActivity: Sorted by recent activity
+sidebarJoinRoom: Join room
+sidebarSearchMessages: Search messages
+sidebarFavourites: Favourites
+sidebarRooms: Rooms
+sidebarLowPriority: Low Priority
+sidebarInvites: Invites
+inviteRowLabel: "Invite to {name}"
+inviteDirectSubtitle: Invited you to chat
+inviteInvitedBy: "Invited by {name}"
+inviteRoomSubtitle: Room invite
+inviteBackToRooms: Back to rooms
+inviteAccept: Accept
+inviteJoining: Joining...
+inviteDecline: Decline
+inviteDeclining: Declining...
+inviteDeclineAndBlock: Decline and Block
+inviteInvitedByLabel: Invited by
+inviteBlockedToast: "Blocked {name}"
+inviteBlockTitle: Decline and Block?
+inviteUserWithID: "{name} ({id})"
+inviteBlockBody: "You will no longer see messages or invites from {name}."
+inviteBlocking: Blocking...
+sidebarNoMessagesYet: No messages yet
+sidebarUnreadOnly: Unread rooms only
+sidebarShowingUnread: Showing unread rooms
+sidebarShowingAll: Showing all rooms
+sidebarDownloads: Downloads
+sidebarAccountSettings: Account & Settings
+sidebarEditProfileTooltip: Edit profile & account
+sidebarEditProfile: Edit Profile
+sidebarDevicesSecurity: Devices & Security
+sidebarPreferences: Preferences
+sidebarCopyMatrixID: Copy Matrix ID
+sidebarCopiedMatrixID: Copied Matrix ID
+
+# Shared room & user context menus
+roomFavUpdateFailed: "Could not update favorite: {err}"
+roomFavAdded: Added to favorites
+roomFavRemoved: Removed from favorites
+roomFavSet: Set Favorite
+roomFavUnset: Unset Favorite
+roomLowPrioUpdateFailed: "Could not update low priority: {err}"
+roomLowPrioMoved: Moved to low priority
+roomLowPrioRemoved: Removed from low priority
+roomLowPrioSet: Low Priority
+roomLowPrioUnset: Remove from Low Priority
+roomNotifyDefault: Default
+roomNotifyAll: All Messages
+roomNotifyAllShort: All
+roomNotifyMentions: Mentions & Keywords
+roomNotifyMentionsShort: Mentions
+roomNotifyMute: Mute
+roomNotifyUpdateFailed: "Could not update notifications: {err}"
+roomNotifyToast: "Notifications: {level}"
+roomNotifyOverrideFollow: Follow
+roomNotifyOverrideOff: Off
+roomNotifyAllDevices: All Devices
+roomNotifyThisDevice: This Device
+roomReadUpdateFailed: "Could not update read state: {err}"
+roomMarkedUnread: Marked as unread
+roomMarkedRead: Marked as read
+roomMarkRead: Mark as Read
+roomMarkUnread: Mark as Unread
+roomOpen: Open Room
+roomDetails: Room Details
+roomJoin: Join Room
+roomLeave: Leave Room
+roomCopyAddress: Copy Address
+roomCopiedAddress: Copied address
+roomCopyID: Copy Room ID
+roomCopiedID: Copied room ID
+roomLabel: "Room {name}"
+roomClickToJoin: "{target}\nClick to join"
+userDetails: User Details
+userDirectChat: Direct Chat
+userMention: Mention
+userCopyID: Copy User ID
+userCopiedID: Copied user ID
+userKickFromRoom: Kick from Room
+userBanFromRoom: Ban from Room
+
+# Login & device-code auth
+loginPresetMatrixOrg: The main public Matrix homeserver
+loginPresetMozilla: Mozilla community
+loginPresetNixOS: NixOS community
+loginPresetKDE: KDE community
+loginErrEnterHomeserver: Enter a homeserver address.
+loginSignedIn: Signed in
+loginDeviceCodeExpired: The code expired. Try again.
+loginDeviceCodeDenied: The login was declined.
+loginErrEnterCredentials: Enter your username and password.
+loginErrEnterRecoveryKey: Enter your recovery key.
+loginDeviceVerified: Device verified
+loginCustomHomeserver: Custom homeserver
+loginChooseHomeserver: Choose a Homeserver
+loginLogInTo: "Log in to {server}"
+loginContinueInBrowser: Continue in Browser
+loginWaitingForBrowser: Waiting for Browser
+loginWithAnotherDevice: Log In with Another Device
+loginRequestingCode: Requesting Code
+loginUsername: Username
+loginPassword: Password
+loginLoggingIn: Logging in...
+loginLogIn: Log In
+loginDeviceCodeDesc: Scan the code, or open the link and enter the code.
+loginDeviceCodeQRLabel: Login code
+loginCopyCode: Copy code
+loginCopiedCode: Copied code
+loginOpenInBrowser: Open in browser
+loginWaitingApproval: Waiting for approval
+loginOpenOnThisDevice: Open on This Device
+qrCodeUnavailable: The code could not be shown.
+
+# Device verification
+verifyOtherDeviceFallback: the other device
+verifyRequestTitle: Verification Request
+verifyRequestDesc: "{device} wants to verify with this device. Accept only if you started this."
+verifyAccept: Accept
+verifyDecline: Decline
+verifyWaitingTitle: Waiting for Other Device
+verifyWaitingAnyDesc: Accept the request on one of your other signed-in devices.
+verifyWaitingDeviceDesc: "Continue on {device}."
+verifyCompareEmojiInstead: Compare Emoji Instead
+verifyScanTitle: Scan the Code
+verifyScanDesc: "Scan this code with {device}."
+verifyQRLabel: Verification code
+verifyConfirmScanTitle: Confirm Scan
+verifyConfirmScanDesc: "Does {device} show that the code was scanned?"
+verifyCompareTitle: Compare Emoji
+verifyCompareNumbersDesc: "Confirm that {device} shows the same numbers."
+verifyCompareEmojiDesc: "Confirm that {device} shows the same emoji in the same order."
+verifyTheyMatch: They Match
+verifyTheyDontMatch: They Don't Match
+verifyConfirmMatchDesc: "Confirm the match on {device} too."
+verifyGettingKeysTitle: Getting Keys
+verifyGettingKeysAnyDesc: Copying encryption keys from your other devices.
+verifyGettingKeysDeviceDesc: "Copying encryption keys from {device}."
+verifyCancelledTitle: Verification Cancelled
+verifyEncNotSetUpTitle: Encryption Not Set Up
+verifyEncNotSetUpDesc: Set up encryption in another Matrix app, then sign in here again.
+verifyEnterRecoveryTitle: Enter Recovery Key
+verifyEnterRecoveryDesc: Enter your recovery key or passphrase to decrypt message history.
+verifyRecoveryKeyLabel: Recovery Key
+verifyVerifying: Verifying...
+verifyAction: Verify
+verifyUseAnotherDevice: Use Another Device
+verifyUseAnotherDeviceDesc: Scan a code or compare emoji with a signed-in device
+verifyUseRecoveryKey: Use Recovery Key
+verifyUseRecoveryKeyDesc: Enter the key you saved when you set up encryption
+verifyThisDeviceTitle: Verify This Device
+verifyThisDeviceDesc: Confirm it's you to read your encrypted messages.
+verifyDialogTitle: Device Verification
+
+# Account & Settings
+settingsTabProfile: Profile
+settingsTabAppearance: Appearance
+settingsTabNotifications: Notifications
+settingsTabStorage: Storage
+settingsTabDevices: Devices
+settingsConfirmLogOut: Confirm Log Out
+settingsCancelLogOut: Cancel log out
+settingsSyncConnected: Connected
+settingsSyncConnecting: Connecting...
+settingsSyncIssue: Connection issue
+settingsChangeAvatar: Change avatar
+settingsRemoveAvatar: Remove avatar
+settingsDisplayName: Display name
+settingsSaveDisplayName: Save display name
+settingsEditDisplayName: Edit display name
+settingsUpdateNameFailed: "Could not update display name: {err}"
+settingsNameUpdated: Display name updated
+settingsChooseAvatarTitle: Choose profile avatar
+settingsUpdateAvatarFailed: "Could not update avatar: {err}"
+settingsAvatarUpdated: Profile avatar updated
+settingsRemoveAvatarFailed: "Could not remove avatar: {err}"
+settingsAvatarRemoved: Profile avatar removed
+settingsGroupAccount: Account
+settingsAvatar: Avatar
+settingsAvatarDesc: Shown in rooms and member lists
+settingsMatrixID: Matrix ID
+settingsHomeserver: Homeserver
+settingsCopyHomeserver: Copy homeserver
+settingsCopiedHomeserver: Copied homeserver
+settingsCurrentDevice: Current Device
+settingsCopyDeviceID: Copy device ID
+settingsCopiedDeviceID: Copied device ID
+settingsNotifOpenSettingsFailed: Could not open system settings
+settingsNotifGroupThisDevice: This Device
+settingsNotifShow: Show Notifications
+settingsNotifBlocked: Blocked in system settings
+settingsNotifUnavailable: Not available on this system
+settingsNotifOpenSettings: Open Settings
+settingsNotifShowContent: Show Message Content
+settingsNotifPlaySound: Play Sound
+settingsNotifAccount: Account Notifications
+settingsNotifGroupChats: Group Chats
+settingsNotifDirectMessages: Direct Messages
+settingsNotifMentions: Mentions
+settingsNotifRoomMentions: Room Mentions
+settingsNotifInvitations: Invitations
+settingsNotifSoundDMs: Sound for Direct Messages
+settingsNotifSoundMentions: Sound for Mentions
+settingsNotifKeywords: Keywords
+settingsNotifSyncFailed: "Could not sync notification setting: {err}"
+notifMarkReadFailed: "Could not mark as read: {err}"
+settingsNotifKeywordAdd: Add Keyword
+settingsNotifKeywordRemove: Remove keyword
+settingsNotifKeywordSlash: Keywords cannot contain slashes
+settingsNotifKeywordAddFailed: "Could not add keyword: {err}"
+settingsNotifKeywordRemoveFailed: "Could not remove keyword: {err}"
+settingsStorageGroupCache: Media Cache
+settingsStorageCacheLimit: Cache Limit
+settingsStorageCachedMedia: Cached Media
+settingsStorageCacheCleared: Cache cleared
+settingsStorageCacheSummary:
+  message: "{count, plural, one {# item} other {# items}} · {size} MiB"
+  description: Cached media item count and total size in MiB.
+settingsDevicesRefresh: Refresh devices
+settingsDevicesEmpty: No devices found.
+settingsDevicesThisDevice: This device
+settingsDevicesGroup: Signed-in Devices

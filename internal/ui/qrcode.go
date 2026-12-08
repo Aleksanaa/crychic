@@ -7,6 +7,8 @@ import (
 	"github.com/makiuchi-d/gozxing"
 	"github.com/makiuchi-d/gozxing/qrcode"
 	"github.com/nsgo-dev/nsgo/core"
+
+	"crychic/internal/locales"
 )
 
 // qrQuietZone is the light border, in modules, that scanners need around a code.
@@ -28,11 +30,11 @@ func encodeQR(data []byte) (*gozxing.BitMatrix, error) {
 
 // qrCodeView draws data as a QR code with whole-point modules, so no seams
 // appear between them, on a white card that also forms the quiet zone.
-func (a *App) qrCodeView(data []byte, label string, maxSide core.Points) core.Node {
+func (a *App) qrCodeView(cx *core.Scope, data []byte, label func() string, maxSide core.Points) core.Node {
 	code, err := encodeQR(data)
 	if err != nil {
 		return core.Text{
-			Content: "The code could not be shown.",
+			ContentFunc: func() string { return locales.QrCodeUnavailable(cx) },
 			StyleFunc: func() core.Style {
 				return core.Style{FontSize: 13.5, Color: a.palette().Red, TextAlign: core.TextAlignCenter}
 			},
@@ -54,8 +56,8 @@ func (a *App) qrCodeView(data []byte, label string, maxSide core.Points) core.No
 		},
 		Children: []core.Node{
 			core.Canvas{
-				Label: label,
-				Style: core.Style{Width: core.Pt(side), Height: core.Pt(side)},
+				LabelFunc: label,
+				Style:     core.Style{Width: core.Pt(side), Height: core.Pt(side)},
 				Draw: func(d *core.Drawing, _ core.Size) {
 					d.SetFillColor(core.RGBA(0x000000, 1))
 					c := float32(cell)

@@ -9,6 +9,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/assets"
+	"crychic/internal/locales"
 	"crychic/internal/state"
 )
 
@@ -85,9 +86,9 @@ func (a *App) spaceRail(cx *core.Scope) core.Node {
 					}),
 					// Add / Join space button
 					core.View{
-						Label:   "Join room or space",
-						Tooltip: a.tooltip("Join room or space"),
-						OnPress: func(core.PressEvent) { a.joinOpen.Set(true) },
+						LabelFunc: func() string { return locales.SpaceJoinTooltip(cx) },
+						Tooltip:   a.tooltipFunc(func() string { return locales.SpaceJoinTooltip(cx) }),
+						OnPress:   func(core.PressEvent) { a.joinOpen.Set(true) },
 						StyleFunc: func() core.Style {
 							p := a.palette()
 							return core.Style{
@@ -194,8 +195,8 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 				},
 			},
 			core.View{
-				LabelFunc: func() string { return item().Name },
-				Tooltip:   a.tooltipFunc(func() string { return item().Name }),
+				LabelFunc: func() string { return a.spaceDisplayName(cx, item()) },
+				Tooltip:   a.tooltipFunc(func() string { return a.spaceDisplayName(cx, item()) }),
 				OnPress:   func(core.PressEvent) { a.selectSpace(item().ID) },
 				StyleFunc: func() core.Style {
 					p := a.palette()
@@ -260,15 +261,15 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 		core.Style{},
 		nil,
 		btn,
-		a.adwContextMenuItem(lucide.Info, "Space Details", func() {
+		a.adwContextMenuItemFunc(lucide.Info, func() string { return locales.SpaceDetails(cx) }, func() {
 			if sid := item().ID; sid != "" {
 				a.openDetails(cx, sid)
 			}
 		}),
-		a.adwContextMenuItem(lucide.Copy, "Copy Space ID", func() {
+		a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.SpaceCopyID(cx) }, func() {
 			if sid := item().ID; sid != "" {
 				cx.SetClipboard(string(sid))
-				a.showToast("Copied space ID")
+				a.showToast(locales.SpaceCopiedID(cx))
 			}
 		}),
 	)
@@ -303,8 +304,8 @@ func (a *App) spaceInviteRailButton(cx *core.Scope, item func() state.Invite) co
 				},
 			},
 			core.View{
-				LabelFunc: func() string { return "Space invite: " + item().Name },
-				Tooltip:   a.tooltipFunc(func() string { return item().Name + " (Invite)" }),
+				LabelFunc: func() string { return locales.SpaceInviteLabel(cx, item().Name) },
+				Tooltip:   a.tooltipFunc(func() string { return locales.SpaceInviteTooltip(cx, item().Name) }),
 				OnPress:   func(core.PressEvent) { a.selectInvite(item().RoomID) },
 				StyleFunc: func() core.Style {
 					p := a.palette()

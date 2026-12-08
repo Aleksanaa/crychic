@@ -12,20 +12,21 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
 
 type presetHomeserver struct {
 	Domain      string
-	Description string
+	Description func(*core.Scope) string
 }
 
 var commonHomeservers = []presetHomeserver{
-	{Domain: "matrix.org", Description: "The main public Matrix homeserver"},
-	{Domain: "mozilla.org", Description: "Mozilla community"},
-	{Domain: "nixos.org", Description: "NixOS community"},
-	{Domain: "kde.org", Description: "KDE community"},
+	{Domain: "matrix.org", Description: locales.LoginPresetMatrixOrg},
+	{Domain: "mozilla.org", Description: locales.LoginPresetMozilla},
+	{Domain: "nixos.org", Description: locales.LoginPresetNixOS},
+	{Domain: "kde.org", Description: locales.LoginPresetKDE},
 }
 
 func (a *App) loginView(cx *core.Scope) core.Node {
@@ -62,7 +63,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 			return
 		}
 		if target == "" {
-			errMsg.Set("Enter a homeserver address.")
+			errMsg.Set(locales.LoginErrEnterHomeserver(cx))
 			return
 		}
 		busy.Set(true)
@@ -128,7 +129,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 					return
 				}
 				a.prefs.LastHomeserver = info.HomeserverURL
-				a.showToast("Signed in")
+				a.showToast(locales.LoginSignedIn(cx))
 			})
 		}()
 	}
@@ -164,9 +165,9 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 		}, func(err error) {
 			switch {
 			case errors.Is(err, matrix.ErrDeviceCodeExpired):
-				errMsg.Set("The code expired. Try again.")
+				errMsg.Set(locales.LoginDeviceCodeExpired(cx))
 			case errors.Is(err, matrix.ErrDeviceCodeDenied):
-				errMsg.Set("The login was declined.")
+				errMsg.Set(locales.LoginDeviceCodeDenied(cx))
 			default:
 				showError(err)
 			}
@@ -181,7 +182,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 		user := username.Get()
 		pass := password.Get()
 		if user == "" || pass == "" {
-			errMsg.Set("Enter your username and password.")
+			errMsg.Set(locales.LoginErrEnterCredentials(cx))
 			return
 		}
 		busy.Set(true)
@@ -195,7 +196,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 					return
 				}
 				a.prefs.LastHomeserver = info.HomeserverURL
-				a.showToast("Signed in")
+				a.showToast(locales.LoginSignedIn(cx))
 			})
 		}()
 	}
@@ -206,7 +207,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 		}
 		key := recoveryKey.Get()
 		if key == "" {
-			errMsg.Set("Enter your recovery key.")
+			errMsg.Set(locales.LoginErrEnterRecoveryKey(cx))
 			return
 		}
 		busy.Set(true)
@@ -219,7 +220,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 					errMsg.Set(err.Error())
 					return
 				}
-				a.showToast("Device verified")
+				a.showToast(locales.LoginDeviceVerified(cx))
 			})
 		}()
 	}
@@ -266,7 +267,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 									return loginInfo.Get() != nil
 								},
 								Then: func(cx *core.Scope) core.Node {
-									return a.adwIconButton(cx, lucide.ArrowLeft, "Back", nil, func() {
+									return a.adwIconButtonFunc(cx, lucide.ArrowLeft, func() string { return locales.CommonBack(cx) }, nil, func() {
 										errMsg.Set("")
 										if isVerifying() {
 											recoveryMode.Set(false)
@@ -279,7 +280,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 							},
 						},
 					},
-					a.adwIconButton(cx, lucide.SunMoon, "Switch color scheme", nil, func() {
+					a.adwIconButtonFunc(cx, lucide.SunMoon, func() string { return locales.ThemeSwitchAction(cx) }, nil, func() {
 						a.toggleTheme(cx)
 					}),
 				},
@@ -318,7 +319,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 												rows = append(rows, a.adwActionRow(
 													cx,
 													preset.Domain,
-													func() string { return preset.Description },
+													func() string { return preset.Description(cx) },
 													core.View{
 														Style: core.Style{
 															Width:          core.Pt(24),
@@ -352,10 +353,10 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 											}
 
 											// Last row: Custom homeserver entry with in-place spinner
-											rows = append(rows, a.adwEntryRowWithSuffix(
+											rows = append(rows, a.adwEntryRowWithSuffixFunc(
 												cx,
-												"Custom homeserver",
-												"example.org",
+												func() string { return locales.LoginCustomHomeserver(cx) },
+												func() string { return "example.org" },
 												customServer,
 												false,
 												func() { checkServer("__custom__", customServer.Get()) },
@@ -377,7 +378,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 																}
 															},
 															Else: func(cx *core.Scope) core.Node {
-																return a.adwIconButton(cx, lucide.ArrowRight, "Continue", nil, func() {
+																return a.adwIconButtonFunc(cx, lucide.ArrowRight, func() string { return locales.CommonContinue(cx) }, nil, func() {
 																	checkServer("__custom__", customServer.Get())
 																})
 															},
@@ -393,7 +394,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 														Style: core.Style{AlignItems: core.AlignCenter, Gap: 10},
 														Children: []core.Node{
 															core.Text{
-																Content: "Choose a Homeserver",
+																ContentFunc: func() string { return locales.LoginChooseHomeserver(cx) },
 																StyleFunc: func() core.Style {
 																	return core.Style{
 																		FontSize:   24,
@@ -490,7 +491,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 													Style: core.Style{AlignItems: core.AlignCenter, Gap: 6},
 													Children: []core.Node{
 														core.Text{
-															Content: "Log in to " + info.ServerName,
+															ContentFunc: func() string { return locales.LoginLogInTo(cx, info.ServerName) },
 															StyleFunc: func() core.Style {
 																return core.Style{
 																	FontSize:   24,
@@ -513,10 +514,10 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 
 												if info.SupportsBrowser() {
 													methods := []core.Node{
-														a.loginMethodButton("Continue in Browser", "Waiting for Browser", waitingBrowser.Get, adwButtonSuggested, doBrowserLogin),
+														a.loginMethodButton(func() string { return locales.LoginContinueInBrowser(cx) }, func() string { return locales.LoginWaitingForBrowser(cx) }, waitingBrowser.Get, adwButtonSuggested, doBrowserLogin),
 													}
 													if info.SupportsDeviceCode {
-														methods = append(methods, a.loginMethodButton("Log In with Another Device", "Requesting Code", waitingDevice.Get, adwButtonRegular, doDeviceLogin))
+														methods = append(methods, a.loginMethodButton(func() string { return locales.LoginWithAnotherDevice(cx) }, func() string { return locales.LoginRequestingCode(cx) }, waitingDevice.Get, adwButtonRegular, doDeviceLogin))
 													}
 													// Fixed-height slot for Cancel so the buttons never shift layout
 													methods = append(methods, core.View{
@@ -529,7 +530,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 															core.Show{
 																When: isWaiting,
 																Then: func(cx *core.Scope) core.Node {
-																	return a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonFlat, stopLoginWait)
+																	return a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonFlat, stopLoginWait)
 																},
 															},
 														},
@@ -552,7 +553,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 																return core.Style{FlexGrow: 1, Height: core.Pt(1), Background: a.palette().Hairline}
 															}},
 															core.Text{
-																Content: "or",
+																ContentFunc: func() string { return locales.CommonOr(cx) },
 																StyleFunc: func() core.Style {
 																	return core.Style{FontSize: 12, Color: a.palette().Overlay1}
 																},
@@ -571,17 +572,17 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 													}
 													children = append(children,
 														a.adwBoxedList(cx,
-															a.adwEntryRow(cx, "Username", "alice", username, false, doPasswordLogin),
-															a.adwEntryRow(cx, "Password", "Password", password, true, doPasswordLogin),
+															a.adwEntryRowFunc(cx, func() string { return locales.LoginUsername(cx) }, func() string { return "alice" }, username, false, doPasswordLogin),
+															a.adwEntryRowFunc(cx, func() string { return locales.LoginPassword(cx) }, func() string { return locales.LoginPassword(cx) }, password, true, doPasswordLogin),
 														),
 														core.View{
 															Style: core.Style{AlignItems: core.AlignCenter},
 															Children: []core.Node{
 																a.adwPillButton(cx, func() string {
 																	if busy.Get() {
-																		return "Logging in..."
+																		return locales.LoginLoggingIn(cx)
 																	}
-																	return "Log In"
+																	return locales.LoginLogIn(cx)
 																}, btnKind, doPasswordLogin),
 															},
 														},
@@ -609,7 +610,7 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 
 // loginMethodButton is a pill button that shows an in-place spinner and a
 // waiting label while its login method runs.
-func (a *App) loginMethodButton(label, waitingLabel string, waiting func() bool, kind adwButtonKind, onPress func()) core.Node {
+func (a *App) loginMethodButton(label, waitingLabel func() string, waiting func() bool, kind adwButtonKind, onPress func()) core.Node {
 	foreground := func() core.Color {
 		if kind == adwButtonSuggested {
 			return a.palette().AccentFG
@@ -649,9 +650,9 @@ func (a *App) loginMethodButton(label, waitingLabel string, waiting func() bool,
 			core.Text{
 				ContentFunc: func() string {
 					if waiting() {
-						return waitingLabel
+						return waitingLabel()
 					}
-					return label
+					return label()
 				},
 				StyleFunc: func() core.Style {
 					return core.Style{Color: foreground(), FontSize: 14, FontWeight: core.FontWeightBold}

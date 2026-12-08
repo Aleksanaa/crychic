@@ -29,6 +29,7 @@ type adwPopupSpec struct {
 	Title        string
 	TitleFunc    func() string
 	Label        string
+	LabelFunc    func() string
 	Width        core.Points
 	Height       core.Points
 	Immersive    bool
@@ -43,8 +44,13 @@ type adwPopupSpec struct {
 // floating close button), and an optional bottom action bar.
 func (a *App) adwPopup(cx *core.Scope, spec adwPopupSpec) core.Node {
 	label := spec.Label
-	if label == "" {
-		label = spec.Title
+	labelFunc := spec.LabelFunc
+	if labelFunc == nil && label == "" {
+		if spec.TitleFunc != nil {
+			labelFunc = spec.TitleFunc
+		} else {
+			label = spec.Title
+		}
 	}
 	closeDialog := func() {
 		if spec.OnOpenChange != nil {
@@ -145,6 +151,7 @@ func (a *App) adwPopup(cx *core.Scope, spec adwPopupSpec) core.Node {
 		OnOpenChange: spec.OnOpenChange,
 		Animation:    core.ModalNone,
 		Label:        label,
+		LabelFunc:    labelFunc,
 		BackdropStyle: core.Style{
 			Background: core.RGBA(0x000000, 0.28),
 			Transition: core.Transition{

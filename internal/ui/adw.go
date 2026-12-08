@@ -15,6 +15,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
+	"crychic/internal/locales"
 	"crychic/internal/state"
 )
 
@@ -55,13 +56,13 @@ func (a *App) toggleRoomFavourite(cx *core.Scope, roomID id.RoomID) {
 		err := a.matrix.SetRoomFavourite(context.Background(), roomID, next)
 		cx.Post(func() {
 			if err != nil {
-				a.showToast("Could not update favorite: " + err.Error())
+				a.showToast(locales.RoomFavUpdateFailed(cx, err.Error()))
 				return
 			}
 			if next {
-				a.showToast("Added to favorites")
+				a.showToast(locales.RoomFavAdded(cx))
 			} else {
-				a.showToast("Removed from favorites")
+				a.showToast(locales.RoomFavRemoved(cx))
 			}
 		})
 	}()
@@ -73,12 +74,12 @@ func (a *App) adwRoomFavoriteMenuItem(cx *core.Scope, roomID func() id.RoomID) c
 	return core.Show{
 		When: func() bool { return a.isRoomFavourite(roomID()) },
 		Then: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.HeartOff, "Unset Favorite", func() {
+			return a.adwContextMenuItemFunc(lucide.HeartOff, func() string { return locales.RoomFavUnset(cx) }, func() {
 				a.toggleRoomFavourite(cx, roomID())
 			})
 		},
 		Else: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.Heart, "Set Favorite", func() {
+			return a.adwContextMenuItemFunc(lucide.Heart, func() string { return locales.RoomFavSet(cx) }, func() {
 				a.toggleRoomFavourite(cx, roomID())
 			})
 		},
@@ -120,13 +121,13 @@ func (a *App) toggleRoomLowPriority(cx *core.Scope, roomID id.RoomID) {
 		err := a.matrix.SetRoomLowPriority(context.Background(), roomID, next)
 		cx.Post(func() {
 			if err != nil {
-				a.showToast("Could not update low priority: " + err.Error())
+				a.showToast(locales.RoomLowPrioUpdateFailed(cx, err.Error()))
 				return
 			}
 			if next {
-				a.showToast("Moved to low priority")
+				a.showToast(locales.RoomLowPrioMoved(cx))
 			} else {
-				a.showToast("Removed from low priority")
+				a.showToast(locales.RoomLowPrioRemoved(cx))
 			}
 		})
 	}()
@@ -136,12 +137,12 @@ func (a *App) adwRoomLowPriorityMenuItem(cx *core.Scope, roomID func() id.RoomID
 	return core.Show{
 		When: func() bool { return a.isRoomLowPriority(roomID()) },
 		Then: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.ArrowUp, "Remove from Low Priority", func() {
+			return a.adwContextMenuItemFunc(lucide.ArrowUp, func() string { return locales.RoomLowPrioUnset(cx) }, func() {
 				a.toggleRoomLowPriority(cx, roomID())
 			})
 		},
 		Else: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.ArrowDown, "Low Priority", func() {
+			return a.adwContextMenuItemFunc(lucide.ArrowDown, func() string { return locales.RoomLowPrioSet(cx) }, func() {
 				a.toggleRoomLowPriority(cx, roomID())
 			})
 		},
@@ -153,15 +154,15 @@ func (a *App) adwRoomLowPriorityMenuItem(cx *core.Scope, roomID func() id.RoomID
 type roomNotifyChoice struct {
 	level state.RoomNotifyLevel
 	icon  func() *core.SVG
-	menu  string
-	short string
+	menu  func(*core.Scope) string
+	short func(*core.Scope) string
 }
 
 var roomNotifyChoices = []roomNotifyChoice{
-	{state.RoomNotifyDefault, lucide.Bell, "Default", "Default"},
-	{state.RoomNotifyAll, lucide.BellRing, "All Messages", "All"},
-	{state.RoomNotifyMentions, lucide.AtSign, "Mentions & Keywords", "Mentions"},
-	{state.RoomNotifyMute, lucide.BellOff, "Mute", "Mute"},
+	{state.RoomNotifyDefault, lucide.Bell, locales.RoomNotifyDefault, locales.RoomNotifyDefault},
+	{state.RoomNotifyAll, lucide.BellRing, locales.RoomNotifyAll, locales.RoomNotifyAllShort},
+	{state.RoomNotifyMentions, lucide.AtSign, locales.RoomNotifyMentions, locales.RoomNotifyMentionsShort},
+	{state.RoomNotifyMute, lucide.BellOff, locales.RoomNotifyMute, locales.RoomNotifyMute},
 }
 
 func (a *App) roomNotifyLevel(roomID id.RoomID) state.RoomNotifyLevel {
@@ -195,10 +196,10 @@ func (a *App) setRoomNotifyLevel(cx *core.Scope, roomID id.RoomID, choice roomNo
 		err := a.matrix.SetRoomNotifyLevel(context.Background(), roomID, choice.level)
 		cx.Post(func() {
 			if err != nil {
-				a.showToast("Could not update notifications: " + err.Error())
+				a.showToast(locales.RoomNotifyUpdateFailed(cx, err.Error()))
 				return
 			}
-			a.showToast("Notifications: " + choice.menu)
+			a.showToast(locales.RoomNotifyToast(cx, choice.menu(cx)))
 		})
 	}()
 }
@@ -208,9 +209,9 @@ func (a *App) adwRoomNotifyMenuItems(cx *core.Scope, roomID func() id.RoomID) co
 	items := make([]core.Node, 0, len(roomNotifyChoices))
 	for _, c := range roomNotifyChoices {
 		choice := c
-		items = append(items, a.adwContextMenuRadioItem(
+		items = append(items, a.adwContextMenuRadioItemFunc(
 			choice.icon,
-			choice.menu,
+			func() string { return choice.menu(cx) },
 			func() bool { return a.roomNotifyLevel(roomID()) == choice.level },
 			func() { a.setRoomNotifyLevel(cx, roomID(), choice) },
 		))
@@ -220,11 +221,11 @@ func (a *App) adwRoomNotifyMenuItems(cx *core.Scope, roomID func() id.RoomID) co
 
 var roomNotifyOverrideChoices = []struct {
 	override config.RoomNotifyOverride
-	label    string
+	label    func(*core.Scope) string
 }{
-	{config.RoomNotifyFollow, "Follow"},
-	{config.RoomNotifyMentions, "Mentions"},
-	{config.RoomNotifyOff, "Off"},
+	{config.RoomNotifyFollow, locales.RoomNotifyOverrideFollow},
+	{config.RoomNotifyMentions, locales.RoomNotifyMentionsShort},
+	{config.RoomNotifyOff, locales.RoomNotifyOverrideOff},
 }
 
 // adwRoomNotifyRows renders a room's notification settings as segmented
@@ -234,32 +235,32 @@ func (a *App) adwRoomNotifyRows(cx *core.Scope, roomID id.RoomID) []core.Node {
 	for _, c := range roomNotifyChoices {
 		choice := c
 		shared = append(shared, adwToggleOption{
-			Label:   choice.short,
-			Active:  func() bool { return a.roomNotifyLevel(roomID) == choice.level },
-			OnPress: func() { a.setRoomNotifyLevel(cx, roomID, choice) },
+			LabelFunc: func() string { return choice.short(cx) },
+			Active:    func() bool { return a.roomNotifyLevel(roomID) == choice.level },
+			OnPress:   func() { a.setRoomNotifyLevel(cx, roomID, choice) },
 		})
 	}
 	local := make([]adwToggleOption, 0, len(roomNotifyOverrideChoices))
 	for _, c := range roomNotifyOverrideChoices {
 		choice := c
 		local = append(local, adwToggleOption{
-			Label:   choice.label,
-			Active:  func() bool { return a.roomNotifyOverride(roomID) == choice.override },
-			OnPress: func() { a.setRoomNotifyOverride(roomID, choice.override) },
+			LabelFunc: func() string { return choice.label(cx) },
+			Active:    func() bool { return a.roomNotifyOverride(roomID) == choice.override },
+			OnPress:   func() { a.setRoomNotifyOverride(roomID, choice.override) },
 		})
 	}
 	return []core.Node{
-		a.adwTitledToggleRow(cx, "All Devices", shared),
-		a.adwTitledToggleRow(cx, "This Device", local),
+		a.adwTitledToggleRow(cx, func() string { return locales.RoomNotifyAllDevices(cx) }, shared),
+		a.adwTitledToggleRow(cx, func() string { return locales.RoomNotifyThisDevice(cx) }, local),
 	}
 }
 
-func (a *App) adwTitledToggleRow(cx *core.Scope, title string, opts []adwToggleOption) core.Node {
+func (a *App) adwTitledToggleRow(cx *core.Scope, title func() string, opts []adwToggleOption) core.Node {
 	return core.View{
 		Style: core.Style{Padding: edgesXY(14, 12), Gap: 8},
 		Children: []core.Node{
 			core.Text{
-				Content: title,
+				ContentFunc: title,
 				StyleFunc: func() core.Style {
 					return core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, Color: a.palette().Text}
 				},
@@ -306,13 +307,13 @@ func (a *App) toggleRoomUnread(cx *core.Scope, roomID id.RoomID) {
 		err := a.matrix.SetRoomMarkedUnread(context.Background(), roomID, next)
 		cx.Post(func() {
 			if err != nil {
-				a.showToast("Could not update read state: " + err.Error())
+				a.showToast(locales.RoomReadUpdateFailed(cx, err.Error()))
 				return
 			}
 			if next {
-				a.showToast("Marked as unread")
+				a.showToast(locales.RoomMarkedUnread(cx))
 			} else {
-				a.showToast("Marked as read")
+				a.showToast(locales.RoomMarkedRead(cx))
 			}
 		})
 	}()
@@ -322,12 +323,12 @@ func (a *App) adwRoomUnreadMenuItem(cx *core.Scope, roomID func() id.RoomID) cor
 	return core.Show{
 		When: func() bool { return a.isRoomUnread(roomID()) },
 		Then: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.MailOpen, "Mark as Read", func() {
+			return a.adwContextMenuItemFunc(lucide.MailOpen, func() string { return locales.RoomMarkRead(cx) }, func() {
 				a.toggleRoomUnread(cx, roomID())
 			})
 		},
 		Else: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.Mail, "Mark as Unread", func() {
+			return a.adwContextMenuItemFunc(lucide.Mail, func() string { return locales.RoomMarkUnread(cx) }, func() {
 				a.toggleRoomUnread(cx, roomID())
 			})
 		},
@@ -430,13 +431,18 @@ func (a *App) adwPreferencesGroupFunc(cx *core.Scope, title, description func() 
 
 // adwEntryRow renders a GNOME HIG AdwEntryRow inside a boxed list.
 func (a *App) adwEntryRow(cx *core.Scope, title, placeholder string, sig *core.Signal[string], password bool, onSubmit func()) core.Node {
-	return a.adwEntryRowWithSuffix(cx, title, placeholder, sig, password, onSubmit, nil)
+	return a.adwEntryRowWithSuffixFunc(cx, func() string { return title }, func() string { return placeholder }, sig, password, onSubmit, nil)
 }
 
-// adwEntryRowWithSuffix renders a GNOME HIG AdwEntryRow with an optional
-// trailing widget (such as a submit button or in-place spinner). Clicking
-// anywhere on the row focuses the input.
-func (a *App) adwEntryRowWithSuffix(cx *core.Scope, title, placeholder string, sig *core.Signal[string], password bool, onSubmit func(), suffix core.Node) core.Node {
+// adwEntryRowFunc renders an AdwEntryRow with reactive title and placeholder.
+func (a *App) adwEntryRowFunc(cx *core.Scope, title, placeholder func() string, sig *core.Signal[string], password bool, onSubmit func()) core.Node {
+	return a.adwEntryRowWithSuffixFunc(cx, title, placeholder, sig, password, onSubmit, nil)
+}
+
+// adwEntryRowWithSuffixFunc renders a GNOME HIG AdwEntryRow with reactive title,
+// placeholder, and an optional trailing widget (such as a submit button or
+// in-place spinner). Clicking anywhere on the row focuses the input.
+func (a *App) adwEntryRowWithSuffixFunc(cx *core.Scope, title, placeholder func() string, sig *core.Signal[string], password bool, onSubmit func(), suffix core.Node) core.Node {
 	revealed := core.NewSignal(cx, false)
 	inputRef := new(core.Ref)
 
@@ -445,7 +451,7 @@ func (a *App) adwEntryRowWithSuffix(cx *core.Scope, title, placeholder string, s
 			Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
 			Children: []core.Node{
 				core.Text{
-					Content: title,
+					ContentFunc: title,
 					StyleFunc: func() core.Style {
 						return core.Style{
 							FontSize:   11.5,
@@ -457,12 +463,12 @@ func (a *App) adwEntryRowWithSuffix(cx *core.Scope, title, placeholder string, s
 				core.Dynamic(func(cx *core.Scope) core.Node {
 					masked := password && !revealed.Get()
 					return core.Input{
-						Ref:         inputRef,
-						Value:       sig.Get,
-						Placeholder: placeholder,
-						Masked:      masked,
-						OnChange:    func(s string) { sig.Set(s) },
-						OnSubmit:    func(string) { onSubmit() },
+						Ref:             inputRef,
+						Value:           sig.Get,
+						PlaceholderFunc: placeholder,
+						Masked:          masked,
+						OnChange:        func(s string) { sig.Set(s) },
+						OnSubmit:        func(string) { onSubmit() },
 						StyleFunc: func() core.Style {
 							return core.Style{
 								Height:   core.Pt(24),
@@ -527,13 +533,24 @@ func (a *App) adwEntryRowWithSuffix(cx *core.Scope, title, placeholder string, s
 
 // adwActionRow renders a GNOME HIG AdwActionRow inside a boxed list.
 func (a *App) adwActionRow(cx *core.Scope, title string, subtitle func() string, suffix core.Node, onPress func()) core.Node {
-	return a.adwActionRowWithPrefix(cx, nil, title, subtitle, suffix, onPress)
+	return a.adwActionRowWithPrefixFunc(cx, nil, func() string { return title }, subtitle, suffix, onPress)
 }
 
 // adwActionRowWithPrefix renders a GNOME HIG AdwActionRow with an optional
 // leading prefix widget (e.g. an icon or thumbnail preview) before the title
 // and subtitle column.
 func (a *App) adwActionRowWithPrefix(cx *core.Scope, prefix core.Node, title string, subtitle func() string, suffix core.Node, onPress func()) core.Node {
+	return a.adwActionRowWithPrefixFunc(cx, prefix, func() string { return title }, subtitle, suffix, onPress)
+}
+
+// adwActionRowFunc renders an AdwActionRow with a reactive title.
+func (a *App) adwActionRowFunc(cx *core.Scope, title func() string, subtitle func() string, suffix core.Node, onPress func()) core.Node {
+	return a.adwActionRowWithPrefixFunc(cx, nil, title, subtitle, suffix, onPress)
+}
+
+// adwActionRowWithPrefixFunc renders an AdwActionRow with an optional leading
+// prefix widget and a reactive title.
+func (a *App) adwActionRowWithPrefixFunc(cx *core.Scope, prefix core.Node, title func() string, subtitle func() string, suffix core.Node, onPress func()) core.Node {
 	children := make([]core.Node, 0, 3)
 	if prefix != nil {
 		children = append(children, prefix)
@@ -543,7 +560,7 @@ func (a *App) adwActionRowWithPrefix(cx *core.Scope, prefix core.Node, title str
 			Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
 			Children: []core.Node{
 				core.Text{
-					Content: title,
+					ContentFunc: title,
 					StyleFunc: func() core.Style {
 						return core.Style{
 							FontSize:   14,
@@ -596,6 +613,11 @@ func (a *App) adwActionRowWithPrefix(cx *core.Scope, prefix core.Node, title str
 // adwMonoActionRow renders an adwActionRow whose subtitle is a monospace,
 // single-line technical value (e.g. Matrix ID, homeserver URL, device ID, key).
 func (a *App) adwMonoActionRow(cx *core.Scope, title string, subtitle func() string, suffix core.Node, onPress func()) core.Node {
+	return a.adwMonoActionRowFunc(cx, func() string { return title }, subtitle, suffix, onPress)
+}
+
+// adwMonoActionRowFunc renders an adwMonoActionRow with a reactive title.
+func (a *App) adwMonoActionRowFunc(cx *core.Scope, title func() string, subtitle func() string, suffix core.Node, onPress func()) core.Node {
 	v := core.View{
 		StyleFunc: func() core.Style {
 			st := core.Style{
@@ -616,8 +638,8 @@ func (a *App) adwMonoActionRow(cx *core.Scope, title string, subtitle func() str
 				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2},
 				Children: []core.Node{
 					core.Text{
-						Content:  title,
-						MaxLines: 1,
+						ContentFunc: title,
+						MaxLines:    1,
 						StyleFunc: func() core.Style {
 							return core.Style{
 								FontSize:   14,
@@ -769,9 +791,10 @@ func (a *App) adwCompactButton(cx *core.Scope, label func() string, kind adwButt
 func (a *App) adwCloseButton(cx *core.Scope, onPress func()) core.Node {
 	hovered := core.NewSignal(cx, false)
 	pressed := core.NewSignal(cx, false)
+	closeLabel := func() string { return locales.CommonClose(cx) }
 	return core.View{
-		Label:   "Close",
-		Tooltip: a.tooltip("Close"),
+		LabelFunc: closeLabel,
+		Tooltip:   a.tooltipFunc(closeLabel),
 		OnMouseEnter: func(core.MouseEvent) {
 			hovered.Set(true)
 		},
@@ -847,9 +870,10 @@ func adwRowTrailingIcon(icon core.Node) core.Node {
 }
 
 type adwToggleOption struct {
-	Label   string
-	Active  func() bool
-	OnPress func()
+	Label     string
+	LabelFunc func() string
+	Active    func() bool
+	OnPress   func()
 }
 
 // adwToggleGroup renders a Libadwaita-style exclusive segmented toggle group
@@ -892,8 +916,9 @@ func (a *App) adwToggleGroup(cx *core.Scope, options ...adwToggleOption) core.No
 			},
 			Children: []core.Node{
 				core.Text{
-					Content:  o.Label,
-					MaxLines: 1,
+					Content:     o.Label,
+					ContentFunc: o.LabelFunc,
+					MaxLines:    1,
 					StyleFunc: func() core.Style {
 						p := a.palette()
 						active := o.Active != nil && o.Active()
@@ -928,6 +953,11 @@ func (a *App) adwToggleGroup(cx *core.Scope, options ...adwToggleOption) core.No
 
 // adwStatusPage renders a GNOME HIG AdwStatusPage (placeholder / empty state).
 func (a *App) adwStatusPage(cx *core.Scope, icon func() *core.SVG, title, description string) core.Node {
+	return a.adwStatusPageFunc(cx, icon, func() string { return title }, func() string { return description })
+}
+
+// adwStatusPageFunc renders an AdwStatusPage with reactive title and description.
+func (a *App) adwStatusPageFunc(cx *core.Scope, icon func() *core.SVG, title, description func() string) core.Node {
 	return core.View{
 		Style: core.Style{
 			FlexGrow:       1,
@@ -944,7 +974,7 @@ func (a *App) adwStatusPage(cx *core.Scope, icon func() *core.SVG, title, descri
 				},
 			},
 			core.Text{
-				Content: title,
+				ContentFunc: title,
 				StyleFunc: func() core.Style {
 					return core.Style{
 						FontSize:   20,
@@ -955,7 +985,7 @@ func (a *App) adwStatusPage(cx *core.Scope, icon func() *core.SVG, title, descri
 				},
 			},
 			core.Text{
-				Content: description,
+				ContentFunc: description,
 				StyleFunc: func() core.Style {
 					return core.Style{
 						FontSize: 13.5,
@@ -1065,13 +1095,6 @@ func (a *App) adwContextMenuItem(icon func() *core.SVG, text string, onSelect fu
 	}
 }
 
-// adwContextMenuRadioItem renders a Libadwaita popover menu item that is one
-// of an exclusive set, with a trailing check on the chosen one. The check's
-// space is kept when hidden so labels stay aligned.
-func (a *App) adwContextMenuRadioItem(icon func() *core.SVG, text string, checked func() bool, onSelect func()) core.Node {
-	return a.adwContextMenuRadioItemFunc(icon, func() string { return text }, checked, onSelect)
-}
-
 // adwContextMenuRadioItemFunc renders a radio menu item with a reactive label.
 // icon may be nil when items do not need a leading glyph.
 func (a *App) adwContextMenuRadioItemFunc(icon func() *core.SVG, textFunc func() string, checked func() bool, onSelect func()) core.Node {
@@ -1132,6 +1155,11 @@ func (a *App) adwContextMenuRadioItemFunc(icon func() *core.SVG, textFunc func()
 
 // adwContextMenuDestructiveItem renders a destructive Libadwaita popover menu item.
 func (a *App) adwContextMenuDestructiveItem(icon func() *core.SVG, text string, onSelect func()) core.Node {
+	return a.adwContextMenuDestructiveItemFunc(icon, func() string { return text }, onSelect)
+}
+
+// adwContextMenuDestructiveItemFunc renders a destructive popover menu item with a reactive label.
+func (a *App) adwContextMenuDestructiveItemFunc(icon func() *core.SVG, textFunc func() string, onSelect func()) core.Node {
 	var children []core.Node
 	if icon != nil {
 		children = append(children, core.Icon{
@@ -1145,8 +1173,8 @@ func (a *App) adwContextMenuDestructiveItem(icon func() *core.SVG, text string, 
 		})
 	}
 	children = append(children, core.Text{
-		Content:  text,
-		MaxLines: 1,
+		ContentFunc: textFunc,
+		MaxLines:    1,
 		StyleFunc: func() core.Style {
 			return core.Style{
 				FlexGrow:   1,
@@ -1157,8 +1185,8 @@ func (a *App) adwContextMenuDestructiveItem(icon func() *core.SVG, text string, 
 		},
 	})
 	return base.MenuItem{
-		Label:    text,
-		OnSelect: onSelect,
+		LabelFunc: textFunc,
+		OnSelect:  onSelect,
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
@@ -1241,7 +1269,7 @@ func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func()
 		style,
 		nil,
 		trigger,
-		a.adwContextMenuItem(lucide.User, "User Details", func() {
+		a.adwContextMenuItemFunc(lucide.User, func() string { return locales.UserDetails(cx) }, func() {
 			if uid := userID(); uid != "" {
 				rid := id.RoomID("")
 				if roomID != nil {
@@ -1256,7 +1284,7 @@ func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func()
 				return uid != "" && !a.isSelfUser(uid)
 			},
 			Then: func(cx *core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.MessageCircle, "Direct Chat", func() {
+				return a.adwContextMenuItemFunc(lucide.MessageCircle, func() string { return locales.UserDirectChat(cx) }, func() {
 					if uid := userID(); uid != "" {
 						a.startDirectChat(cx, uid)
 					}
@@ -1268,7 +1296,7 @@ func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func()
 				return userID() != "" && a.selectedRoom.Get() != ""
 			},
 			Then: func(cx *core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.AtSign, "Mention", func() {
+				return a.adwContextMenuItemFunc(lucide.AtSign, func() string { return locales.UserMention(cx) }, func() {
 					if uid := userID(); uid != "" {
 						a.mentionUser(uid)
 					}
@@ -1276,10 +1304,10 @@ func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func()
 			},
 		},
 		a.adwContextMenuSeparator(),
-		a.adwContextMenuItem(lucide.Copy, "Copy User ID", func() {
+		a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.UserCopyID(cx) }, func() {
 			if uid := userID(); uid != "" {
 				cx.SetClipboard(string(uid))
-				a.showToast("Copied user ID")
+				a.showToast(locales.UserCopiedID(cx))
 			}
 		}),
 		core.Show{
@@ -1313,7 +1341,7 @@ func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func()
 				return a.roomModerationCaps(rid).CanKickUser(a.memberPowerLevel(rid, uid))
 			},
 			Then: func(cx *core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.UserMinus, "Kick from Room", func() {
+				return a.adwContextMenuItemFunc(lucide.UserMinus, func() string { return locales.UserKickFromRoom(cx) }, func() {
 					if uid := userID(); uid != "" && roomID != nil {
 						rid := roomID()
 						name := string(uid)
@@ -1340,7 +1368,7 @@ func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func()
 				return a.roomModerationCaps(rid).CanBanUser(a.memberPowerLevel(rid, uid))
 			},
 			Then: func(cx *core.Scope) core.Node {
-				return a.adwContextMenuDestructiveItem(lucide.Ban, "Ban from Room", func() {
+				return a.adwContextMenuDestructiveItemFunc(lucide.Ban, func() string { return locales.UserBanFromRoom(cx) }, func() {
 					if uid := userID(); uid != "" && roomID != nil {
 						rid := roomID()
 						name := string(uid)
@@ -1683,9 +1711,9 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 				return opts.LabelPrefix + r.name
 			}
 			if r.isSpace {
-				return "Space " + r.name
+				return locales.SpaceLabel(cx, r.name)
 			}
-			return "Room " + r.name
+			return locales.RoomLabel(cx, r.name)
 		},
 		Tooltip: a.tooltipFunc(func() string {
 			r := resolveRoom()
@@ -1696,7 +1724,7 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 				}
 				title := r.name
 				if r.isSpace {
-					title += " (Space)"
+					title = locales.SpaceNameWithKind(cx, r.name)
 				}
 				if idLine != "" && idLine != r.name {
 					return title + "\n" + idLine
@@ -1704,7 +1732,7 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 				return title
 			}
 			if r.target != "" {
-				return r.target + "\nClick to join"
+				return locales.RoomClickToJoin(cx, r.target)
 			}
 			return r.name
 		}),
@@ -1812,9 +1840,9 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 						lucide.ArrowUpRight,
 						func() string {
 							if resolveRoom().isSpace {
-								return "Open Space"
+								return locales.SpaceOpen(cx)
 							}
-							return "Open Room"
+							return locales.RoomOpen(cx)
 						},
 						openTarget,
 					),
@@ -1822,9 +1850,9 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 						lucide.Info,
 						func() string {
 							if resolveRoom().isSpace {
-								return "Space Details"
+								return locales.SpaceDetails(cx)
 							}
-							return "Room Details"
+							return locales.RoomDetails(cx)
 						},
 						func() {
 							if r := resolveRoom(); r.roomID != "" {
@@ -1842,10 +1870,10 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 					core.Show{
 						When: func() bool { return resolveRoom().alias != "" },
 						Then: func(menuCx *core.Scope) core.Node {
-							return a.adwContextMenuItem(lucide.Copy, "Copy Address", func() {
+							return a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.RoomCopyAddress(menuCx) }, func() {
 								if r := resolveRoom(); r.alias != "" {
 									menuCx.SetClipboard(string(r.alias))
-									a.showToast("Copied address")
+									a.showToast(locales.RoomCopiedAddress(menuCx))
 								}
 							})
 						},
@@ -1854,27 +1882,27 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 						lucide.Copy,
 						func() string {
 							if resolveRoom().isSpace {
-								return "Copy Space ID"
+								return locales.SpaceCopyID(cx)
 							}
-							return "Copy Room ID"
+							return locales.RoomCopyID(cx)
 						},
 						func() {
 							if r := resolveRoom(); r.roomID != "" {
 								cx.SetClipboard(string(r.roomID))
 								if r.isSpace {
-									a.showToast("Copied space ID")
+									a.showToast(locales.SpaceCopiedID(cx))
 								} else {
-									a.showToast("Copied room ID")
+									a.showToast(locales.RoomCopiedID(cx))
 								}
 							}
 						},
 					),
 					core.Show{
 						When: func() bool { return !resolveRoom().isSpace },
-						Then: func(*core.Scope) core.Node {
+						Then: func(menuCx *core.Scope) core.Node {
 							return core.Group{
 								a.adwContextMenuSeparator(),
-								a.adwContextMenuDestructiveItem(lucide.LogOut, "Leave Room", func() {
+								a.adwContextMenuDestructiveItemFunc(lucide.LogOut, func() string { return locales.RoomLeave(menuCx) }, func() {
 									if r := resolveRoom(); r.roomID != "" {
 										a.leaveRoomTarget.Set(r.roomID)
 									}
@@ -1886,23 +1914,23 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 			},
 			Else: func(menuCx *core.Scope) core.Node {
 				return core.Group{
-					a.adwContextMenuItem(lucide.Plus, "Join Room", openTarget),
+					a.adwContextMenuItemFunc(lucide.Plus, func() string { return locales.RoomJoin(menuCx) }, openTarget),
 					a.adwContextMenuSeparator(),
 					a.adwContextMenuItemFunc(
 						lucide.Copy,
 						func() string {
 							if strings.HasPrefix(resolveRoom().target, "#") {
-								return "Copy Address"
+								return locales.RoomCopyAddress(menuCx)
 							}
-							return "Copy Room ID"
+							return locales.RoomCopyID(menuCx)
 						},
 						func() {
 							if r := resolveRoom(); r.target != "" {
 								menuCx.SetClipboard(r.target)
 								if strings.HasPrefix(r.target, "#") {
-									a.showToast("Copied address")
+									a.showToast(locales.RoomCopiedAddress(menuCx))
 								} else {
-									a.showToast("Copied room ID")
+									a.showToast(locales.RoomCopiedID(menuCx))
 								}
 							}
 						},

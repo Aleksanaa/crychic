@@ -319,10 +319,10 @@ func (a *App) toggleTheme(cx *core.Scope) {
 	a.themeMode.Set(next)
 	if next == config.ThemeLatte {
 		cx.SetAppearance(core.AppearanceLight)
-		a.showToast("Theme: Catppuccin Latte")
+		a.showToast(locales.ThemeToastLatte(cx))
 	} else {
 		cx.SetAppearance(core.AppearanceDark)
-		a.showToast("Theme: Catppuccin Mocha")
+		a.showToast(locales.ThemeToastMocha(cx))
 	}
 	a.prefs.Theme = next
 	a.savePrefs()
@@ -343,6 +343,19 @@ func (a *App) languageDisplayName(cx *core.Scope, lang string) string {
 		return locales.LanguageSystem(cx)
 	}
 	return locales.In(lang).LanguageName()
+}
+
+// spaceDisplayName returns the localized label for virtual spaces and the raw
+// Matrix room name for real spaces.
+func (a *App) spaceDisplayName(cx *core.Scope, sp state.Space) string {
+	switch sp.Kind {
+	case state.SpaceHome:
+		return locales.SpaceHome(cx)
+	case state.SpaceDMs:
+		return locales.SpaceDMs(cx)
+	default:
+		return sp.Name
+	}
 }
 
 func (a *App) savePrefs() {
@@ -919,7 +932,7 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 
 	leftHandle := a.sidebarResizeHandle(
 		cx,
-		"Resize room sidebar",
+		locales.AppResizeRoomSidebar(cx),
 		func() core.Points { return a.clampedLeftRoomWidth() },
 		func(start, delta core.Points, commit bool) {
 			next := start + delta
@@ -952,7 +965,7 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 
 	rightHandle := a.sidebarResizeHandle(
 		cx,
-		"Resize right sidebar",
+		locales.AppResizeRightSidebar(cx),
 		func() core.Points { return a.clampedRightSidebarWidth() },
 		func(start, delta core.Points, commit bool) {
 			rightResizing.Set(!commit)

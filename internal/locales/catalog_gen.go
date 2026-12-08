@@ -5,6 +5,8 @@ package locales
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
+	"strings"
+	"time"
 )
 
 // Source is the language the messages are written in.
@@ -45,9 +47,47 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
-	"NotifSenderMessage":   {"sender", "body"},
-	"NotifInviteSpaceFrom": {"sender"},
-	"NotifInviteRoomFrom":  {"sender"},
+	"NotifSenderMessage":               {"sender", "body"},
+	"NotifInviteSpaceFrom":             {"sender"},
+	"NotifInviteRoomFrom":              {"sender"},
+	"TimeShort":                        {"t_"},
+	"DateWeekdayShort":                 {"t_"},
+	"DateMonthDay":                     {"t_"},
+	"DateYearMonthDay":                 {"t_"},
+	"DateMonthDayTime":                 {"t_"},
+	"SpaceLabel":                       {"name"},
+	"SpaceInviteLabel":                 {"name"},
+	"SpaceInviteTooltip":               {"name"},
+	"SpaceNameWithKind":                {"name"},
+	"InviteRowLabel":                   {"name"},
+	"InviteInvitedBy":                  {"name"},
+	"InviteBlockedToast":               {"name"},
+	"InviteUserWithID":                 {"name", "id"},
+	"InviteBlockBody":                  {"name"},
+	"RoomFavUpdateFailed":              {"err"},
+	"RoomLowPrioUpdateFailed":          {"err"},
+	"RoomNotifyUpdateFailed":           {"err"},
+	"RoomNotifyToast":                  {"level"},
+	"RoomReadUpdateFailed":             {"err"},
+	"RoomLabel":                        {"name"},
+	"RoomClickToJoin":                  {"target"},
+	"LoginLogInTo":                     {"server"},
+	"VerifyRequestDesc":                {"device"},
+	"VerifyWaitingDeviceDesc":          {"device"},
+	"VerifyScanDesc":                   {"device"},
+	"VerifyConfirmScanDesc":            {"device"},
+	"VerifyCompareNumbersDesc":         {"device"},
+	"VerifyCompareEmojiDesc":           {"device"},
+	"VerifyConfirmMatchDesc":           {"device"},
+	"VerifyGettingKeysDeviceDesc":      {"device"},
+	"SettingsUpdateNameFailed":         {"err"},
+	"SettingsUpdateAvatarFailed":       {"err"},
+	"SettingsRemoveAvatarFailed":       {"err"},
+	"SettingsNotifSyncFailed":          {"err"},
+	"NotifMarkReadFailed":              {"err"},
+	"SettingsNotifKeywordAddFailed":    {"err"},
+	"SettingsNotifKeywordRemoveFailed": {"err"},
+	"SettingsStorageCacheSummary":      {"count", "size"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -55,10 +95,48 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                map[string]string
-	NotifSenderMessage   func(sender string, body string) string
-	NotifInviteSpaceFrom func(sender string) string
-	NotifInviteRoomFrom  func(sender string) string
+	Texts                            map[string]string
+	NotifSenderMessage               func(sender string, body string) string
+	NotifInviteSpaceFrom             func(sender string) string
+	NotifInviteRoomFrom              func(sender string) string
+	TimeShort                        func(hc string, t_ time.Time) string
+	DateWeekdayShort                 func(hc string, t_ time.Time) string
+	DateMonthDay                     func(hc string, t_ time.Time) string
+	DateYearMonthDay                 func(hc string, t_ time.Time) string
+	DateMonthDayTime                 func(hc string, t_ time.Time) string
+	SpaceLabel                       func(name string) string
+	SpaceInviteLabel                 func(name string) string
+	SpaceInviteTooltip               func(name string) string
+	SpaceNameWithKind                func(name string) string
+	InviteRowLabel                   func(name string) string
+	InviteInvitedBy                  func(name string) string
+	InviteBlockedToast               func(name string) string
+	InviteUserWithID                 func(name string, id string) string
+	InviteBlockBody                  func(name string) string
+	RoomFavUpdateFailed              func(err string) string
+	RoomLowPrioUpdateFailed          func(err string) string
+	RoomNotifyUpdateFailed           func(err string) string
+	RoomNotifyToast                  func(level string) string
+	RoomReadUpdateFailed             func(err string) string
+	RoomLabel                        func(name string) string
+	RoomClickToJoin                  func(target string) string
+	LoginLogInTo                     func(server string) string
+	VerifyRequestDesc                func(device string) string
+	VerifyWaitingDeviceDesc          func(device string) string
+	VerifyScanDesc                   func(device string) string
+	VerifyConfirmScanDesc            func(device string) string
+	VerifyCompareNumbersDesc         func(device string) string
+	VerifyCompareEmojiDesc           func(device string) string
+	VerifyConfirmMatchDesc           func(device string) string
+	VerifyGettingKeysDeviceDesc      func(device string) string
+	SettingsUpdateNameFailed         func(err string) string
+	SettingsUpdateAvatarFailed       func(err string) string
+	SettingsRemoveAvatarFailed       func(err string) string
+	SettingsNotifSyncFailed          func(err string) string
+	NotifMarkReadFailed              func(err string) string
+	SettingsNotifKeywordAddFailed    func(err string) string
+	SettingsNotifKeywordRemoveFailed func(err string) string
+	SettingsStorageCacheSummary      func(count int, size string) string
 }
 
 var supplied = map[string]Translation{}
@@ -70,6 +148,20 @@ const (
 	textLanguage
 	textLanguageSystem
 	textAppearanceColorScheme
+	textCommonBack
+	textCommonCancel
+	textCommonClose
+	textCommonContinue
+	textCommonYes
+	textCommonNo
+	textCommonClear
+	textCommonSelect
+	textCommonOr
+	textCommonUser
+	textCommonUnavailable
+	textCommonCalculating
+	textCommonLogOut
+	textCommonLoggedOut
 	textTrayShowApp
 	textTrayQuit
 	textNotifNewMessage
@@ -79,6 +171,206 @@ const (
 	textNotifInviteDirect
 	textNotifInviteSpace
 	textNotifInviteRoom
+	textDateYesterday
+	textThemeToastLatte
+	textThemeToastMocha
+	textThemeSwitchAction
+	textThemeSwitchMenu
+	textAppResizeRoomSidebar
+	textAppResizeRightSidebar
+	textSpaceHome
+	textSpaceDMs
+	textSpaceJoinTooltip
+	textSpaceDetails
+	textSpaceDetailsTooltip
+	textSpaceOpen
+	textSpaceCopyID
+	textSpaceCopiedID
+	textSidebarSortRooms
+	textSidebarSortedAlpha
+	textSidebarSortedActivity
+	textSidebarJoinRoom
+	textSidebarSearchMessages
+	textSidebarFavourites
+	textSidebarRooms
+	textSidebarLowPriority
+	textSidebarInvites
+	textInviteDirectSubtitle
+	textInviteRoomSubtitle
+	textInviteBackToRooms
+	textInviteAccept
+	textInviteJoining
+	textInviteDecline
+	textInviteDeclining
+	textInviteDeclineAndBlock
+	textInviteInvitedByLabel
+	textInviteBlockTitle
+	textInviteBlocking
+	textSidebarNoMessagesYet
+	textSidebarUnreadOnly
+	textSidebarShowingUnread
+	textSidebarShowingAll
+	textSidebarDownloads
+	textSidebarAccountSettings
+	textSidebarEditProfileTooltip
+	textSidebarEditProfile
+	textSidebarDevicesSecurity
+	textSidebarPreferences
+	textSidebarCopyMatrixID
+	textSidebarCopiedMatrixID
+	textRoomFavAdded
+	textRoomFavRemoved
+	textRoomFavSet
+	textRoomFavUnset
+	textRoomLowPrioMoved
+	textRoomLowPrioRemoved
+	textRoomLowPrioSet
+	textRoomLowPrioUnset
+	textRoomNotifyDefault
+	textRoomNotifyAll
+	textRoomNotifyAllShort
+	textRoomNotifyMentions
+	textRoomNotifyMentionsShort
+	textRoomNotifyMute
+	textRoomNotifyOverrideFollow
+	textRoomNotifyOverrideOff
+	textRoomNotifyAllDevices
+	textRoomNotifyThisDevice
+	textRoomMarkedUnread
+	textRoomMarkedRead
+	textRoomMarkRead
+	textRoomMarkUnread
+	textRoomOpen
+	textRoomDetails
+	textRoomJoin
+	textRoomLeave
+	textRoomCopyAddress
+	textRoomCopiedAddress
+	textRoomCopyID
+	textRoomCopiedID
+	textUserDetails
+	textUserDirectChat
+	textUserMention
+	textUserCopyID
+	textUserCopiedID
+	textUserKickFromRoom
+	textUserBanFromRoom
+	textLoginPresetMatrixOrg
+	textLoginPresetMozilla
+	textLoginPresetNixOS
+	textLoginPresetKDE
+	textLoginErrEnterHomeserver
+	textLoginSignedIn
+	textLoginDeviceCodeExpired
+	textLoginDeviceCodeDenied
+	textLoginErrEnterCredentials
+	textLoginErrEnterRecoveryKey
+	textLoginDeviceVerified
+	textLoginCustomHomeserver
+	textLoginChooseHomeserver
+	textLoginContinueInBrowser
+	textLoginWaitingForBrowser
+	textLoginWithAnotherDevice
+	textLoginRequestingCode
+	textLoginUsername
+	textLoginPassword
+	textLoginLoggingIn
+	textLoginLogIn
+	textLoginDeviceCodeDesc
+	textLoginDeviceCodeQRLabel
+	textLoginCopyCode
+	textLoginCopiedCode
+	textLoginOpenInBrowser
+	textLoginWaitingApproval
+	textLoginOpenOnThisDevice
+	textQrCodeUnavailable
+	textVerifyOtherDeviceFallback
+	textVerifyRequestTitle
+	textVerifyAccept
+	textVerifyDecline
+	textVerifyWaitingTitle
+	textVerifyWaitingAnyDesc
+	textVerifyCompareEmojiInstead
+	textVerifyScanTitle
+	textVerifyQRLabel
+	textVerifyConfirmScanTitle
+	textVerifyCompareTitle
+	textVerifyTheyMatch
+	textVerifyTheyDontMatch
+	textVerifyGettingKeysTitle
+	textVerifyGettingKeysAnyDesc
+	textVerifyCancelledTitle
+	textVerifyEncNotSetUpTitle
+	textVerifyEncNotSetUpDesc
+	textVerifyEnterRecoveryTitle
+	textVerifyEnterRecoveryDesc
+	textVerifyRecoveryKeyLabel
+	textVerifyVerifying
+	textVerifyAction
+	textVerifyUseAnotherDevice
+	textVerifyUseAnotherDeviceDesc
+	textVerifyUseRecoveryKey
+	textVerifyUseRecoveryKeyDesc
+	textVerifyThisDeviceTitle
+	textVerifyThisDeviceDesc
+	textVerifyDialogTitle
+	textSettingsTabProfile
+	textSettingsTabAppearance
+	textSettingsTabNotifications
+	textSettingsTabStorage
+	textSettingsTabDevices
+	textSettingsConfirmLogOut
+	textSettingsCancelLogOut
+	textSettingsSyncConnected
+	textSettingsSyncConnecting
+	textSettingsSyncIssue
+	textSettingsChangeAvatar
+	textSettingsRemoveAvatar
+	textSettingsDisplayName
+	textSettingsSaveDisplayName
+	textSettingsEditDisplayName
+	textSettingsNameUpdated
+	textSettingsChooseAvatarTitle
+	textSettingsAvatarUpdated
+	textSettingsAvatarRemoved
+	textSettingsGroupAccount
+	textSettingsAvatar
+	textSettingsAvatarDesc
+	textSettingsMatrixID
+	textSettingsHomeserver
+	textSettingsCopyHomeserver
+	textSettingsCopiedHomeserver
+	textSettingsCurrentDevice
+	textSettingsCopyDeviceID
+	textSettingsCopiedDeviceID
+	textSettingsNotifOpenSettingsFailed
+	textSettingsNotifGroupThisDevice
+	textSettingsNotifShow
+	textSettingsNotifBlocked
+	textSettingsNotifUnavailable
+	textSettingsNotifOpenSettings
+	textSettingsNotifShowContent
+	textSettingsNotifPlaySound
+	textSettingsNotifAccount
+	textSettingsNotifGroupChats
+	textSettingsNotifDirectMessages
+	textSettingsNotifMentions
+	textSettingsNotifRoomMentions
+	textSettingsNotifInvitations
+	textSettingsNotifSoundDMs
+	textSettingsNotifSoundMentions
+	textSettingsNotifKeywords
+	textSettingsNotifKeywordAdd
+	textSettingsNotifKeywordRemove
+	textSettingsNotifKeywordSlash
+	textSettingsStorageGroupCache
+	textSettingsStorageCacheLimit
+	textSettingsStorageCachedMedia
+	textSettingsStorageCacheCleared
+	textSettingsDevicesRefresh
+	textSettingsDevicesEmpty
+	textSettingsDevicesThisDevice
+	textSettingsDevicesGroup
 	numTexts
 )
 
@@ -90,6 +382,20 @@ var keyOfText = [numTexts]string{
 	"language",
 	"languageSystem",
 	"appearanceColorScheme",
+	"commonBack",
+	"commonCancel",
+	"commonClose",
+	"commonContinue",
+	"commonYes",
+	"commonNo",
+	"commonClear",
+	"commonSelect",
+	"commonOr",
+	"commonUser",
+	"commonUnavailable",
+	"commonCalculating",
+	"commonLogOut",
+	"commonLoggedOut",
 	"trayShowApp",
 	"trayQuit",
 	"notifNewMessage",
@@ -99,18 +405,246 @@ var keyOfText = [numTexts]string{
 	"notifInviteDirect",
 	"notifInviteSpace",
 	"notifInviteRoom",
+	"dateYesterday",
+	"themeToastLatte",
+	"themeToastMocha",
+	"themeSwitchAction",
+	"themeSwitchMenu",
+	"appResizeRoomSidebar",
+	"appResizeRightSidebar",
+	"spaceHome",
+	"spaceDMs",
+	"spaceJoinTooltip",
+	"spaceDetails",
+	"spaceDetailsTooltip",
+	"spaceOpen",
+	"spaceCopyID",
+	"spaceCopiedID",
+	"sidebarSortRooms",
+	"sidebarSortedAlpha",
+	"sidebarSortedActivity",
+	"sidebarJoinRoom",
+	"sidebarSearchMessages",
+	"sidebarFavourites",
+	"sidebarRooms",
+	"sidebarLowPriority",
+	"sidebarInvites",
+	"inviteDirectSubtitle",
+	"inviteRoomSubtitle",
+	"inviteBackToRooms",
+	"inviteAccept",
+	"inviteJoining",
+	"inviteDecline",
+	"inviteDeclining",
+	"inviteDeclineAndBlock",
+	"inviteInvitedByLabel",
+	"inviteBlockTitle",
+	"inviteBlocking",
+	"sidebarNoMessagesYet",
+	"sidebarUnreadOnly",
+	"sidebarShowingUnread",
+	"sidebarShowingAll",
+	"sidebarDownloads",
+	"sidebarAccountSettings",
+	"sidebarEditProfileTooltip",
+	"sidebarEditProfile",
+	"sidebarDevicesSecurity",
+	"sidebarPreferences",
+	"sidebarCopyMatrixID",
+	"sidebarCopiedMatrixID",
+	"roomFavAdded",
+	"roomFavRemoved",
+	"roomFavSet",
+	"roomFavUnset",
+	"roomLowPrioMoved",
+	"roomLowPrioRemoved",
+	"roomLowPrioSet",
+	"roomLowPrioUnset",
+	"roomNotifyDefault",
+	"roomNotifyAll",
+	"roomNotifyAllShort",
+	"roomNotifyMentions",
+	"roomNotifyMentionsShort",
+	"roomNotifyMute",
+	"roomNotifyOverrideFollow",
+	"roomNotifyOverrideOff",
+	"roomNotifyAllDevices",
+	"roomNotifyThisDevice",
+	"roomMarkedUnread",
+	"roomMarkedRead",
+	"roomMarkRead",
+	"roomMarkUnread",
+	"roomOpen",
+	"roomDetails",
+	"roomJoin",
+	"roomLeave",
+	"roomCopyAddress",
+	"roomCopiedAddress",
+	"roomCopyID",
+	"roomCopiedID",
+	"userDetails",
+	"userDirectChat",
+	"userMention",
+	"userCopyID",
+	"userCopiedID",
+	"userKickFromRoom",
+	"userBanFromRoom",
+	"loginPresetMatrixOrg",
+	"loginPresetMozilla",
+	"loginPresetNixOS",
+	"loginPresetKDE",
+	"loginErrEnterHomeserver",
+	"loginSignedIn",
+	"loginDeviceCodeExpired",
+	"loginDeviceCodeDenied",
+	"loginErrEnterCredentials",
+	"loginErrEnterRecoveryKey",
+	"loginDeviceVerified",
+	"loginCustomHomeserver",
+	"loginChooseHomeserver",
+	"loginContinueInBrowser",
+	"loginWaitingForBrowser",
+	"loginWithAnotherDevice",
+	"loginRequestingCode",
+	"loginUsername",
+	"loginPassword",
+	"loginLoggingIn",
+	"loginLogIn",
+	"loginDeviceCodeDesc",
+	"loginDeviceCodeQRLabel",
+	"loginCopyCode",
+	"loginCopiedCode",
+	"loginOpenInBrowser",
+	"loginWaitingApproval",
+	"loginOpenOnThisDevice",
+	"qrCodeUnavailable",
+	"verifyOtherDeviceFallback",
+	"verifyRequestTitle",
+	"verifyAccept",
+	"verifyDecline",
+	"verifyWaitingTitle",
+	"verifyWaitingAnyDesc",
+	"verifyCompareEmojiInstead",
+	"verifyScanTitle",
+	"verifyQRLabel",
+	"verifyConfirmScanTitle",
+	"verifyCompareTitle",
+	"verifyTheyMatch",
+	"verifyTheyDontMatch",
+	"verifyGettingKeysTitle",
+	"verifyGettingKeysAnyDesc",
+	"verifyCancelledTitle",
+	"verifyEncNotSetUpTitle",
+	"verifyEncNotSetUpDesc",
+	"verifyEnterRecoveryTitle",
+	"verifyEnterRecoveryDesc",
+	"verifyRecoveryKeyLabel",
+	"verifyVerifying",
+	"verifyAction",
+	"verifyUseAnotherDevice",
+	"verifyUseAnotherDeviceDesc",
+	"verifyUseRecoveryKey",
+	"verifyUseRecoveryKeyDesc",
+	"verifyThisDeviceTitle",
+	"verifyThisDeviceDesc",
+	"verifyDialogTitle",
+	"settingsTabProfile",
+	"settingsTabAppearance",
+	"settingsTabNotifications",
+	"settingsTabStorage",
+	"settingsTabDevices",
+	"settingsConfirmLogOut",
+	"settingsCancelLogOut",
+	"settingsSyncConnected",
+	"settingsSyncConnecting",
+	"settingsSyncIssue",
+	"settingsChangeAvatar",
+	"settingsRemoveAvatar",
+	"settingsDisplayName",
+	"settingsSaveDisplayName",
+	"settingsEditDisplayName",
+	"settingsNameUpdated",
+	"settingsChooseAvatarTitle",
+	"settingsAvatarUpdated",
+	"settingsAvatarRemoved",
+	"settingsGroupAccount",
+	"settingsAvatar",
+	"settingsAvatarDesc",
+	"settingsMatrixID",
+	"settingsHomeserver",
+	"settingsCopyHomeserver",
+	"settingsCopiedHomeserver",
+	"settingsCurrentDevice",
+	"settingsCopyDeviceID",
+	"settingsCopiedDeviceID",
+	"settingsNotifOpenSettingsFailed",
+	"settingsNotifGroupThisDevice",
+	"settingsNotifShow",
+	"settingsNotifBlocked",
+	"settingsNotifUnavailable",
+	"settingsNotifOpenSettings",
+	"settingsNotifShowContent",
+	"settingsNotifPlaySound",
+	"settingsNotifAccount",
+	"settingsNotifGroupChats",
+	"settingsNotifDirectMessages",
+	"settingsNotifMentions",
+	"settingsNotifRoomMentions",
+	"settingsNotifInvitations",
+	"settingsNotifSoundDMs",
+	"settingsNotifSoundMentions",
+	"settingsNotifKeywords",
+	"settingsNotifKeywordAdd",
+	"settingsNotifKeywordRemove",
+	"settingsNotifKeywordSlash",
+	"settingsStorageGroupCache",
+	"settingsStorageCacheLimit",
+	"settingsStorageCachedMedia",
+	"settingsStorageCacheCleared",
+	"settingsDevicesRefresh",
+	"settingsDevicesEmpty",
+	"settingsDevicesThisDevice",
+	"settingsDevicesGroup",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("CrychicEnglishLanguageFollow systemColor SchemeShow CrychicQuitNew messageEncrypted messageMark as ReadNew invitationInvited you to chatSpace invitationRoom invitation",
+var textsEn = i18n.NewTexts("CrychicEnglishLanguageFollow systemColor SchemeBackCancelCloseContinueYesNoClearSelectorUserUnavailableCalculating...Log OutLogged outShow CrychicQuitNew messageEncrypted messageMark as ReadNew invitationInvited you to chatSpace invitationRoom invitationYesterdayTheme: Catppuccin LatteTheme: Catppuccin MochaSwitch color schemeSwitch Color SchemeResize room sidebarResize right sidebarOuter SpaceDirect MessagesJoin room or spaceSpace DetailsSpace detailsOpen SpaceCopy Space IDCopied space IDSort rooms (Activity / A-Z)Sorted alphabeticallySorted by recent activityJoin roomSearch messagesFavouritesRoomsLow PriorityInvitesInvited you to chatRoom inviteBack to roomsAcceptJoining...DeclineDeclining...Decline and BlockInvited byDecline and Block?Blocking...No messages yetUnread rooms onlyShowing unread roomsShowing all roomsDownloadsAccount & SettingsEdit profile & accountEdit ProfileDevices & SecurityPreferencesCopy Matrix IDCopied Matrix IDAdded to favoritesRemoved from favoritesSet FavoriteUnset FavoriteMoved to low priorityRemoved from low priorityLow PriorityRemove from Low PriorityDefaultAll MessagesAllMentions & KeywordsMentionsMuteFollowOffAll DevicesThis DeviceMarked as unreadMarked as readMark as ReadMark as UnreadOpen RoomRoom DetailsJoin RoomLeave RoomCopy AddressCopied addressCopy Room IDCopied room IDUser DetailsDirect ChatMentionCopy User IDCopied user IDKick from RoomBan from RoomThe main public Matrix homeserverMozilla communityNixOS communityKDE communityEnter a homeserver address.Signed inThe code expired. Try again.The login was declined.Enter your username and password.Enter your recovery key.Device verifiedCustom homeserverChoose a HomeserverContinue in BrowserWaiting for BrowserLog In with Another DeviceRequesting CodeUsernamePasswordLogging in...Log InScan the code, or open the link and enter the code.Login codeCopy codeCopied codeOpen in browserWaiting for approvalOpen on This DeviceThe code could not be shown.the other deviceVerification RequestAcceptDeclineWaiting for Other DeviceAccept the request on one of your other signed-in devices.Compare Emoji InsteadScan the CodeVerification codeConfirm ScanCompare EmojiThey MatchThey Don't MatchGetting KeysCopying encryption keys from your other devices.Verification CancelledEncryption Not Set UpSet up encryption in another Matrix app, then sign in here again.Enter Recovery KeyEnter your recovery key or passphrase to decrypt message history.Recovery KeyVerifying...VerifyUse Another DeviceScan a code or compare emoji with a signed-in deviceUse Recovery KeyEnter the key you saved when you set up encryptionVerify This DeviceConfirm it's you to read your encrypted messages.Device VerificationProfileAppearanceNotificationsStorageDevicesConfirm Log OutCancel log outConnectedConnecting...Connection issueChange avatarRemove avatarDisplay nameSave display nameEdit display nameDisplay name updatedChoose profile avatarProfile avatar updatedProfile avatar removedAccountAvatarShown in rooms and member listsMatrix IDHomeserverCopy homeserverCopied homeserverCurrent DeviceCopy device IDCopied device IDCould not open system settingsThis DeviceShow NotificationsBlocked in system settingsNot available on this systemOpen SettingsShow Message ContentPlay SoundAccount NotificationsGroup ChatsDirect MessagesMentionsRoom MentionsInvitationsSound for Direct MessagesSound for MentionsKeywordsAdd KeywordRemove keywordKeywords cannot contain slashesMedia CacheCache LimitCached MediaCache clearedRefresh devicesNo devices found.This deviceSigned-in Devices",
 	[]uint16{
-		7, 7, 8, 13, 12, 12, 4, 11, 17, 12, 14, 19, 16, 15,
+		7, 7, 8, 13, 12, 4, 6, 5, 8, 3, 2, 5, 6, 2, 4, 11,
+		14, 7, 10, 12, 4, 11, 17, 12, 14, 19, 16, 15, 9, 23, 23, 19,
+		19, 19, 20, 11, 15, 18, 13, 13, 10, 13, 15, 27, 21, 25, 9, 15,
+		10, 5, 12, 7, 19, 11, 13, 6, 10, 7, 12, 17, 10, 18, 11, 15,
+		17, 20, 17, 9, 18, 22, 12, 18, 11, 14, 16, 18, 22, 12, 14, 21,
+		25, 12, 24, 7, 12, 3, 19, 8, 4, 6, 3, 11, 11, 16, 14, 12,
+		14, 9, 12, 9, 10, 12, 14, 12, 14, 12, 11, 7, 12, 14, 14, 13,
+		33, 17, 15, 13, 27, 9, 28, 23, 33, 24, 15, 17, 19, 19, 19, 26,
+		15, 8, 8, 13, 6, 51, 10, 9, 11, 15, 20, 19, 28, 16, 20, 6,
+		7, 24, 58, 21, 13, 17, 12, 13, 10, 16, 12, 48, 22, 21, 65, 18,
+		65, 12, 12, 6, 18, 52, 16, 50, 18, 49, 19, 7, 10, 13, 7, 7,
+		15, 14, 9, 13, 16, 13, 13, 12, 17, 17, 20, 21, 22, 22, 7, 6,
+		31, 9, 10, 15, 17, 14, 14, 16, 30, 11, 18, 26, 28, 13, 20, 10,
+		21, 11, 15, 8, 13, 11, 25, 18, 8, 11, 14, 31, 11, 11, 12, 13,
+		15, 17, 11, 17,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("Crychic简体中文语言跟随系统配色方案显示 Crychic退出新消息加密消息标为已读新邀请邀请你私聊空间邀请房间邀请",
+var textsZhHans = i18n.NewTexts("Crychic简体中文语言跟随系统配色方案返回取消关闭继续是否清除选择或用户不可用计算中…退出登录已退出登录显示 Crychic退出新消息加密消息标为已读新邀请邀请你私聊空间邀请房间邀请昨天主题：Catppuccin Latte主题：Catppuccin Mocha切换配色方案切换配色方案调整房间侧栏宽度调整右侧栏宽度主页私信加入房间或空间空间详情空间详情打开空间复制空间 ID已复制空间 ID房间排序（最近活跃 / 字母顺序）已按字母顺序排序已按最近活跃排序加入房间搜索消息收藏房间低优先级邀请邀请你私聊房间邀请返回房间列表接受正在加入…拒绝正在拒绝…拒绝并屏蔽邀请人拒绝并屏蔽？正在屏蔽…暂无消息仅显示未读房间仅显示未读房间显示全部房间下载账号与设置编辑资料与账号编辑资料设备与安全偏好设置复制 Matrix ID已复制 Matrix ID已添加到收藏已取消收藏设为收藏取消收藏已移至低优先级已移出低优先级设为低优先级取消低优先级默认所有消息全部提及与关键词仅提及静音跟随关闭所有设备当前设备已标记为未读已标记为已读标为已读标为未读打开房间房间详情加入房间离开房间复制地址已复制地址复制房间 ID已复制房间 ID用户详情私聊提及复制用户 ID已复制用户 ID移出房间封禁成员主要公共 Matrix 主服务器Mozilla 社区NixOS 社区KDE 社区请输入主服务器地址。已登录验证码已过期，请重试。登录请求已被拒绝。请输入用户名和密码。请输入恢复密钥。设备已验证自定义主服务器选择主服务器在浏览器中继续等待浏览器响应使用其他设备登录正在请求验证码用户名密码登录中…登录扫描二维码，或打开链接并输入验证码。登录二维码复制验证码已复制验证码在浏览器中打开等待确认在当前设备打开无法显示二维码。另一台设备验证请求接受拒绝等待另一台设备请在你的其他已登录设备上接受此请求。改用表情符号核对扫描二维码验证二维码确认扫码核对表情符号一致不一致正在获取密钥正在从你的其他设备复制加密密钥。验证已取消尚未设置加密请先在其他 Matrix 应用中设置加密，然后在此重新登录。输入恢复密钥输入恢复密钥或密码短语以解密历史消息。恢复密钥验证中…验证使用其他设备与已登录设备扫码或核对表情符号使用恢复密钥输入设置加密时保存的密钥验证此设备确认本人身份以读取加密消息。设备验证个人资料外观通知存储设备确认退出登录取消退出登录已连接连接中…连接异常更换头像移除头像显示名称保存显示名称编辑显示名称显示名称已更新选择头像头像已更新头像已移除账号头像显示在房间与成员列表中Matrix ID主服务器复制主服务器地址已复制主服务器地址当前设备复制设备 ID已复制设备 ID无法打开系统设置当前设备显示通知已在系统设置中禁用当前系统不可用打开设置显示消息内容播放提示音账号通知群聊私聊提及我@room 提及邀请私聊提示音提及提示音关键词添加关键词移除关键词关键词不能包含斜杠媒体缓存缓存上限已缓存媒体缓存已清除刷新设备列表未找到设备。当前设备已登录设备",
 	[]uint16{
-		7, 12, 6, 12, 12, 14, 6, 9, 12, 12, 9, 15, 12, 12,
+		7, 12, 6, 12, 12, 6, 6, 6, 6, 3, 3, 6, 6, 3, 6, 9,
+		12, 12, 15, 14, 6, 9, 12, 12, 9, 15, 12, 12, 6, 25, 25, 18,
+		18, 24, 21, 6, 6, 21, 12, 12, 12, 15, 18, 45, 24, 24, 12, 12,
+		6, 6, 12, 6, 15, 12, 18, 6, 15, 6, 15, 15, 9, 18, 15, 12,
+		21, 21, 18, 6, 15, 21, 12, 15, 12, 16, 19, 18, 15, 12, 12, 21,
+		21, 18, 18, 6, 12, 6, 18, 9, 6, 6, 6, 12, 12, 18, 18, 12,
+		12, 12, 12, 12, 12, 12, 15, 15, 18, 12, 6, 6, 15, 18, 12, 12,
+		32, 14, 12, 10, 30, 9, 33, 27, 30, 24, 15, 21, 18, 21, 21, 24,
+		21, 9, 6, 12, 6, 54, 15, 15, 18, 21, 12, 21, 24, 15, 12, 6,
+		6, 21, 54, 24, 15, 15, 12, 18, 6, 9, 18, 48, 15, 18, 74, 18,
+		57, 12, 12, 6, 18, 45, 18, 36, 15, 42, 12, 12, 6, 6, 6, 6,
+		18, 18, 9, 12, 12, 12, 12, 12, 18, 18, 21, 12, 15, 15, 6, 6,
+		33, 9, 12, 24, 27, 12, 15, 18, 24, 12, 12, 27, 21, 12, 18, 15,
+		12, 6, 6, 9, 12, 6, 15, 15, 9, 15, 15, 27, 12, 12, 15, 15,
+		18, 18, 12, 15,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -186,6 +720,120 @@ func Supply(lang string, t Translation) {
 	if t.NotifInviteRoomFrom != nil {
 		s.NotifInviteRoomFrom = t.NotifInviteRoomFrom
 	}
+	if t.TimeShort != nil {
+		s.TimeShort = t.TimeShort
+	}
+	if t.DateWeekdayShort != nil {
+		s.DateWeekdayShort = t.DateWeekdayShort
+	}
+	if t.DateMonthDay != nil {
+		s.DateMonthDay = t.DateMonthDay
+	}
+	if t.DateYearMonthDay != nil {
+		s.DateYearMonthDay = t.DateYearMonthDay
+	}
+	if t.DateMonthDayTime != nil {
+		s.DateMonthDayTime = t.DateMonthDayTime
+	}
+	if t.SpaceLabel != nil {
+		s.SpaceLabel = t.SpaceLabel
+	}
+	if t.SpaceInviteLabel != nil {
+		s.SpaceInviteLabel = t.SpaceInviteLabel
+	}
+	if t.SpaceInviteTooltip != nil {
+		s.SpaceInviteTooltip = t.SpaceInviteTooltip
+	}
+	if t.SpaceNameWithKind != nil {
+		s.SpaceNameWithKind = t.SpaceNameWithKind
+	}
+	if t.InviteRowLabel != nil {
+		s.InviteRowLabel = t.InviteRowLabel
+	}
+	if t.InviteInvitedBy != nil {
+		s.InviteInvitedBy = t.InviteInvitedBy
+	}
+	if t.InviteBlockedToast != nil {
+		s.InviteBlockedToast = t.InviteBlockedToast
+	}
+	if t.InviteUserWithID != nil {
+		s.InviteUserWithID = t.InviteUserWithID
+	}
+	if t.InviteBlockBody != nil {
+		s.InviteBlockBody = t.InviteBlockBody
+	}
+	if t.RoomFavUpdateFailed != nil {
+		s.RoomFavUpdateFailed = t.RoomFavUpdateFailed
+	}
+	if t.RoomLowPrioUpdateFailed != nil {
+		s.RoomLowPrioUpdateFailed = t.RoomLowPrioUpdateFailed
+	}
+	if t.RoomNotifyUpdateFailed != nil {
+		s.RoomNotifyUpdateFailed = t.RoomNotifyUpdateFailed
+	}
+	if t.RoomNotifyToast != nil {
+		s.RoomNotifyToast = t.RoomNotifyToast
+	}
+	if t.RoomReadUpdateFailed != nil {
+		s.RoomReadUpdateFailed = t.RoomReadUpdateFailed
+	}
+	if t.RoomLabel != nil {
+		s.RoomLabel = t.RoomLabel
+	}
+	if t.RoomClickToJoin != nil {
+		s.RoomClickToJoin = t.RoomClickToJoin
+	}
+	if t.LoginLogInTo != nil {
+		s.LoginLogInTo = t.LoginLogInTo
+	}
+	if t.VerifyRequestDesc != nil {
+		s.VerifyRequestDesc = t.VerifyRequestDesc
+	}
+	if t.VerifyWaitingDeviceDesc != nil {
+		s.VerifyWaitingDeviceDesc = t.VerifyWaitingDeviceDesc
+	}
+	if t.VerifyScanDesc != nil {
+		s.VerifyScanDesc = t.VerifyScanDesc
+	}
+	if t.VerifyConfirmScanDesc != nil {
+		s.VerifyConfirmScanDesc = t.VerifyConfirmScanDesc
+	}
+	if t.VerifyCompareNumbersDesc != nil {
+		s.VerifyCompareNumbersDesc = t.VerifyCompareNumbersDesc
+	}
+	if t.VerifyCompareEmojiDesc != nil {
+		s.VerifyCompareEmojiDesc = t.VerifyCompareEmojiDesc
+	}
+	if t.VerifyConfirmMatchDesc != nil {
+		s.VerifyConfirmMatchDesc = t.VerifyConfirmMatchDesc
+	}
+	if t.VerifyGettingKeysDeviceDesc != nil {
+		s.VerifyGettingKeysDeviceDesc = t.VerifyGettingKeysDeviceDesc
+	}
+	if t.SettingsUpdateNameFailed != nil {
+		s.SettingsUpdateNameFailed = t.SettingsUpdateNameFailed
+	}
+	if t.SettingsUpdateAvatarFailed != nil {
+		s.SettingsUpdateAvatarFailed = t.SettingsUpdateAvatarFailed
+	}
+	if t.SettingsRemoveAvatarFailed != nil {
+		s.SettingsRemoveAvatarFailed = t.SettingsRemoveAvatarFailed
+	}
+	if t.SettingsNotifSyncFailed != nil {
+		s.SettingsNotifSyncFailed = t.SettingsNotifSyncFailed
+	}
+	if t.NotifMarkReadFailed != nil {
+		s.NotifMarkReadFailed = t.NotifMarkReadFailed
+	}
+	if t.SettingsNotifKeywordAddFailed != nil {
+		s.SettingsNotifKeywordAddFailed = t.SettingsNotifKeywordAddFailed
+	}
+	if t.SettingsNotifKeywordRemoveFailed != nil {
+		s.SettingsNotifKeywordRemoveFailed = t.SettingsNotifKeywordRemoveFailed
+	}
+	if t.SettingsStorageCacheSummary != nil {
+		s.SettingsStorageCacheSummary = t.SettingsStorageCacheSummary
+	}
 	supplied[lang] = s
 	Catalog.Add(lang)
 }
@@ -243,6 +891,104 @@ func AppearanceColorScheme(cx *core.Scope) string { return textFor(cx, textAppea
 
 // AppearanceColorScheme is the package's AppearanceColorScheme in the language of msgs.
 func (msgs Messages) AppearanceColorScheme() string { return msgs.text(textAppearanceColorScheme) }
+
+// CommonBack says "Back"
+// in the language the app shows under cx.
+func CommonBack(cx *core.Scope) string { return textFor(cx, textCommonBack) }
+
+// CommonBack is the package's CommonBack in the language of msgs.
+func (msgs Messages) CommonBack() string { return msgs.text(textCommonBack) }
+
+// CommonCancel says "Cancel"
+// in the language the app shows under cx.
+func CommonCancel(cx *core.Scope) string { return textFor(cx, textCommonCancel) }
+
+// CommonCancel is the package's CommonCancel in the language of msgs.
+func (msgs Messages) CommonCancel() string { return msgs.text(textCommonCancel) }
+
+// CommonClose says "Close"
+// in the language the app shows under cx.
+func CommonClose(cx *core.Scope) string { return textFor(cx, textCommonClose) }
+
+// CommonClose is the package's CommonClose in the language of msgs.
+func (msgs Messages) CommonClose() string { return msgs.text(textCommonClose) }
+
+// CommonContinue says "Continue"
+// in the language the app shows under cx.
+func CommonContinue(cx *core.Scope) string { return textFor(cx, textCommonContinue) }
+
+// CommonContinue is the package's CommonContinue in the language of msgs.
+func (msgs Messages) CommonContinue() string { return msgs.text(textCommonContinue) }
+
+// CommonYes says "Yes"
+// in the language the app shows under cx.
+func CommonYes(cx *core.Scope) string { return textFor(cx, textCommonYes) }
+
+// CommonYes is the package's CommonYes in the language of msgs.
+func (msgs Messages) CommonYes() string { return msgs.text(textCommonYes) }
+
+// CommonNo says "No"
+// in the language the app shows under cx.
+func CommonNo(cx *core.Scope) string { return textFor(cx, textCommonNo) }
+
+// CommonNo is the package's CommonNo in the language of msgs.
+func (msgs Messages) CommonNo() string { return msgs.text(textCommonNo) }
+
+// CommonClear says "Clear"
+// in the language the app shows under cx.
+func CommonClear(cx *core.Scope) string { return textFor(cx, textCommonClear) }
+
+// CommonClear is the package's CommonClear in the language of msgs.
+func (msgs Messages) CommonClear() string { return msgs.text(textCommonClear) }
+
+// CommonSelect says "Select"
+// in the language the app shows under cx.
+func CommonSelect(cx *core.Scope) string { return textFor(cx, textCommonSelect) }
+
+// CommonSelect is the package's CommonSelect in the language of msgs.
+func (msgs Messages) CommonSelect() string { return msgs.text(textCommonSelect) }
+
+// CommonOr says "or"
+// in the language the app shows under cx.
+func CommonOr(cx *core.Scope) string { return textFor(cx, textCommonOr) }
+
+// CommonOr is the package's CommonOr in the language of msgs.
+func (msgs Messages) CommonOr() string { return msgs.text(textCommonOr) }
+
+// CommonUser says "User"
+// in the language the app shows under cx.
+func CommonUser(cx *core.Scope) string { return textFor(cx, textCommonUser) }
+
+// CommonUser is the package's CommonUser in the language of msgs.
+func (msgs Messages) CommonUser() string { return msgs.text(textCommonUser) }
+
+// CommonUnavailable says "Unavailable"
+// in the language the app shows under cx.
+func CommonUnavailable(cx *core.Scope) string { return textFor(cx, textCommonUnavailable) }
+
+// CommonUnavailable is the package's CommonUnavailable in the language of msgs.
+func (msgs Messages) CommonUnavailable() string { return msgs.text(textCommonUnavailable) }
+
+// CommonCalculating says "Calculating..."
+// in the language the app shows under cx.
+func CommonCalculating(cx *core.Scope) string { return textFor(cx, textCommonCalculating) }
+
+// CommonCalculating is the package's CommonCalculating in the language of msgs.
+func (msgs Messages) CommonCalculating() string { return msgs.text(textCommonCalculating) }
+
+// CommonLogOut says "Log Out"
+// in the language the app shows under cx.
+func CommonLogOut(cx *core.Scope) string { return textFor(cx, textCommonLogOut) }
+
+// CommonLogOut is the package's CommonLogOut in the language of msgs.
+func (msgs Messages) CommonLogOut() string { return msgs.text(textCommonLogOut) }
+
+// CommonLoggedOut says "Logged out"
+// in the language the app shows under cx.
+func CommonLoggedOut(cx *core.Scope) string { return textFor(cx, textCommonLoggedOut) }
+
+// CommonLoggedOut is the package's CommonLoggedOut in the language of msgs.
+func (msgs Messages) CommonLoggedOut() string { return msgs.text(textCommonLoggedOut) }
 
 // TrayShowApp says "Show Crychic"
 // in the language the app shows under cx.
@@ -402,3 +1148,2422 @@ func NotifInviteRoom(cx *core.Scope) string { return textFor(cx, textNotifInvite
 
 // NotifInviteRoom is the package's NotifInviteRoom in the language of msgs.
 func (msgs Messages) NotifInviteRoom() string { return msgs.text(textNotifInviteRoom) }
+
+// TimeShort says "{t, time, short}"
+// in the language the app shows under cx.
+func TimeShort(cx *core.Scope, t_ time.Time) string { return For(cx).TimeShort(t_) }
+
+// TimeShort is the package's TimeShort in the language of msgs.
+func (msgs Messages) TimeShort(t_ time.Time) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TimeShort(t_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TimeShort; f != nil {
+			return f(msgs.hc, t_)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatDate(msgs.dated("en"), t_, i18n.DateOptions{Time: i18n.ShortStyle}))
+		case "zh-Hans":
+			return i18n.FormatDate(msgs.dated("zh-Hans"), t_, i18n.DateOptions{Time: i18n.ShortStyle})
+		}
+	}
+}
+
+// DateYesterday says "Yesterday"
+// in the language the app shows under cx.
+func DateYesterday(cx *core.Scope) string { return textFor(cx, textDateYesterday) }
+
+// DateYesterday is the package's DateYesterday in the language of msgs.
+func (msgs Messages) DateYesterday() string { return msgs.text(textDateYesterday) }
+
+// DateWeekdayShort says "{t, date, ::E}"
+// in the language the app shows under cx.
+func DateWeekdayShort(cx *core.Scope, t_ time.Time) string { return For(cx).DateWeekdayShort(t_) }
+
+// DateWeekdayShort is the package's DateWeekdayShort in the language of msgs.
+func (msgs Messages) DateWeekdayShort(t_ time.Time) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DateWeekdayShort(t_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DateWeekdayShort; f != nil {
+			return f(msgs.hc, t_)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatDate(msgs.dated("en"), t_, i18n.DateOptions{Skeleton: "E"}))
+		case "zh-Hans":
+			return i18n.FormatDate(msgs.dated("zh-Hans"), t_, i18n.DateOptions{Skeleton: "E"})
+		}
+	}
+}
+
+// DateMonthDay says "{t, date, ::MMMd}"
+// in the language the app shows under cx.
+func DateMonthDay(cx *core.Scope, t_ time.Time) string { return For(cx).DateMonthDay(t_) }
+
+// DateMonthDay is the package's DateMonthDay in the language of msgs.
+func (msgs Messages) DateMonthDay(t_ time.Time) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DateMonthDay(t_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DateMonthDay; f != nil {
+			return f(msgs.hc, t_)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatDate(msgs.dated("en"), t_, i18n.DateOptions{Skeleton: "MMMd"}))
+		case "zh-Hans":
+			return i18n.FormatDate(msgs.dated("zh-Hans"), t_, i18n.DateOptions{Skeleton: "MMMd"})
+		}
+	}
+}
+
+// DateYearMonthDay says "{t, date, ::yMMMd}"
+// in the language the app shows under cx.
+func DateYearMonthDay(cx *core.Scope, t_ time.Time) string { return For(cx).DateYearMonthDay(t_) }
+
+// DateYearMonthDay is the package's DateYearMonthDay in the language of msgs.
+func (msgs Messages) DateYearMonthDay(t_ time.Time) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DateYearMonthDay(t_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DateYearMonthDay; f != nil {
+			return f(msgs.hc, t_)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatDate(msgs.dated("en"), t_, i18n.DateOptions{Skeleton: "yMMMd"}))
+		case "zh-Hans":
+			return i18n.FormatDate(msgs.dated("zh-Hans"), t_, i18n.DateOptions{Skeleton: "yMMMd"})
+		}
+	}
+}
+
+// DateMonthDayTime says "{t, date, ::MMMd} {t, time, short}"
+// in the language the app shows under cx.
+func DateMonthDayTime(cx *core.Scope, t_ time.Time) string { return For(cx).DateMonthDayTime(t_) }
+
+// DateMonthDayTime is the package's DateMonthDayTime in the language of msgs.
+func (msgs Messages) DateMonthDayTime(t_ time.Time) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DateMonthDayTime(t_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DateMonthDayTime; f != nil {
+			return f(msgs.hc, t_)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatDate(msgs.dated("en"), t_, i18n.DateOptions{Skeleton: "MMMd"})) + " " + msgs.arg(i18n.FormatDate(msgs.dated("en"), t_, i18n.DateOptions{Time: i18n.ShortStyle}))
+		case "zh-Hans":
+			return i18n.FormatDate(msgs.dated("zh-Hans"), t_, i18n.DateOptions{Skeleton: "MMMd"}) + " " + i18n.FormatDate(msgs.dated("zh-Hans"), t_, i18n.DateOptions{Time: i18n.ShortStyle})
+		}
+	}
+}
+
+// ThemeToastLatte says "Theme: Catppuccin Latte"
+// in the language the app shows under cx.
+func ThemeToastLatte(cx *core.Scope) string { return textFor(cx, textThemeToastLatte) }
+
+// ThemeToastLatte is the package's ThemeToastLatte in the language of msgs.
+func (msgs Messages) ThemeToastLatte() string { return msgs.text(textThemeToastLatte) }
+
+// ThemeToastMocha says "Theme: Catppuccin Mocha"
+// in the language the app shows under cx.
+func ThemeToastMocha(cx *core.Scope) string { return textFor(cx, textThemeToastMocha) }
+
+// ThemeToastMocha is the package's ThemeToastMocha in the language of msgs.
+func (msgs Messages) ThemeToastMocha() string { return msgs.text(textThemeToastMocha) }
+
+// ThemeSwitchAction says "Switch color scheme"
+// in the language the app shows under cx.
+func ThemeSwitchAction(cx *core.Scope) string { return textFor(cx, textThemeSwitchAction) }
+
+// ThemeSwitchAction is the package's ThemeSwitchAction in the language of msgs.
+func (msgs Messages) ThemeSwitchAction() string { return msgs.text(textThemeSwitchAction) }
+
+// ThemeSwitchMenu says "Switch Color Scheme"
+// in the language the app shows under cx.
+func ThemeSwitchMenu(cx *core.Scope) string { return textFor(cx, textThemeSwitchMenu) }
+
+// ThemeSwitchMenu is the package's ThemeSwitchMenu in the language of msgs.
+func (msgs Messages) ThemeSwitchMenu() string { return msgs.text(textThemeSwitchMenu) }
+
+// AppResizeRoomSidebar says "Resize room sidebar"
+// in the language the app shows under cx.
+func AppResizeRoomSidebar(cx *core.Scope) string { return textFor(cx, textAppResizeRoomSidebar) }
+
+// AppResizeRoomSidebar is the package's AppResizeRoomSidebar in the language of msgs.
+func (msgs Messages) AppResizeRoomSidebar() string { return msgs.text(textAppResizeRoomSidebar) }
+
+// AppResizeRightSidebar says "Resize right sidebar"
+// in the language the app shows under cx.
+func AppResizeRightSidebar(cx *core.Scope) string { return textFor(cx, textAppResizeRightSidebar) }
+
+// AppResizeRightSidebar is the package's AppResizeRightSidebar in the language of msgs.
+func (msgs Messages) AppResizeRightSidebar() string { return msgs.text(textAppResizeRightSidebar) }
+
+// SpaceHome says "Outer Space"
+// in the language the app shows under cx.
+func SpaceHome(cx *core.Scope) string { return textFor(cx, textSpaceHome) }
+
+// SpaceHome is the package's SpaceHome in the language of msgs.
+func (msgs Messages) SpaceHome() string { return msgs.text(textSpaceHome) }
+
+// SpaceDMs says "Direct Messages"
+// in the language the app shows under cx.
+func SpaceDMs(cx *core.Scope) string { return textFor(cx, textSpaceDMs) }
+
+// SpaceDMs is the package's SpaceDMs in the language of msgs.
+func (msgs Messages) SpaceDMs() string { return msgs.text(textSpaceDMs) }
+
+// SpaceJoinTooltip says "Join room or space"
+// in the language the app shows under cx.
+func SpaceJoinTooltip(cx *core.Scope) string { return textFor(cx, textSpaceJoinTooltip) }
+
+// SpaceJoinTooltip is the package's SpaceJoinTooltip in the language of msgs.
+func (msgs Messages) SpaceJoinTooltip() string { return msgs.text(textSpaceJoinTooltip) }
+
+// SpaceDetails says "Space Details"
+// in the language the app shows under cx.
+func SpaceDetails(cx *core.Scope) string { return textFor(cx, textSpaceDetails) }
+
+// SpaceDetails is the package's SpaceDetails in the language of msgs.
+func (msgs Messages) SpaceDetails() string { return msgs.text(textSpaceDetails) }
+
+// SpaceDetailsTooltip says "Space details"
+// in the language the app shows under cx.
+func SpaceDetailsTooltip(cx *core.Scope) string { return textFor(cx, textSpaceDetailsTooltip) }
+
+// SpaceDetailsTooltip is the package's SpaceDetailsTooltip in the language of msgs.
+func (msgs Messages) SpaceDetailsTooltip() string { return msgs.text(textSpaceDetailsTooltip) }
+
+// SpaceOpen says "Open Space"
+// in the language the app shows under cx.
+func SpaceOpen(cx *core.Scope) string { return textFor(cx, textSpaceOpen) }
+
+// SpaceOpen is the package's SpaceOpen in the language of msgs.
+func (msgs Messages) SpaceOpen() string { return msgs.text(textSpaceOpen) }
+
+// SpaceCopyID says "Copy Space ID"
+// in the language the app shows under cx.
+func SpaceCopyID(cx *core.Scope) string { return textFor(cx, textSpaceCopyID) }
+
+// SpaceCopyID is the package's SpaceCopyID in the language of msgs.
+func (msgs Messages) SpaceCopyID() string { return msgs.text(textSpaceCopyID) }
+
+// SpaceCopiedID says "Copied space ID"
+// in the language the app shows under cx.
+func SpaceCopiedID(cx *core.Scope) string { return textFor(cx, textSpaceCopiedID) }
+
+// SpaceCopiedID is the package's SpaceCopiedID in the language of msgs.
+func (msgs Messages) SpaceCopiedID() string { return msgs.text(textSpaceCopiedID) }
+
+// SpaceLabel says "Space {name}"
+// in the language the app shows under cx.
+func SpaceLabel(cx *core.Scope, name string) string { return For(cx).SpaceLabel(name) }
+
+// SpaceLabel is the package's SpaceLabel in the language of msgs.
+func (msgs Messages) SpaceLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SpaceLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SpaceLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Space " + msgs.arg(name)
+		case "zh-Hans":
+			return "空间 " + name
+		}
+	}
+}
+
+// SpaceInviteLabel says "Space invite: {name}"
+// in the language the app shows under cx.
+func SpaceInviteLabel(cx *core.Scope, name string) string { return For(cx).SpaceInviteLabel(name) }
+
+// SpaceInviteLabel is the package's SpaceInviteLabel in the language of msgs.
+func (msgs Messages) SpaceInviteLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SpaceInviteLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SpaceInviteLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Space invite: " + msgs.arg(name)
+		case "zh-Hans":
+			return "空间邀请：" + name
+		}
+	}
+}
+
+// SpaceInviteTooltip says "{name} (Invite)"
+// in the language the app shows under cx.
+func SpaceInviteTooltip(cx *core.Scope, name string) string { return For(cx).SpaceInviteTooltip(name) }
+
+// SpaceInviteTooltip is the package's SpaceInviteTooltip in the language of msgs.
+func (msgs Messages) SpaceInviteTooltip(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SpaceInviteTooltip(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SpaceInviteTooltip; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " (Invite)"
+		case "zh-Hans":
+			return name + "（邀请）"
+		}
+	}
+}
+
+// SpaceNameWithKind says "{name} (Space)"
+// in the language the app shows under cx.
+func SpaceNameWithKind(cx *core.Scope, name string) string { return For(cx).SpaceNameWithKind(name) }
+
+// SpaceNameWithKind is the package's SpaceNameWithKind in the language of msgs.
+func (msgs Messages) SpaceNameWithKind(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SpaceNameWithKind(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SpaceNameWithKind; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " (Space)"
+		case "zh-Hans":
+			return name + "（空间）"
+		}
+	}
+}
+
+// SidebarSortRooms says "Sort rooms (Activity / A-Z)"
+// in the language the app shows under cx.
+func SidebarSortRooms(cx *core.Scope) string { return textFor(cx, textSidebarSortRooms) }
+
+// SidebarSortRooms is the package's SidebarSortRooms in the language of msgs.
+func (msgs Messages) SidebarSortRooms() string { return msgs.text(textSidebarSortRooms) }
+
+// SidebarSortedAlpha says "Sorted alphabetically"
+// in the language the app shows under cx.
+func SidebarSortedAlpha(cx *core.Scope) string { return textFor(cx, textSidebarSortedAlpha) }
+
+// SidebarSortedAlpha is the package's SidebarSortedAlpha in the language of msgs.
+func (msgs Messages) SidebarSortedAlpha() string { return msgs.text(textSidebarSortedAlpha) }
+
+// SidebarSortedActivity says "Sorted by recent activity"
+// in the language the app shows under cx.
+func SidebarSortedActivity(cx *core.Scope) string { return textFor(cx, textSidebarSortedActivity) }
+
+// SidebarSortedActivity is the package's SidebarSortedActivity in the language of msgs.
+func (msgs Messages) SidebarSortedActivity() string { return msgs.text(textSidebarSortedActivity) }
+
+// SidebarJoinRoom says "Join room"
+// in the language the app shows under cx.
+func SidebarJoinRoom(cx *core.Scope) string { return textFor(cx, textSidebarJoinRoom) }
+
+// SidebarJoinRoom is the package's SidebarJoinRoom in the language of msgs.
+func (msgs Messages) SidebarJoinRoom() string { return msgs.text(textSidebarJoinRoom) }
+
+// SidebarSearchMessages says "Search messages"
+// in the language the app shows under cx.
+func SidebarSearchMessages(cx *core.Scope) string { return textFor(cx, textSidebarSearchMessages) }
+
+// SidebarSearchMessages is the package's SidebarSearchMessages in the language of msgs.
+func (msgs Messages) SidebarSearchMessages() string { return msgs.text(textSidebarSearchMessages) }
+
+// SidebarFavourites says "Favourites"
+// in the language the app shows under cx.
+func SidebarFavourites(cx *core.Scope) string { return textFor(cx, textSidebarFavourites) }
+
+// SidebarFavourites is the package's SidebarFavourites in the language of msgs.
+func (msgs Messages) SidebarFavourites() string { return msgs.text(textSidebarFavourites) }
+
+// SidebarRooms says "Rooms"
+// in the language the app shows under cx.
+func SidebarRooms(cx *core.Scope) string { return textFor(cx, textSidebarRooms) }
+
+// SidebarRooms is the package's SidebarRooms in the language of msgs.
+func (msgs Messages) SidebarRooms() string { return msgs.text(textSidebarRooms) }
+
+// SidebarLowPriority says "Low Priority"
+// in the language the app shows under cx.
+func SidebarLowPriority(cx *core.Scope) string { return textFor(cx, textSidebarLowPriority) }
+
+// SidebarLowPriority is the package's SidebarLowPriority in the language of msgs.
+func (msgs Messages) SidebarLowPriority() string { return msgs.text(textSidebarLowPriority) }
+
+// SidebarInvites says "Invites"
+// in the language the app shows under cx.
+func SidebarInvites(cx *core.Scope) string { return textFor(cx, textSidebarInvites) }
+
+// SidebarInvites is the package's SidebarInvites in the language of msgs.
+func (msgs Messages) SidebarInvites() string { return msgs.text(textSidebarInvites) }
+
+// InviteRowLabel says "Invite to {name}"
+// in the language the app shows under cx.
+func InviteRowLabel(cx *core.Scope, name string) string { return For(cx).InviteRowLabel(name) }
+
+// InviteRowLabel is the package's InviteRowLabel in the language of msgs.
+func (msgs Messages) InviteRowLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InviteRowLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].InviteRowLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Invite to " + msgs.arg(name)
+		case "zh-Hans":
+			return name + " 的邀请"
+		}
+	}
+}
+
+// InviteDirectSubtitle says "Invited you to chat"
+// in the language the app shows under cx.
+func InviteDirectSubtitle(cx *core.Scope) string { return textFor(cx, textInviteDirectSubtitle) }
+
+// InviteDirectSubtitle is the package's InviteDirectSubtitle in the language of msgs.
+func (msgs Messages) InviteDirectSubtitle() string { return msgs.text(textInviteDirectSubtitle) }
+
+// InviteInvitedBy says "Invited by {name}"
+// in the language the app shows under cx.
+func InviteInvitedBy(cx *core.Scope, name string) string { return For(cx).InviteInvitedBy(name) }
+
+// InviteInvitedBy is the package's InviteInvitedBy in the language of msgs.
+func (msgs Messages) InviteInvitedBy(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InviteInvitedBy(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].InviteInvitedBy; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Invited by " + msgs.arg(name)
+		case "zh-Hans":
+			return name + " 邀请了你"
+		}
+	}
+}
+
+// InviteRoomSubtitle says "Room invite"
+// in the language the app shows under cx.
+func InviteRoomSubtitle(cx *core.Scope) string { return textFor(cx, textInviteRoomSubtitle) }
+
+// InviteRoomSubtitle is the package's InviteRoomSubtitle in the language of msgs.
+func (msgs Messages) InviteRoomSubtitle() string { return msgs.text(textInviteRoomSubtitle) }
+
+// InviteBackToRooms says "Back to rooms"
+// in the language the app shows under cx.
+func InviteBackToRooms(cx *core.Scope) string { return textFor(cx, textInviteBackToRooms) }
+
+// InviteBackToRooms is the package's InviteBackToRooms in the language of msgs.
+func (msgs Messages) InviteBackToRooms() string { return msgs.text(textInviteBackToRooms) }
+
+// InviteAccept says "Accept"
+// in the language the app shows under cx.
+func InviteAccept(cx *core.Scope) string { return textFor(cx, textInviteAccept) }
+
+// InviteAccept is the package's InviteAccept in the language of msgs.
+func (msgs Messages) InviteAccept() string { return msgs.text(textInviteAccept) }
+
+// InviteJoining says "Joining..."
+// in the language the app shows under cx.
+func InviteJoining(cx *core.Scope) string { return textFor(cx, textInviteJoining) }
+
+// InviteJoining is the package's InviteJoining in the language of msgs.
+func (msgs Messages) InviteJoining() string { return msgs.text(textInviteJoining) }
+
+// InviteDecline says "Decline"
+// in the language the app shows under cx.
+func InviteDecline(cx *core.Scope) string { return textFor(cx, textInviteDecline) }
+
+// InviteDecline is the package's InviteDecline in the language of msgs.
+func (msgs Messages) InviteDecline() string { return msgs.text(textInviteDecline) }
+
+// InviteDeclining says "Declining..."
+// in the language the app shows under cx.
+func InviteDeclining(cx *core.Scope) string { return textFor(cx, textInviteDeclining) }
+
+// InviteDeclining is the package's InviteDeclining in the language of msgs.
+func (msgs Messages) InviteDeclining() string { return msgs.text(textInviteDeclining) }
+
+// InviteDeclineAndBlock says "Decline and Block"
+// in the language the app shows under cx.
+func InviteDeclineAndBlock(cx *core.Scope) string { return textFor(cx, textInviteDeclineAndBlock) }
+
+// InviteDeclineAndBlock is the package's InviteDeclineAndBlock in the language of msgs.
+func (msgs Messages) InviteDeclineAndBlock() string { return msgs.text(textInviteDeclineAndBlock) }
+
+// InviteInvitedByLabel says "Invited by"
+// in the language the app shows under cx.
+func InviteInvitedByLabel(cx *core.Scope) string { return textFor(cx, textInviteInvitedByLabel) }
+
+// InviteInvitedByLabel is the package's InviteInvitedByLabel in the language of msgs.
+func (msgs Messages) InviteInvitedByLabel() string { return msgs.text(textInviteInvitedByLabel) }
+
+// InviteBlockedToast says "Blocked {name}"
+// in the language the app shows under cx.
+func InviteBlockedToast(cx *core.Scope, name string) string { return For(cx).InviteBlockedToast(name) }
+
+// InviteBlockedToast is the package's InviteBlockedToast in the language of msgs.
+func (msgs Messages) InviteBlockedToast(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InviteBlockedToast(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].InviteBlockedToast; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Blocked " + msgs.arg(name)
+		case "zh-Hans":
+			return "已屏蔽 " + name
+		}
+	}
+}
+
+// InviteBlockTitle says "Decline and Block?"
+// in the language the app shows under cx.
+func InviteBlockTitle(cx *core.Scope) string { return textFor(cx, textInviteBlockTitle) }
+
+// InviteBlockTitle is the package's InviteBlockTitle in the language of msgs.
+func (msgs Messages) InviteBlockTitle() string { return msgs.text(textInviteBlockTitle) }
+
+// InviteUserWithID says "{name} ({id})"
+// in the language the app shows under cx.
+func InviteUserWithID(cx *core.Scope, name string, id string) string {
+	return For(cx).InviteUserWithID(name, id)
+}
+
+// InviteUserWithID is the package's InviteUserWithID in the language of msgs.
+func (msgs Messages) InviteUserWithID(name string, id string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InviteUserWithID(name, id))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].InviteUserWithID; f != nil {
+			return f(name, id)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " (" + msgs.arg(id) + ")"
+		case "zh-Hans":
+			return name + "（" + id + "）"
+		}
+	}
+}
+
+// InviteBlockBody says "You will no longer see messages or invites from {name}."
+// in the language the app shows under cx.
+func InviteBlockBody(cx *core.Scope, name string) string { return For(cx).InviteBlockBody(name) }
+
+// InviteBlockBody is the package's InviteBlockBody in the language of msgs.
+func (msgs Messages) InviteBlockBody(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InviteBlockBody(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].InviteBlockBody; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "You will no longer see messages or invites from " + msgs.arg(name) + "."
+		case "zh-Hans":
+			return "你将不再看到来自 " + name + " 的消息和邀请。"
+		}
+	}
+}
+
+// InviteBlocking says "Blocking..."
+// in the language the app shows under cx.
+func InviteBlocking(cx *core.Scope) string { return textFor(cx, textInviteBlocking) }
+
+// InviteBlocking is the package's InviteBlocking in the language of msgs.
+func (msgs Messages) InviteBlocking() string { return msgs.text(textInviteBlocking) }
+
+// SidebarNoMessagesYet says "No messages yet"
+// in the language the app shows under cx.
+func SidebarNoMessagesYet(cx *core.Scope) string { return textFor(cx, textSidebarNoMessagesYet) }
+
+// SidebarNoMessagesYet is the package's SidebarNoMessagesYet in the language of msgs.
+func (msgs Messages) SidebarNoMessagesYet() string { return msgs.text(textSidebarNoMessagesYet) }
+
+// SidebarUnreadOnly says "Unread rooms only"
+// in the language the app shows under cx.
+func SidebarUnreadOnly(cx *core.Scope) string { return textFor(cx, textSidebarUnreadOnly) }
+
+// SidebarUnreadOnly is the package's SidebarUnreadOnly in the language of msgs.
+func (msgs Messages) SidebarUnreadOnly() string { return msgs.text(textSidebarUnreadOnly) }
+
+// SidebarShowingUnread says "Showing unread rooms"
+// in the language the app shows under cx.
+func SidebarShowingUnread(cx *core.Scope) string { return textFor(cx, textSidebarShowingUnread) }
+
+// SidebarShowingUnread is the package's SidebarShowingUnread in the language of msgs.
+func (msgs Messages) SidebarShowingUnread() string { return msgs.text(textSidebarShowingUnread) }
+
+// SidebarShowingAll says "Showing all rooms"
+// in the language the app shows under cx.
+func SidebarShowingAll(cx *core.Scope) string { return textFor(cx, textSidebarShowingAll) }
+
+// SidebarShowingAll is the package's SidebarShowingAll in the language of msgs.
+func (msgs Messages) SidebarShowingAll() string { return msgs.text(textSidebarShowingAll) }
+
+// SidebarDownloads says "Downloads"
+// in the language the app shows under cx.
+func SidebarDownloads(cx *core.Scope) string { return textFor(cx, textSidebarDownloads) }
+
+// SidebarDownloads is the package's SidebarDownloads in the language of msgs.
+func (msgs Messages) SidebarDownloads() string { return msgs.text(textSidebarDownloads) }
+
+// SidebarAccountSettings says "Account & Settings"
+// in the language the app shows under cx.
+func SidebarAccountSettings(cx *core.Scope) string { return textFor(cx, textSidebarAccountSettings) }
+
+// SidebarAccountSettings is the package's SidebarAccountSettings in the language of msgs.
+func (msgs Messages) SidebarAccountSettings() string { return msgs.text(textSidebarAccountSettings) }
+
+// SidebarEditProfileTooltip says "Edit profile & account"
+// in the language the app shows under cx.
+func SidebarEditProfileTooltip(cx *core.Scope) string {
+	return textFor(cx, textSidebarEditProfileTooltip)
+}
+
+// SidebarEditProfileTooltip is the package's SidebarEditProfileTooltip in the language of msgs.
+func (msgs Messages) SidebarEditProfileTooltip() string {
+	return msgs.text(textSidebarEditProfileTooltip)
+}
+
+// SidebarEditProfile says "Edit Profile"
+// in the language the app shows under cx.
+func SidebarEditProfile(cx *core.Scope) string { return textFor(cx, textSidebarEditProfile) }
+
+// SidebarEditProfile is the package's SidebarEditProfile in the language of msgs.
+func (msgs Messages) SidebarEditProfile() string { return msgs.text(textSidebarEditProfile) }
+
+// SidebarDevicesSecurity says "Devices & Security"
+// in the language the app shows under cx.
+func SidebarDevicesSecurity(cx *core.Scope) string { return textFor(cx, textSidebarDevicesSecurity) }
+
+// SidebarDevicesSecurity is the package's SidebarDevicesSecurity in the language of msgs.
+func (msgs Messages) SidebarDevicesSecurity() string { return msgs.text(textSidebarDevicesSecurity) }
+
+// SidebarPreferences says "Preferences"
+// in the language the app shows under cx.
+func SidebarPreferences(cx *core.Scope) string { return textFor(cx, textSidebarPreferences) }
+
+// SidebarPreferences is the package's SidebarPreferences in the language of msgs.
+func (msgs Messages) SidebarPreferences() string { return msgs.text(textSidebarPreferences) }
+
+// SidebarCopyMatrixID says "Copy Matrix ID"
+// in the language the app shows under cx.
+func SidebarCopyMatrixID(cx *core.Scope) string { return textFor(cx, textSidebarCopyMatrixID) }
+
+// SidebarCopyMatrixID is the package's SidebarCopyMatrixID in the language of msgs.
+func (msgs Messages) SidebarCopyMatrixID() string { return msgs.text(textSidebarCopyMatrixID) }
+
+// SidebarCopiedMatrixID says "Copied Matrix ID"
+// in the language the app shows under cx.
+func SidebarCopiedMatrixID(cx *core.Scope) string { return textFor(cx, textSidebarCopiedMatrixID) }
+
+// SidebarCopiedMatrixID is the package's SidebarCopiedMatrixID in the language of msgs.
+func (msgs Messages) SidebarCopiedMatrixID() string { return msgs.text(textSidebarCopiedMatrixID) }
+
+// RoomFavUpdateFailed says "Could not update favorite: {err}"
+// in the language the app shows under cx.
+func RoomFavUpdateFailed(cx *core.Scope, err string) string { return For(cx).RoomFavUpdateFailed(err) }
+
+// RoomFavUpdateFailed is the package's RoomFavUpdateFailed in the language of msgs.
+func (msgs Messages) RoomFavUpdateFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomFavUpdateFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomFavUpdateFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update favorite: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新收藏状态：" + err
+		}
+	}
+}
+
+// RoomFavAdded says "Added to favorites"
+// in the language the app shows under cx.
+func RoomFavAdded(cx *core.Scope) string { return textFor(cx, textRoomFavAdded) }
+
+// RoomFavAdded is the package's RoomFavAdded in the language of msgs.
+func (msgs Messages) RoomFavAdded() string { return msgs.text(textRoomFavAdded) }
+
+// RoomFavRemoved says "Removed from favorites"
+// in the language the app shows under cx.
+func RoomFavRemoved(cx *core.Scope) string { return textFor(cx, textRoomFavRemoved) }
+
+// RoomFavRemoved is the package's RoomFavRemoved in the language of msgs.
+func (msgs Messages) RoomFavRemoved() string { return msgs.text(textRoomFavRemoved) }
+
+// RoomFavSet says "Set Favorite"
+// in the language the app shows under cx.
+func RoomFavSet(cx *core.Scope) string { return textFor(cx, textRoomFavSet) }
+
+// RoomFavSet is the package's RoomFavSet in the language of msgs.
+func (msgs Messages) RoomFavSet() string { return msgs.text(textRoomFavSet) }
+
+// RoomFavUnset says "Unset Favorite"
+// in the language the app shows under cx.
+func RoomFavUnset(cx *core.Scope) string { return textFor(cx, textRoomFavUnset) }
+
+// RoomFavUnset is the package's RoomFavUnset in the language of msgs.
+func (msgs Messages) RoomFavUnset() string { return msgs.text(textRoomFavUnset) }
+
+// RoomLowPrioUpdateFailed says "Could not update low priority: {err}"
+// in the language the app shows under cx.
+func RoomLowPrioUpdateFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomLowPrioUpdateFailed(err)
+}
+
+// RoomLowPrioUpdateFailed is the package's RoomLowPrioUpdateFailed in the language of msgs.
+func (msgs Messages) RoomLowPrioUpdateFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomLowPrioUpdateFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomLowPrioUpdateFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update low priority: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新低优先级状态：" + err
+		}
+	}
+}
+
+// RoomLowPrioMoved says "Moved to low priority"
+// in the language the app shows under cx.
+func RoomLowPrioMoved(cx *core.Scope) string { return textFor(cx, textRoomLowPrioMoved) }
+
+// RoomLowPrioMoved is the package's RoomLowPrioMoved in the language of msgs.
+func (msgs Messages) RoomLowPrioMoved() string { return msgs.text(textRoomLowPrioMoved) }
+
+// RoomLowPrioRemoved says "Removed from low priority"
+// in the language the app shows under cx.
+func RoomLowPrioRemoved(cx *core.Scope) string { return textFor(cx, textRoomLowPrioRemoved) }
+
+// RoomLowPrioRemoved is the package's RoomLowPrioRemoved in the language of msgs.
+func (msgs Messages) RoomLowPrioRemoved() string { return msgs.text(textRoomLowPrioRemoved) }
+
+// RoomLowPrioSet says "Low Priority"
+// in the language the app shows under cx.
+func RoomLowPrioSet(cx *core.Scope) string { return textFor(cx, textRoomLowPrioSet) }
+
+// RoomLowPrioSet is the package's RoomLowPrioSet in the language of msgs.
+func (msgs Messages) RoomLowPrioSet() string { return msgs.text(textRoomLowPrioSet) }
+
+// RoomLowPrioUnset says "Remove from Low Priority"
+// in the language the app shows under cx.
+func RoomLowPrioUnset(cx *core.Scope) string { return textFor(cx, textRoomLowPrioUnset) }
+
+// RoomLowPrioUnset is the package's RoomLowPrioUnset in the language of msgs.
+func (msgs Messages) RoomLowPrioUnset() string { return msgs.text(textRoomLowPrioUnset) }
+
+// RoomNotifyDefault says "Default"
+// in the language the app shows under cx.
+func RoomNotifyDefault(cx *core.Scope) string { return textFor(cx, textRoomNotifyDefault) }
+
+// RoomNotifyDefault is the package's RoomNotifyDefault in the language of msgs.
+func (msgs Messages) RoomNotifyDefault() string { return msgs.text(textRoomNotifyDefault) }
+
+// RoomNotifyAll says "All Messages"
+// in the language the app shows under cx.
+func RoomNotifyAll(cx *core.Scope) string { return textFor(cx, textRoomNotifyAll) }
+
+// RoomNotifyAll is the package's RoomNotifyAll in the language of msgs.
+func (msgs Messages) RoomNotifyAll() string { return msgs.text(textRoomNotifyAll) }
+
+// RoomNotifyAllShort says "All"
+// in the language the app shows under cx.
+func RoomNotifyAllShort(cx *core.Scope) string { return textFor(cx, textRoomNotifyAllShort) }
+
+// RoomNotifyAllShort is the package's RoomNotifyAllShort in the language of msgs.
+func (msgs Messages) RoomNotifyAllShort() string { return msgs.text(textRoomNotifyAllShort) }
+
+// RoomNotifyMentions says "Mentions & Keywords"
+// in the language the app shows under cx.
+func RoomNotifyMentions(cx *core.Scope) string { return textFor(cx, textRoomNotifyMentions) }
+
+// RoomNotifyMentions is the package's RoomNotifyMentions in the language of msgs.
+func (msgs Messages) RoomNotifyMentions() string { return msgs.text(textRoomNotifyMentions) }
+
+// RoomNotifyMentionsShort says "Mentions"
+// in the language the app shows under cx.
+func RoomNotifyMentionsShort(cx *core.Scope) string { return textFor(cx, textRoomNotifyMentionsShort) }
+
+// RoomNotifyMentionsShort is the package's RoomNotifyMentionsShort in the language of msgs.
+func (msgs Messages) RoomNotifyMentionsShort() string { return msgs.text(textRoomNotifyMentionsShort) }
+
+// RoomNotifyMute says "Mute"
+// in the language the app shows under cx.
+func RoomNotifyMute(cx *core.Scope) string { return textFor(cx, textRoomNotifyMute) }
+
+// RoomNotifyMute is the package's RoomNotifyMute in the language of msgs.
+func (msgs Messages) RoomNotifyMute() string { return msgs.text(textRoomNotifyMute) }
+
+// RoomNotifyUpdateFailed says "Could not update notifications: {err}"
+// in the language the app shows under cx.
+func RoomNotifyUpdateFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomNotifyUpdateFailed(err)
+}
+
+// RoomNotifyUpdateFailed is the package's RoomNotifyUpdateFailed in the language of msgs.
+func (msgs Messages) RoomNotifyUpdateFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomNotifyUpdateFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomNotifyUpdateFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update notifications: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新通知设置：" + err
+		}
+	}
+}
+
+// RoomNotifyToast says "Notifications: {level}"
+// in the language the app shows under cx.
+func RoomNotifyToast(cx *core.Scope, level string) string { return For(cx).RoomNotifyToast(level) }
+
+// RoomNotifyToast is the package's RoomNotifyToast in the language of msgs.
+func (msgs Messages) RoomNotifyToast(level string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomNotifyToast(level))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomNotifyToast; f != nil {
+			return f(level)
+		}
+		switch lang {
+		case "", "en":
+			return "Notifications: " + msgs.arg(level)
+		case "zh-Hans":
+			return "通知：" + level
+		}
+	}
+}
+
+// RoomNotifyOverrideFollow says "Follow"
+// in the language the app shows under cx.
+func RoomNotifyOverrideFollow(cx *core.Scope) string {
+	return textFor(cx, textRoomNotifyOverrideFollow)
+}
+
+// RoomNotifyOverrideFollow is the package's RoomNotifyOverrideFollow in the language of msgs.
+func (msgs Messages) RoomNotifyOverrideFollow() string {
+	return msgs.text(textRoomNotifyOverrideFollow)
+}
+
+// RoomNotifyOverrideOff says "Off"
+// in the language the app shows under cx.
+func RoomNotifyOverrideOff(cx *core.Scope) string { return textFor(cx, textRoomNotifyOverrideOff) }
+
+// RoomNotifyOverrideOff is the package's RoomNotifyOverrideOff in the language of msgs.
+func (msgs Messages) RoomNotifyOverrideOff() string { return msgs.text(textRoomNotifyOverrideOff) }
+
+// RoomNotifyAllDevices says "All Devices"
+// in the language the app shows under cx.
+func RoomNotifyAllDevices(cx *core.Scope) string { return textFor(cx, textRoomNotifyAllDevices) }
+
+// RoomNotifyAllDevices is the package's RoomNotifyAllDevices in the language of msgs.
+func (msgs Messages) RoomNotifyAllDevices() string { return msgs.text(textRoomNotifyAllDevices) }
+
+// RoomNotifyThisDevice says "This Device"
+// in the language the app shows under cx.
+func RoomNotifyThisDevice(cx *core.Scope) string { return textFor(cx, textRoomNotifyThisDevice) }
+
+// RoomNotifyThisDevice is the package's RoomNotifyThisDevice in the language of msgs.
+func (msgs Messages) RoomNotifyThisDevice() string { return msgs.text(textRoomNotifyThisDevice) }
+
+// RoomReadUpdateFailed says "Could not update read state: {err}"
+// in the language the app shows under cx.
+func RoomReadUpdateFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomReadUpdateFailed(err)
+}
+
+// RoomReadUpdateFailed is the package's RoomReadUpdateFailed in the language of msgs.
+func (msgs Messages) RoomReadUpdateFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomReadUpdateFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomReadUpdateFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update read state: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新已读状态：" + err
+		}
+	}
+}
+
+// RoomMarkedUnread says "Marked as unread"
+// in the language the app shows under cx.
+func RoomMarkedUnread(cx *core.Scope) string { return textFor(cx, textRoomMarkedUnread) }
+
+// RoomMarkedUnread is the package's RoomMarkedUnread in the language of msgs.
+func (msgs Messages) RoomMarkedUnread() string { return msgs.text(textRoomMarkedUnread) }
+
+// RoomMarkedRead says "Marked as read"
+// in the language the app shows under cx.
+func RoomMarkedRead(cx *core.Scope) string { return textFor(cx, textRoomMarkedRead) }
+
+// RoomMarkedRead is the package's RoomMarkedRead in the language of msgs.
+func (msgs Messages) RoomMarkedRead() string { return msgs.text(textRoomMarkedRead) }
+
+// RoomMarkRead says "Mark as Read"
+// in the language the app shows under cx.
+func RoomMarkRead(cx *core.Scope) string { return textFor(cx, textRoomMarkRead) }
+
+// RoomMarkRead is the package's RoomMarkRead in the language of msgs.
+func (msgs Messages) RoomMarkRead() string { return msgs.text(textRoomMarkRead) }
+
+// RoomMarkUnread says "Mark as Unread"
+// in the language the app shows under cx.
+func RoomMarkUnread(cx *core.Scope) string { return textFor(cx, textRoomMarkUnread) }
+
+// RoomMarkUnread is the package's RoomMarkUnread in the language of msgs.
+func (msgs Messages) RoomMarkUnread() string { return msgs.text(textRoomMarkUnread) }
+
+// RoomOpen says "Open Room"
+// in the language the app shows under cx.
+func RoomOpen(cx *core.Scope) string { return textFor(cx, textRoomOpen) }
+
+// RoomOpen is the package's RoomOpen in the language of msgs.
+func (msgs Messages) RoomOpen() string { return msgs.text(textRoomOpen) }
+
+// RoomDetails says "Room Details"
+// in the language the app shows under cx.
+func RoomDetails(cx *core.Scope) string { return textFor(cx, textRoomDetails) }
+
+// RoomDetails is the package's RoomDetails in the language of msgs.
+func (msgs Messages) RoomDetails() string { return msgs.text(textRoomDetails) }
+
+// RoomJoin says "Join Room"
+// in the language the app shows under cx.
+func RoomJoin(cx *core.Scope) string { return textFor(cx, textRoomJoin) }
+
+// RoomJoin is the package's RoomJoin in the language of msgs.
+func (msgs Messages) RoomJoin() string { return msgs.text(textRoomJoin) }
+
+// RoomLeave says "Leave Room"
+// in the language the app shows under cx.
+func RoomLeave(cx *core.Scope) string { return textFor(cx, textRoomLeave) }
+
+// RoomLeave is the package's RoomLeave in the language of msgs.
+func (msgs Messages) RoomLeave() string { return msgs.text(textRoomLeave) }
+
+// RoomCopyAddress says "Copy Address"
+// in the language the app shows under cx.
+func RoomCopyAddress(cx *core.Scope) string { return textFor(cx, textRoomCopyAddress) }
+
+// RoomCopyAddress is the package's RoomCopyAddress in the language of msgs.
+func (msgs Messages) RoomCopyAddress() string { return msgs.text(textRoomCopyAddress) }
+
+// RoomCopiedAddress says "Copied address"
+// in the language the app shows under cx.
+func RoomCopiedAddress(cx *core.Scope) string { return textFor(cx, textRoomCopiedAddress) }
+
+// RoomCopiedAddress is the package's RoomCopiedAddress in the language of msgs.
+func (msgs Messages) RoomCopiedAddress() string { return msgs.text(textRoomCopiedAddress) }
+
+// RoomCopyID says "Copy Room ID"
+// in the language the app shows under cx.
+func RoomCopyID(cx *core.Scope) string { return textFor(cx, textRoomCopyID) }
+
+// RoomCopyID is the package's RoomCopyID in the language of msgs.
+func (msgs Messages) RoomCopyID() string { return msgs.text(textRoomCopyID) }
+
+// RoomCopiedID says "Copied room ID"
+// in the language the app shows under cx.
+func RoomCopiedID(cx *core.Scope) string { return textFor(cx, textRoomCopiedID) }
+
+// RoomCopiedID is the package's RoomCopiedID in the language of msgs.
+func (msgs Messages) RoomCopiedID() string { return msgs.text(textRoomCopiedID) }
+
+// RoomLabel says "Room {name}"
+// in the language the app shows under cx.
+func RoomLabel(cx *core.Scope, name string) string { return For(cx).RoomLabel(name) }
+
+// RoomLabel is the package's RoomLabel in the language of msgs.
+func (msgs Messages) RoomLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Room " + msgs.arg(name)
+		case "zh-Hans":
+			return "房间 " + name
+		}
+	}
+}
+
+// RoomClickToJoin says "{target}\nClick to join"
+// in the language the app shows under cx.
+func RoomClickToJoin(cx *core.Scope, target string) string { return For(cx).RoomClickToJoin(target) }
+
+// RoomClickToJoin is the package's RoomClickToJoin in the language of msgs.
+func (msgs Messages) RoomClickToJoin(target string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomClickToJoin(target))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomClickToJoin; f != nil {
+			return f(target)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(target) + "\nClick to join"
+		case "zh-Hans":
+			return target + "\n点击加入"
+		}
+	}
+}
+
+// UserDetails says "User Details"
+// in the language the app shows under cx.
+func UserDetails(cx *core.Scope) string { return textFor(cx, textUserDetails) }
+
+// UserDetails is the package's UserDetails in the language of msgs.
+func (msgs Messages) UserDetails() string { return msgs.text(textUserDetails) }
+
+// UserDirectChat says "Direct Chat"
+// in the language the app shows under cx.
+func UserDirectChat(cx *core.Scope) string { return textFor(cx, textUserDirectChat) }
+
+// UserDirectChat is the package's UserDirectChat in the language of msgs.
+func (msgs Messages) UserDirectChat() string { return msgs.text(textUserDirectChat) }
+
+// UserMention says "Mention"
+// in the language the app shows under cx.
+func UserMention(cx *core.Scope) string { return textFor(cx, textUserMention) }
+
+// UserMention is the package's UserMention in the language of msgs.
+func (msgs Messages) UserMention() string { return msgs.text(textUserMention) }
+
+// UserCopyID says "Copy User ID"
+// in the language the app shows under cx.
+func UserCopyID(cx *core.Scope) string { return textFor(cx, textUserCopyID) }
+
+// UserCopyID is the package's UserCopyID in the language of msgs.
+func (msgs Messages) UserCopyID() string { return msgs.text(textUserCopyID) }
+
+// UserCopiedID says "Copied user ID"
+// in the language the app shows under cx.
+func UserCopiedID(cx *core.Scope) string { return textFor(cx, textUserCopiedID) }
+
+// UserCopiedID is the package's UserCopiedID in the language of msgs.
+func (msgs Messages) UserCopiedID() string { return msgs.text(textUserCopiedID) }
+
+// UserKickFromRoom says "Kick from Room"
+// in the language the app shows under cx.
+func UserKickFromRoom(cx *core.Scope) string { return textFor(cx, textUserKickFromRoom) }
+
+// UserKickFromRoom is the package's UserKickFromRoom in the language of msgs.
+func (msgs Messages) UserKickFromRoom() string { return msgs.text(textUserKickFromRoom) }
+
+// UserBanFromRoom says "Ban from Room"
+// in the language the app shows under cx.
+func UserBanFromRoom(cx *core.Scope) string { return textFor(cx, textUserBanFromRoom) }
+
+// UserBanFromRoom is the package's UserBanFromRoom in the language of msgs.
+func (msgs Messages) UserBanFromRoom() string { return msgs.text(textUserBanFromRoom) }
+
+// LoginPresetMatrixOrg says "The main public Matrix homeserver"
+// in the language the app shows under cx.
+func LoginPresetMatrixOrg(cx *core.Scope) string { return textFor(cx, textLoginPresetMatrixOrg) }
+
+// LoginPresetMatrixOrg is the package's LoginPresetMatrixOrg in the language of msgs.
+func (msgs Messages) LoginPresetMatrixOrg() string { return msgs.text(textLoginPresetMatrixOrg) }
+
+// LoginPresetMozilla says "Mozilla community"
+// in the language the app shows under cx.
+func LoginPresetMozilla(cx *core.Scope) string { return textFor(cx, textLoginPresetMozilla) }
+
+// LoginPresetMozilla is the package's LoginPresetMozilla in the language of msgs.
+func (msgs Messages) LoginPresetMozilla() string { return msgs.text(textLoginPresetMozilla) }
+
+// LoginPresetNixOS says "NixOS community"
+// in the language the app shows under cx.
+func LoginPresetNixOS(cx *core.Scope) string { return textFor(cx, textLoginPresetNixOS) }
+
+// LoginPresetNixOS is the package's LoginPresetNixOS in the language of msgs.
+func (msgs Messages) LoginPresetNixOS() string { return msgs.text(textLoginPresetNixOS) }
+
+// LoginPresetKDE says "KDE community"
+// in the language the app shows under cx.
+func LoginPresetKDE(cx *core.Scope) string { return textFor(cx, textLoginPresetKDE) }
+
+// LoginPresetKDE is the package's LoginPresetKDE in the language of msgs.
+func (msgs Messages) LoginPresetKDE() string { return msgs.text(textLoginPresetKDE) }
+
+// LoginErrEnterHomeserver says "Enter a homeserver address."
+// in the language the app shows under cx.
+func LoginErrEnterHomeserver(cx *core.Scope) string { return textFor(cx, textLoginErrEnterHomeserver) }
+
+// LoginErrEnterHomeserver is the package's LoginErrEnterHomeserver in the language of msgs.
+func (msgs Messages) LoginErrEnterHomeserver() string { return msgs.text(textLoginErrEnterHomeserver) }
+
+// LoginSignedIn says "Signed in"
+// in the language the app shows under cx.
+func LoginSignedIn(cx *core.Scope) string { return textFor(cx, textLoginSignedIn) }
+
+// LoginSignedIn is the package's LoginSignedIn in the language of msgs.
+func (msgs Messages) LoginSignedIn() string { return msgs.text(textLoginSignedIn) }
+
+// LoginDeviceCodeExpired says "The code expired. Try again."
+// in the language the app shows under cx.
+func LoginDeviceCodeExpired(cx *core.Scope) string { return textFor(cx, textLoginDeviceCodeExpired) }
+
+// LoginDeviceCodeExpired is the package's LoginDeviceCodeExpired in the language of msgs.
+func (msgs Messages) LoginDeviceCodeExpired() string { return msgs.text(textLoginDeviceCodeExpired) }
+
+// LoginDeviceCodeDenied says "The login was declined."
+// in the language the app shows under cx.
+func LoginDeviceCodeDenied(cx *core.Scope) string { return textFor(cx, textLoginDeviceCodeDenied) }
+
+// LoginDeviceCodeDenied is the package's LoginDeviceCodeDenied in the language of msgs.
+func (msgs Messages) LoginDeviceCodeDenied() string { return msgs.text(textLoginDeviceCodeDenied) }
+
+// LoginErrEnterCredentials says "Enter your username and password."
+// in the language the app shows under cx.
+func LoginErrEnterCredentials(cx *core.Scope) string {
+	return textFor(cx, textLoginErrEnterCredentials)
+}
+
+// LoginErrEnterCredentials is the package's LoginErrEnterCredentials in the language of msgs.
+func (msgs Messages) LoginErrEnterCredentials() string {
+	return msgs.text(textLoginErrEnterCredentials)
+}
+
+// LoginErrEnterRecoveryKey says "Enter your recovery key."
+// in the language the app shows under cx.
+func LoginErrEnterRecoveryKey(cx *core.Scope) string {
+	return textFor(cx, textLoginErrEnterRecoveryKey)
+}
+
+// LoginErrEnterRecoveryKey is the package's LoginErrEnterRecoveryKey in the language of msgs.
+func (msgs Messages) LoginErrEnterRecoveryKey() string {
+	return msgs.text(textLoginErrEnterRecoveryKey)
+}
+
+// LoginDeviceVerified says "Device verified"
+// in the language the app shows under cx.
+func LoginDeviceVerified(cx *core.Scope) string { return textFor(cx, textLoginDeviceVerified) }
+
+// LoginDeviceVerified is the package's LoginDeviceVerified in the language of msgs.
+func (msgs Messages) LoginDeviceVerified() string { return msgs.text(textLoginDeviceVerified) }
+
+// LoginCustomHomeserver says "Custom homeserver"
+// in the language the app shows under cx.
+func LoginCustomHomeserver(cx *core.Scope) string { return textFor(cx, textLoginCustomHomeserver) }
+
+// LoginCustomHomeserver is the package's LoginCustomHomeserver in the language of msgs.
+func (msgs Messages) LoginCustomHomeserver() string { return msgs.text(textLoginCustomHomeserver) }
+
+// LoginChooseHomeserver says "Choose a Homeserver"
+// in the language the app shows under cx.
+func LoginChooseHomeserver(cx *core.Scope) string { return textFor(cx, textLoginChooseHomeserver) }
+
+// LoginChooseHomeserver is the package's LoginChooseHomeserver in the language of msgs.
+func (msgs Messages) LoginChooseHomeserver() string { return msgs.text(textLoginChooseHomeserver) }
+
+// LoginLogInTo says "Log in to {server}"
+// in the language the app shows under cx.
+func LoginLogInTo(cx *core.Scope, server string) string { return For(cx).LoginLogInTo(server) }
+
+// LoginLogInTo is the package's LoginLogInTo in the language of msgs.
+func (msgs Messages) LoginLogInTo(server string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LoginLogInTo(server))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].LoginLogInTo; f != nil {
+			return f(server)
+		}
+		switch lang {
+		case "", "en":
+			return "Log in to " + msgs.arg(server)
+		case "zh-Hans":
+			return "登录到 " + server
+		}
+	}
+}
+
+// LoginContinueInBrowser says "Continue in Browser"
+// in the language the app shows under cx.
+func LoginContinueInBrowser(cx *core.Scope) string { return textFor(cx, textLoginContinueInBrowser) }
+
+// LoginContinueInBrowser is the package's LoginContinueInBrowser in the language of msgs.
+func (msgs Messages) LoginContinueInBrowser() string { return msgs.text(textLoginContinueInBrowser) }
+
+// LoginWaitingForBrowser says "Waiting for Browser"
+// in the language the app shows under cx.
+func LoginWaitingForBrowser(cx *core.Scope) string { return textFor(cx, textLoginWaitingForBrowser) }
+
+// LoginWaitingForBrowser is the package's LoginWaitingForBrowser in the language of msgs.
+func (msgs Messages) LoginWaitingForBrowser() string { return msgs.text(textLoginWaitingForBrowser) }
+
+// LoginWithAnotherDevice says "Log In with Another Device"
+// in the language the app shows under cx.
+func LoginWithAnotherDevice(cx *core.Scope) string { return textFor(cx, textLoginWithAnotherDevice) }
+
+// LoginWithAnotherDevice is the package's LoginWithAnotherDevice in the language of msgs.
+func (msgs Messages) LoginWithAnotherDevice() string { return msgs.text(textLoginWithAnotherDevice) }
+
+// LoginRequestingCode says "Requesting Code"
+// in the language the app shows under cx.
+func LoginRequestingCode(cx *core.Scope) string { return textFor(cx, textLoginRequestingCode) }
+
+// LoginRequestingCode is the package's LoginRequestingCode in the language of msgs.
+func (msgs Messages) LoginRequestingCode() string { return msgs.text(textLoginRequestingCode) }
+
+// LoginUsername says "Username"
+// in the language the app shows under cx.
+func LoginUsername(cx *core.Scope) string { return textFor(cx, textLoginUsername) }
+
+// LoginUsername is the package's LoginUsername in the language of msgs.
+func (msgs Messages) LoginUsername() string { return msgs.text(textLoginUsername) }
+
+// LoginPassword says "Password"
+// in the language the app shows under cx.
+func LoginPassword(cx *core.Scope) string { return textFor(cx, textLoginPassword) }
+
+// LoginPassword is the package's LoginPassword in the language of msgs.
+func (msgs Messages) LoginPassword() string { return msgs.text(textLoginPassword) }
+
+// LoginLoggingIn says "Logging in..."
+// in the language the app shows under cx.
+func LoginLoggingIn(cx *core.Scope) string { return textFor(cx, textLoginLoggingIn) }
+
+// LoginLoggingIn is the package's LoginLoggingIn in the language of msgs.
+func (msgs Messages) LoginLoggingIn() string { return msgs.text(textLoginLoggingIn) }
+
+// LoginLogIn says "Log In"
+// in the language the app shows under cx.
+func LoginLogIn(cx *core.Scope) string { return textFor(cx, textLoginLogIn) }
+
+// LoginLogIn is the package's LoginLogIn in the language of msgs.
+func (msgs Messages) LoginLogIn() string { return msgs.text(textLoginLogIn) }
+
+// LoginDeviceCodeDesc says "Scan the code, or open the link and enter the code."
+// in the language the app shows under cx.
+func LoginDeviceCodeDesc(cx *core.Scope) string { return textFor(cx, textLoginDeviceCodeDesc) }
+
+// LoginDeviceCodeDesc is the package's LoginDeviceCodeDesc in the language of msgs.
+func (msgs Messages) LoginDeviceCodeDesc() string { return msgs.text(textLoginDeviceCodeDesc) }
+
+// LoginDeviceCodeQRLabel says "Login code"
+// in the language the app shows under cx.
+func LoginDeviceCodeQRLabel(cx *core.Scope) string { return textFor(cx, textLoginDeviceCodeQRLabel) }
+
+// LoginDeviceCodeQRLabel is the package's LoginDeviceCodeQRLabel in the language of msgs.
+func (msgs Messages) LoginDeviceCodeQRLabel() string { return msgs.text(textLoginDeviceCodeQRLabel) }
+
+// LoginCopyCode says "Copy code"
+// in the language the app shows under cx.
+func LoginCopyCode(cx *core.Scope) string { return textFor(cx, textLoginCopyCode) }
+
+// LoginCopyCode is the package's LoginCopyCode in the language of msgs.
+func (msgs Messages) LoginCopyCode() string { return msgs.text(textLoginCopyCode) }
+
+// LoginCopiedCode says "Copied code"
+// in the language the app shows under cx.
+func LoginCopiedCode(cx *core.Scope) string { return textFor(cx, textLoginCopiedCode) }
+
+// LoginCopiedCode is the package's LoginCopiedCode in the language of msgs.
+func (msgs Messages) LoginCopiedCode() string { return msgs.text(textLoginCopiedCode) }
+
+// LoginOpenInBrowser says "Open in browser"
+// in the language the app shows under cx.
+func LoginOpenInBrowser(cx *core.Scope) string { return textFor(cx, textLoginOpenInBrowser) }
+
+// LoginOpenInBrowser is the package's LoginOpenInBrowser in the language of msgs.
+func (msgs Messages) LoginOpenInBrowser() string { return msgs.text(textLoginOpenInBrowser) }
+
+// LoginWaitingApproval says "Waiting for approval"
+// in the language the app shows under cx.
+func LoginWaitingApproval(cx *core.Scope) string { return textFor(cx, textLoginWaitingApproval) }
+
+// LoginWaitingApproval is the package's LoginWaitingApproval in the language of msgs.
+func (msgs Messages) LoginWaitingApproval() string { return msgs.text(textLoginWaitingApproval) }
+
+// LoginOpenOnThisDevice says "Open on This Device"
+// in the language the app shows under cx.
+func LoginOpenOnThisDevice(cx *core.Scope) string { return textFor(cx, textLoginOpenOnThisDevice) }
+
+// LoginOpenOnThisDevice is the package's LoginOpenOnThisDevice in the language of msgs.
+func (msgs Messages) LoginOpenOnThisDevice() string { return msgs.text(textLoginOpenOnThisDevice) }
+
+// QrCodeUnavailable says "The code could not be shown."
+// in the language the app shows under cx.
+func QrCodeUnavailable(cx *core.Scope) string { return textFor(cx, textQrCodeUnavailable) }
+
+// QrCodeUnavailable is the package's QrCodeUnavailable in the language of msgs.
+func (msgs Messages) QrCodeUnavailable() string { return msgs.text(textQrCodeUnavailable) }
+
+// VerifyOtherDeviceFallback says "the other device"
+// in the language the app shows under cx.
+func VerifyOtherDeviceFallback(cx *core.Scope) string {
+	return textFor(cx, textVerifyOtherDeviceFallback)
+}
+
+// VerifyOtherDeviceFallback is the package's VerifyOtherDeviceFallback in the language of msgs.
+func (msgs Messages) VerifyOtherDeviceFallback() string {
+	return msgs.text(textVerifyOtherDeviceFallback)
+}
+
+// VerifyRequestTitle says "Verification Request"
+// in the language the app shows under cx.
+func VerifyRequestTitle(cx *core.Scope) string { return textFor(cx, textVerifyRequestTitle) }
+
+// VerifyRequestTitle is the package's VerifyRequestTitle in the language of msgs.
+func (msgs Messages) VerifyRequestTitle() string { return msgs.text(textVerifyRequestTitle) }
+
+// VerifyRequestDesc says "{device} wants to verify with this device. Accept only if you started this."
+// in the language the app shows under cx.
+func VerifyRequestDesc(cx *core.Scope, device string) string {
+	return For(cx).VerifyRequestDesc(device)
+}
+
+// VerifyRequestDesc is the package's VerifyRequestDesc in the language of msgs.
+func (msgs Messages) VerifyRequestDesc(device string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VerifyRequestDesc(device))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VerifyRequestDesc; f != nil {
+			return f(device)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(device) + " wants to verify with this device. Accept only if you started this."
+		case "zh-Hans":
+			return device + " 请求验证当前设备。仅当由你本人发起时才接受。"
+		}
+	}
+}
+
+// VerifyAccept says "Accept"
+// in the language the app shows under cx.
+func VerifyAccept(cx *core.Scope) string { return textFor(cx, textVerifyAccept) }
+
+// VerifyAccept is the package's VerifyAccept in the language of msgs.
+func (msgs Messages) VerifyAccept() string { return msgs.text(textVerifyAccept) }
+
+// VerifyDecline says "Decline"
+// in the language the app shows under cx.
+func VerifyDecline(cx *core.Scope) string { return textFor(cx, textVerifyDecline) }
+
+// VerifyDecline is the package's VerifyDecline in the language of msgs.
+func (msgs Messages) VerifyDecline() string { return msgs.text(textVerifyDecline) }
+
+// VerifyWaitingTitle says "Waiting for Other Device"
+// in the language the app shows under cx.
+func VerifyWaitingTitle(cx *core.Scope) string { return textFor(cx, textVerifyWaitingTitle) }
+
+// VerifyWaitingTitle is the package's VerifyWaitingTitle in the language of msgs.
+func (msgs Messages) VerifyWaitingTitle() string { return msgs.text(textVerifyWaitingTitle) }
+
+// VerifyWaitingAnyDesc says "Accept the request on one of your other signed-in devices."
+// in the language the app shows under cx.
+func VerifyWaitingAnyDesc(cx *core.Scope) string { return textFor(cx, textVerifyWaitingAnyDesc) }
+
+// VerifyWaitingAnyDesc is the package's VerifyWaitingAnyDesc in the language of msgs.
+func (msgs Messages) VerifyWaitingAnyDesc() string { return msgs.text(textVerifyWaitingAnyDesc) }
+
+// VerifyWaitingDeviceDesc says "Continue on {device}."
+// in the language the app shows under cx.
+func VerifyWaitingDeviceDesc(cx *core.Scope, device string) string {
+	return For(cx).VerifyWaitingDeviceDesc(device)
+}
+
+// VerifyWaitingDeviceDesc is the package's VerifyWaitingDeviceDesc in the language of msgs.
+func (msgs Messages) VerifyWaitingDeviceDesc(device string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VerifyWaitingDeviceDesc(device))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VerifyWaitingDeviceDesc; f != nil {
+			return f(device)
+		}
+		switch lang {
+		case "", "en":
+			return "Continue on " + msgs.arg(device) + "."
+		case "zh-Hans":
+			return "请在 " + device + " 上继续。"
+		}
+	}
+}
+
+// VerifyCompareEmojiInstead says "Compare Emoji Instead"
+// in the language the app shows under cx.
+func VerifyCompareEmojiInstead(cx *core.Scope) string {
+	return textFor(cx, textVerifyCompareEmojiInstead)
+}
+
+// VerifyCompareEmojiInstead is the package's VerifyCompareEmojiInstead in the language of msgs.
+func (msgs Messages) VerifyCompareEmojiInstead() string {
+	return msgs.text(textVerifyCompareEmojiInstead)
+}
+
+// VerifyScanTitle says "Scan the Code"
+// in the language the app shows under cx.
+func VerifyScanTitle(cx *core.Scope) string { return textFor(cx, textVerifyScanTitle) }
+
+// VerifyScanTitle is the package's VerifyScanTitle in the language of msgs.
+func (msgs Messages) VerifyScanTitle() string { return msgs.text(textVerifyScanTitle) }
+
+// VerifyScanDesc says "Scan this code with {device}."
+// in the language the app shows under cx.
+func VerifyScanDesc(cx *core.Scope, device string) string { return For(cx).VerifyScanDesc(device) }
+
+// VerifyScanDesc is the package's VerifyScanDesc in the language of msgs.
+func (msgs Messages) VerifyScanDesc(device string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VerifyScanDesc(device))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VerifyScanDesc; f != nil {
+			return f(device)
+		}
+		switch lang {
+		case "", "en":
+			return "Scan this code with " + msgs.arg(device) + "."
+		case "zh-Hans":
+			return "请使用 " + device + " 扫描此二维码。"
+		}
+	}
+}
+
+// VerifyQRLabel says "Verification code"
+// in the language the app shows under cx.
+func VerifyQRLabel(cx *core.Scope) string { return textFor(cx, textVerifyQRLabel) }
+
+// VerifyQRLabel is the package's VerifyQRLabel in the language of msgs.
+func (msgs Messages) VerifyQRLabel() string { return msgs.text(textVerifyQRLabel) }
+
+// VerifyConfirmScanTitle says "Confirm Scan"
+// in the language the app shows under cx.
+func VerifyConfirmScanTitle(cx *core.Scope) string { return textFor(cx, textVerifyConfirmScanTitle) }
+
+// VerifyConfirmScanTitle is the package's VerifyConfirmScanTitle in the language of msgs.
+func (msgs Messages) VerifyConfirmScanTitle() string { return msgs.text(textVerifyConfirmScanTitle) }
+
+// VerifyConfirmScanDesc says "Does {device} show that the code was scanned?"
+// in the language the app shows under cx.
+func VerifyConfirmScanDesc(cx *core.Scope, device string) string {
+	return For(cx).VerifyConfirmScanDesc(device)
+}
+
+// VerifyConfirmScanDesc is the package's VerifyConfirmScanDesc in the language of msgs.
+func (msgs Messages) VerifyConfirmScanDesc(device string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VerifyConfirmScanDesc(device))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VerifyConfirmScanDesc; f != nil {
+			return f(device)
+		}
+		switch lang {
+		case "", "en":
+			return "Does " + msgs.arg(device) + " show that the code was scanned?"
+		case "zh-Hans":
+			return device + " 是否显示已成功扫描？"
+		}
+	}
+}
+
+// VerifyCompareTitle says "Compare Emoji"
+// in the language the app shows under cx.
+func VerifyCompareTitle(cx *core.Scope) string { return textFor(cx, textVerifyCompareTitle) }
+
+// VerifyCompareTitle is the package's VerifyCompareTitle in the language of msgs.
+func (msgs Messages) VerifyCompareTitle() string { return msgs.text(textVerifyCompareTitle) }
+
+// VerifyCompareNumbersDesc says "Confirm that {device} shows the same numbers."
+// in the language the app shows under cx.
+func VerifyCompareNumbersDesc(cx *core.Scope, device string) string {
+	return For(cx).VerifyCompareNumbersDesc(device)
+}
+
+// VerifyCompareNumbersDesc is the package's VerifyCompareNumbersDesc in the language of msgs.
+func (msgs Messages) VerifyCompareNumbersDesc(device string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VerifyCompareNumbersDesc(device))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VerifyCompareNumbersDesc; f != nil {
+			return f(device)
+		}
+		switch lang {
+		case "", "en":
+			return "Confirm that " + msgs.arg(device) + " shows the same numbers."
+		case "zh-Hans":
+			return "请确认 " + device + " 显示了相同的数字。"
+		}
+	}
+}
+
+// VerifyCompareEmojiDesc says "Confirm that {device} shows the same emoji in the same order."
+// in the language the app shows under cx.
+func VerifyCompareEmojiDesc(cx *core.Scope, device string) string {
+	return For(cx).VerifyCompareEmojiDesc(device)
+}
+
+// VerifyCompareEmojiDesc is the package's VerifyCompareEmojiDesc in the language of msgs.
+func (msgs Messages) VerifyCompareEmojiDesc(device string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VerifyCompareEmojiDesc(device))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VerifyCompareEmojiDesc; f != nil {
+			return f(device)
+		}
+		switch lang {
+		case "", "en":
+			return "Confirm that " + msgs.arg(device) + " shows the same emoji in the same order."
+		case "zh-Hans":
+			return "请确认 " + device + " 按相同顺序显示了相同的表情符号。"
+		}
+	}
+}
+
+// VerifyTheyMatch says "They Match"
+// in the language the app shows under cx.
+func VerifyTheyMatch(cx *core.Scope) string { return textFor(cx, textVerifyTheyMatch) }
+
+// VerifyTheyMatch is the package's VerifyTheyMatch in the language of msgs.
+func (msgs Messages) VerifyTheyMatch() string { return msgs.text(textVerifyTheyMatch) }
+
+// VerifyTheyDontMatch says "They Don't Match"
+// in the language the app shows under cx.
+func VerifyTheyDontMatch(cx *core.Scope) string { return textFor(cx, textVerifyTheyDontMatch) }
+
+// VerifyTheyDontMatch is the package's VerifyTheyDontMatch in the language of msgs.
+func (msgs Messages) VerifyTheyDontMatch() string { return msgs.text(textVerifyTheyDontMatch) }
+
+// VerifyConfirmMatchDesc says "Confirm the match on {device} too."
+// in the language the app shows under cx.
+func VerifyConfirmMatchDesc(cx *core.Scope, device string) string {
+	return For(cx).VerifyConfirmMatchDesc(device)
+}
+
+// VerifyConfirmMatchDesc is the package's VerifyConfirmMatchDesc in the language of msgs.
+func (msgs Messages) VerifyConfirmMatchDesc(device string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VerifyConfirmMatchDesc(device))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VerifyConfirmMatchDesc; f != nil {
+			return f(device)
+		}
+		switch lang {
+		case "", "en":
+			return "Confirm the match on " + msgs.arg(device) + " too."
+		case "zh-Hans":
+			return "也请在 " + device + " 上确认一致。"
+		}
+	}
+}
+
+// VerifyGettingKeysTitle says "Getting Keys"
+// in the language the app shows under cx.
+func VerifyGettingKeysTitle(cx *core.Scope) string { return textFor(cx, textVerifyGettingKeysTitle) }
+
+// VerifyGettingKeysTitle is the package's VerifyGettingKeysTitle in the language of msgs.
+func (msgs Messages) VerifyGettingKeysTitle() string { return msgs.text(textVerifyGettingKeysTitle) }
+
+// VerifyGettingKeysAnyDesc says "Copying encryption keys from your other devices."
+// in the language the app shows under cx.
+func VerifyGettingKeysAnyDesc(cx *core.Scope) string {
+	return textFor(cx, textVerifyGettingKeysAnyDesc)
+}
+
+// VerifyGettingKeysAnyDesc is the package's VerifyGettingKeysAnyDesc in the language of msgs.
+func (msgs Messages) VerifyGettingKeysAnyDesc() string {
+	return msgs.text(textVerifyGettingKeysAnyDesc)
+}
+
+// VerifyGettingKeysDeviceDesc says "Copying encryption keys from {device}."
+// in the language the app shows under cx.
+func VerifyGettingKeysDeviceDesc(cx *core.Scope, device string) string {
+	return For(cx).VerifyGettingKeysDeviceDesc(device)
+}
+
+// VerifyGettingKeysDeviceDesc is the package's VerifyGettingKeysDeviceDesc in the language of msgs.
+func (msgs Messages) VerifyGettingKeysDeviceDesc(device string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VerifyGettingKeysDeviceDesc(device))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VerifyGettingKeysDeviceDesc; f != nil {
+			return f(device)
+		}
+		switch lang {
+		case "", "en":
+			return "Copying encryption keys from " + msgs.arg(device) + "."
+		case "zh-Hans":
+			return "正在从 " + device + " 复制加密密钥。"
+		}
+	}
+}
+
+// VerifyCancelledTitle says "Verification Cancelled"
+// in the language the app shows under cx.
+func VerifyCancelledTitle(cx *core.Scope) string { return textFor(cx, textVerifyCancelledTitle) }
+
+// VerifyCancelledTitle is the package's VerifyCancelledTitle in the language of msgs.
+func (msgs Messages) VerifyCancelledTitle() string { return msgs.text(textVerifyCancelledTitle) }
+
+// VerifyEncNotSetUpTitle says "Encryption Not Set Up"
+// in the language the app shows under cx.
+func VerifyEncNotSetUpTitle(cx *core.Scope) string { return textFor(cx, textVerifyEncNotSetUpTitle) }
+
+// VerifyEncNotSetUpTitle is the package's VerifyEncNotSetUpTitle in the language of msgs.
+func (msgs Messages) VerifyEncNotSetUpTitle() string { return msgs.text(textVerifyEncNotSetUpTitle) }
+
+// VerifyEncNotSetUpDesc says "Set up encryption in another Matrix app, then sign in here again."
+// in the language the app shows under cx.
+func VerifyEncNotSetUpDesc(cx *core.Scope) string { return textFor(cx, textVerifyEncNotSetUpDesc) }
+
+// VerifyEncNotSetUpDesc is the package's VerifyEncNotSetUpDesc in the language of msgs.
+func (msgs Messages) VerifyEncNotSetUpDesc() string { return msgs.text(textVerifyEncNotSetUpDesc) }
+
+// VerifyEnterRecoveryTitle says "Enter Recovery Key"
+// in the language the app shows under cx.
+func VerifyEnterRecoveryTitle(cx *core.Scope) string {
+	return textFor(cx, textVerifyEnterRecoveryTitle)
+}
+
+// VerifyEnterRecoveryTitle is the package's VerifyEnterRecoveryTitle in the language of msgs.
+func (msgs Messages) VerifyEnterRecoveryTitle() string {
+	return msgs.text(textVerifyEnterRecoveryTitle)
+}
+
+// VerifyEnterRecoveryDesc says "Enter your recovery key or passphrase to decrypt message history."
+// in the language the app shows under cx.
+func VerifyEnterRecoveryDesc(cx *core.Scope) string { return textFor(cx, textVerifyEnterRecoveryDesc) }
+
+// VerifyEnterRecoveryDesc is the package's VerifyEnterRecoveryDesc in the language of msgs.
+func (msgs Messages) VerifyEnterRecoveryDesc() string { return msgs.text(textVerifyEnterRecoveryDesc) }
+
+// VerifyRecoveryKeyLabel says "Recovery Key"
+// in the language the app shows under cx.
+func VerifyRecoveryKeyLabel(cx *core.Scope) string { return textFor(cx, textVerifyRecoveryKeyLabel) }
+
+// VerifyRecoveryKeyLabel is the package's VerifyRecoveryKeyLabel in the language of msgs.
+func (msgs Messages) VerifyRecoveryKeyLabel() string { return msgs.text(textVerifyRecoveryKeyLabel) }
+
+// VerifyVerifying says "Verifying..."
+// in the language the app shows under cx.
+func VerifyVerifying(cx *core.Scope) string { return textFor(cx, textVerifyVerifying) }
+
+// VerifyVerifying is the package's VerifyVerifying in the language of msgs.
+func (msgs Messages) VerifyVerifying() string { return msgs.text(textVerifyVerifying) }
+
+// VerifyAction says "Verify"
+// in the language the app shows under cx.
+func VerifyAction(cx *core.Scope) string { return textFor(cx, textVerifyAction) }
+
+// VerifyAction is the package's VerifyAction in the language of msgs.
+func (msgs Messages) VerifyAction() string { return msgs.text(textVerifyAction) }
+
+// VerifyUseAnotherDevice says "Use Another Device"
+// in the language the app shows under cx.
+func VerifyUseAnotherDevice(cx *core.Scope) string { return textFor(cx, textVerifyUseAnotherDevice) }
+
+// VerifyUseAnotherDevice is the package's VerifyUseAnotherDevice in the language of msgs.
+func (msgs Messages) VerifyUseAnotherDevice() string { return msgs.text(textVerifyUseAnotherDevice) }
+
+// VerifyUseAnotherDeviceDesc says "Scan a code or compare emoji with a signed-in device"
+// in the language the app shows under cx.
+func VerifyUseAnotherDeviceDesc(cx *core.Scope) string {
+	return textFor(cx, textVerifyUseAnotherDeviceDesc)
+}
+
+// VerifyUseAnotherDeviceDesc is the package's VerifyUseAnotherDeviceDesc in the language of msgs.
+func (msgs Messages) VerifyUseAnotherDeviceDesc() string {
+	return msgs.text(textVerifyUseAnotherDeviceDesc)
+}
+
+// VerifyUseRecoveryKey says "Use Recovery Key"
+// in the language the app shows under cx.
+func VerifyUseRecoveryKey(cx *core.Scope) string { return textFor(cx, textVerifyUseRecoveryKey) }
+
+// VerifyUseRecoveryKey is the package's VerifyUseRecoveryKey in the language of msgs.
+func (msgs Messages) VerifyUseRecoveryKey() string { return msgs.text(textVerifyUseRecoveryKey) }
+
+// VerifyUseRecoveryKeyDesc says "Enter the key you saved when you set up encryption"
+// in the language the app shows under cx.
+func VerifyUseRecoveryKeyDesc(cx *core.Scope) string {
+	return textFor(cx, textVerifyUseRecoveryKeyDesc)
+}
+
+// VerifyUseRecoveryKeyDesc is the package's VerifyUseRecoveryKeyDesc in the language of msgs.
+func (msgs Messages) VerifyUseRecoveryKeyDesc() string {
+	return msgs.text(textVerifyUseRecoveryKeyDesc)
+}
+
+// VerifyThisDeviceTitle says "Verify This Device"
+// in the language the app shows under cx.
+func VerifyThisDeviceTitle(cx *core.Scope) string { return textFor(cx, textVerifyThisDeviceTitle) }
+
+// VerifyThisDeviceTitle is the package's VerifyThisDeviceTitle in the language of msgs.
+func (msgs Messages) VerifyThisDeviceTitle() string { return msgs.text(textVerifyThisDeviceTitle) }
+
+// VerifyThisDeviceDesc says "Confirm it's you to read your encrypted messages."
+// in the language the app shows under cx.
+func VerifyThisDeviceDesc(cx *core.Scope) string { return textFor(cx, textVerifyThisDeviceDesc) }
+
+// VerifyThisDeviceDesc is the package's VerifyThisDeviceDesc in the language of msgs.
+func (msgs Messages) VerifyThisDeviceDesc() string { return msgs.text(textVerifyThisDeviceDesc) }
+
+// VerifyDialogTitle says "Device Verification"
+// in the language the app shows under cx.
+func VerifyDialogTitle(cx *core.Scope) string { return textFor(cx, textVerifyDialogTitle) }
+
+// VerifyDialogTitle is the package's VerifyDialogTitle in the language of msgs.
+func (msgs Messages) VerifyDialogTitle() string { return msgs.text(textVerifyDialogTitle) }
+
+// SettingsTabProfile says "Profile"
+// in the language the app shows under cx.
+func SettingsTabProfile(cx *core.Scope) string { return textFor(cx, textSettingsTabProfile) }
+
+// SettingsTabProfile is the package's SettingsTabProfile in the language of msgs.
+func (msgs Messages) SettingsTabProfile() string { return msgs.text(textSettingsTabProfile) }
+
+// SettingsTabAppearance says "Appearance"
+// in the language the app shows under cx.
+func SettingsTabAppearance(cx *core.Scope) string { return textFor(cx, textSettingsTabAppearance) }
+
+// SettingsTabAppearance is the package's SettingsTabAppearance in the language of msgs.
+func (msgs Messages) SettingsTabAppearance() string { return msgs.text(textSettingsTabAppearance) }
+
+// SettingsTabNotifications says "Notifications"
+// in the language the app shows under cx.
+func SettingsTabNotifications(cx *core.Scope) string {
+	return textFor(cx, textSettingsTabNotifications)
+}
+
+// SettingsTabNotifications is the package's SettingsTabNotifications in the language of msgs.
+func (msgs Messages) SettingsTabNotifications() string {
+	return msgs.text(textSettingsTabNotifications)
+}
+
+// SettingsTabStorage says "Storage"
+// in the language the app shows under cx.
+func SettingsTabStorage(cx *core.Scope) string { return textFor(cx, textSettingsTabStorage) }
+
+// SettingsTabStorage is the package's SettingsTabStorage in the language of msgs.
+func (msgs Messages) SettingsTabStorage() string { return msgs.text(textSettingsTabStorage) }
+
+// SettingsTabDevices says "Devices"
+// in the language the app shows under cx.
+func SettingsTabDevices(cx *core.Scope) string { return textFor(cx, textSettingsTabDevices) }
+
+// SettingsTabDevices is the package's SettingsTabDevices in the language of msgs.
+func (msgs Messages) SettingsTabDevices() string { return msgs.text(textSettingsTabDevices) }
+
+// SettingsConfirmLogOut says "Confirm Log Out"
+// in the language the app shows under cx.
+func SettingsConfirmLogOut(cx *core.Scope) string { return textFor(cx, textSettingsConfirmLogOut) }
+
+// SettingsConfirmLogOut is the package's SettingsConfirmLogOut in the language of msgs.
+func (msgs Messages) SettingsConfirmLogOut() string { return msgs.text(textSettingsConfirmLogOut) }
+
+// SettingsCancelLogOut says "Cancel log out"
+// in the language the app shows under cx.
+func SettingsCancelLogOut(cx *core.Scope) string { return textFor(cx, textSettingsCancelLogOut) }
+
+// SettingsCancelLogOut is the package's SettingsCancelLogOut in the language of msgs.
+func (msgs Messages) SettingsCancelLogOut() string { return msgs.text(textSettingsCancelLogOut) }
+
+// SettingsSyncConnected says "Connected"
+// in the language the app shows under cx.
+func SettingsSyncConnected(cx *core.Scope) string { return textFor(cx, textSettingsSyncConnected) }
+
+// SettingsSyncConnected is the package's SettingsSyncConnected in the language of msgs.
+func (msgs Messages) SettingsSyncConnected() string { return msgs.text(textSettingsSyncConnected) }
+
+// SettingsSyncConnecting says "Connecting..."
+// in the language the app shows under cx.
+func SettingsSyncConnecting(cx *core.Scope) string { return textFor(cx, textSettingsSyncConnecting) }
+
+// SettingsSyncConnecting is the package's SettingsSyncConnecting in the language of msgs.
+func (msgs Messages) SettingsSyncConnecting() string { return msgs.text(textSettingsSyncConnecting) }
+
+// SettingsSyncIssue says "Connection issue"
+// in the language the app shows under cx.
+func SettingsSyncIssue(cx *core.Scope) string { return textFor(cx, textSettingsSyncIssue) }
+
+// SettingsSyncIssue is the package's SettingsSyncIssue in the language of msgs.
+func (msgs Messages) SettingsSyncIssue() string { return msgs.text(textSettingsSyncIssue) }
+
+// SettingsChangeAvatar says "Change avatar"
+// in the language the app shows under cx.
+func SettingsChangeAvatar(cx *core.Scope) string { return textFor(cx, textSettingsChangeAvatar) }
+
+// SettingsChangeAvatar is the package's SettingsChangeAvatar in the language of msgs.
+func (msgs Messages) SettingsChangeAvatar() string { return msgs.text(textSettingsChangeAvatar) }
+
+// SettingsRemoveAvatar says "Remove avatar"
+// in the language the app shows under cx.
+func SettingsRemoveAvatar(cx *core.Scope) string { return textFor(cx, textSettingsRemoveAvatar) }
+
+// SettingsRemoveAvatar is the package's SettingsRemoveAvatar in the language of msgs.
+func (msgs Messages) SettingsRemoveAvatar() string { return msgs.text(textSettingsRemoveAvatar) }
+
+// SettingsDisplayName says "Display name"
+// in the language the app shows under cx.
+func SettingsDisplayName(cx *core.Scope) string { return textFor(cx, textSettingsDisplayName) }
+
+// SettingsDisplayName is the package's SettingsDisplayName in the language of msgs.
+func (msgs Messages) SettingsDisplayName() string { return msgs.text(textSettingsDisplayName) }
+
+// SettingsSaveDisplayName says "Save display name"
+// in the language the app shows under cx.
+func SettingsSaveDisplayName(cx *core.Scope) string { return textFor(cx, textSettingsSaveDisplayName) }
+
+// SettingsSaveDisplayName is the package's SettingsSaveDisplayName in the language of msgs.
+func (msgs Messages) SettingsSaveDisplayName() string { return msgs.text(textSettingsSaveDisplayName) }
+
+// SettingsEditDisplayName says "Edit display name"
+// in the language the app shows under cx.
+func SettingsEditDisplayName(cx *core.Scope) string { return textFor(cx, textSettingsEditDisplayName) }
+
+// SettingsEditDisplayName is the package's SettingsEditDisplayName in the language of msgs.
+func (msgs Messages) SettingsEditDisplayName() string { return msgs.text(textSettingsEditDisplayName) }
+
+// SettingsUpdateNameFailed says "Could not update display name: {err}"
+// in the language the app shows under cx.
+func SettingsUpdateNameFailed(cx *core.Scope, err string) string {
+	return For(cx).SettingsUpdateNameFailed(err)
+}
+
+// SettingsUpdateNameFailed is the package's SettingsUpdateNameFailed in the language of msgs.
+func (msgs Messages) SettingsUpdateNameFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsUpdateNameFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsUpdateNameFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update display name: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新显示名称：" + err
+		}
+	}
+}
+
+// SettingsNameUpdated says "Display name updated"
+// in the language the app shows under cx.
+func SettingsNameUpdated(cx *core.Scope) string { return textFor(cx, textSettingsNameUpdated) }
+
+// SettingsNameUpdated is the package's SettingsNameUpdated in the language of msgs.
+func (msgs Messages) SettingsNameUpdated() string { return msgs.text(textSettingsNameUpdated) }
+
+// SettingsChooseAvatarTitle says "Choose profile avatar"
+// in the language the app shows under cx.
+func SettingsChooseAvatarTitle(cx *core.Scope) string {
+	return textFor(cx, textSettingsChooseAvatarTitle)
+}
+
+// SettingsChooseAvatarTitle is the package's SettingsChooseAvatarTitle in the language of msgs.
+func (msgs Messages) SettingsChooseAvatarTitle() string {
+	return msgs.text(textSettingsChooseAvatarTitle)
+}
+
+// SettingsUpdateAvatarFailed says "Could not update avatar: {err}"
+// in the language the app shows under cx.
+func SettingsUpdateAvatarFailed(cx *core.Scope, err string) string {
+	return For(cx).SettingsUpdateAvatarFailed(err)
+}
+
+// SettingsUpdateAvatarFailed is the package's SettingsUpdateAvatarFailed in the language of msgs.
+func (msgs Messages) SettingsUpdateAvatarFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsUpdateAvatarFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsUpdateAvatarFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update avatar: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新头像：" + err
+		}
+	}
+}
+
+// SettingsAvatarUpdated says "Profile avatar updated"
+// in the language the app shows under cx.
+func SettingsAvatarUpdated(cx *core.Scope) string { return textFor(cx, textSettingsAvatarUpdated) }
+
+// SettingsAvatarUpdated is the package's SettingsAvatarUpdated in the language of msgs.
+func (msgs Messages) SettingsAvatarUpdated() string { return msgs.text(textSettingsAvatarUpdated) }
+
+// SettingsRemoveAvatarFailed says "Could not remove avatar: {err}"
+// in the language the app shows under cx.
+func SettingsRemoveAvatarFailed(cx *core.Scope, err string) string {
+	return For(cx).SettingsRemoveAvatarFailed(err)
+}
+
+// SettingsRemoveAvatarFailed is the package's SettingsRemoveAvatarFailed in the language of msgs.
+func (msgs Messages) SettingsRemoveAvatarFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsRemoveAvatarFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsRemoveAvatarFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not remove avatar: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法移除头像：" + err
+		}
+	}
+}
+
+// SettingsAvatarRemoved says "Profile avatar removed"
+// in the language the app shows under cx.
+func SettingsAvatarRemoved(cx *core.Scope) string { return textFor(cx, textSettingsAvatarRemoved) }
+
+// SettingsAvatarRemoved is the package's SettingsAvatarRemoved in the language of msgs.
+func (msgs Messages) SettingsAvatarRemoved() string { return msgs.text(textSettingsAvatarRemoved) }
+
+// SettingsGroupAccount says "Account"
+// in the language the app shows under cx.
+func SettingsGroupAccount(cx *core.Scope) string { return textFor(cx, textSettingsGroupAccount) }
+
+// SettingsGroupAccount is the package's SettingsGroupAccount in the language of msgs.
+func (msgs Messages) SettingsGroupAccount() string { return msgs.text(textSettingsGroupAccount) }
+
+// SettingsAvatar says "Avatar"
+// in the language the app shows under cx.
+func SettingsAvatar(cx *core.Scope) string { return textFor(cx, textSettingsAvatar) }
+
+// SettingsAvatar is the package's SettingsAvatar in the language of msgs.
+func (msgs Messages) SettingsAvatar() string { return msgs.text(textSettingsAvatar) }
+
+// SettingsAvatarDesc says "Shown in rooms and member lists"
+// in the language the app shows under cx.
+func SettingsAvatarDesc(cx *core.Scope) string { return textFor(cx, textSettingsAvatarDesc) }
+
+// SettingsAvatarDesc is the package's SettingsAvatarDesc in the language of msgs.
+func (msgs Messages) SettingsAvatarDesc() string { return msgs.text(textSettingsAvatarDesc) }
+
+// SettingsMatrixID says "Matrix ID"
+// in the language the app shows under cx.
+func SettingsMatrixID(cx *core.Scope) string { return textFor(cx, textSettingsMatrixID) }
+
+// SettingsMatrixID is the package's SettingsMatrixID in the language of msgs.
+func (msgs Messages) SettingsMatrixID() string { return msgs.text(textSettingsMatrixID) }
+
+// SettingsHomeserver says "Homeserver"
+// in the language the app shows under cx.
+func SettingsHomeserver(cx *core.Scope) string { return textFor(cx, textSettingsHomeserver) }
+
+// SettingsHomeserver is the package's SettingsHomeserver in the language of msgs.
+func (msgs Messages) SettingsHomeserver() string { return msgs.text(textSettingsHomeserver) }
+
+// SettingsCopyHomeserver says "Copy homeserver"
+// in the language the app shows under cx.
+func SettingsCopyHomeserver(cx *core.Scope) string { return textFor(cx, textSettingsCopyHomeserver) }
+
+// SettingsCopyHomeserver is the package's SettingsCopyHomeserver in the language of msgs.
+func (msgs Messages) SettingsCopyHomeserver() string { return msgs.text(textSettingsCopyHomeserver) }
+
+// SettingsCopiedHomeserver says "Copied homeserver"
+// in the language the app shows under cx.
+func SettingsCopiedHomeserver(cx *core.Scope) string {
+	return textFor(cx, textSettingsCopiedHomeserver)
+}
+
+// SettingsCopiedHomeserver is the package's SettingsCopiedHomeserver in the language of msgs.
+func (msgs Messages) SettingsCopiedHomeserver() string {
+	return msgs.text(textSettingsCopiedHomeserver)
+}
+
+// SettingsCurrentDevice says "Current Device"
+// in the language the app shows under cx.
+func SettingsCurrentDevice(cx *core.Scope) string { return textFor(cx, textSettingsCurrentDevice) }
+
+// SettingsCurrentDevice is the package's SettingsCurrentDevice in the language of msgs.
+func (msgs Messages) SettingsCurrentDevice() string { return msgs.text(textSettingsCurrentDevice) }
+
+// SettingsCopyDeviceID says "Copy device ID"
+// in the language the app shows under cx.
+func SettingsCopyDeviceID(cx *core.Scope) string { return textFor(cx, textSettingsCopyDeviceID) }
+
+// SettingsCopyDeviceID is the package's SettingsCopyDeviceID in the language of msgs.
+func (msgs Messages) SettingsCopyDeviceID() string { return msgs.text(textSettingsCopyDeviceID) }
+
+// SettingsCopiedDeviceID says "Copied device ID"
+// in the language the app shows under cx.
+func SettingsCopiedDeviceID(cx *core.Scope) string { return textFor(cx, textSettingsCopiedDeviceID) }
+
+// SettingsCopiedDeviceID is the package's SettingsCopiedDeviceID in the language of msgs.
+func (msgs Messages) SettingsCopiedDeviceID() string { return msgs.text(textSettingsCopiedDeviceID) }
+
+// SettingsNotifOpenSettingsFailed says "Could not open system settings"
+// in the language the app shows under cx.
+func SettingsNotifOpenSettingsFailed(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotifOpenSettingsFailed)
+}
+
+// SettingsNotifOpenSettingsFailed is the package's SettingsNotifOpenSettingsFailed in the language of msgs.
+func (msgs Messages) SettingsNotifOpenSettingsFailed() string {
+	return msgs.text(textSettingsNotifOpenSettingsFailed)
+}
+
+// SettingsNotifGroupThisDevice says "This Device"
+// in the language the app shows under cx.
+func SettingsNotifGroupThisDevice(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotifGroupThisDevice)
+}
+
+// SettingsNotifGroupThisDevice is the package's SettingsNotifGroupThisDevice in the language of msgs.
+func (msgs Messages) SettingsNotifGroupThisDevice() string {
+	return msgs.text(textSettingsNotifGroupThisDevice)
+}
+
+// SettingsNotifShow says "Show Notifications"
+// in the language the app shows under cx.
+func SettingsNotifShow(cx *core.Scope) string { return textFor(cx, textSettingsNotifShow) }
+
+// SettingsNotifShow is the package's SettingsNotifShow in the language of msgs.
+func (msgs Messages) SettingsNotifShow() string { return msgs.text(textSettingsNotifShow) }
+
+// SettingsNotifBlocked says "Blocked in system settings"
+// in the language the app shows under cx.
+func SettingsNotifBlocked(cx *core.Scope) string { return textFor(cx, textSettingsNotifBlocked) }
+
+// SettingsNotifBlocked is the package's SettingsNotifBlocked in the language of msgs.
+func (msgs Messages) SettingsNotifBlocked() string { return msgs.text(textSettingsNotifBlocked) }
+
+// SettingsNotifUnavailable says "Not available on this system"
+// in the language the app shows under cx.
+func SettingsNotifUnavailable(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotifUnavailable)
+}
+
+// SettingsNotifUnavailable is the package's SettingsNotifUnavailable in the language of msgs.
+func (msgs Messages) SettingsNotifUnavailable() string {
+	return msgs.text(textSettingsNotifUnavailable)
+}
+
+// SettingsNotifOpenSettings says "Open Settings"
+// in the language the app shows under cx.
+func SettingsNotifOpenSettings(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotifOpenSettings)
+}
+
+// SettingsNotifOpenSettings is the package's SettingsNotifOpenSettings in the language of msgs.
+func (msgs Messages) SettingsNotifOpenSettings() string {
+	return msgs.text(textSettingsNotifOpenSettings)
+}
+
+// SettingsNotifShowContent says "Show Message Content"
+// in the language the app shows under cx.
+func SettingsNotifShowContent(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotifShowContent)
+}
+
+// SettingsNotifShowContent is the package's SettingsNotifShowContent in the language of msgs.
+func (msgs Messages) SettingsNotifShowContent() string {
+	return msgs.text(textSettingsNotifShowContent)
+}
+
+// SettingsNotifPlaySound says "Play Sound"
+// in the language the app shows under cx.
+func SettingsNotifPlaySound(cx *core.Scope) string { return textFor(cx, textSettingsNotifPlaySound) }
+
+// SettingsNotifPlaySound is the package's SettingsNotifPlaySound in the language of msgs.
+func (msgs Messages) SettingsNotifPlaySound() string { return msgs.text(textSettingsNotifPlaySound) }
+
+// SettingsNotifAccount says "Account Notifications"
+// in the language the app shows under cx.
+func SettingsNotifAccount(cx *core.Scope) string { return textFor(cx, textSettingsNotifAccount) }
+
+// SettingsNotifAccount is the package's SettingsNotifAccount in the language of msgs.
+func (msgs Messages) SettingsNotifAccount() string { return msgs.text(textSettingsNotifAccount) }
+
+// SettingsNotifGroupChats says "Group Chats"
+// in the language the app shows under cx.
+func SettingsNotifGroupChats(cx *core.Scope) string { return textFor(cx, textSettingsNotifGroupChats) }
+
+// SettingsNotifGroupChats is the package's SettingsNotifGroupChats in the language of msgs.
+func (msgs Messages) SettingsNotifGroupChats() string { return msgs.text(textSettingsNotifGroupChats) }
+
+// SettingsNotifDirectMessages says "Direct Messages"
+// in the language the app shows under cx.
+func SettingsNotifDirectMessages(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotifDirectMessages)
+}
+
+// SettingsNotifDirectMessages is the package's SettingsNotifDirectMessages in the language of msgs.
+func (msgs Messages) SettingsNotifDirectMessages() string {
+	return msgs.text(textSettingsNotifDirectMessages)
+}
+
+// SettingsNotifMentions says "Mentions"
+// in the language the app shows under cx.
+func SettingsNotifMentions(cx *core.Scope) string { return textFor(cx, textSettingsNotifMentions) }
+
+// SettingsNotifMentions is the package's SettingsNotifMentions in the language of msgs.
+func (msgs Messages) SettingsNotifMentions() string { return msgs.text(textSettingsNotifMentions) }
+
+// SettingsNotifRoomMentions says "Room Mentions"
+// in the language the app shows under cx.
+func SettingsNotifRoomMentions(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotifRoomMentions)
+}
+
+// SettingsNotifRoomMentions is the package's SettingsNotifRoomMentions in the language of msgs.
+func (msgs Messages) SettingsNotifRoomMentions() string {
+	return msgs.text(textSettingsNotifRoomMentions)
+}
+
+// SettingsNotifInvitations says "Invitations"
+// in the language the app shows under cx.
+func SettingsNotifInvitations(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotifInvitations)
+}
+
+// SettingsNotifInvitations is the package's SettingsNotifInvitations in the language of msgs.
+func (msgs Messages) SettingsNotifInvitations() string {
+	return msgs.text(textSettingsNotifInvitations)
+}
+
+// SettingsNotifSoundDMs says "Sound for Direct Messages"
+// in the language the app shows under cx.
+func SettingsNotifSoundDMs(cx *core.Scope) string { return textFor(cx, textSettingsNotifSoundDMs) }
+
+// SettingsNotifSoundDMs is the package's SettingsNotifSoundDMs in the language of msgs.
+func (msgs Messages) SettingsNotifSoundDMs() string { return msgs.text(textSettingsNotifSoundDMs) }
+
+// SettingsNotifSoundMentions says "Sound for Mentions"
+// in the language the app shows under cx.
+func SettingsNotifSoundMentions(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotifSoundMentions)
+}
+
+// SettingsNotifSoundMentions is the package's SettingsNotifSoundMentions in the language of msgs.
+func (msgs Messages) SettingsNotifSoundMentions() string {
+	return msgs.text(textSettingsNotifSoundMentions)
+}
+
+// SettingsNotifKeywords says "Keywords"
+// in the language the app shows under cx.
+func SettingsNotifKeywords(cx *core.Scope) string { return textFor(cx, textSettingsNotifKeywords) }
+
+// SettingsNotifKeywords is the package's SettingsNotifKeywords in the language of msgs.
+func (msgs Messages) SettingsNotifKeywords() string { return msgs.text(textSettingsNotifKeywords) }
+
+// SettingsNotifSyncFailed says "Could not sync notification setting: {err}"
+// in the language the app shows under cx.
+func SettingsNotifSyncFailed(cx *core.Scope, err string) string {
+	return For(cx).SettingsNotifSyncFailed(err)
+}
+
+// SettingsNotifSyncFailed is the package's SettingsNotifSyncFailed in the language of msgs.
+func (msgs Messages) SettingsNotifSyncFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsNotifSyncFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsNotifSyncFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not sync notification setting: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法同步通知设置：" + err
+		}
+	}
+}
+
+// NotifMarkReadFailed says "Could not mark as read: {err}"
+// in the language the app shows under cx.
+func NotifMarkReadFailed(cx *core.Scope, err string) string { return For(cx).NotifMarkReadFailed(err) }
+
+// NotifMarkReadFailed is the package's NotifMarkReadFailed in the language of msgs.
+func (msgs Messages) NotifMarkReadFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NotifMarkReadFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].NotifMarkReadFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not mark as read: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法标为已读：" + err
+		}
+	}
+}
+
+// SettingsNotifKeywordAdd says "Add Keyword"
+// in the language the app shows under cx.
+func SettingsNotifKeywordAdd(cx *core.Scope) string { return textFor(cx, textSettingsNotifKeywordAdd) }
+
+// SettingsNotifKeywordAdd is the package's SettingsNotifKeywordAdd in the language of msgs.
+func (msgs Messages) SettingsNotifKeywordAdd() string { return msgs.text(textSettingsNotifKeywordAdd) }
+
+// SettingsNotifKeywordRemove says "Remove keyword"
+// in the language the app shows under cx.
+func SettingsNotifKeywordRemove(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotifKeywordRemove)
+}
+
+// SettingsNotifKeywordRemove is the package's SettingsNotifKeywordRemove in the language of msgs.
+func (msgs Messages) SettingsNotifKeywordRemove() string {
+	return msgs.text(textSettingsNotifKeywordRemove)
+}
+
+// SettingsNotifKeywordSlash says "Keywords cannot contain slashes"
+// in the language the app shows under cx.
+func SettingsNotifKeywordSlash(cx *core.Scope) string {
+	return textFor(cx, textSettingsNotifKeywordSlash)
+}
+
+// SettingsNotifKeywordSlash is the package's SettingsNotifKeywordSlash in the language of msgs.
+func (msgs Messages) SettingsNotifKeywordSlash() string {
+	return msgs.text(textSettingsNotifKeywordSlash)
+}
+
+// SettingsNotifKeywordAddFailed says "Could not add keyword: {err}"
+// in the language the app shows under cx.
+func SettingsNotifKeywordAddFailed(cx *core.Scope, err string) string {
+	return For(cx).SettingsNotifKeywordAddFailed(err)
+}
+
+// SettingsNotifKeywordAddFailed is the package's SettingsNotifKeywordAddFailed in the language of msgs.
+func (msgs Messages) SettingsNotifKeywordAddFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsNotifKeywordAddFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsNotifKeywordAddFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not add keyword: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法添加关键词：" + err
+		}
+	}
+}
+
+// SettingsNotifKeywordRemoveFailed says "Could not remove keyword: {err}"
+// in the language the app shows under cx.
+func SettingsNotifKeywordRemoveFailed(cx *core.Scope, err string) string {
+	return For(cx).SettingsNotifKeywordRemoveFailed(err)
+}
+
+// SettingsNotifKeywordRemoveFailed is the package's SettingsNotifKeywordRemoveFailed in the language of msgs.
+func (msgs Messages) SettingsNotifKeywordRemoveFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsNotifKeywordRemoveFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsNotifKeywordRemoveFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not remove keyword: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法移除关键词：" + err
+		}
+	}
+}
+
+// SettingsStorageGroupCache says "Media Cache"
+// in the language the app shows under cx.
+func SettingsStorageGroupCache(cx *core.Scope) string {
+	return textFor(cx, textSettingsStorageGroupCache)
+}
+
+// SettingsStorageGroupCache is the package's SettingsStorageGroupCache in the language of msgs.
+func (msgs Messages) SettingsStorageGroupCache() string {
+	return msgs.text(textSettingsStorageGroupCache)
+}
+
+// SettingsStorageCacheLimit says "Cache Limit"
+// in the language the app shows under cx.
+func SettingsStorageCacheLimit(cx *core.Scope) string {
+	return textFor(cx, textSettingsStorageCacheLimit)
+}
+
+// SettingsStorageCacheLimit is the package's SettingsStorageCacheLimit in the language of msgs.
+func (msgs Messages) SettingsStorageCacheLimit() string {
+	return msgs.text(textSettingsStorageCacheLimit)
+}
+
+// SettingsStorageCachedMedia says "Cached Media"
+// in the language the app shows under cx.
+func SettingsStorageCachedMedia(cx *core.Scope) string {
+	return textFor(cx, textSettingsStorageCachedMedia)
+}
+
+// SettingsStorageCachedMedia is the package's SettingsStorageCachedMedia in the language of msgs.
+func (msgs Messages) SettingsStorageCachedMedia() string {
+	return msgs.text(textSettingsStorageCachedMedia)
+}
+
+// SettingsStorageCacheCleared says "Cache cleared"
+// in the language the app shows under cx.
+func SettingsStorageCacheCleared(cx *core.Scope) string {
+	return textFor(cx, textSettingsStorageCacheCleared)
+}
+
+// SettingsStorageCacheCleared is the package's SettingsStorageCacheCleared in the language of msgs.
+func (msgs Messages) SettingsStorageCacheCleared() string {
+	return msgs.text(textSettingsStorageCacheCleared)
+}
+
+// SettingsStorageCacheSummary says "{count, plural, one {# item} other {# items}} · {size} MiB"
+// in the language the app shows under cx.
+//
+// Cached media item count and total size in MiB.
+func SettingsStorageCacheSummary(cx *core.Scope, count int, size string) string {
+	return For(cx).SettingsStorageCacheSummary(count, size)
+}
+
+// SettingsStorageCacheSummary is the package's SettingsStorageCacheSummary in the language of msgs.
+func (msgs Messages) SettingsStorageCacheSummary(count int, size string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsStorageCacheSummary(count, size))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsStorageCacheSummary; f != nil {
+			return f(count, size)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" item")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" items")
+			}
+			b.WriteString(" · ")
+			b.WriteString(msgs.arg(size))
+			b.WriteString(" MiB")
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 项")
+			}
+			b.WriteString(" · ")
+			b.WriteString(size)
+			b.WriteString(" MiB")
+			return b.String()
+		}
+	}
+}
+
+// SettingsDevicesRefresh says "Refresh devices"
+// in the language the app shows under cx.
+func SettingsDevicesRefresh(cx *core.Scope) string { return textFor(cx, textSettingsDevicesRefresh) }
+
+// SettingsDevicesRefresh is the package's SettingsDevicesRefresh in the language of msgs.
+func (msgs Messages) SettingsDevicesRefresh() string { return msgs.text(textSettingsDevicesRefresh) }
+
+// SettingsDevicesEmpty says "No devices found."
+// in the language the app shows under cx.
+func SettingsDevicesEmpty(cx *core.Scope) string { return textFor(cx, textSettingsDevicesEmpty) }
+
+// SettingsDevicesEmpty is the package's SettingsDevicesEmpty in the language of msgs.
+func (msgs Messages) SettingsDevicesEmpty() string { return msgs.text(textSettingsDevicesEmpty) }
+
+// SettingsDevicesThisDevice says "This device"
+// in the language the app shows under cx.
+func SettingsDevicesThisDevice(cx *core.Scope) string {
+	return textFor(cx, textSettingsDevicesThisDevice)
+}
+
+// SettingsDevicesThisDevice is the package's SettingsDevicesThisDevice in the language of msgs.
+func (msgs Messages) SettingsDevicesThisDevice() string {
+	return msgs.text(textSettingsDevicesThisDevice)
+}
+
+// SettingsDevicesGroup says "Signed-in Devices"
+// in the language the app shows under cx.
+func SettingsDevicesGroup(cx *core.Scope) string { return textFor(cx, textSettingsDevicesGroup) }
+
+// SettingsDevicesGroup is the package's SettingsDevicesGroup in the language of msgs.
+func (msgs Messages) SettingsDevicesGroup() string { return msgs.text(textSettingsDevicesGroup) }
+
+// dated is lang with the hour cycle the user set, which times take.
+func (msgs Messages) dated(lang string) string {
+	if msgs.hc == "" {
+		return lang
+	}
+	return lang + "-u-hc-" + msgs.hc
+}

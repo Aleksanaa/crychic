@@ -3,6 +3,22 @@ languageName: 简体中文
 language: 语言
 languageSystem: 跟随系统
 appearanceColorScheme: 配色方案
+
+commonBack: 返回
+commonCancel: 取消
+commonClose: 关闭
+commonContinue: 继续
+commonYes: 是
+commonNo: 否
+commonClear: 清除
+commonSelect: 选择
+commonOr: 或
+commonUser: 用户
+commonUnavailable: 不可用
+commonCalculating: 计算中…
+commonLogOut: 退出登录
+commonLoggedOut: 已退出登录
+
 trayShowApp: 显示 Crychic
 trayQuit: 退出
 notifNewMessage: 新消息
@@ -15,3 +31,249 @@ notifInviteSpaceFrom: "{sender} 邀请你加入此空间"
 notifInviteSpace: 空间邀请
 notifInviteRoomFrom: "{sender} 邀请了你"
 notifInviteRoom: 房间邀请
+
+
+timeShort: "{t, time, short}"
+dateYesterday: 昨天
+dateWeekdayShort: "{t, date, ::E}"
+dateMonthDay: "{t, date, ::MMMd}"
+dateYearMonthDay: "{t, date, ::yMMMd}"
+dateMonthDayTime: "{t, date, ::MMMd} {t, time, short}"
+
+themeToastLatte: "主题：Catppuccin Latte"
+themeToastMocha: "主题：Catppuccin Mocha"
+themeSwitchAction: 切换配色方案
+themeSwitchMenu: 切换配色方案
+appResizeRoomSidebar: 调整房间侧栏宽度
+appResizeRightSidebar: 调整右侧栏宽度
+
+spaceHome: 主页
+spaceDMs: 私信
+spaceJoinTooltip: 加入房间或空间
+spaceDetails: 空间详情
+spaceDetailsTooltip: 空间详情
+spaceOpen: 打开空间
+spaceCopyID: 复制空间 ID
+spaceCopiedID: 已复制空间 ID
+spaceLabel: "空间 {name}"
+spaceInviteLabel: "空间邀请：{name}"
+spaceInviteTooltip: "{name}（邀请）"
+spaceNameWithKind: "{name}（空间）"
+sidebarSortRooms: 房间排序（最近活跃 / 字母顺序）
+sidebarSortedAlpha: 已按字母顺序排序
+sidebarSortedActivity: 已按最近活跃排序
+sidebarJoinRoom: 加入房间
+sidebarSearchMessages: 搜索消息
+sidebarFavourites: 收藏
+sidebarRooms: 房间
+sidebarLowPriority: 低优先级
+sidebarInvites: 邀请
+inviteRowLabel: "{name} 的邀请"
+inviteDirectSubtitle: 邀请你私聊
+inviteInvitedBy: "{name} 邀请了你"
+inviteRoomSubtitle: 房间邀请
+inviteBackToRooms: 返回房间列表
+inviteAccept: 接受
+inviteJoining: 正在加入…
+inviteDecline: 拒绝
+inviteDeclining: 正在拒绝…
+inviteDeclineAndBlock: 拒绝并屏蔽
+inviteInvitedByLabel: 邀请人
+inviteBlockedToast: "已屏蔽 {name}"
+inviteBlockTitle: 拒绝并屏蔽？
+inviteUserWithID: "{name}（{id}）"
+inviteBlockBody: "你将不再看到来自 {name} 的消息和邀请。"
+inviteBlocking: 正在屏蔽…
+sidebarNoMessagesYet: 暂无消息
+sidebarUnreadOnly: 仅显示未读房间
+sidebarShowingUnread: 仅显示未读房间
+sidebarShowingAll: 显示全部房间
+sidebarDownloads: 下载
+sidebarAccountSettings: 账号与设置
+sidebarEditProfileTooltip: 编辑资料与账号
+sidebarEditProfile: 编辑资料
+sidebarDevicesSecurity: 设备与安全
+sidebarPreferences: 偏好设置
+sidebarCopyMatrixID: 复制 Matrix ID
+sidebarCopiedMatrixID: 已复制 Matrix ID
+
+roomFavUpdateFailed: "无法更新收藏状态：{err}"
+roomFavAdded: 已添加到收藏
+roomFavRemoved: 已取消收藏
+roomFavSet: 设为收藏
+roomFavUnset: 取消收藏
+roomLowPrioUpdateFailed: "无法更新低优先级状态：{err}"
+roomLowPrioMoved: 已移至低优先级
+roomLowPrioRemoved: 已移出低优先级
+roomLowPrioSet: 设为低优先级
+roomLowPrioUnset: 取消低优先级
+roomNotifyDefault: 默认
+roomNotifyAll: 所有消息
+roomNotifyAllShort: 全部
+roomNotifyMentions: 提及与关键词
+roomNotifyMentionsShort: 仅提及
+roomNotifyMute: 静音
+roomNotifyUpdateFailed: "无法更新通知设置：{err}"
+roomNotifyToast: "通知：{level}"
+roomNotifyOverrideFollow: 跟随
+roomNotifyOverrideOff: 关闭
+roomNotifyAllDevices: 所有设备
+roomNotifyThisDevice: 当前设备
+roomReadUpdateFailed: "无法更新已读状态：{err}"
+roomMarkedUnread: 已标记为未读
+roomMarkedRead: 已标记为已读
+roomMarkRead: 标为已读
+roomMarkUnread: 标为未读
+roomOpen: 打开房间
+roomDetails: 房间详情
+roomJoin: 加入房间
+roomLeave: 离开房间
+roomCopyAddress: 复制地址
+roomCopiedAddress: 已复制地址
+roomCopyID: 复制房间 ID
+roomCopiedID: 已复制房间 ID
+roomLabel: "房间 {name}"
+roomClickToJoin: "{target}\n点击加入"
+userDetails: 用户详情
+userDirectChat: 私聊
+userMention: 提及
+userCopyID: 复制用户 ID
+userCopiedID: 已复制用户 ID
+userKickFromRoom: 移出房间
+userBanFromRoom: 封禁成员
+
+loginPresetMatrixOrg: 主要公共 Matrix 主服务器
+loginPresetMozilla: Mozilla 社区
+loginPresetNixOS: NixOS 社区
+loginPresetKDE: KDE 社区
+loginErrEnterHomeserver: 请输入主服务器地址。
+loginSignedIn: 已登录
+loginDeviceCodeExpired: 验证码已过期，请重试。
+loginDeviceCodeDenied: 登录请求已被拒绝。
+loginErrEnterCredentials: 请输入用户名和密码。
+loginErrEnterRecoveryKey: 请输入恢复密钥。
+loginDeviceVerified: 设备已验证
+loginCustomHomeserver: 自定义主服务器
+loginChooseHomeserver: 选择主服务器
+loginLogInTo: "登录到 {server}"
+loginContinueInBrowser: 在浏览器中继续
+loginWaitingForBrowser: 等待浏览器响应
+loginWithAnotherDevice: 使用其他设备登录
+loginRequestingCode: 正在请求验证码
+loginUsername: 用户名
+loginPassword: 密码
+loginLoggingIn: 登录中…
+loginLogIn: 登录
+loginDeviceCodeDesc: 扫描二维码，或打开链接并输入验证码。
+loginDeviceCodeQRLabel: 登录二维码
+loginCopyCode: 复制验证码
+loginCopiedCode: 已复制验证码
+loginOpenInBrowser: 在浏览器中打开
+loginWaitingApproval: 等待确认
+loginOpenOnThisDevice: 在当前设备打开
+qrCodeUnavailable: 无法显示二维码。
+
+verifyOtherDeviceFallback: 另一台设备
+verifyRequestTitle: 验证请求
+verifyRequestDesc: "{device} 请求验证当前设备。仅当由你本人发起时才接受。"
+verifyAccept: 接受
+verifyDecline: 拒绝
+verifyWaitingTitle: 等待另一台设备
+verifyWaitingAnyDesc: 请在你的其他已登录设备上接受此请求。
+verifyWaitingDeviceDesc: "请在 {device} 上继续。"
+verifyCompareEmojiInstead: 改用表情符号核对
+verifyScanTitle: 扫描二维码
+verifyScanDesc: "请使用 {device} 扫描此二维码。"
+verifyQRLabel: 验证二维码
+verifyConfirmScanTitle: 确认扫码
+verifyConfirmScanDesc: "{device} 是否显示已成功扫描？"
+verifyCompareTitle: 核对表情符号
+verifyCompareNumbersDesc: "请确认 {device} 显示了相同的数字。"
+verifyCompareEmojiDesc: "请确认 {device} 按相同顺序显示了相同的表情符号。"
+verifyTheyMatch: 一致
+verifyTheyDontMatch: 不一致
+verifyConfirmMatchDesc: "也请在 {device} 上确认一致。"
+verifyGettingKeysTitle: 正在获取密钥
+verifyGettingKeysAnyDesc: 正在从你的其他设备复制加密密钥。
+verifyGettingKeysDeviceDesc: "正在从 {device} 复制加密密钥。"
+verifyCancelledTitle: 验证已取消
+verifyEncNotSetUpTitle: 尚未设置加密
+verifyEncNotSetUpDesc: 请先在其他 Matrix 应用中设置加密，然后在此重新登录。
+verifyEnterRecoveryTitle: 输入恢复密钥
+verifyEnterRecoveryDesc: 输入恢复密钥或密码短语以解密历史消息。
+verifyRecoveryKeyLabel: 恢复密钥
+verifyVerifying: 验证中…
+verifyAction: 验证
+verifyUseAnotherDevice: 使用其他设备
+verifyUseAnotherDeviceDesc: 与已登录设备扫码或核对表情符号
+verifyUseRecoveryKey: 使用恢复密钥
+verifyUseRecoveryKeyDesc: 输入设置加密时保存的密钥
+verifyThisDeviceTitle: 验证此设备
+verifyThisDeviceDesc: 确认本人身份以读取加密消息。
+verifyDialogTitle: 设备验证
+
+settingsTabProfile: 个人资料
+settingsTabAppearance: 外观
+settingsTabNotifications: 通知
+settingsTabStorage: 存储
+settingsTabDevices: 设备
+settingsConfirmLogOut: 确认退出登录
+settingsCancelLogOut: 取消退出登录
+settingsSyncConnected: 已连接
+settingsSyncConnecting: 连接中…
+settingsSyncIssue: 连接异常
+settingsChangeAvatar: 更换头像
+settingsRemoveAvatar: 移除头像
+settingsDisplayName: 显示名称
+settingsSaveDisplayName: 保存显示名称
+settingsEditDisplayName: 编辑显示名称
+settingsUpdateNameFailed: "无法更新显示名称：{err}"
+settingsNameUpdated: 显示名称已更新
+settingsChooseAvatarTitle: 选择头像
+settingsUpdateAvatarFailed: "无法更新头像：{err}"
+settingsAvatarUpdated: 头像已更新
+settingsRemoveAvatarFailed: "无法移除头像：{err}"
+settingsAvatarRemoved: 头像已移除
+settingsGroupAccount: 账号
+settingsAvatar: 头像
+settingsAvatarDesc: 显示在房间与成员列表中
+settingsMatrixID: Matrix ID
+settingsHomeserver: 主服务器
+settingsCopyHomeserver: 复制主服务器地址
+settingsCopiedHomeserver: 已复制主服务器地址
+settingsCurrentDevice: 当前设备
+settingsCopyDeviceID: 复制设备 ID
+settingsCopiedDeviceID: 已复制设备 ID
+settingsNotifOpenSettingsFailed: 无法打开系统设置
+settingsNotifGroupThisDevice: 当前设备
+settingsNotifShow: 显示通知
+settingsNotifBlocked: 已在系统设置中禁用
+settingsNotifUnavailable: 当前系统不可用
+settingsNotifOpenSettings: 打开设置
+settingsNotifShowContent: 显示消息内容
+settingsNotifPlaySound: 播放提示音
+settingsNotifAccount: 账号通知
+settingsNotifGroupChats: 群聊
+settingsNotifDirectMessages: 私聊
+settingsNotifMentions: 提及我
+settingsNotifRoomMentions: "@room 提及"
+settingsNotifInvitations: 邀请
+settingsNotifSoundDMs: 私聊提示音
+settingsNotifSoundMentions: 提及提示音
+settingsNotifKeywords: 关键词
+settingsNotifSyncFailed: "无法同步通知设置：{err}"
+notifMarkReadFailed: "无法标为已读：{err}"
+settingsNotifKeywordAdd: 添加关键词
+settingsNotifKeywordRemove: 移除关键词
+settingsNotifKeywordSlash: 关键词不能包含斜杠
+settingsNotifKeywordAddFailed: "无法添加关键词：{err}"
+settingsNotifKeywordRemoveFailed: "无法移除关键词：{err}"
+settingsStorageGroupCache: 媒体缓存
+settingsStorageCacheLimit: 缓存上限
+settingsStorageCachedMedia: 已缓存媒体
+settingsStorageCacheCleared: 缓存已清除
+settingsStorageCacheSummary: "{count, plural, other {# 项}} · {size} MiB"
+settingsDevicesRefresh: 刷新设备列表
+settingsDevicesEmpty: 未找到设备。
+settingsDevicesThisDevice: 当前设备
+settingsDevicesGroup: 已登录设备

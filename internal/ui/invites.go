@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/state"
 )
 
@@ -144,7 +145,7 @@ func (a *App) inviteSidebarSection(cx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{Gap: 2},
 				Children: []core.Node{
-					a.sectionHeader(cx, "Invites", a.inviteCollapsed),
+					a.sectionHeader(cx, func() string { return locales.SidebarInvites(cx) }, a.inviteCollapsed),
 					core.Show{
 						When: func() bool { return !a.inviteCollapsed.Get() },
 						Then: func(cx *core.Scope) core.Node {
@@ -162,7 +163,7 @@ func (a *App) inviteSidebarSection(cx *core.Scope) core.Node {
 func (a *App) inviteRow(cx *core.Scope, item func() state.Invite) core.Node {
 	isSelected := func() bool { return a.selectedInvite.Get() == item().RoomID }
 	return core.View{
-		LabelFunc: func() string { return "Invite to " + item().Name },
+		LabelFunc: func() string { return locales.InviteRowLabel(cx, item().Name) },
 		OnPress:   func(core.PressEvent) { a.selectInvite(item().RoomID) },
 		StyleFunc: func() core.Style {
 			p := a.palette()
@@ -214,7 +215,7 @@ func (a *App) inviteRow(cx *core.Scope, item func() state.Invite) core.Node {
 								},
 							},
 							core.Text{
-								ContentFunc: func() string { return formatSidebarTimestamp(item().ReceivedAt) },
+								ContentFunc: func() string { return formatSidebarTimestamp(locales.For(cx), item().ReceivedAt) },
 								MaxLines:    1,
 								StyleFunc: func() core.Style {
 									return core.Style{FlexShrink: core.NoShrink, FontSize: 11, Color: a.palette().Overlay1}
@@ -229,12 +230,12 @@ func (a *App) inviteRow(cx *core.Scope, item func() state.Invite) core.Node {
 								ContentFunc: func() string {
 									inv := item()
 									if inv.IsDirect {
-										return "Invited you to chat"
+										return locales.InviteDirectSubtitle(cx)
 									}
 									if inv.InviterName != "" {
-										return "Invited by " + inv.InviterName
+										return locales.InviteInvitedBy(cx, inv.InviterName)
 									}
-									return "Room invite"
+									return locales.InviteRoomSubtitle(cx)
 								},
 								MaxLines: 1,
 								StyleFunc: func() core.Style {
@@ -333,7 +334,7 @@ func (a *App) invitePane(cx *core.Scope) core.Node {
 					core.Show{
 						When: a.isCompact,
 						Then: func(cx *core.Scope) core.Node {
-							return a.adwIconButton(cx, lucide.ArrowLeft, "Back to rooms", nil, func() {
+							return a.adwIconButtonFunc(cx, lucide.ArrowLeft, func() string { return locales.InviteBackToRooms(cx) }, nil, func() {
 								a.mobilePane.Set("rooms")
 							})
 						},
@@ -456,24 +457,24 @@ func (a *App) invitePane(cx *core.Scope) core.Node {
 										Children: []core.Node{
 											a.adwPillButton(cx, func() string {
 												if busy.Get() == inviteAccepting {
-													return "Joining..."
+													return locales.InviteJoining(cx)
 												}
-												return "Accept"
+												return locales.InviteAccept(cx)
 											}, adwButtonSuggested, func() {
 												run(inviteAccepting, a.acceptInviteFunc())
 											}),
 											a.adwPillButton(cx, func() string {
 												if busy.Get() == inviteDeclining {
-													return "Declining..."
+													return locales.InviteDeclining(cx)
 												}
-												return "Decline"
+												return locales.InviteDecline(cx)
 											}, adwButtonFlat, func() {
 												run(inviteDeclining, a.rejectInviteFunc())
 											}),
 											core.Show{
 												When: func() bool { return invite().Inviter != "" },
 												Then: func(cx *core.Scope) core.Node {
-													return a.adwPillButton(cx, func() string { return "Decline and Block" }, adwButtonDestructive, func() {
+													return a.adwPillButton(cx, func() string { return locales.InviteDeclineAndBlock(cx) }, adwButtonDestructive, func() {
 														if busy.Get() == inviteIdle {
 															a.blockInviteRoom.Set(a.selectedInvite.Get())
 														}
@@ -499,7 +500,7 @@ func (a *App) inviterLine(cx *core.Scope, invite func() state.Invite) core.Node 
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Margin: core.Edges{Top: 8}},
 		Children: []core.Node{
 			core.Text{
-				Content: "Invited by",
+				ContentFunc: func() string { return locales.InviteInvitedByLabel(cx) },
 				StyleFunc: func() core.Style {
 					return core.Style{FontSize: 13, Color: a.palette().Subtext0}
 				},
@@ -572,7 +573,7 @@ func (a *App) blockInviterDialog(cx *core.Scope) core.Node {
 					return
 				}
 				a.blockInviteRoom.Set("")
-				a.showToast("Blocked " + name)
+				a.showToast(locales.InviteBlockedToast(cx, name))
 			})
 		}()
 	}
@@ -584,8 +585,8 @@ func (a *App) blockInviterDialog(cx *core.Scope) core.Node {
 				closeDialog()
 			}
 		},
-		Title: "Decline and Block?",
-		Width: 380,
+		TitleFunc: func() string { return locales.InviteBlockTitle(cx) },
+		Width:     380,
 		Body: []core.Node{
 			core.View{
 				Style: core.Style{Padding: core.All(16), Gap: 10},
@@ -594,9 +595,9 @@ func (a *App) blockInviterDialog(cx *core.Scope) core.Node {
 						ContentFunc: func() string {
 							name, uid := inviter()
 							if name != string(uid) && uid != "" {
-								name += " (" + string(uid) + ")"
+								name = locales.InviteUserWithID(cx, name, string(uid))
 							}
-							return "You will no longer see messages or invites from " + name + "."
+							return locales.InviteBlockBody(cx, name)
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{FontSize: 13.5, Color: a.palette().Text}
@@ -617,12 +618,12 @@ func (a *App) blockInviterDialog(cx *core.Scope) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, closeDialog),
+			a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, closeDialog),
 			a.adwCompactButton(cx, func() string {
 				if busy.Get() {
-					return "Blocking..."
+					return locales.InviteBlocking(cx)
 				}
-				return "Decline and Block"
+				return locales.InviteDeclineAndBlock(cx)
 			}, adwButtonDestructive, confirm),
 		},
 	})

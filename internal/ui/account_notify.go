@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 )
 
@@ -47,24 +48,24 @@ func (a *App) accountNotifyGroups(cx *core.Scope) []core.Node {
 					pending.Set(nil)
 				}
 				if err != nil {
-					a.showToast("Could not update notifications: " + err.Error())
+					a.showToast(locales.RoomNotifyUpdateFailed(cx, err.Error()))
 				}
 			})
 		}()
 	}
-	switchRow := func(title string, checked func() bool, disabled func() bool, onChange func(bool)) core.Node {
-		return a.adwActionRow(cx, title, nil, nsui.Switch{
-			Label:    title,
-			Checked:  checked,
-			Disabled: disabled,
-			OnChange: onChange,
+	switchRow := func(title func() string, checked func() bool, disabled func() bool, onChange func(bool)) core.Node {
+		return a.adwActionRowFunc(cx, title, nil, nsui.Switch{
+			LabelFunc: title,
+			Checked:   checked,
+			Disabled:  disabled,
+			OnChange:  onChange,
 		}, nil)
 	}
-	levelRow := func(title string, all func(matrix.AccountNotifySettings) bool, set func(*matrix.AccountNotifySettings, bool)) core.Node {
-		option := func(label string, wantAll bool) adwToggleOption {
+	levelRow := func(title func() string, all func(matrix.AccountNotifySettings) bool, set func(*matrix.AccountNotifySettings, bool)) core.Node {
+		option := func(label func() string, wantAll bool) adwToggleOption {
 			return adwToggleOption{
-				Label:  label,
-				Active: func() bool { return all(current()) == wantAll },
+				LabelFunc: label,
+				Active:    func() bool { return all(current()) == wantAll },
 				OnPress: func() {
 					if !muted() && all(current()) != wantAll {
 						apply(func(s *matrix.AccountNotifySettings) { set(s, wantAll) })
@@ -82,36 +83,36 @@ func (a *App) accountNotifyGroups(cx *core.Scope) []core.Node {
 			},
 			Children: []core.Node{
 				a.adwTitledToggleRow(cx, title, []adwToggleOption{
-					option("All Messages", true),
-					option("Mentions & Keywords", false),
+					option(func() string { return locales.RoomNotifyAll(cx) }, true),
+					option(func() string { return locales.RoomNotifyMentions(cx) }, false),
 				}),
 			},
 		}
 	}
 
-	shared := a.adwPreferencesGroup(cx, "All Devices", "",
-		switchRow("Account Notifications",
+	shared := a.adwPreferencesGroupFunc(cx, func() string { return locales.RoomNotifyAllDevices(cx) }, nil,
+		switchRow(func() string { return locales.SettingsNotifAccount(cx) },
 			func() bool { return !current().Muted }, nil,
 			func(on bool) { apply(func(s *matrix.AccountNotifySettings) { s.Muted = !on }) }),
-		levelRow("Group Chats",
+		levelRow(func() string { return locales.SettingsNotifGroupChats(cx) },
 			func(s matrix.AccountNotifySettings) bool { return s.GroupsAll },
 			func(s *matrix.AccountNotifySettings, v bool) { s.GroupsAll = v }),
-		levelRow("Direct Messages",
+		levelRow(func() string { return locales.SettingsNotifDirectMessages(cx) },
 			func(s matrix.AccountNotifySettings) bool { return s.DMsAll },
 			func(s *matrix.AccountNotifySettings, v bool) { s.DMsAll = v }),
-		switchRow("Mentions",
+		switchRow(func() string { return locales.SettingsNotifMentions(cx) },
 			func() bool { return current().UserMentions }, muted,
 			func(on bool) { apply(func(s *matrix.AccountNotifySettings) { s.UserMentions = on }) }),
-		switchRow("Room Mentions",
+		switchRow(func() string { return locales.SettingsNotifRoomMentions(cx) },
 			func() bool { return current().RoomMentions }, muted,
 			func(on bool) { apply(func(s *matrix.AccountNotifySettings) { s.RoomMentions = on }) }),
-		switchRow("Invitations",
+		switchRow(func() string { return locales.SettingsNotifInvitations(cx) },
 			func() bool { return current().Invites }, muted,
 			func(on bool) { apply(func(s *matrix.AccountNotifySettings) { s.Invites = on }) }),
-		switchRow("Sound for Direct Messages",
+		switchRow(func() string { return locales.SettingsNotifSoundDMs(cx) },
 			func() bool { return current().SoundDMs }, muted,
 			func(on bool) { apply(func(s *matrix.AccountNotifySettings) { s.SoundDMs = on }) }),
-		switchRow("Sound for Mentions",
+		switchRow(func() string { return locales.SettingsNotifSoundMentions(cx) },
 			func() bool { return current().SoundMentions }, muted,
 			func(on bool) { apply(func(s *matrix.AccountNotifySettings) { s.SoundMentions = on }) }),
 	)
@@ -123,14 +124,14 @@ func (a *App) accountNotifyGroups(cx *core.Scope) []core.Node {
 			return
 		}
 		if !matrix.ValidNotifyKeyword(kw) {
-			a.showToast("Keywords cannot contain slashes")
+			a.showToast(locales.SettingsNotifKeywordSlash(cx))
 			return
 		}
 		go func() {
 			err := a.matrix.AddNotifyKeyword(context.Background(), kw)
 			cx.Post(func() {
 				if err != nil {
-					a.showToast("Could not add keyword: " + err.Error())
+					a.showToast(locales.SettingsNotifKeywordAddFailed(cx, err.Error()))
 					return
 				}
 				if strings.TrimSpace(newKeyword.Get()) == kw {
@@ -142,7 +143,7 @@ func (a *App) accountNotifyGroups(cx *core.Scope) []core.Node {
 	removeKeyword := func(kw string) {
 		go func() {
 			if err := a.matrix.RemoveNotifyKeyword(context.Background(), kw); err != nil {
-				cx.Post(func() { a.showToast("Could not remove keyword: " + err.Error()) })
+				cx.Post(func() { a.showToast(locales.SettingsNotifKeywordRemoveFailed(cx, err.Error())) })
 			}
 		}()
 	}
@@ -150,7 +151,7 @@ func (a *App) accountNotifyGroups(cx *core.Scope) []core.Node {
 	keywords := core.Dynamic(func(cx *core.Scope) core.Node {
 		joined := keywordList.Get()
 		rows := []core.Node{
-			switchRow("Keywords",
+			switchRow(func() string { return locales.SettingsNotifKeywords(cx) },
 				func() bool { return current().KeywordsOn },
 				func() bool { return muted() || joined == "" },
 				func(on bool) { apply(func(s *matrix.AccountNotifySettings) { s.KeywordsOn = on }) }),
@@ -159,11 +160,11 @@ func (a *App) accountNotifyGroups(cx *core.Scope) []core.Node {
 			for _, k := range strings.Split(joined, "\x00") {
 				kw := k
 				rows = append(rows, a.adwActionRow(cx, kw, nil,
-					a.adwIconButton(cx, lucide.Trash, "Remove keyword", nil, func() { removeKeyword(kw) }), nil))
+					a.adwIconButtonFunc(cx, lucide.Trash, func() string { return locales.SettingsNotifKeywordRemove(cx) }, nil, func() { removeKeyword(kw) }), nil))
 			}
 		}
-		rows = append(rows, a.adwEntryRow(cx, "Add Keyword", "", newKeyword, false, addKeyword))
-		return a.adwPreferencesGroup(cx, "Keywords", "", rows...)
+		rows = append(rows, a.adwEntryRowFunc(cx, func() string { return locales.SettingsNotifKeywordAdd(cx) }, nil, newKeyword, false, addKeyword))
+		return a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsNotifKeywords(cx) }, nil, rows...)
 	})
 	return []core.Node{shared, keywords}
 }

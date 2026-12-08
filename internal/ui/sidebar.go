@@ -16,6 +16,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/state"
 )
 
@@ -23,16 +24,21 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 	spaceName := func() string {
 		_ = a.rev.Get()
 		sid := a.selectedSpace.Get()
-		name := "Outer Space"
+		var found state.Space
+		var ok bool
 		a.store.WithRLock(func(st *state.Store) {
 			for _, sp := range st.Spaces {
 				if sp.ID == sid {
-					name = sp.Name
+					found = sp
+					ok = true
 					break
 				}
 			}
 		})
-		return name
+		if ok {
+			return a.spaceDisplayName(cx, found)
+		}
+		return locales.SpaceHome(cx)
 	}
 
 	sortRoomList := func(out []state.Room) []state.Room {
@@ -121,13 +127,13 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 2},
 						Children: []core.Node{
-							a.adwIconButton(cx, lucide.ArrowUpDown, "Sort rooms (Activity / A-Z)", a.sortAlpha.Get, func() {
+							a.adwIconButtonFunc(cx, lucide.ArrowUpDown, func() string { return locales.SidebarSortRooms(cx) }, a.sortAlpha.Get, func() {
 								next := !a.sortAlpha.Get()
 								a.sortAlpha.Set(next)
 								if next {
-									a.showToast("Sorted alphabetically")
+									a.showToast(locales.SidebarSortedAlpha(cx))
 								} else {
-									a.showToast("Sorted by recent activity")
+									a.showToast(locales.SidebarSortedActivity(cx))
 								}
 							}),
 							core.Show{
@@ -136,7 +142,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 									return sid != "" && sid != state.SpaceIDHome && sid != state.SpaceIDDMs
 								},
 								Then: func(cx *core.Scope) core.Node {
-									return a.adwIconButton(cx, lucide.EllipsisVertical, "Space details", nil, func() {
+									return a.adwIconButtonFunc(cx, lucide.EllipsisVertical, func() string { return locales.SpaceDetailsTooltip(cx) }, nil, func() {
 										a.openDetails(cx, a.selectedSpace.Get())
 									})
 								},
@@ -153,8 +159,8 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 					core.View{
 						Style: core.Style{Padding: core.Edges{Left: 10, Top: 6, Right: 10, Bottom: 12}, Gap: 2},
 						Children: []core.Node{
-							a.quickNavRow(cx, lucide.Plus, "Join room", func() { a.joinOpen.Set(true) }),
-							a.quickNavRow(cx, lucide.Search, "Search messages", func() { a.openRightPane("search") }),
+							a.quickNavRow(cx, lucide.Plus, func() string { return locales.SidebarJoinRoom(cx) }, func() { a.joinOpen.Set(true) }),
+							a.quickNavRow(cx, lucide.Search, func() string { return locales.SidebarSearchMessages(cx) }, func() { a.openRightPane("search") }),
 
 							a.inviteSidebarSection(cx),
 
@@ -165,7 +171,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 2},
 										Children: []core.Node{
-											a.sectionHeader(cx, "Favourites", a.favCollapsed),
+											a.sectionHeader(cx, func() string { return locales.SidebarFavourites(cx) }, a.favCollapsed),
 											core.Show{
 												When: func() bool { return !a.favCollapsed.Get() },
 												Then: func(cx *core.Scope) core.Node {
@@ -180,7 +186,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 							},
 
 							// Rooms section
-							a.sectionHeader(cx, "Rooms", a.roomCollapsed),
+							a.sectionHeader(cx, func() string { return locales.SidebarRooms(cx) }, a.roomCollapsed),
 							core.Show{
 								When: func() bool { return !a.roomCollapsed.Get() },
 								Then: func(cx *core.Scope) core.Node {
@@ -197,7 +203,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 2},
 										Children: []core.Node{
-											a.sectionHeader(cx, "Low Priority", a.lowPrioCollapsed),
+											a.sectionHeader(cx, func() string { return locales.SidebarLowPriority(cx) }, a.lowPrioCollapsed),
 											core.Show{
 												When: func() bool { return !a.lowPrioCollapsed.Get() },
 												Then: func(cx *core.Scope) core.Node {
@@ -218,7 +224,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 	}
 }
 
-func (a *App) quickNavRow(cx *core.Scope, svg func() *core.SVG, label string, onPress func()) core.Node {
+func (a *App) quickNavRow(cx *core.Scope, svg func() *core.SVG, label func() string, onPress func()) core.Node {
 	return core.View{
 		OnPress: func(core.PressEvent) { onPress() },
 		StyleFunc: func() core.Style {
@@ -240,7 +246,7 @@ func (a *App) quickNavRow(cx *core.Scope, svg func() *core.SVG, label string, on
 				},
 			},
 			core.Text{
-				Content: label,
+				ContentFunc: label,
 				StyleFunc: func() core.Style {
 					return core.Style{
 						FontSize:   13.5,
@@ -253,7 +259,7 @@ func (a *App) quickNavRow(cx *core.Scope, svg func() *core.SVG, label string, on
 	}
 }
 
-func (a *App) sectionHeader(cx *core.Scope, title string, collapsed *core.Signal[bool]) core.Node {
+func (a *App) sectionHeader(cx *core.Scope, title func() string, collapsed *core.Signal[bool]) core.Node {
 	return core.View{
 		OnPress: func(core.PressEvent) {
 			collapsed.Set(!collapsed.Get())
@@ -266,7 +272,7 @@ func (a *App) sectionHeader(cx *core.Scope, title string, collapsed *core.Signal
 		},
 		Children: []core.Node{
 			core.Text{
-				Content: title,
+				ContentFunc: title,
 				StyleFunc: func() core.Style {
 					return core.Style{
 						FontSize:   12,
@@ -291,29 +297,33 @@ func (a *App) sectionHeader(cx *core.Scope, title string, collapsed *core.Signal
 	}
 }
 
-func formatSidebarTimestamp(t time.Time) string {
+func formatSidebarTimestamp(msgs locales.Messages, t time.Time) string {
+	return formatSidebarTimestampAt(msgs, t, time.Now())
+}
+
+func formatSidebarTimestampAt(msgs locales.Messages, t, now time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
 	local := t.Local()
-	now := time.Now()
+	nowLocal := now.Local()
 	y1, m1, d1 := local.Date()
-	y2, m2, d2 := now.Date()
+	y2, m2, d2 := nowLocal.Date()
 	if y1 == y2 && m1 == m2 && d1 == d2 {
-		return local.Format("3:04 PM")
+		return msgs.TimeShort(local)
 	}
-	yesterday := now.AddDate(0, 0, -1)
+	yesterday := nowLocal.AddDate(0, 0, -1)
 	yy, ym, yd := yesterday.Date()
 	if y1 == yy && m1 == ym && d1 == yd {
-		return "Yesterday"
+		return msgs.DateYesterday()
 	}
-	if now.Sub(local) > 0 && now.Sub(local) < 6*24*time.Hour {
-		return local.Format("Mon")
+	if nowLocal.Sub(local) > 0 && nowLocal.Sub(local) < 6*24*time.Hour {
+		return msgs.DateWeekdayShort(local)
 	}
 	if y1 == y2 {
-		return local.Format("Jan 2")
+		return msgs.DateMonthDay(local)
 	}
-	return local.Format("Jan 2, 2006")
+	return msgs.DateYearMonthDay(local)
 }
 
 func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
@@ -425,9 +435,9 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 							},
 							core.Show{
 								When: func() bool { return !item().SortingTimestamp.IsZero() },
-								Then: func(*core.Scope) core.Node {
+								Then: func(cx *core.Scope) core.Node {
 									return core.Text{
-										ContentFunc: func() string { return formatSidebarTimestamp(item().SortingTimestamp) },
+										ContentFunc: func() string { return formatSidebarTimestamp(locales.For(cx), item().SortingTimestamp) },
 										MaxLines:    1,
 										StyleFunc: func() core.Style {
 											return core.Style{
@@ -462,7 +472,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 									}
 									if r.PreviewText == "" {
 										return []core.Span{{
-											Content: "No messages yet",
+											Content: locales.SidebarNoMessagesYet(cx),
 											Style: core.Style{
 												FontSize: 12.5,
 												Color:    p.Overlay1,
@@ -618,7 +628,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 		a.adwContextMenuSeparator(),
 		a.adwRoomNotifyMenuItems(cx, roomIDFn),
 		a.adwContextMenuSeparator(),
-		a.adwContextMenuItem(lucide.Info, "Room Details", func() {
+		a.adwContextMenuItemFunc(lucide.Info, func() string { return locales.RoomDetails(cx) }, func() {
 			if rid := item().ID; rid != "" {
 				a.openDetails(cx, rid)
 			}
@@ -626,7 +636,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 		core.Show{
 			When: func() bool { return item().DMUserID != "" },
 			Then: func(cx *core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.User, "User Details", func() {
+				return a.adwContextMenuItemFunc(lucide.User, func() string { return locales.UserDetails(cx) }, func() {
 					it := item()
 					if it.DMUserID != "" {
 						a.openUserDetails(cx, it.DMUserID, it.ID)
@@ -634,14 +644,14 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 				})
 			},
 		},
-		a.adwContextMenuItem(lucide.Copy, "Copy Room ID", func() {
+		a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.RoomCopyID(cx) }, func() {
 			if rid := item().ID; rid != "" {
 				cx.SetClipboard(string(rid))
-				a.showToast("Copied room ID")
+				a.showToast(locales.RoomCopiedID(cx))
 			}
 		}),
 		a.adwContextMenuSeparator(),
-		a.adwContextMenuDestructiveItem(lucide.LogOut, "Leave Room", func() {
+		a.adwContextMenuDestructiveItemFunc(lucide.LogOut, func() string { return locales.RoomLeave(cx) }, func() {
 			if rid := item().ID; rid != "" {
 				a.leaveRoomTarget.Set(rid)
 			}
@@ -655,7 +665,7 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 		var s string
 		a.store.WithRLock(func(st *state.Store) { s = st.Account.DisplayName })
 		if s == "" {
-			return "User"
+			return locales.CommonUser(cx)
 		}
 		return s
 	}
@@ -687,7 +697,7 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 	}
 
 	profileChip := core.View{
-		Tooltip: a.tooltip("Edit profile & account"),
+		Tooltip: a.tooltipFunc(func() string { return locales.SidebarEditProfileTooltip(cx) }),
 		OnPress: func(core.PressEvent) { a.openSettingsTab("profile") },
 		StyleFunc: func() core.Style {
 			return core.Style{
@@ -784,31 +794,31 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 				core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 				nil,
 				profileChip,
-				a.adwContextMenuItem(lucide.User, "Edit Profile", func() {
+				a.adwContextMenuItemFunc(lucide.User, func() string { return locales.SidebarEditProfile(cx) }, func() {
 					a.openSettingsTab("profile")
 				}),
-				a.adwContextMenuItem(lucide.Shield, "Devices & Security", func() {
+				a.adwContextMenuItemFunc(lucide.Shield, func() string { return locales.SidebarDevicesSecurity(cx) }, func() {
 					a.openSettingsTab("devices")
 				}),
-				a.adwContextMenuItem(lucide.Settings, "Preferences", func() {
+				a.adwContextMenuItemFunc(lucide.Settings, func() string { return locales.SidebarPreferences(cx) }, func() {
 					a.openSettingsTab("general")
 				}),
 				a.adwContextMenuSeparator(),
-				a.adwContextMenuItem(lucide.SunMoon, "Switch Color Scheme", func() {
+				a.adwContextMenuItemFunc(lucide.SunMoon, func() string { return locales.ThemeSwitchMenu(cx) }, func() {
 					a.toggleTheme(cx)
 				}),
-				a.adwContextMenuItem(lucide.Copy, "Copy Matrix ID", func() {
+				a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.SidebarCopyMatrixID(cx) }, func() {
 					if uid := userID(); uid != "" {
 						cx.SetClipboard(uid)
-						a.showToast("Copied Matrix ID")
+						a.showToast(locales.SidebarCopiedMatrixID(cx))
 					}
 				}),
 				a.adwContextMenuSeparator(),
-				a.adwContextMenuDestructiveItem(lucide.LogOut, "Log Out", func() {
+				a.adwContextMenuDestructiveItemFunc(lucide.LogOut, func() string { return locales.CommonLogOut(cx) }, func() {
 					if a.matrix != nil {
 						go func() {
 							_ = a.matrix.Logout(context.Background())
-							a.showToast("Logged out")
+							cx.Post(func() { a.showToast(locales.CommonLoggedOut(cx)) })
 						}()
 					}
 				}),
@@ -817,19 +827,19 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
 				Children: []core.Node{
-					a.adwIconButton(cx, lucide.ListFilter, "Unread rooms only", a.onlyUnread.Get, func() {
+					a.adwIconButtonFunc(cx, lucide.ListFilter, func() string { return locales.SidebarUnreadOnly(cx) }, a.onlyUnread.Get, func() {
 						next := !a.onlyUnread.Get()
 						a.onlyUnread.Set(next)
 						if next {
-							a.showToast("Showing unread rooms")
+							a.showToast(locales.SidebarShowingUnread(cx))
 						} else {
-							a.showToast("Showing all rooms")
+							a.showToast(locales.SidebarShowingAll(cx))
 						}
 					}),
 					// Downloads manager button (shows live ProgressRing while downloading)
 					core.View{
-						Label:   "Downloads",
-						Tooltip: a.tooltip("Downloads"),
+						LabelFunc: func() string { return locales.SidebarDownloads(cx) },
+						Tooltip:   a.tooltipFunc(func() string { return locales.SidebarDownloads(cx) }),
 						OnPress: func(core.PressEvent) {
 							a.downloadsOpen.Set(!a.downloadsOpen.Get())
 						},
@@ -886,7 +896,7 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 							},
 						},
 					},
-					a.adwIconButton(cx, lucide.Settings, "Account & Settings", a.settingsOpen.Get, func() {
+					a.adwIconButtonFunc(cx, lucide.Settings, func() string { return locales.SidebarAccountSettings(cx) }, a.settingsOpen.Get, func() {
 						a.openSettingsTab("general")
 					}),
 				},
@@ -896,10 +906,14 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 }
 
 func (a *App) adwIconButton(cx *core.Scope, svg func() *core.SVG, tip string, active func() bool, onPress func()) core.Node {
+	return a.adwIconButtonFunc(cx, svg, func() string { return tip }, active, onPress)
+}
+
+func (a *App) adwIconButtonFunc(cx *core.Scope, svg func() *core.SVG, tip func() string, active func() bool, onPress func()) core.Node {
 	return core.View{
-		Label:   tip,
-		Tooltip: a.tooltip(tip),
-		OnPress: func(core.PressEvent) { onPress() },
+		LabelFunc: tip,
+		Tooltip:   a.tooltipFunc(tip),
+		OnPress:   func(core.PressEvent) { onPress() },
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			bg := core.Transparent

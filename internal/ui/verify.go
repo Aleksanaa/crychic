@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 
+	"crychic/internal/locales"
 	"crychic/internal/state"
 )
 
@@ -30,7 +31,7 @@ func (a *App) verificationMemo(cx *core.Scope) *core.Memo[state.Verification] {
 // names the button that closes a cancelled verification; headingSize controls
 // the step title scale (24pt on the full-window login page, 18pt inside the
 // workspace dialog); errMsg receives action errors.
-func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Verification], dismissLabel string, headingSize core.Points, errMsg *core.Signal[string]) core.Node {
+func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Verification], dismissLabel func() string, headingSize core.Points, errMsg *core.Signal[string]) core.Node {
 	busy := core.NewSignal(cx, false)
 	run := func(fn func(ctx context.Context) error) {
 		if busy.Get() || a.matrix == nil {
@@ -66,92 +67,92 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 		case v.DeviceID != "":
 			return string(v.DeviceID)
 		}
-		return "the other device"
+		return locales.VerifyOtherDeviceFallback(cx)
 	}
 	phase := core.NewMemo(cx, func() state.VerificationPhase { return verification.Get().Phase })
 
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		switch phase.Get() {
 		case state.VerificationIncoming:
-			return a.verificationStep(cx, "Verification Request", headingSize,
+			return a.verificationStep(cx, func() string { return locales.VerifyRequestTitle(cx) }, headingSize,
 				func() string {
-					return otherDevice() + " wants to verify with this device. Accept only if you started this."
+					return locales.VerifyRequestDesc(cx, otherDevice())
 				},
 				nil,
-				a.adwPillButton(cx, func() string { return "Accept" }, adwButtonSuggested, func() {
+				a.adwPillButton(cx, func() string { return locales.VerifyAccept(cx) }, adwButtonSuggested, func() {
 					run(a.matrix.AcceptVerification)
 				}),
-				a.adwCompactButton(cx, func() string { return "Decline" }, adwButtonFlat, cancel(false)),
+				a.adwCompactButton(cx, func() string { return locales.VerifyDecline(cx) }, adwButtonFlat, cancel(false)),
 			)
 		case state.VerificationWaiting:
-			return a.verificationStep(cx, "Waiting for Other Device", headingSize,
+			return a.verificationStep(cx, func() string { return locales.VerifyWaitingTitle(cx) }, headingSize,
 				func() string {
 					v := verification.Get()
 					if v.DeviceID == "" && !v.Incoming {
-						return "Accept the request on one of your other signed-in devices."
+						return locales.VerifyWaitingAnyDesc(cx)
 					}
-					return "Continue on " + otherDevice() + "."
+					return locales.VerifyWaitingDeviceDesc(cx, otherDevice())
 				},
 				a.verificationSpinner(),
-				a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonFlat, cancel(false)),
+				a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonFlat, cancel(false)),
 			)
 		case state.VerificationShowQR:
 			actions := []core.Node{}
 			if verification.GetUntracked().EmojiAvailable {
-				actions = append(actions, a.adwCompactButton(cx, func() string { return "Compare Emoji Instead" }, adwButtonRegular, func() {
+				actions = append(actions, a.adwCompactButton(cx, func() string { return locales.VerifyCompareEmojiInstead(cx) }, adwButtonRegular, func() {
 					run(a.matrix.StartEmojiVerification)
 				}))
 			}
-			actions = append(actions, a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonFlat, cancel(false)))
-			return a.verificationStep(cx, "Scan the Code", headingSize,
-				func() string { return "Scan this code with " + otherDevice() + "." },
-				a.qrCodeView(verification.GetUntracked().QRCode, "Verification code", 240),
+			actions = append(actions, a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonFlat, cancel(false)))
+			return a.verificationStep(cx, func() string { return locales.VerifyScanTitle(cx) }, headingSize,
+				func() string { return locales.VerifyScanDesc(cx, otherDevice()) },
+				a.qrCodeView(cx, verification.GetUntracked().QRCode, func() string { return locales.VerifyQRLabel(cx) }, 240),
 				actions...,
 			)
 		case state.VerificationConfirmScan:
-			return a.verificationStep(cx, "Confirm Scan", headingSize,
-				func() string { return "Does " + otherDevice() + " show that the code was scanned?" },
+			return a.verificationStep(cx, func() string { return locales.VerifyConfirmScanTitle(cx) }, headingSize,
+				func() string { return locales.VerifyConfirmScanDesc(cx, otherDevice()) },
 				nil,
-				a.adwPillButton(cx, func() string { return "Yes" }, adwButtonSuggested, func() {
+				a.adwPillButton(cx, func() string { return locales.CommonYes(cx) }, adwButtonSuggested, func() {
 					run(a.matrix.ConfirmQRScan)
 				}),
-				a.adwCompactButton(cx, func() string { return "No" }, adwButtonFlat, cancel(true)),
+				a.adwCompactButton(cx, func() string { return locales.CommonNo(cx) }, adwButtonFlat, cancel(true)),
 			)
 		case state.VerificationCompare:
-			return a.verificationStep(cx, "Compare Emoji", headingSize,
+			return a.verificationStep(cx, func() string { return locales.VerifyCompareTitle(cx) }, headingSize,
 				func() string {
 					if len(verification.Get().Emojis) == 0 {
-						return "Confirm that " + otherDevice() + " shows the same numbers."
+						return locales.VerifyCompareNumbersDesc(cx, otherDevice())
 					}
-					return "Confirm that " + otherDevice() + " shows the same emoji in the same order."
+					return locales.VerifyCompareEmojiDesc(cx, otherDevice())
 				},
 				a.sasView(verification),
-				a.adwPillButton(cx, func() string { return "They Match" }, adwButtonSuggested, func() {
+				a.adwPillButton(cx, func() string { return locales.VerifyTheyMatch(cx) }, adwButtonSuggested, func() {
 					run(a.matrix.ConfirmVerification)
 				}),
-				a.adwCompactButton(cx, func() string { return "They Don't Match" }, adwButtonFlat, cancel(true)),
+				a.adwCompactButton(cx, func() string { return locales.VerifyTheyDontMatch(cx) }, adwButtonFlat, cancel(true)),
 			)
 		case state.VerificationConfirmed:
-			return a.verificationStep(cx, "Waiting for Other Device", headingSize,
-				func() string { return "Confirm the match on " + otherDevice() + " too." },
+			return a.verificationStep(cx, func() string { return locales.VerifyWaitingTitle(cx) }, headingSize,
+				func() string { return locales.VerifyConfirmMatchDesc(cx, otherDevice()) },
 				a.verificationSpinner(),
-				a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonFlat, cancel(false)),
+				a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonFlat, cancel(false)),
 			)
 		case state.VerificationFinishing:
-			return a.verificationStep(cx, "Getting Keys", headingSize,
+			return a.verificationStep(cx, func() string { return locales.VerifyGettingKeysTitle(cx) }, headingSize,
 				func() string {
 					if verification.Get().DeviceID == "" {
-						return "Copying encryption keys from your other devices."
+						return locales.VerifyGettingKeysAnyDesc(cx)
 					}
-					return "Copying encryption keys from " + otherDevice() + "."
+					return locales.VerifyGettingKeysDeviceDesc(cx, otherDevice())
 				},
 				a.verificationSpinner(),
 			)
 		case state.VerificationCancelled:
-			return a.verificationStep(cx, "Verification Cancelled", headingSize,
+			return a.verificationStep(cx, func() string { return locales.VerifyCancelledTitle(cx) }, headingSize,
 				func() string { return verification.Get().CancelReason },
 				nil,
-				a.adwPillButton(cx, func() string { return dismissLabel }, adwButtonRegular, dismiss),
+				a.adwPillButton(cx, dismissLabel, adwButtonRegular, dismiss),
 			)
 		}
 		return core.View{}
@@ -160,7 +161,7 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 
 // verificationStep lays out one verification step: heading, optional body and
 // centered actions.
-func (a *App) verificationStep(cx *core.Scope, title string, headingSize core.Points, description func() string, body core.Node, actions ...core.Node) core.Node {
+func (a *App) verificationStep(cx *core.Scope, title func() string, headingSize core.Points, description func() string, body core.Node, actions ...core.Node) core.Node {
 	children := []core.Node{a.pageHeadingSized(title, headingSize, description)}
 	if body != nil {
 		children = append(children, body)
@@ -174,17 +175,12 @@ func (a *App) verificationStep(cx *core.Scope, title string, headingSize core.Po
 	return core.View{Style: core.Style{Gap: 20}, Children: children}
 }
 
-// pageHeading renders the centered title and description used on the login pages.
-func (a *App) pageHeading(title string, description func() string) core.Node {
-	return a.pageHeadingSized(title, 24, description)
-}
-
-func (a *App) pageHeadingSized(title string, titleSize core.Points, description func() string) core.Node {
+func (a *App) pageHeadingSized(title func() string, titleSize core.Points, description func() string) core.Node {
 	return core.View{
 		Style: core.Style{AlignItems: core.AlignCenter, Gap: 6},
 		Children: []core.Node{
 			core.Text{
-				Content: title,
+				ContentFunc: title,
 				StyleFunc: func() core.Style {
 					return core.Style{FontSize: titleSize, FontWeight: core.FontWeightBold, Color: a.palette().Text, TextAlign: core.TextAlignCenter}
 				},
@@ -315,7 +311,7 @@ func (a *App) verifyDeviceStep(
 	return core.Show{
 		When: func() bool { return verification.Get().Phase != state.VerificationIdle },
 		Then: func(cx *core.Scope) core.Node {
-			return a.verificationPanel(cx, verification, "Back", 24, errMsg)
+			return a.verificationPanel(cx, verification, func() string { return locales.CommonBack(cx) }, 24, errMsg)
 		},
 		Else: func(cx *core.Scope) core.Node {
 			return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -324,46 +320,46 @@ func (a *App) verifyDeviceStep(
 				case !e.checked:
 					return a.verificationSpinner()
 				case !e.crossSigning:
-					return a.verificationStep(cx, "Encryption Not Set Up", 24,
-						func() string { return "Set up encryption in another Matrix app, then sign in here again." },
+					return a.verificationStep(cx, func() string { return locales.VerifyEncNotSetUpTitle(cx) }, 24,
+						func() string { return locales.VerifyEncNotSetUpDesc(cx) },
 						nil,
-						a.adwCompactButton(cx, func() string { return "Log Out" }, adwButtonFlat, logOut),
+						a.adwCompactButton(cx, func() string { return locales.CommonLogOut(cx) }, adwButtonFlat, logOut),
 					)
 				}
 				return core.Show{
 					When: recoveryMode.Get,
 					Then: func(cx *core.Scope) core.Node {
-						return a.verificationStep(cx, "Enter Recovery Key", 24,
-							func() string { return "Enter your recovery key or passphrase to decrypt message history." },
+						return a.verificationStep(cx, func() string { return locales.VerifyEnterRecoveryTitle(cx) }, 24,
+							func() string { return locales.VerifyEnterRecoveryDesc(cx) },
 							a.adwBoxedList(cx,
-								a.adwEntryRow(cx, "Recovery Key", "EsT...", recoveryKey, false, submitRecoveryKey),
+								a.adwEntryRowFunc(cx, func() string { return locales.VerifyRecoveryKeyLabel(cx) }, func() string { return "EsT..." }, recoveryKey, false, submitRecoveryKey),
 							),
 							a.adwPillButton(cx, func() string {
 								if busy.Get() {
-									return "Verifying..."
+									return locales.VerifyVerifying(cx)
 								}
-								return "Verify"
+								return locales.VerifyAction(cx)
 							}, adwButtonSuggested, submitRecoveryKey),
 						)
 					},
 					Else: func(cx *core.Scope) core.Node {
 						rows := []core.Node{
-							a.adwActionRow(cx, "Use Another Device",
-								func() string { return "Scan a code or compare emoji with a signed-in device" },
+							a.adwActionRowFunc(cx, func() string { return locales.VerifyUseAnotherDevice(cx) },
+								func() string { return locales.VerifyUseAnotherDeviceDesc(cx) },
 								chevron(busy.Get), startSelfVerification),
 						}
 						if e.recoveryKey {
-							rows = append(rows, a.adwActionRow(cx, "Use Recovery Key",
-								func() string { return "Enter the key you saved when you set up encryption" },
+							rows = append(rows, a.adwActionRowFunc(cx, func() string { return locales.VerifyUseRecoveryKey(cx) },
+								func() string { return locales.VerifyUseRecoveryKeyDesc(cx) },
 								chevron(func() bool { return false }), func() {
 									errMsg.Set("")
 									recoveryMode.Set(true)
 								}))
 						}
-						return a.verificationStep(cx, "Verify This Device", 24,
-							func() string { return "Confirm it's you to read your encrypted messages." },
+						return a.verificationStep(cx, func() string { return locales.VerifyThisDeviceTitle(cx) }, 24,
+							func() string { return locales.VerifyThisDeviceDesc(cx) },
 							a.adwBoxedList(cx, rows...),
-							a.adwCompactButton(cx, func() string { return "Log Out" }, adwButtonFlat, logOut),
+							a.adwCompactButton(cx, func() string { return locales.CommonLogOut(cx) }, adwButtonFlat, logOut),
 						)
 					},
 				}
@@ -398,13 +394,13 @@ func (a *App) verificationDialog(cx *core.Scope) core.Node {
 			}
 			a.matrix.DismissVerification()
 		},
-		Title: "Device Verification",
-		Width: 420,
+		TitleFunc: func() string { return locales.VerifyDialogTitle(cx) },
+		Width:     420,
 		Body: []core.Node{
 			core.View{
 				Style: core.Style{Padding: core.Edges{Left: 24, Right: 24, Top: 20, Bottom: 12}, Gap: 12},
 				Children: []core.Node{
-					a.verificationPanel(cx, verification, "Close", 18, errMsg),
+					a.verificationPanel(cx, verification, func() string { return locales.CommonClose(cx) }, 18, errMsg),
 					a.inlineError(errMsg),
 				},
 			},

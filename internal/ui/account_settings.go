@@ -36,7 +36,24 @@ func (a *App) openSettingsTab(tab string) {
 }
 
 func (a *App) settingsDialog(cx *core.Scope) core.Node {
-	cacheInfo := core.NewSignal(cx, "Calculating...")
+	type cacheStatsSnapshot struct {
+		status uint8 // 0=calculating, 1=unavailable, 2=ready
+		count  int
+		bytes  int64
+	}
+	cacheStats := core.NewSignal(cx, cacheStatsSnapshot{})
+	cacheInfoText := func() string {
+		st := cacheStats.Get()
+		switch st.status {
+		case 1:
+			return locales.CommonUnavailable(cx)
+		case 2:
+			sizeMiB := fmt.Sprintf("%.2f", float64(st.bytes)/(1024*1024))
+			return locales.SettingsStorageCacheSummary(cx, st.count, sizeMiB)
+		default:
+			return locales.CommonCalculating(cx)
+		}
+	}
 
 	editingName := core.NewSignal(cx, false)
 	displayNameInput := core.NewSignal(cx, "")
@@ -72,17 +89,17 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 
 	refreshStats := func() {
 		if a.cache == nil {
-			cacheInfo.Set("Unavailable")
+			cacheStats.Set(cacheStatsSnapshot{status: 1})
 			return
 		}
 		go func() {
 			st, err := a.cache.Stats(context.Background())
 			cx.Post(func() {
 				if err != nil {
-					cacheInfo.Set("Unavailable")
+					cacheStats.Set(cacheStatsSnapshot{status: 1})
 					return
 				}
-				cacheInfo.Set(fmt.Sprintf("%d items · %.2f MiB", st.MediaCount, float64(st.MediaBytes)/(1024*1024)))
+				cacheStats.Set(cacheStatsSnapshot{status: 2, count: int(st.MediaCount), bytes: st.MediaBytes})
 			})
 		}()
 	}
@@ -164,11 +181,11 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				savingName.Set(false)
 				if err != nil {
-					a.showToast("Could not update display name: " + err.Error())
+					a.showToast(locales.SettingsUpdateNameFailed(cx, err.Error()))
 					return
 				}
 				editingName.Set(false)
-				a.showToast("Display name updated")
+				a.showToast(locales.SettingsNameUpdated(cx))
 			})
 		}()
 	}
@@ -179,8 +196,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		}
 		cx.PickFiles(core.PickFilesOptions{
 			Multiple: false,
-			Title:    "Choose profile avatar",
-			Button:   "Select",
+			Title:    locales.SettingsChooseAvatarTitle(cx),
+			Button:   locales.CommonSelect(cx),
 		}, func(files []core.File, err error) {
 			if err != nil || len(files) == 0 || files[0].Path == "" {
 				return
@@ -192,10 +209,10 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 				cx.Post(func() {
 					uploadingAvatar.Set(false)
 					if uErr != nil {
-						a.showToast("Could not update avatar: " + uErr.Error())
+						a.showToast(locales.SettingsUpdateAvatarFailed(cx, uErr.Error()))
 						return
 					}
-					a.showToast("Profile avatar updated")
+					a.showToast(locales.SettingsAvatarUpdated(cx))
 				})
 			}()
 		})
@@ -211,10 +228,10 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				uploadingAvatar.Set(false)
 				if err != nil {
-					a.showToast("Could not remove avatar: " + err.Error())
+					a.showToast(locales.SettingsRemoveAvatarFailed(cx, err.Error()))
 					return
 				}
-				a.showToast("Profile avatar removed")
+				a.showToast(locales.SettingsAvatarRemoved(cx))
 			})
 		}()
 	}
@@ -244,15 +261,15 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 
 	type navItem struct {
 		key   string
-		label string
+		label func(*core.Scope) string
 		icon  func() *core.SVG
 	}
 	navItems := []navItem{
-		{key: "profile", label: "Profile", icon: lucide.User},
-		{key: "appearance", label: "Appearance", icon: lucide.Palette},
-		{key: "notifications", label: "Notifications", icon: lucide.Bell},
-		{key: "storage", label: "Storage", icon: lucide.HardDrive},
-		{key: "devices", label: "Devices", icon: lucide.Laptop},
+		{key: "profile", label: locales.SettingsTabProfile, icon: lucide.User},
+		{key: "appearance", label: locales.SettingsTabAppearance, icon: lucide.Palette},
+		{key: "notifications", label: locales.SettingsTabNotifications, icon: lucide.Bell},
+		{key: "storage", label: locales.SettingsTabStorage, icon: lucide.HardDrive},
+		{key: "devices", label: locales.SettingsTabDevices, icon: lucide.Laptop},
 	}
 
 	buildSidebar := func(cx *core.Scope, compact bool) core.Node {
@@ -306,8 +323,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						},
 					},
 					core.Text{
-						Content:  item.label,
-						MaxLines: 1,
+						ContentFunc: func() string { return item.label(cx) },
+						MaxLines:    1,
 						StyleFunc: func() core.Style {
 							p := a.palette()
 							c := p.Subtext1
@@ -412,7 +429,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 										if n := accountSnapshot().DisplayName; n != "" {
 											return n
 										}
-										return "User"
+										return locales.CommonUser(cx)
 									},
 									MaxLines: 1,
 									StyleFunc: func() core.Style {
@@ -467,9 +484,9 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							Children: []core.Node{
 								a.adwCompactButton(cx, func() string {
 									if confirmLogout.Get() {
-										return "Confirm Log Out"
+										return locales.SettingsConfirmLogOut(cx)
 									}
-									return "Log Out"
+									return locales.CommonLogOut(cx)
 								}, adwButtonDestructive, func() {
 									if !confirmLogout.Get() {
 										confirmLogout.Set(true)
@@ -479,7 +496,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 									if a.matrix != nil {
 										go func() {
 											_ = a.matrix.Logout(context.Background())
-											a.showToast("Logged out")
+											cx.Post(func() { a.showToast(locales.CommonLoggedOut(cx)) })
 										}()
 									}
 								}),
@@ -488,7 +505,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						core.Show{
 							When: confirmLogout.Get,
 							Then: func(cx *core.Scope) core.Node {
-								return a.adwIconButton(cx, lucide.X, "Cancel log out", nil, func() {
+								return a.adwIconButtonFunc(cx, lucide.X, func() string { return locales.SettingsCancelLogOut(cx) }, nil, func() {
 									confirmLogout.Set(false)
 								})
 							},
@@ -511,14 +528,21 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			server = uidStr[idx+1:]
 		}
 
-		syncLabel := "Connected"
+		syncLabel := func() string {
+			switch acc.SyncStatus {
+			case "waiting":
+				return locales.SettingsSyncConnecting(cx)
+			case "erroring", "permanently-failed":
+				return locales.SettingsSyncIssue(cx)
+			default:
+				return locales.SettingsSyncConnected(cx)
+			}
+		}
 		syncColor := func(p Palette) core.Color { return p.Green }
 		switch acc.SyncStatus {
 		case "waiting":
-			syncLabel = "Connecting..."
 			syncColor = func(p Palette) core.Color { return p.Yellow }
 		case "erroring", "permanently-failed":
-			syncLabel = "Connection issue"
 			syncColor = func(p Palette) core.Color { return p.Red }
 		}
 
@@ -574,7 +598,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 					},
 					Children: []core.Node{
 						core.View{
-							Tooltip: a.tooltip("Change avatar"),
+							Tooltip: a.tooltipFunc(func() string { return locales.SettingsChangeAvatar(cx) }),
 							OnPress: func(core.PressEvent) { pickAvatar() },
 							Style: core.Style{
 								Position:   core.Relative,
@@ -650,11 +674,11 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 														},
 														Children: []core.Node{
 															core.Input{
-																Ref:         nameInputRef,
-																Value:       displayNameInput.Get,
-																Placeholder: "Display name",
-																OnChange:    func(s string) { displayNameInput.Set(s) },
-																OnSubmit:    func(string) { saveDisplayName() },
+																Ref:             nameInputRef,
+																Value:           displayNameInput.Get,
+																PlaceholderFunc: func() string { return locales.SettingsDisplayName(cx) },
+																OnChange:        func(s string) { displayNameInput.Set(s) },
+																OnSubmit:        func(string) { saveDisplayName() },
 																StyleFunc: func() core.Style {
 																	return core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold, Color: a.palette().Text}
 																},
@@ -669,9 +693,9 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 													},
 													Else: func(cx *core.Scope) core.Node {
 														return core.View{
-															Label:   "Save display name",
-															Tooltip: a.tooltip("Save display name"),
-															OnPress: func(core.PressEvent) { saveDisplayName() },
+															LabelFunc: func() string { return locales.SettingsSaveDisplayName(cx) },
+															Tooltip:   a.tooltipFunc(func() string { return locales.SettingsSaveDisplayName(cx) }),
+															OnPress:   func(core.PressEvent) { saveDisplayName() },
 															StyleFunc: func() core.Style {
 																p := a.palette()
 																bg := p.HoverBG
@@ -704,7 +728,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 														}
 													},
 												},
-												a.adwIconButton(cx, lucide.X, "Cancel", nil, cancelEditName),
+												a.adwIconButtonFunc(cx, lucide.X, func() string { return locales.CommonCancel(cx) }, nil, cancelEditName),
 											},
 										}
 									},
@@ -721,7 +745,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 																if n := accountSnapshot().DisplayName; n != "" {
 																	return n
 																}
-																return "User"
+																return locales.CommonUser(cx)
 															},
 															MaxLines: 1,
 															StyleFunc: func() core.Style {
@@ -731,9 +755,9 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 													},
 												},
 												core.View{
-													Label:   "Edit display name",
-													Tooltip: a.tooltip("Edit display name"),
-													OnPress: func(core.PressEvent) { startEditName() },
+													LabelFunc: func() string { return locales.SettingsEditDisplayName(cx) },
+													Tooltip:   a.tooltipFunc(func() string { return locales.SettingsEditDisplayName(cx) }),
+													OnPress:   func(core.PressEvent) { startEditName() },
 													StyleFunc: func() core.Style {
 														return core.Style{
 															Width:          core.Pt(26),
@@ -759,11 +783,11 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 									},
 								},
 								core.View{
-									Tooltip: a.tooltip("Copy Matrix ID"),
+									Tooltip: a.tooltipFunc(func() string { return locales.SidebarCopyMatrixID(cx) }),
 									OnPress: func(core.PressEvent) {
 										if uidStr != "" {
 											cx.SetClipboard(uidStr)
-											a.showToast("Copied Matrix ID")
+											a.showToast(locales.SidebarCopiedMatrixID(cx))
 										}
 									},
 									Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
@@ -784,7 +808,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 											},
 										},
 										core.Text{
-											Content: syncLabel,
+											ContentFunc: syncLabel,
 											StyleFunc: func() core.Style {
 												return core.Style{FontSize: 12, Color: a.palette().Subtext0}
 											},
@@ -796,18 +820,18 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 					},
 				},
 				// Avatar & Identity rows
-				a.adwPreferencesGroup(cx, "Account", "",
-					a.adwActionRow(
+				a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsGroupAccount(cx) }, nil,
+					a.adwActionRowFunc(
 						cx,
-						"Avatar",
-						func() string { return "Shown in rooms and member lists" },
+						func() string { return locales.SettingsAvatar(cx) },
+						func() string { return locales.SettingsAvatarDesc(cx) },
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
 							Children: []core.Node{
 								core.Show{
 									When: func() bool { return accountSnapshot().AvatarMXC != "" },
 									Then: func(cx *core.Scope) core.Node {
-										return a.adwIconButton(cx, lucide.Trash, "Remove avatar", nil, clearAvatar)
+										return a.adwIconButtonFunc(cx, lucide.Trash, func() string { return locales.SettingsRemoveAvatar(cx) }, nil, clearAvatar)
 									},
 								},
 								core.Show{
@@ -816,40 +840,40 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 										return adwRowTrailingIcon(nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }})
 									},
 									Else: func(cx *core.Scope) core.Node {
-										return a.adwIconButton(cx, lucide.Upload, "Change avatar", nil, pickAvatar)
+										return a.adwIconButtonFunc(cx, lucide.Upload, func() string { return locales.SettingsChangeAvatar(cx) }, nil, pickAvatar)
 									},
 								},
 							},
 						},
 						nil,
 					),
-					a.adwMonoActionRow(
+					a.adwMonoActionRowFunc(
 						cx,
-						"Matrix ID",
+						func() string { return locales.SettingsMatrixID(cx) },
 						func() string { return uidStr },
-						a.adwIconButton(cx, lucide.Copy, "Copy Matrix ID", nil, func() {
+						a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.SidebarCopyMatrixID(cx) }, nil, func() {
 							cx.SetClipboard(uidStr)
-							a.showToast("Copied Matrix ID")
+							a.showToast(locales.SidebarCopiedMatrixID(cx))
 						}),
 						nil,
 					),
-					a.adwMonoActionRow(
+					a.adwMonoActionRowFunc(
 						cx,
-						"Homeserver",
+						func() string { return locales.SettingsHomeserver(cx) },
 						func() string { return hsStr },
-						a.adwIconButton(cx, lucide.Copy, "Copy homeserver", nil, func() {
+						a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.SettingsCopyHomeserver(cx) }, nil, func() {
 							cx.SetClipboard(hsStr)
-							a.showToast("Copied homeserver")
+							a.showToast(locales.SettingsCopiedHomeserver(cx))
 						}),
 						nil,
 					),
-					a.adwMonoActionRow(
+					a.adwMonoActionRowFunc(
 						cx,
-						"Current Device",
+						func() string { return locales.SettingsCurrentDevice(cx) },
 						func() string { return devStr },
-						a.adwIconButton(cx, lucide.Copy, "Copy device ID", nil, func() {
+						a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.SettingsCopyDeviceID(cx) }, nil, func() {
 							cx.SetClipboard(devStr)
-							a.showToast("Copied device ID")
+							a.showToast(locales.SettingsCopiedDeviceID(cx))
 						}),
 						nil,
 					),
@@ -980,35 +1004,36 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			edit(&next)
 			a.setNotificationPrefs(next)
 		}
-		notificationSwitch := func(title string, checked func() bool, isDisabled func() bool, onChange func(bool)) core.Node {
+		notificationSwitch := func(title func() string, checked func() bool, isDisabled func() bool, onChange func(bool)) core.Node {
 			return nsui.Switch{
-				Label:    title,
-				Checked:  checked,
-				Disabled: isDisabled,
-				OnChange: onChange,
+				LabelFunc: title,
+				Checked:   checked,
+				Disabled:  isDisabled,
+				OnChange:  onChange,
 			}
 		}
-		switchRow := func(title string, subtitle func() string, checked func() bool, isDisabled func() bool, onChange func(bool)) core.Node {
-			return a.adwActionRow(cx, title, subtitle, notificationSwitch(title, checked, isDisabled, onChange), nil)
+		switchRow := func(title func() string, subtitle func() string, checked func() bool, isDisabled func() bool, onChange func(bool)) core.Node {
+			return a.adwActionRowFunc(cx, title, subtitle, notificationSwitch(title, checked, isDisabled, onChange), nil)
 		}
 		openSystemSettings := func() {
 			cx.OpenPermissionSettings(core.PermissionNotifications, func(opened bool) {
 				if !opened {
-					cx.Post(func() { a.showToast("Could not open system settings") })
+					cx.Post(func() { a.showToast(locales.SettingsNotifOpenSettingsFailed(cx)) })
 				}
 			})
 		}
+		showNotifTitle := func() string { return locales.SettingsNotifShow(cx) }
 		return core.View{
 			Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
 			Children: []core.Node{
-				a.adwPreferencesGroup(cx, "This Device", "",
-					a.adwActionRow(cx, "Show Notifications",
+				a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsNotifGroupThisDevice(cx) }, nil,
+					a.adwActionRowFunc(cx, showNotifTitle,
 						func() string {
 							switch permission.Get() {
 							case core.NotificationsDenied:
-								return "Blocked in system settings"
+								return locales.SettingsNotifBlocked(cx)
 							case core.NotificationsUnavailable:
-								return "Not available on this system"
+								return locales.SettingsNotifUnavailable(cx)
 							default:
 								return ""
 							}
@@ -1019,10 +1044,10 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								core.Show{
 									When: func() bool { return permission.Get() == core.NotificationsDenied },
 									Then: func(cx *core.Scope) core.Node {
-										return a.adwCompactButton(cx, func() string { return "Open Settings" }, adwButtonRegular, openSystemSettings)
+										return a.adwCompactButton(cx, func() string { return locales.SettingsNotifOpenSettings(cx) }, adwButtonRegular, openSystemSettings)
 									},
 								},
-								notificationSwitch("Show Notifications", enabled, blocked, func(on bool) {
+								notificationSwitch(showNotifTitle, enabled, blocked, func(on bool) {
 									if !on {
 										a.setNotificationsEnabled(cx, false)
 										return
@@ -1040,12 +1065,12 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						},
 						nil,
 					),
-					switchRow("Show Message Content", nil,
+					switchRow(func() string { return locales.SettingsNotifShowContent(cx) }, nil,
 						func() bool { return prefs().ShowContent },
 						disabled,
 						func(on bool) { update(func(p *config.NotificationPrefs) { p.ShowContent = on }) },
 					),
-					switchRow("Play Sound", nil,
+					switchRow(func() string { return locales.SettingsNotifPlaySound(cx) }, nil,
 						func() bool { return prefs().Sound },
 						disabled,
 						func(on bool) { update(func(p *config.NotificationPrefs) { p.Sound = on }) },
@@ -1074,7 +1099,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		return core.View{
 			Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
 			Children: []core.Node{
-				a.adwPreferencesGroup(cx, "Media Cache", "",
+				a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsStorageGroupCache(cx) }, nil,
 					core.View{
 						Style: core.Style{Padding: edgesXY(14, 12), Gap: 8},
 						Children: []core.Node{
@@ -1082,7 +1107,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
 									core.Text{
-										Content: "Cache Limit",
+										ContentFunc: func() string { return locales.SettingsStorageCacheLimit(cx) },
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, Color: a.palette().Text}
 										},
@@ -1098,11 +1123,11 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							a.adwToggleGroup(cx, cacheOpts...),
 						},
 					},
-					a.adwActionRow(
+					a.adwActionRowFunc(
 						cx,
-						"Cached Media",
-						cacheInfo.Get,
-						a.adwCompactButton(cx, func() string { return "Clear" }, adwButtonDestructive, func() {
+						func() string { return locales.SettingsStorageCachedMedia(cx) },
+						cacheInfoText,
+						a.adwCompactButton(cx, func() string { return locales.CommonClear(cx) }, adwButtonDestructive, func() {
 							if a.matrix != nil && a.matrix.Media() != nil {
 								a.matrix.Media().Clear()
 							}
@@ -1110,7 +1135,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								go func() {
 									_ = a.cache.ClearMedia(context.Background())
 									refreshStats()
-									a.showToast("Cache cleared")
+									cx.Post(func() { a.showToast(locales.SettingsStorageCacheCleared(cx)) })
 								}()
 							}
 						}),
@@ -1149,7 +1174,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 					}
 					if len(list) == 0 {
 						return core.Text{
-							Content: "No devices found.",
+							ContentFunc: func() string { return locales.SettingsDevicesEmpty(cx) },
 							StyleFunc: func() core.Style {
 								return core.Style{FontSize: 13, Color: a.palette().Subtext0}
 							},
@@ -1158,14 +1183,16 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 					rows := make([]core.Node, 0, len(list))
 					for _, dev := range list {
 						d := dev
-						metaParts := []string{string(d.DeviceID)}
-						if !d.LastSeen.IsZero() {
-							metaParts = append(metaParts, d.LastSeen.Local().Format("Jan 2, 15:04"))
+						subFn := func() string {
+							metaParts := []string{string(d.DeviceID)}
+							if !d.LastSeen.IsZero() {
+								metaParts = append(metaParts, locales.DateMonthDayTime(cx, d.LastSeen.Local()))
+							}
+							if d.LastSeenIP != "" {
+								metaParts = append(metaParts, d.LastSeenIP)
+							}
+							return strings.Join(metaParts, " · ")
 						}
-						if d.LastSeenIP != "" {
-							metaParts = append(metaParts, d.LastSeenIP)
-						}
-						sub := strings.Join(metaParts, " · ")
 
 						titleChildren := []core.Node{
 							core.Text{
@@ -1194,7 +1221,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								},
 								Children: []core.Node{
 									core.Text{
-										Content: "This device",
+										ContentFunc: func() string { return locales.SettingsDevicesThisDevice(cx) },
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 10.5, FontWeight: core.FontWeightSemibold, Color: a.palette().Subtext1}
 										},
@@ -1223,8 +1250,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 											Children: titleChildren,
 										},
 										core.Text{
-											Content:  sub,
-											MaxLines: 1,
+											ContentFunc: subFn,
+											MaxLines:    1,
 											StyleFunc: func() core.Style {
 												return core.Style{FontFamily: core.FontMonospace, FontSize: 11.5, Color: a.palette().Subtext0}
 											},
@@ -1245,24 +1272,24 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							},
 						})
 					}
-					return a.adwPreferencesGroup(cx, "Signed-in Devices", "", rows...)
+					return a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsDevicesGroup(cx) }, nil, rows...)
 				}),
 			},
 		}
 	}
 
-	sectionTitle := func(sec string) string {
+	sectionTitle := func(cx *core.Scope, sec string) string {
 		switch sec {
 		case "appearance":
-			return "Appearance"
+			return locales.SettingsTabAppearance(cx)
 		case "notifications":
-			return "Notifications"
+			return locales.SettingsTabNotifications(cx)
 		case "storage":
-			return "Storage"
+			return locales.SettingsTabStorage(cx)
 		case "devices":
-			return "Devices"
+			return locales.SettingsTabDevices(cx)
 		default:
-			return "Profile"
+			return locales.SettingsTabProfile(cx)
 		}
 	}
 
@@ -1298,13 +1325,13 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								core.Show{
 									When: func() bool { return compact },
 									Then: func(cx *core.Scope) core.Node {
-										return a.adwIconButton(cx, lucide.ChevronLeft, "Back", nil, func() {
+										return a.adwIconButtonFunc(cx, lucide.ChevronLeft, func() string { return locales.CommonBack(cx) }, nil, func() {
 											compactShowPage.Set(false)
 										})
 									},
 								},
 								core.Text{
-									ContentFunc: func() string { return sectionTitle(activeSection()) },
+									ContentFunc: func() string { return sectionTitle(cx, activeSection()) },
 									MaxLines:    1,
 									StyleFunc: func() core.Style {
 										return core.Style{
@@ -1327,7 +1354,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 										return adwRowTrailingIcon(nsui.Spinner{Size: 14, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }})
 									},
 									Else: func(cx *core.Scope) core.Node {
-										return a.adwIconButton(cx, lucide.RefreshCw, "Refresh devices", nil, refreshDevices)
+										return a.adwIconButtonFunc(cx, lucide.RefreshCw, func() string { return locales.SettingsDevicesRefresh(cx) }, nil, refreshDevices)
 									},
 								}
 							},
@@ -1370,7 +1397,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			syncProfileInputs()
 			refreshStats()
 		},
-		Label:     "Account & Settings",
+		LabelFunc: func() string { return locales.SidebarAccountSettings(cx) },
 		Width:     680,
 		Height:    520,
 		Immersive: true,

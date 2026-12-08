@@ -190,7 +190,7 @@ func (a *App) setNotificationsEnabled(cx *core.Scope, enabled bool) {
 	}
 	go func() {
 		if err := a.matrix.SetDeviceNotificationsSilenced(context.Background(), !enabled); err != nil {
-			cx.Post(func() { a.showToast("Could not sync notification setting: " + err.Error()) })
+			cx.Post(func() { a.showToast(locales.SettingsNotifSyncFailed(cx, err.Error())) })
 		}
 	}()
 }
@@ -226,7 +226,7 @@ func (a *App) handleNotificationPresses(cx *core.Scope) {
 		}
 		go func() {
 			if err := a.matrix.SetRoomMarkedUnread(context.Background(), rid, false); err != nil {
-				cx.Post(func() { a.showToast("Could not mark as read: " + err.Error()) })
+				cx.Post(func() { a.showToast(locales.NotifMarkReadFailed(cx, err.Error())) })
 			}
 		}()
 	})
