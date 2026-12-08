@@ -86,6 +86,44 @@ func TestFetchAvatarKeepsRequestedSize(t *testing.T) {
 	}
 }
 
+func TestLightboxImagesStayOutOfMemoryCache(t *testing.T) {
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache.db"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2000, 1000))); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	uri := id.ContentURIString("mxc://example.org/photo")
+	for _, key := range []string{imageDiskKey(uri, false, 720), imageDiskKey(uri, false, 1600), "img:orig:" + string(uri)} {
+		if err := store.PutMedia(ctx, key, "image/png", buf.Bytes()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mm := NewMediaManager(nil, store)
+
+	if img, err := mm.LoadImage(ctx, uri, nil, 1600); err != nil || img.Bounds().Dx() != 1600 {
+		t.Fatalf("LoadImage = %v, %v; want 1600px wide", img, err)
+	}
+	if img, err := mm.FetchOriginalImage(ctx, uri, nil); err != nil || img.Bounds().Dx() != 2000 {
+		t.Fatalf("FetchOriginalImage = %v, %v; want 2000px wide", img, err)
+	}
+	if mm.memBytes != 0 {
+		t.Fatalf("L1 holds %d bytes after lightbox loads, want 0", mm.memBytes)
+	}
+
+	if _, err := mm.FetchImage(ctx, uri, nil, 720); err != nil {
+		t.Fatal(err)
+	}
+	if mm.PeekImage(uri, 720) == nil {
+		t.Fatal("FetchImage did not keep the timeline image in L1")
+	}
+}
+
 func TestBackoffForHTTPStatus(t *testing.T) {
 	if d := backoffForHTTPStatus(http.StatusNotFound, ""); d != permanentBackoff {
 		t.Fatalf("404 backoff = %v, want %v", d, permanentBackoff)

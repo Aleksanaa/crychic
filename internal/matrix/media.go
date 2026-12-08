@@ -44,7 +44,7 @@ const (
 	maxAttachmentDownloadBytes = 64 * 1024 * 1024 // 64 MiB safety cap per file attachment download
 	maxAttachmentCacheBytes    = 16 * 1024 * 1024 // Only cache attachments <= 16 MiB in cache.db
 	maxMemoryAvatars           = 512              // L1 decoded image/avatar entry cap
-	maxMemoryAvatarBytes       = 64 * 1024 * 1024 // L1 decoded RGBA pixel cap (64 MiB)
+	maxMemoryAvatarBytes       = 32 * 1024 * 1024 // L1 decoded RGBA pixel cap (32 MiB)
 	maxFailedEntries           = 1024             // Bounded negative cache cap
 	maxConcurrentFetches       = 8
 
@@ -155,26 +155,9 @@ func (m *MediaManager) PeekImage(mxc id.ContentURIString, maxEdge int) *image.RG
 	return img
 }
 
-// PeekOriginalImage returns already-decoded full-resolution RGBA pixels from L1 memory.
-func (m *MediaManager) PeekOriginalImage(mxc id.ContentURIString) *image.RGBA {
-	if m == nil || mxc == "" {
-		return nil
-	}
-	key := "img:orig:" + string(mxc)
-	m.mu.Lock()
-	el, ok := m.mem[key]
-	if !ok {
-		m.mu.Unlock()
-		return nil
-	}
-	m.lru.MoveToFront(el)
-	img := el.Value.(*memAvatarEntry).img
-	m.mu.Unlock()
-	return img
-}
-
 // FetchOriginalImage downloads (or loads from disk cache) the full unscaled
-// original image without thumbnailing or downscaling.
+// original image without thumbnailing or downscaling. Like LoadImage, it
+// leaves the pixels out of L1 memory.
 func (m *MediaManager) FetchOriginalImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo) (*image.RGBA, error) {
 	if m == nil || mxc == "" {
 		return nil, nil
@@ -182,12 +165,6 @@ func (m *MediaManager) FetchOriginalImage(ctx context.Context, mxc id.ContentURI
 	memKey := "img:orig:" + string(mxc)
 
 	m.mu.Lock()
-	if el, ok := m.mem[memKey]; ok {
-		m.lru.MoveToFront(el)
-		img := el.Value.(*memAvatarEntry).img
-		m.mu.Unlock()
-		return img, nil
-	}
 	if fail, ok := m.failed[memKey]; ok {
 		if time.Now().Before(fail.retryAfter) {
 			m.mu.Unlock()
@@ -226,7 +203,6 @@ func (m *MediaManager) runOriginalImageFetch(memKey string, mxc id.ContentURIStr
 	if m.cache != nil {
 		if data, _, ok, err := m.cache.GetMedia(ctx, diskKey); err == nil && ok && len(data) > 0 {
 			if rgba, err := decodeAndScaleToRGBA(data, 0); err == nil {
-				m.storeMem(memKey, rgba)
 				call.img = rgba
 				return
 			}
@@ -277,13 +253,24 @@ func (m *MediaManager) runOriginalImageFetch(memKey string, mxc id.ContentURIStr
 	if m.cache != nil && !res.noStore && int64(len(res.data)) <= maxAttachmentCacheBytes {
 		_ = m.cache.PutMedia(ctx, diskKey, res.mimeType, res.data)
 	}
-	m.storeMem(memKey, rgba)
 	call.img = rgba
 }
 
 // FetchImage resolves a Matrix image or sticker (unencrypted MXC or E2EE EncryptedFileInfo),
 // caching compressed bytes in cache.db and downscaled RGBA pixels in L1 RAM.
 func (m *MediaManager) FetchImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) (*image.RGBA, error) {
+	return m.fetchImage(ctx, mxc, encFile, maxEdge, true)
+}
+
+// LoadImage is FetchImage for pixels shown one at a time, such as in the
+// lightbox: it keeps the compressed bytes in cache.db but not the pixels in
+// L1 memory, so a large image does not evict the timeline's thumbnails and
+// avatars. The caller holds the pixels for as long as it shows them.
+func (m *MediaManager) LoadImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) (*image.RGBA, error) {
+	return m.fetchImage(ctx, mxc, encFile, maxEdge, false)
+}
+
+func (m *MediaManager) fetchImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int, keep bool) (*image.RGBA, error) {
 	if m == nil || mxc == "" {
 		return nil, nil
 	}
@@ -314,11 +301,11 @@ func (m *MediaManager) FetchImage(ctx context.Context, mxc id.ContentURIString, 
 	m.inFlight[memKey] = call
 	m.mu.Unlock()
 
-	go m.runImageFetch(memKey, mxc, encFile, maxEdge, call)
+	go m.runImageFetch(memKey, mxc, encFile, maxEdge, keep, call)
 	return waitFetch(ctx, call)
 }
 
-func (m *MediaManager) runImageFetch(memKey string, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int, call *inflightFetch) {
+func (m *MediaManager) runImageFetch(memKey string, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int, keep bool, call *inflightFetch) {
 	defer func() {
 		m.mu.Lock()
 		delete(m.inFlight, memKey)
@@ -336,7 +323,9 @@ func (m *MediaManager) runImageFetch(memKey string, mxc id.ContentURIString, enc
 	if m.cache != nil {
 		if data, _, ok, err := m.cache.GetMedia(ctx, diskKey); err == nil && ok && len(data) > 0 {
 			if rgba, err := m.decodeImageBounded(ctx, data, maxEdge); err == nil {
-				m.storeMem(memKey, rgba)
+				if keep {
+					m.storeMem(memKey, rgba)
+				}
 				call.img = rgba
 				return
 			}
@@ -393,7 +382,9 @@ func (m *MediaManager) runImageFetch(memKey string, mxc id.ContentURIString, enc
 	if m.cache != nil && !res.noStore {
 		_ = m.cache.PutMedia(ctx, diskKey, res.mimeType, res.data)
 	}
-	m.storeMem(memKey, rgba)
+	if keep {
+		m.storeMem(memKey, rgba)
+	}
 	call.img = rgba
 }
 

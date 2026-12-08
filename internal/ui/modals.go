@@ -629,6 +629,12 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 	}
 }
 
+// lightboxPixels are decoded lightbox pixels with the image they show.
+type lightboxPixels struct {
+	mxc id.ContentURIString
+	img *image.RGBA
+}
+
 func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 	const lightboxMaxEdge = 1600
 	showOriginal := core.NewSignal(cx, false)
@@ -698,13 +704,11 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			if t == nil || t.LocalPath != "" || t.MXC == "" || a.matrix == nil {
 				return imageResourceKey{}, false
 			}
-			if a.matrix.Media().PeekImage(t.MXC, lightboxMaxEdge) != nil {
-				return imageResourceKey{}, false
-			}
 			return imageResourceKey{mxc: t.MXC, encFile: t.EncFile}, true
 		},
-		func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (*image.RGBA, error) {
-			return a.matrix.Media().FetchImage(ctx, key.mxc, key.encFile, lightboxMaxEdge)
+		func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (lightboxPixels, error) {
+			img, err := a.matrix.Media().LoadImage(ctx, key.mxc, key.encFile, lightboxMaxEdge)
+			return lightboxPixels{mxc: key.mxc, img: img}, err
 		},
 	)
 
@@ -715,15 +719,21 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			if !showOriginal.Get() || t == nil || t.LocalPath != "" || t.MXC == "" || a.matrix == nil {
 				return imageResourceKey{}, false
 			}
-			if a.matrix.Media().PeekOriginalImage(t.MXC) != nil {
-				return imageResourceKey{}, false
-			}
 			return imageResourceKey{mxc: t.MXC, encFile: t.EncFile}, true
 		},
-		func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (*image.RGBA, error) {
-			return a.matrix.Media().FetchOriginalImage(ctx, key.mxc, key.encFile)
+		func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (lightboxPixels, error) {
+			img, err := a.matrix.Media().FetchOriginalImage(ctx, key.mxc, key.encFile)
+			return lightboxPixels{mxc: key.mxc, img: img}, err
 		},
 	)
+	// A resource keeps its last value after its source goes away, and these
+	// pixels are kept nowhere else: drop them once the lightbox closes.
+	cx.Effect(func() {
+		if a.lightbox.Get() == nil {
+			previewRes.Mutate(lightboxPixels{})
+			origRes.Mutate(lightboxPixels{})
+		}
+	})
 
 	basePixels := func() (*image.RGBA, uint64) {
 		t := a.lightbox.Get()
@@ -745,18 +755,13 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			return nil, 0
 		}
 		if showOriginal.Get() {
-			if rgba := a.matrix.Media().PeekOriginalImage(t.MXC); rgba != nil {
-				return rgba, 2
-			}
-			if rgba, ok := origRes.Get(); ok && rgba != nil {
-				return rgba, 2
+			if p, ok := origRes.Get(); ok && p.mxc == t.MXC && p.img != nil {
+				return p.img, 2
 			}
 		}
-		if rgba := a.matrix.Media().PeekImage(t.MXC, lightboxMaxEdge); rgba != nil {
-			return rgba, 1
-		}
-		if rgba, ok := previewRes.Get(); ok && rgba != nil {
-			return rgba, 1
+		// The previous image's pixels stay in the resource while the next loads.
+		if p, ok := previewRes.Get(); ok && p.mxc == t.MXC && p.img != nil {
+			return p.img, 1
 		}
 		// Fallback to already-decoded inline preview while high-res loads.
 		if rgba := a.matrix.Media().PeekImage(t.MXC, 720); rgba != nil {
