@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -357,11 +359,11 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		}
 	}
 
-	tabButton := func(idStr, label string) core.Node {
+	tabButton := func(idStr string, label func() string) core.Node {
 		return core.View{
-			Label:  label,
-			TestID: "emoji-picker-tab-" + idStr,
-			Role:   core.RoleTab,
+			LabelFunc: label,
+			TestID:    "emoji-picker-tab-" + idStr,
+			Role:      core.RoleTab,
 			OnPress: func(core.PressEvent) {
 				activeTab.Set(idStr)
 			},
@@ -384,7 +386,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 			},
 			Children: []core.Node{
 				core.Text{
-					Content: label,
+					ContentFunc: label,
 					StyleFunc: func() core.Style {
 						p := a.palette()
 						c := p.Subtext1
@@ -406,12 +408,12 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 
 	var children []core.Node
 	if showTabs {
-		tabNodes := []core.Node{tabButton("emoji", "Emoji")}
+		tabNodes := []core.Node{tabButton("emoji", func() string { return locales.PickerTabEmoji(cx) })}
 		if showStickerTab {
-			tabNodes = append(tabNodes, tabButton("sticker", "Sticker"))
+			tabNodes = append(tabNodes, tabButton("sticker", func() string { return locales.PickerTabSticker(cx) }))
 		}
 		if showInlineTab {
-			tabNodes = append(tabNodes, tabButton("inline", "Inline"))
+			tabNodes = append(tabNodes, tabButton("inline", func() string { return locales.PickerTabInline(cx) }))
 		}
 		children = append(children, core.View{
 			StyleFunc: func() core.Style {
@@ -478,9 +480,9 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 						},
 						Children: []core.Node{
 							core.View{
-								Label:  "Send custom reaction",
-								TestID: "freeform-react-button",
-								Role:   core.RoleButton,
+								LabelFunc: func() string { return locales.PickerSendCustomReaction(cx) },
+								TestID:    "freeform-react-button",
+								Role:      core.RoleButton,
 								OnPress: func(core.PressEvent) {
 									selectKey(strings.TrimSpace(searchQuery.Get()))
 								},
@@ -510,7 +512,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 									},
 									core.Text{
 										ContentFunc: func() string {
-											return `React with "` + strings.TrimSpace(searchQuery.Get()) + `"`
+											return locales.PickerReactWith(cx, strings.TrimSpace(searchQuery.Get()))
 										},
 										MaxLines: 1,
 										StyleFunc: func() core.Style {
@@ -650,7 +652,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 	pickerFilterBar := func(
 		barCx *core.Scope,
 		query *core.Signal[string],
-		placeholder, label string,
+		placeholder, label func() string,
 		onSubmit func(),
 	) core.Node {
 		inputRef := new(core.Ref)
@@ -685,13 +687,13 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 							},
 						},
 						core.Input{
-							Ref:            inputRef,
-							AutoFocus:      true,
-							Value:          query.Get,
-							Placeholder:    placeholder,
-							Label:          label,
-							SubmitBehavior: core.SubmitBehaviorSubmit,
-							OnChange:       func(s string) { query.Set(s) },
+							Ref:             inputRef,
+							AutoFocus:       true,
+							Value:           query.Get,
+							PlaceholderFunc: placeholder,
+							LabelFunc:       label,
+							SubmitBehavior:  core.SubmitBehaviorSubmit,
+							OnChange:        func(s string) { query.Set(s) },
 							OnSubmit: func(string) {
 								if onSubmit != nil {
 									onSubmit()
@@ -719,8 +721,8 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 							When: func() bool { return query.Get() != "" },
 							Then: func(*core.Scope) core.Node {
 								return core.View{
-									Label: "Clear filter",
-									Role:  core.RoleButton,
+									LabelFunc: func() string { return locales.PickerClearFilter(barCx) },
+									Role:      core.RoleButton,
 									OnPress: func(core.PressEvent) {
 										query.Set("")
 										inputRef.Focus()
@@ -825,13 +827,13 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 			}
 		}
 
-		makeTab := func(key, name, testID string, child core.Node) core.Node {
+		makeTab := func(key string, name func() string, testID string, child core.Node) core.Node {
 			return core.View{
-				Label:   name,
-				Tooltip: a.tooltip(name),
-				TestID:  testID,
-				Role:    core.RoleTab,
-				NoFocus: true,
+				LabelFunc: name,
+				Tooltip:   a.tooltipFunc(name),
+				TestID:    testID,
+				Role:      core.RoleTab,
+				NoFocus:   true,
 				OnPress: func(core.PressEvent) {
 					onSelect(key)
 				},
@@ -861,7 +863,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		if hasRecent {
 			tabs = append(tabs, makeTab(
 				pickerRecentPackKey,
-				"Recent",
+				func() string { return locales.PickerRecent(barCx) },
 				prefix+"-pack-tab-recent",
 				core.Icon{
 					SVG: lucide.Clock(),
@@ -878,13 +880,16 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		}
 		for _, pack := range packs {
 			pk := pickerPackKey(pack)
-			name := pack.Name
-			if name == "" {
-				name = "Pack"
+			packName := pack.Name
+			nameFn := func() string {
+				if packName != "" {
+					return packName
+				}
+				return locales.PickerPackFallback(barCx)
 			}
 			tabs = append(tabs, makeTab(
 				pk,
-				name,
+				nameFn,
 				prefix+"-pack-tab-"+pk,
 				packTabIcon(barCx, pickerPackIconURL(pack)),
 			))
@@ -1021,7 +1026,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 				Height:    core.Pt(360),
 			},
 			Children: []core.Node{
-				pickerFilterBar(tabCx, customQuery, "Filter custom emojis...", "Search custom emojis", submitFirstInline),
+				pickerFilterBar(tabCx, customQuery, func() string { return locales.PickerFilterCustomEmojis(tabCx) }, func() string { return locales.PickerSearchCustomEmojis(tabCx) }, submitFirstInline),
 				pickerPackTabBar(tabCx, "inline", hasRecent, inlinePacks, activePack, customQuery, selectInlinePack),
 				// Virtualized pack grid (only visible rows mount and fetch thumbnails)
 				core.Show{
@@ -1036,7 +1041,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 							},
 							Children: []core.Node{
 								core.Text{
-									Content: "No matching custom emojis",
+									ContentFunc: func() string { return locales.PickerNoMatchingCustomEmojis(cx) },
 									StyleFunc: func() core.Style {
 										return core.Style{FontSize: 13, Color: a.palette().Subtext0}
 									},
@@ -1121,8 +1126,14 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 										},
 										Children: []core.Node{
 											core.Text{
-												ContentFunc: func() string { return rowAt().header },
-												MaxLines:    1,
+												ContentFunc: func() string {
+													row := rowAt()
+													if row.packKey == pickerRecentPackKey {
+														return locales.PickerRecent(rowCx)
+													}
+													return row.header
+												},
+												MaxLines: 1,
 												StyleFunc: func() core.Style {
 													return core.Style{
 														FontSize:   11.5,
@@ -1205,7 +1216,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		return core.View{
 			LabelFunc: func() string {
 				if t := tipFn(); t != "" {
-					return "Sticker " + t
+					return locales.PickerStickerLabel(cx, t)
 				}
 				return ""
 			},
@@ -1336,15 +1347,12 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 				Height:    core.Pt(360),
 			},
 			Children: []core.Node{
-				pickerFilterBar(tabCx, stickerQuery, "Filter stickers...", "Search stickers", submitFirstSticker),
+				pickerFilterBar(tabCx, stickerQuery, func() string { return locales.PickerFilterStickers(tabCx) }, func() string { return locales.PickerSearchStickers(tabCx) }, submitFirstSticker),
 				pickerPackTabBar(tabCx, "sticker", hasRecent, stickerPacks, activePack, stickerQuery, selectStickerPack),
 				core.Show{
 					When: func() bool { return len(rowsMemo.Get()) == 0 },
 					Then: func(*core.Scope) core.Node {
-						emptyMsg := "No sticker packs available"
-						if len(stickerPacks) > 0 || hasRecent {
-							emptyMsg = "No matching stickers"
-						}
+						hasPacks := len(stickerPacks) > 0 || hasRecent
 						return core.View{
 							Style: core.Style{
 								FlexGrow:       1,
@@ -1354,7 +1362,12 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 							},
 							Children: []core.Node{
 								core.Text{
-									Content: emptyMsg,
+									ContentFunc: func() string {
+										if hasPacks {
+											return locales.PickerNoMatchingStickers(cx)
+										}
+										return locales.PickerNoStickerPacks(cx)
+									},
 									StyleFunc: func() core.Style {
 										return core.Style{FontSize: 13, Color: a.palette().Subtext0}
 									},
@@ -1439,8 +1452,14 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 										},
 										Children: []core.Node{
 											core.Text{
-												ContentFunc: func() string { return rowAt().header },
-												MaxLines:    1,
+												ContentFunc: func() string {
+													row := rowAt()
+													if row.packKey == pickerRecentPackKey {
+														return locales.PickerRecent(rowCx)
+													}
+													return row.header
+												},
+												MaxLines: 1,
 												StyleFunc: func() core.Style {
 													return core.Style{
 														FontSize:   11.5,
@@ -1519,8 +1538,8 @@ func (a *App) messageReactionMenuBar(
 ) core.Node {
 	emojiBtn := func(emoji string) core.Node {
 		return base.MenuItem{
-			Label:    "React " + emoji,
-			OnSelect: func() { reactWith(emoji) },
+			LabelFunc: func() string { return locales.ReactionReactEmoji(cx, emoji) },
+			OnSelect:  func() { reactWith(emoji) },
 			StyleFunc: func() core.Style {
 				p := a.palette()
 				bg := core.Transparent
@@ -1556,7 +1575,7 @@ func (a *App) messageReactionMenuBar(
 		row2 = append(row2, emojiBtn(em))
 	}
 	row2 = append(row2, base.MenuItem{
-		Label:           "More reactions",
+		LabelFunc:       func() string { return locales.ReactionMore(cx) },
 		NoCloseOnSelect: true,
 		OnSelect:        openMore,
 		StyleFunc: func() core.Style {
@@ -1787,7 +1806,7 @@ func (a *App) adwReactionPillContextMenu(
 					core.Text{
 						ContentFunc: func() string {
 							n := len(getDetails().Senders)
-							return fmt.Sprintf("Reacted by · %d", n)
+							return locales.ReactionReactedBy(cx, strconv.Itoa(n))
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{
@@ -1878,12 +1897,12 @@ func (a *App) adwReactionPillContextMenu(
 			lucide.FaceSlightlySmiling,
 			func() string {
 				if reactionAt().Reacted {
-					return "Remove Reaction"
+					return locales.ReactionRemove(cx)
 				}
-				return "Add Reaction"
+				return locales.ReactionAdd(cx)
 			},
 			func() {
-				a.toggleMessageReaction(msgAt(), reactionAt().Key)
+				a.toggleMessageReaction(cx, msgAt(), reactionAt().Key)
 			},
 		),
 		// Custom mxc:// reaction pack actions
@@ -1893,7 +1912,7 @@ func (a *App) adwReactionPillContextMenu(
 				return isMXCReactionKey(r.Key) && !getDetails().InPersonal
 			},
 			Then: func(*core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.Plus, "Save to Personal Pack", func() {
+				return a.adwContextMenuItemFunc(lucide.Plus, func() string { return locales.ReactionSavePersonalPack(cx) }, func() {
 					r := reactionAt()
 					if !isMXCReactionKey(r.Key) {
 						return
@@ -1916,21 +1935,21 @@ func (a *App) adwReactionPillContextMenu(
 				return isMXCReactionKey(r.Key) && d.SourcePack != nil && d.SourcePack.RoomID != "" && !d.Subscribed
 			},
 			Then: func(*core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.Layers, "Add Pack", func() {
+				return a.adwContextMenuItemFunc(lucide.Layers, func() string { return locales.ReactionAddPack(cx) }, func() {
 					d := getDetails()
 					if d.SourcePack == nil || d.SourcePack.RoomID == "" || a.matrix == nil {
 						return
 					}
 					ref := *d.SourcePack
-					a.showToast("Adding emoji pack...")
+					a.showToast(locales.ReactionAddingPack(cx))
 					go func() {
 						err := a.matrix.SubscribeToRoomPack(context.Background(), ref)
 						cx.Post(func() {
 							if err != nil {
-								a.showToast("Could not add pack: " + err.Error())
+								a.showToast(locales.ReactionAddPackFailed(cx, err.Error()))
 								return
 							}
-							a.showToast("Added emoji pack")
+							a.showToast(locales.ReactionAddedPack(cx))
 						})
 					}()
 				})
@@ -1943,7 +1962,7 @@ func (a *App) adwReactionPillContextMenu(
 				return isMXCReactionKey(r.Key) && d.SourcePack != nil && d.SourcePack.RoomID != ""
 			},
 			Then: func(*core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.ArrowUpRight, "Open Pack Room", func() {
+				return a.adwContextMenuItemFunc(lucide.ArrowUpRight, func() string { return locales.ReactionOpenPackRoom(cx) }, func() {
 					d := getDetails()
 					if d.SourcePack == nil || d.SourcePack.RoomID == "" {
 						return
@@ -1968,17 +1987,17 @@ func (a *App) adwReactionPillContextMenu(
 			lucide.Copy,
 			func() string {
 				if isMXCReactionKey(reactionAt().Key) {
-					return "Copy Image URL"
+					return locales.ReactionCopyImageURL(cx)
 				}
-				return "Copy Emoji"
+				return locales.ReactionCopyEmoji(cx)
 			},
 			func() {
 				if k := reactionAt().Key; k != "" {
 					cx.SetClipboard(k)
 					if isMXCReactionKey(k) {
-						a.showToast("Copied image URL")
+						a.showToast(locales.ReactionCopiedImageURL(cx))
 					} else {
-						a.showToast("Copied reaction")
+						a.showToast(locales.ReactionCopied(cx))
 					}
 				}
 			},

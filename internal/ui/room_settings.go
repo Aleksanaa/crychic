@@ -5,7 +5,6 @@ package ui
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -14,6 +13,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 )
 
@@ -43,7 +43,6 @@ func (a *App) buildRoomSettingsSections(
 	cx *core.Scope,
 	d *matrix.RoomDetails,
 	refreshDetails func(),
-	copyValue func(label, val string),
 	onGeneralReady func(roomGeneralController),
 ) roomSettingsSections {
 	if d == nil || a.matrix == nil {
@@ -59,10 +58,7 @@ func (a *App) buildRoomSettingsSections(
 	}
 	res := roomSettingsSections{caps: caps}
 
-	entityNoun := "room"
-	if d.IsSpace {
-		entityNoun = "space"
-	}
+	isSpace := d.IsSpace
 
 	nameInput := core.NewSignal(cx, d.Name)
 	topicInput := core.NewSignal(cx, d.Topic)
@@ -125,10 +121,10 @@ func (a *App) buildRoomSettingsSections(
 			cx.Post(func() {
 				savingGeneral.Set(false)
 				if err != nil {
-					a.showToast("Could not save settings: " + err.Error())
+					a.showToast(locales.RoomSettingsSaveFailed(cx, err.Error()))
 					return
 				}
-				a.showToast("Settings saved")
+				a.showToast(locales.RoomSettingsSaved(cx))
 				refreshDetails()
 			})
 		}()
@@ -148,10 +144,14 @@ func (a *App) buildRoomSettingsSections(
 		if uploadingAvatar.Get() || a.matrix == nil {
 			return
 		}
+		pickerTitle := locales.RoomSettingsChooseRoomAvatar(cx)
+		if isSpace {
+			pickerTitle = locales.RoomSettingsChooseSpaceAvatar(cx)
+		}
 		cx.PickFiles(core.PickFilesOptions{
 			Multiple: false,
-			Title:    "Choose " + entityNoun + " avatar",
-			Button:   "Select",
+			Title:    pickerTitle,
+			Button:   locales.RoomSettingsSelect(cx),
 		}, func(files []core.File, err error) {
 			if err != nil || len(files) == 0 {
 				return
@@ -166,10 +166,10 @@ func (a *App) buildRoomSettingsSections(
 				cx.Post(func() {
 					uploadingAvatar.Set(false)
 					if uErr != nil {
-						a.showToast("Could not update avatar: " + uErr.Error())
+						a.showToast(locales.RoomSettingsAvatarUpdateFailed(cx, uErr.Error()))
 						return
 					}
-					a.showToast("Avatar updated")
+					a.showToast(locales.RoomSettingsAvatarUpdated(cx))
 					refreshDetails()
 				})
 			}()
@@ -186,10 +186,10 @@ func (a *App) buildRoomSettingsSections(
 			cx.Post(func() {
 				uploadingAvatar.Set(false)
 				if err != nil {
-					a.showToast("Could not remove avatar: " + err.Error())
+					a.showToast(locales.RoomSettingsAvatarRemoveFailed(cx, err.Error()))
 					return
 				}
-				a.showToast("Avatar removed")
+				a.showToast(locales.RoomSettingsAvatarRemoved(cx))
 				refreshDetails()
 			})
 		}()
@@ -198,17 +198,17 @@ func (a *App) buildRoomSettingsSections(
 	// 1. General settings (Avatar icon actions, Name, Topic) — Save Changes lives in the footer
 	var generalRows []core.Node
 	if caps.CanEditAvatar {
-		generalRows = append(generalRows, a.adwActionRow(
+		generalRows = append(generalRows, a.adwActionRowFunc(
 			cx,
-			"Avatar",
-			func() string { return "Shown in the list and header" },
+			func() string { return locales.SettingsAvatar(cx) },
+			func() string { return locales.RoomSettingsAvatarSubtitle(cx) },
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					core.Show{
 						When: func() bool { return d.AvatarMXC != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return a.adwIconButton(cx, lucide.Trash, "Remove avatar", nil, clearAvatar)
+							return a.adwIconButtonFunc(cx, lucide.Trash, func() string { return locales.SettingsRemoveAvatar(cx) }, nil, clearAvatar)
 						},
 					},
 					core.Show{
@@ -227,7 +227,7 @@ func (a *App) buildRoomSettingsSections(
 							}
 						},
 						Else: func(cx *core.Scope) core.Node {
-							return a.adwIconButton(cx, lucide.Upload, "Change avatar", nil, pickAvatar)
+							return a.adwIconButtonFunc(cx, lucide.Upload, func() string { return locales.SettingsChangeAvatar(cx) }, nil, pickAvatar)
 						},
 					},
 				},
@@ -236,33 +236,53 @@ func (a *App) buildRoomSettingsSections(
 		))
 	}
 	if caps.CanEditName {
-		generalRows = append(generalRows, a.adwEntryRow(cx, "Name", strings.ToUpper(entityNoun[:1])+entityNoun[1:]+" name", nameInput, false, saveGeneral))
+		generalRows = append(generalRows, a.adwEntryRowFunc(
+			cx,
+			func() string { return locales.RoomSettingsNameLabel(cx) },
+			func() string {
+				if isSpace {
+					return locales.RoomSettingsSpaceNamePlaceholder(cx)
+				}
+				return locales.RoomSettingsRoomNamePlaceholder(cx)
+			},
+			nameInput, false, saveGeneral,
+		))
 	}
 	if caps.CanEditTopic {
-		generalRows = append(generalRows, a.adwEntryRow(cx, "Topic", "What is this "+entityNoun+" about?", topicInput, false, saveGeneral))
+		generalRows = append(generalRows, a.adwEntryRowFunc(
+			cx,
+			func() string { return locales.RoomSettingsTopicLabel(cx) },
+			func() string {
+				if isSpace {
+					return locales.RoomSettingsSpaceTopicPlaceholder(cx)
+				}
+				return locales.RoomSettingsRoomTopicPlaceholder(cx)
+			},
+			topicInput, false, saveGeneral,
+		))
 	}
 	if len(generalRows) > 0 {
-		res.general = append(res.general, a.adwPreferencesGroup(cx, "Settings", "", generalRows...))
+		res.general = append(res.general, a.adwPreferencesGroupFunc(cx, func() string { return locales.RoomSettingsTitle(cx) }, nil, generalRows...))
 	}
 
 	// 2. Editable Who Can Join segmented exclusive toggle group (replaces read-only Who Can Join)
 	if caps.CanEditJoinRule {
 		type ruleChoice struct {
-			label string
+			label func(*core.Scope) string
 			rule  event.JoinRule
 		}
 		choices := []ruleChoice{
-			{label: "Invite only", rule: event.JoinRuleInvite},
-			{label: "Knock", rule: event.JoinRuleKnock},
-			{label: "Public", rule: event.JoinRulePublic},
-			{label: "Restricted", rule: event.JoinRuleRestricted},
+			{label: locales.RoomSettingsJoinInvite, rule: event.JoinRuleInvite},
+			{label: locales.RoomSettingsJoinKnock, rule: event.JoinRuleKnock},
+			{label: locales.RoomSettingsJoinPublic, rule: event.JoinRulePublic},
+			{label: locales.RoomSettingsJoinRestricted, rule: event.JoinRuleRestricted},
 		}
 		opts := make([]adwToggleOption, 0, len(choices))
 		for _, ch := range choices {
 			choice := ch
 			opts = append(opts, adwToggleOption{
-				Label:  choice.label,
-				Active: func() bool { return joinRule.Get() == choice.rule },
+				LabelFunc: func() string { return choice.label(cx) },
+				Active:    func() bool { return joinRule.Get() == choice.rule },
 				OnPress: func() {
 					if savingRule.Get() || joinRule.Get() == choice.rule {
 						return
@@ -273,11 +293,11 @@ func (a *App) buildRoomSettingsSections(
 						cx.Post(func() {
 							savingRule.Set(false)
 							if err != nil {
-								a.showToast("Could not update join rule: " + err.Error())
+								a.showToast(locales.RoomSettingsJoinRuleFailed(cx, err.Error()))
 								return
 							}
 							joinRule.Set(choice.rule)
-							a.showToast("Join rule set to " + choice.label)
+							a.showToast(locales.RoomSettingsJoinRuleSet(cx, choice.label(cx)))
 							refreshDetails()
 						})
 					}()
@@ -291,7 +311,7 @@ func (a *App) buildRoomSettingsSections(
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 					Children: []core.Node{
 						core.Text{
-							Content: "Who Can Join",
+							ContentFunc: func() string { return locales.RoomSettingsWhoCanJoin(cx) },
 							StyleFunc: func() core.Style {
 								return core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, Color: a.palette().Text}
 							},
@@ -311,29 +331,29 @@ func (a *App) buildRoomSettingsSections(
 
 	// 3. Public directory visibility row (merged into Access & Privacy)
 	if caps.CanEditVisibility {
-		res.directoryRow = a.adwActionRow(
+		res.directoryRow = a.adwActionRowFunc(
 			cx,
-			"Public Directory",
+			func() string { return locales.RoomSettingsPublicDirectory(cx) },
 			func() string {
 				if !dirLoaded.Get() {
-					return "Checking directory status..."
+					return locales.RoomSettingsDirChecking(cx)
 				}
 				if dirPublic.Get() {
-					return "Listed in your homeserver's public directory"
+					return locales.RoomSettingsDirListed(cx)
 				}
-				return "Not listed in the public directory"
+				return locales.RoomSettingsDirNotListed(cx)
 			},
 			a.adwCompactButton(cx, func() string {
 				if savingDir.Get() {
-					return "Updating..."
+					return locales.RoomSettingsUpdating(cx)
 				}
 				if !dirLoaded.Get() {
 					return "..."
 				}
 				if dirPublic.Get() {
-					return "Unpublish"
+					return locales.RoomSettingsUnpublish(cx)
 				}
-				return "Publish"
+				return locales.RoomSettingsPublish(cx)
 			}, adwButtonRegular, func() {
 				if savingDir.Get() || !dirLoaded.Get() {
 					return
@@ -345,14 +365,14 @@ func (a *App) buildRoomSettingsSections(
 					cx.Post(func() {
 						savingDir.Set(false)
 						if err != nil {
-							a.showToast("Could not update directory visibility: " + err.Error())
+							a.showToast(locales.RoomSettingsDirFailed(cx, err.Error()))
 							return
 						}
 						dirPublic.Set(next)
 						if next {
-							a.showToast("Published to public directory")
+							a.showToast(locales.RoomSettingsDirPublished(cx))
 						} else {
-							a.showToast("Removed from public directory")
+							a.showToast(locales.RoomSettingsDirRemoved(cx))
 						}
 					})
 				}()
@@ -374,10 +394,10 @@ func (a *App) buildRoomSettingsSections(
 				cx.Post(func() {
 					aliasBusy.Set(false)
 					if err != nil {
-						a.showToast("Could not set primary address: " + err.Error())
+						a.showToast(locales.RoomSettingsPrimaryAliasFailed(cx, err.Error()))
 						return
 					}
-					a.showToast("Primary address set to " + alStr)
+					a.showToast(locales.RoomSettingsPrimaryAliasSet(cx, alStr))
 					refreshDetails()
 				})
 			}()
@@ -393,10 +413,10 @@ func (a *App) buildRoomSettingsSections(
 				cx.Post(func() {
 					aliasBusy.Set(false)
 					if err != nil {
-						a.showToast("Could not remove address: " + err.Error())
+						a.showToast(locales.RoomSettingsRemoveAliasFailed(cx, err.Error()))
 						return
 					}
-					a.showToast("Removed " + alStr)
+					a.showToast(locales.RoomSettingsRemovedAlias(cx, alStr))
 					refreshDetails()
 				})
 			}()
@@ -413,11 +433,11 @@ func (a *App) buildRoomSettingsSections(
 				cx.Post(func() {
 					aliasBusy.Set(false)
 					if err != nil {
-						a.showToast("Could not add address: " + err.Error())
+						a.showToast(locales.RoomSettingsAddAliasFailed(cx, err.Error()))
 						return
 					}
 					aliasInput.Set("")
-					a.showToast("Added " + raw)
+					a.showToast(locales.RoomSettingsAddedAlias(cx, raw))
 					refreshDetails()
 				})
 			}()
@@ -456,9 +476,9 @@ func (a *App) buildRoomSettingsSections(
 				},
 				a.adwCompactButton(cx, func() string {
 					if aliasBusy.Get() {
-						return "Adding..."
+						return locales.RoomSettingsAdding(cx)
 					}
-					return "Add"
+					return locales.RoomSettingsAdd(cx)
 				}, adwButtonRegular, addAlias),
 			},
 		}
@@ -471,12 +491,12 @@ func (a *App) buildRoomSettingsSections(
 		if curVer != string(targetVersion) && curVer != "12" {
 			res.upgradeButton = a.adwCompactButton(cx, func() string {
 				if upgrading.Get() {
-					return "Upgrading..."
+					return locales.RoomSettingsUpgrading(cx)
 				}
 				if confirmUpgrade.Get() {
-					return fmt.Sprintf("Confirm v%s", targetVersion)
+					return locales.RoomSettingsConfirmUpgrade(cx, string(targetVersion))
 				}
-				return fmt.Sprintf("Upgrade to v%s", targetVersion)
+				return locales.RoomSettingsUpgradeTo(cx, string(targetVersion))
 			}, adwButtonRegular, func() {
 				if upgrading.Get() {
 					return
@@ -492,11 +512,11 @@ func (a *App) buildRoomSettingsSections(
 						upgrading.Set(false)
 						confirmUpgrade.Set(false)
 						if err != nil {
-							a.showToast("Could not upgrade room: " + err.Error())
+							a.showToast(locales.RoomSettingsUpgradeFailed(cx, err.Error()))
 							return
 						}
 						a.detailsRoom.Set("")
-						a.showToast("Upgraded to version " + string(targetVersion))
+						a.showToast(locales.RoomSettingsUpgradedTo(cx, string(targetVersion)))
 						if newRoomID != "" {
 							a.selectRoom(newRoomID)
 						}

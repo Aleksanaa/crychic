@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -74,9 +75,9 @@ func isAttachmentMessage(m *state.Message) bool {
 	}
 }
 
-func attachmentTitle(m *state.Message) string {
+func attachmentTitle(msgs locales.Messages, m *state.Message) string {
 	if m == nil {
-		return "File"
+		return msgs.PreviewFile()
 	}
 	if m.MediaFilename != "" {
 		return m.MediaFilename
@@ -86,15 +87,15 @@ func attachmentTitle(m *state.Message) string {
 	}
 	switch m.MsgType {
 	case string(event.MsgAudio):
-		return "Audio"
+		return msgs.PreviewAudio()
 	case string(event.MsgVideo):
-		return "Video"
+		return msgs.PreviewVideo()
 	default:
-		return "Attachment"
+		return msgs.MsgAttachmentTitle()
 	}
 }
 
-func attachmentMeta(m *state.Message) string {
+func attachmentMeta(msgs locales.Messages, m *state.Message) string {
 	if m == nil {
 		return ""
 	}
@@ -110,11 +111,11 @@ func attachmentMeta(m *state.Message) string {
 	}
 	switch m.MsgType {
 	case string(event.MsgAudio):
-		return "Audio file"
+		return msgs.MsgAudioFile()
 	case string(event.MsgVideo):
-		return "Video file"
+		return msgs.MsgVideoFile()
 	default:
-		return "File attachment"
+		return msgs.MsgFileAttachment()
 	}
 }
 
@@ -327,7 +328,7 @@ func truncateRunes(s string, maxLen int) string {
 
 // formatLinkHoverTooltip returns a clear security tooltip showing the exact
 // destination site and URL that clicking the link will open.
-func formatLinkHoverTooltip(rawURL string) string {
+func formatLinkHoverTooltip(msgs locales.Messages, rawURL string) string {
 	trimmed := strings.TrimSpace(rawURL)
 	u, err := url.Parse(trimmed)
 	if err != nil || u.Scheme == "" {
@@ -337,15 +338,15 @@ func formatLinkHoverTooltip(rawURL string) string {
 	if (scheme == "http" || scheme == "https") && u.Host != "" {
 		cleanOrigin := u.Scheme + "://" + u.Host
 		if trimmed == cleanOrigin || trimmed == cleanOrigin+"/" {
-			return "Open " + trimmed
+			return msgs.MsgOpenTarget(trimmed)
 		}
-		return "Open " + u.Host + "\n" + truncateRunes(trimmed, 100)
+		return msgs.MsgOpenHostURL(u.Host, truncateRunes(trimmed, 100))
 	}
-	return "Open " + truncateRunes(trimmed, 100)
+	return msgs.MsgOpenTarget(truncateRunes(trimmed, 100))
 }
 
-func formatLinkMenuOpenLabel(rawURL string) string {
-	return "Open " + truncateRunes(strings.TrimSpace(rawURL), 48)
+func formatLinkMenuOpenLabel(msgs locales.Messages, rawURL string) string {
+	return msgs.MsgOpenTarget(truncateRunes(strings.TrimSpace(rawURL), 48))
 }
 
 func inlinePlainText(inlines []textview.Inline) string {
@@ -767,7 +768,7 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 				UserID:       func() id.UserID { return uid },
 				RoomID:       roomIDFn,
 				FallbackName: func() string { return fallbackLabel },
-				LabelPrefix:  "Mention ",
+				LabelFormat:  func(name string) string { return locales.MsgMentionLabel(cx, name) },
 			}),
 		}
 	}
@@ -880,12 +881,12 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 	}
 	menuItems := make([]core.Node, 0, 2+len(extraMenuItems))
 	if safe {
-		menuItems = append(menuItems, a.adwContextMenuItem(lucide.ExternalLink, formatLinkMenuOpenLabel(rawURL), openLink))
+		menuItems = append(menuItems, a.adwContextMenuItemFunc(lucide.ExternalLink, func() string { return formatLinkMenuOpenLabel(locales.For(cx), rawURL) }, openLink))
 	}
-	menuItems = append(menuItems, a.adwContextMenuItem(lucide.Copy, "Copy Link", func() {
+	menuItems = append(menuItems, a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.MsgCopyLink(cx) }, func() {
 		if rawURL != "" {
 			cx.SetClipboard(rawURL)
-			a.showToast("Copied link")
+			a.showToast(locales.MsgCopiedLink(cx))
 		}
 	}))
 	if len(extraMenuItems) > 0 {
@@ -893,9 +894,9 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 		menuItems = append(menuItems, extraMenuItems...)
 	}
 	trigger := core.View{
-		Label:   formatLinkMenuOpenLabel(rawURL),
-		Tooltip: a.tooltip(formatLinkHoverTooltip(rawURL)),
-		OnPress: func(core.PressEvent) { openLink() },
+		LabelFunc: func() string { return formatLinkMenuOpenLabel(locales.For(cx), rawURL) },
+		Tooltip:   a.tooltipFunc(func() string { return formatLinkHoverTooltip(locales.For(cx), rawURL) }),
+		OnPress:   func(core.PressEvent) { openLink() },
 		StyleFunc: func() core.Style {
 			return core.Style{
 				MaxWidth: core.Pct(100),
@@ -1035,12 +1036,15 @@ func (a *App) startDeleteMessage(m *state.Message) {
 	a.deleteTarget.Set(&cp)
 }
 
-func (a *App) toggleMessageReaction(m *state.Message, key string) {
+func (a *App) toggleMessageReaction(cx *core.Scope, m *state.Message, key string) {
 	if m != nil && a.matrix != nil && key != "" {
 		roomID, evtID := m.RoomID, m.EventID
 		go func() {
 			if err := a.matrix.ToggleReaction(context.Background(), roomID, evtID, key); err != nil {
-				a.showToast("Failed to update reaction: " + err.Error())
+				errCopy := err
+				cx.Post(func() {
+					a.showToast(locales.MsgReactionUpdateFailed(cx, errCopy.Error()))
+				})
 			}
 		}()
 	}
@@ -1105,22 +1109,22 @@ func (a *App) adwReplySnippetContextMenu(
 		trigger,
 		targetMsgAt,
 		func(key string) {
-			a.toggleMessageReaction(targetMsgAt(), key)
+			a.toggleMessageReaction(cx, targetMsgAt(), key)
 		},
 		core.Show{
 			When: func() bool {
 				m := targetMsgAt()
 				return m != nil && m.EventID != ""
 			},
-			Then: func(*core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.ArrowUpRight, "Jump to Message", func() {
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.ArrowUpRight, func() string { return locales.MsgJumpToMessage(menuCx) }, func() {
 					if m := targetMsgAt(); m != nil && m.EventID != "" {
 						a.jumpToMessage(m.RoomID, m.EventID)
 					}
 				})
 			},
 		},
-		a.adwContextMenuItem(lucide.Reply, "Reply", func() {
+		a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, func() {
 			a.startReplyToMessage(targetMsgAt())
 		}),
 		core.Show{
@@ -1128,8 +1132,8 @@ func (a *App) adwReplySnippetContextMenu(
 				m, full := resolveTarget()
 				return full && a.canEditMessage(m)
 			},
-			Then: func(*core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.Pencil, "Edit", func() {
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.Pencil, func() string { return locales.MsgEdit(menuCx) }, func() {
 					if m, full := resolveTarget(); full {
 						a.startEditMessage(m)
 					}
@@ -1142,10 +1146,10 @@ func (a *App) adwReplySnippetContextMenu(
 				return m != nil && m.Body != ""
 			},
 			Then: func(menuCx *core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.Copy, "Copy Text", func() {
+				return a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.MsgCopyText(menuCx) }, func() {
 					if m := targetMsgAt(); m != nil && m.Body != "" {
 						menuCx.SetClipboard(m.Body)
-						a.showToast("Copied message")
+						a.showToast(locales.MsgCopiedMessage(menuCx))
 					}
 				})
 			},
@@ -1156,11 +1160,11 @@ func (a *App) adwReplySnippetContextMenu(
 				return m != nil && matrix.FormatMessageLink(m.RoomID, m.EventID) != ""
 			},
 			Then: func(menuCx *core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.Link, "Copy Message Link", func() {
+				return a.adwContextMenuItemFunc(lucide.Link, func() string { return locales.MsgCopyMessageLink(menuCx) }, func() {
 					if m := targetMsgAt(); m != nil {
 						if link := matrix.FormatMessageLink(m.RoomID, m.EventID); link != "" {
 							menuCx.SetClipboard(link)
-							a.showToast("Copied message link")
+							a.showToast(locales.MsgCopiedMessageLink(menuCx))
 						}
 					}
 				})
@@ -1171,8 +1175,8 @@ func (a *App) adwReplySnippetContextMenu(
 				m := targetMsgAt()
 				return m != nil && m.EventID != ""
 			},
-			Then: func(*core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.Info, "Properties", func() {
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.Info, func() string { return locales.MsgProperties(menuCx) }, func() {
 					a.openMessageProperties(targetMsgAt())
 				})
 			},
@@ -1181,10 +1185,10 @@ func (a *App) adwReplySnippetContextMenu(
 			When: func() bool {
 				return a.canDeleteMessage(targetMsgAt())
 			},
-			Then: func(*core.Scope) core.Node {
+			Then: func(menuCx *core.Scope) core.Node {
 				return core.Group{
 					a.adwContextMenuSeparator(),
-					a.adwContextMenuDestructiveItem(lucide.Trash, "Delete", func() {
+					a.adwContextMenuDestructiveItemFunc(lucide.Trash, func() string { return locales.MsgDelete(menuCx) }, func() {
 						a.startDeleteMessage(targetMsgAt())
 					}),
 				}
@@ -1213,7 +1217,7 @@ func (a *App) messageSenderAvatar(cx *core.Scope, msgAt func() *state.Message) c
 		senderIDFn,
 		msgRoomIDFn,
 		core.View{
-			Label: "View user details",
+			LabelFunc: func() string { return locales.MsgViewUserDetails(cx) },
 			OnPress: func(core.PressEvent) {
 				if m := msgAt(); m != nil && m.Sender != "" {
 					a.openUserDetails(cx, m.Sender, m.RoomID)
@@ -1283,7 +1287,6 @@ func groupConsecutiveStatusMessages(msgs []*state.Message) []*state.Message {
 				RowID:       first.RowID,
 				RoomID:      first.RoomID,
 				Timestamp:   last.Timestamp,
-				Body:        fmt.Sprintf("%d room updates", len(groupCopy)),
 				IsStatus:    true,
 				StatusGroup: groupCopy,
 			})
@@ -1356,7 +1359,8 @@ func (a *App) statusLineNode(cx *core.Scope, m *state.Message, roomIDFn func() i
 
 	var tip core.Node
 	if !m.Timestamp.IsZero() {
-		tip = a.tooltip(m.Timestamp.Local().Format("2006-01-02 15:04"))
+		ts := m.Timestamp.Local()
+		tip = a.tooltipFunc(func() string { return locales.DateTimeFull(cx, ts) })
 	}
 
 	return core.View{
@@ -1405,11 +1409,7 @@ func (a *App) statusGroupRow(cx *core.Scope, msgAt func() *state.Message) core.N
 		return uniqueStatusGroupActors(groupItemsFn(), 3)
 	}
 	summaryTextFn := func() string {
-		n := len(groupItemsFn())
-		if n == 1 {
-			return "1 room update"
-		}
-		return fmt.Sprintf("%d room updates", n)
+		return locales.MsgRoomUpdates(cx, len(groupItemsFn()))
 	}
 	avatarStack := func(stackCx *core.Scope) core.Node {
 		return core.View{
@@ -1484,10 +1484,10 @@ func (a *App) statusGroupRow(cx *core.Scope, msgAt func() *state.Message) core.N
 						Children: []core.Node{
 							hairline(),
 							core.View{
-								TestID:  "status-group-toggle",
-								Role:    core.RoleButton,
-								Label:   "Expand room updates",
-								OnPress: func(core.PressEvent) { expanded.Set(true) },
+								TestID:    "status-group-toggle",
+								Role:      core.RoleButton,
+								LabelFunc: func() string { return locales.MsgExpandRoomUpdates(cCx) },
+								OnPress:   func(core.PressEvent) { expanded.Set(true) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
 									return core.Style{
@@ -1543,10 +1543,10 @@ func (a *App) statusGroupRow(cx *core.Scope, msgAt func() *state.Message) core.N
 						},
 						Children: []core.Node{
 							core.View{
-								TestID:  "status-group-collapse",
-								Role:    core.RoleButton,
-								Label:   "Collapse room updates",
-								OnPress: func(core.PressEvent) { expanded.Set(false) },
+								TestID:    "status-group-collapse",
+								Role:      core.RoleButton,
+								LabelFunc: func() string { return locales.MsgCollapseRoomUpdates(eCx) },
+								OnPress:   func(core.PressEvent) { expanded.Set(false) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
 									return core.Style{
@@ -1582,7 +1582,7 @@ func (a *App) statusGroupRow(cx *core.Scope, msgAt func() *state.Message) core.N
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
 										Children: []core.Node{
 											core.Text{
-												Content: "Hide",
+												ContentFunc: func() string { return locales.MsgHide(eCx) },
 												StyleFunc: func() core.Style {
 													return core.Style{
 														FontSize: 12,
@@ -1680,7 +1680,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		roomID, txnID := m.RoomID, m.TransactionID
 		go func() {
 			if err := a.matrix.ResendMessage(context.Background(), roomID, txnID); err != nil {
-				a.showToast("Failed to retry: " + err.Error())
+				errCopy := err
+				cx.Post(func() { a.showToast(locales.MsgRetryFailed(cx, errCopy.Error())) })
 			}
 		}()
 	}
@@ -1694,7 +1695,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		if a.matrix != nil {
 			go func() {
 				if err := a.matrix.CancelFailedMessage(context.Background(), roomID, evtID, txnID); err != nil {
-					a.showToast("Failed to cancel: " + err.Error())
+					errCopy := err
+					cx.Post(func() { a.showToast(locales.MsgCancelFailed(cx, errCopy.Error())) })
 				}
 			}()
 			return
@@ -1719,8 +1721,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			m := msgAt()
 			return m != nil && m.SendError != "" && m.TransactionID != ""
 		},
-		Then: func(*core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.RotateCw, "Retry Send", retrySendAction)
+		Then: func(menuCx *core.Scope) core.Node {
+			return a.adwContextMenuItemFunc(lucide.RotateCw, func() string { return locales.MsgRetrySend(menuCx) }, retrySendAction)
 		},
 	}
 
@@ -1729,8 +1731,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			m := msgAt()
 			return m != nil && m.SendError != ""
 		},
-		Then: func(*core.Scope) core.Node {
-			return a.adwContextMenuDestructiveItem(lucide.X, "Cancel Send", cancelSendAction)
+		Then: func(menuCx *core.Scope) core.Node {
+			return a.adwContextMenuDestructiveItemFunc(lucide.X, func() string { return locales.MsgCancelSend(menuCx) }, cancelSendAction)
 		},
 	}
 
@@ -1744,8 +1746,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		}
 		if showLabel {
 			children = append(children, core.Text{
-				Content:  "Sending",
-				MaxLines: 1,
+				ContentFunc: func() string { return locales.MsgSending(cx) },
+				MaxLines:    1,
 				StyleFunc: func() core.Style {
 					return core.Style{
 						FontSize:   11,
@@ -1756,8 +1758,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			})
 		}
 		return core.View{
-			Label:   "Sending",
-			Tooltip: a.tooltip("Sending..."),
+			LabelFunc: func() string { return locales.MsgSending(cx) },
+			Tooltip:   a.tooltipFunc(func() string { return locales.MsgSendingEllipsis(cx) }),
 			Style: core.Style{
 				Direction:  core.Row,
 				AlignItems: core.AlignCenter,
@@ -1773,12 +1775,12 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			m := msgAt()
 			return m != nil && m.SendError != "" && !m.IsRedacted
 		},
-		Then: func(*core.Scope) core.Node {
-			actionChip := func(icon func() *core.SVG, label string, destructive bool, onPress func()) core.Node {
+		Then: func(errCx *core.Scope) core.Node {
+			actionChip := func(icon func() *core.SVG, label func() string, destructive bool, onPress func()) core.Node {
 				return core.View{
-					Label:   label,
-					Role:    core.RoleButton,
-					OnPress: func(core.PressEvent) { onPress() },
+					LabelFunc: label,
+					Role:      core.RoleButton,
+					OnPress:   func(core.PressEvent) { onPress() },
 					StyleFunc: func() core.Style {
 						p := a.palette()
 						return core.Style{
@@ -1805,8 +1807,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 							},
 						},
 						core.Text{
-							Content:  label,
-							MaxLines: 1,
+							ContentFunc: label,
+							MaxLines:    1,
 							StyleFunc: func() core.Style {
 								p := a.palette()
 								c := p.Text
@@ -1832,7 +1834,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 							if m := msgAt(); m != nil && m.SendError != "" {
 								return m.SendError
 							}
-							return "Failed to send"
+							return locales.MsgFailedToSend(errCx)
 						}),
 						Style: core.Style{
 							Direction:  core.Row,
@@ -1849,8 +1851,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 								},
 							},
 							core.Text{
-								Content:  "Failed to send",
-								MaxLines: 1,
+								ContentFunc: func() string { return locales.MsgFailedToSend(errCx) },
+								MaxLines:    1,
 								StyleFunc: func() core.Style {
 									return core.Style{
 										FontSize:   12,
@@ -1861,8 +1863,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 							},
 						},
 					},
-					actionChip(lucide.RotateCw, "Retry", false, retrySendAction),
-					actionChip(lucide.X, "Cancel", true, cancelSendAction),
+					actionChip(lucide.RotateCw, func() string { return locales.MsgRetry(errCx) }, false, retrySendAction),
+					actionChip(lucide.X, func() string { return locales.CommonCancel(errCx) }, true, cancelSendAction),
 				},
 			}
 		},
@@ -1870,17 +1872,17 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 
 	editMenuItem := core.Show{
 		When: func() bool { return canEditMsg(msgAt()) },
-		Then: func(*core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.Pencil, "Edit", editAction)
+		Then: func(menuCx *core.Scope) core.Node {
+			return a.adwContextMenuItemFunc(lucide.Pencil, func() string { return locales.MsgEdit(menuCx) }, editAction)
 		},
 	}
 
 	deleteMenuItem := core.Show{
 		When: func() bool { return canDeleteMsg(msgAt()) },
-		Then: func(*core.Scope) core.Node {
+		Then: func(menuCx *core.Scope) core.Node {
 			return core.Group{
 				a.adwContextMenuSeparator(),
-				a.adwContextMenuDestructiveItem(lucide.Trash, "Delete", deleteAction),
+				a.adwContextMenuDestructiveItemFunc(lucide.Trash, func() string { return locales.MsgDelete(menuCx) }, deleteAction),
 			}
 		},
 	}
@@ -1891,11 +1893,11 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			return m != nil && matrix.FormatMessageLink(m.RoomID, m.EventID) != ""
 		},
 		Then: func(menuCx *core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.Link, "Copy Message Link", func() {
+			return a.adwContextMenuItemFunc(lucide.Link, func() string { return locales.MsgCopyMessageLink(menuCx) }, func() {
 				if m := msgAt(); m != nil {
 					if link := matrix.FormatMessageLink(m.RoomID, m.EventID); link != "" {
 						menuCx.SetClipboard(link)
-						a.showToast("Copied message link")
+						a.showToast(locales.MsgCopiedMessageLink(menuCx))
 					}
 				}
 			})
@@ -1907,8 +1909,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			m := msgAt()
 			return m != nil && m.EventID != ""
 		},
-		Then: func(*core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.Info, "Properties", func() {
+		Then: func(menuCx *core.Scope) core.Node {
+			return a.adwContextMenuItemFunc(lucide.Info, func() string { return locales.MsgProperties(menuCx) }, func() {
 				a.openMessageProperties(msgAt())
 			})
 		},
@@ -1926,14 +1928,14 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 					return m != nil && a.isMessagePinned(m.RoomID, m.EventID)
 				},
 				Then: func(*core.Scope) core.Node {
-					return a.adwContextMenuItem(lucide.PinOff, "Unpin", func() {
+					return a.adwContextMenuItemFunc(lucide.PinOff, func() string { return locales.MsgUnpin(menuCx) }, func() {
 						if m := msgAt(); m != nil {
 							a.togglePinMessage(menuCx, m.RoomID, m.EventID)
 						}
 					})
 				},
 				Else: func(*core.Scope) core.Node {
-					return a.adwContextMenuItem(lucide.Pin, "Pin", func() {
+					return a.adwContextMenuItemFunc(lucide.Pin, func() string { return locales.MsgPin(menuCx) }, func() {
 						if m := msgAt(); m != nil {
 							a.togglePinMessage(menuCx, m.RoomID, m.EventID)
 						}
@@ -1945,9 +1947,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 
 	editedTooltip := func() string {
 		if m := msgAt(); m != nil && !m.EditedAt.IsZero() {
-			return "Edited at " + m.EditedAt.Local().Format("3:04 PM")
+			return locales.MsgEditedAt(cx, locales.TimeShort(cx, m.EditedAt.Local()))
 		}
-		return "Edited"
+		return locales.MsgEdited(cx)
 	}
 
 	editedBadge := func(showTime bool) core.Node {
@@ -1973,7 +1975,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 					return core.Text{
 						ContentFunc: func() string {
 							if m := msgAt(); m != nil && !m.EditedAt.IsZero() {
-								return m.EditedAt.Local().Format("3:04 PM")
+								return locales.TimeShort(cx, m.EditedAt.Local())
 							}
 							return ""
 						},
@@ -1990,8 +1992,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			})
 		}
 		return core.View{
-			Label:   "Edited",
-			Tooltip: a.tooltipFunc(editedTooltip),
+			LabelFunc: func() string { return locales.MsgEdited(cx) },
+			Tooltip:   a.tooltipFunc(editedTooltip),
 			Style: core.Style{
 				Direction:  core.Row,
 				AlignItems: core.AlignCenter,
@@ -2003,7 +2005,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 	}
 
 	replyAction := func() { a.startReplyToMessage(msgAt()) }
-	reactWith := func(key string) { a.toggleMessageReaction(msgAt(), key) }
+	reactWith := func(key string) { a.toggleMessageReaction(cx, msgAt(), key) }
 	senderIDFn := func() id.UserID {
 		if m := msgAt(); m != nil {
 			return m.Sender
@@ -2111,7 +2113,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 									}
 									return 0
 								},
-								LabelPrefix: "Replied user ",
+								LabelFormat: func(name string) string { return locales.MsgRepliedUserLabel(cx, name) },
 							})
 						},
 					},
@@ -2121,8 +2123,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 						cx,
 						core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 						core.View{
-							Label:   "Jump to replied message",
-							Tooltip: a.tooltip("Jump to message"),
+							LabelFunc: func() string { return locales.ChatJumpToReplied(cx) },
+							Tooltip:   a.tooltipFunc(func() string { return locales.ChatJumpToMessage(cx) }),
 							OnPress: func(core.PressEvent) {
 								if m := msgAt(); m != nil && m.ReplyTo != nil && m.ReplyTo.EventID != "" {
 									a.jumpToMessage(m.RoomID, m.ReplyTo.EventID)
@@ -2301,21 +2303,12 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 							LabelFunc: func() string {
 								r := item()
 								if isMXCReactionKey(r.Key) {
-									return fmt.Sprintf("Custom reaction %d", r.Count)
+									return locales.MsgCustomReactionCount(cx, strconv.Itoa(r.Count))
 								}
-								return fmt.Sprintf("Reaction %s %d", r.Key, r.Count)
+								return locales.MsgReactionCount(cx, r.Key, strconv.Itoa(r.Count))
 							},
 							OnPress: func(core.PressEvent) {
-								m := msgAt()
-								r := item()
-								if m != nil && a.matrix != nil {
-									roomID, evtID, key := m.RoomID, m.EventID, r.Key
-									go func() {
-										if err := a.matrix.ToggleReaction(context.Background(), roomID, evtID, key); err != nil {
-											a.showToast("Failed to update reaction: " + err.Error())
-										}
-									}()
-								}
+								a.toggleMessageReaction(cx, msgAt(), item().Key)
 							},
 							StyleFunc: func() core.Style {
 								p := a.palette()
@@ -2515,9 +2508,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				core.View{
 					LabelFunc: func() string {
 						if m := msgAt(); m != nil && m.IsSticker {
-							return "View sticker"
+							return locales.MsgViewStickerLabel(cx)
 						}
-						return "View image"
+						return locales.AttachViewImageLabel(cx)
 					},
 					OnPress: func(core.PressEvent) {
 						if m := msgAt(); isImageMessage(m) {
@@ -2590,15 +2583,15 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				},
 				msgAt,
 				reactWith,
-				a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+				a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
 				a.adwContextMenuSeparator(),
 				core.Show{
 					When: func() bool {
 						m := msgAt()
 						return m != nil && m.IsSticker && m.MediaMXC != "" && !getStickerDetails().InPersonal
 					},
-					Then: func(*core.Scope) core.Node {
-						return a.adwContextMenuItem(lucide.Plus, "Save to Personal Pack", func() {
+					Then: func(menuCx *core.Scope) core.Node {
+						return a.adwContextMenuItemFunc(lucide.Plus, func() string { return locales.ReactionSavePersonalPack(menuCx) }, func() {
 							m := msgAt()
 							if m == nil || m.MediaMXC == "" {
 								return
@@ -2627,22 +2620,22 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 						d := getStickerDetails()
 						return m != nil && m.IsSticker && d.SourcePack != nil && d.SourcePack.RoomID != "" && !d.Subscribed
 					},
-					Then: func(*core.Scope) core.Node {
-						return a.adwContextMenuItem(lucide.Layers, "Add Pack", func() {
+					Then: func(menuCx *core.Scope) core.Node {
+						return a.adwContextMenuItemFunc(lucide.Layers, func() string { return locales.ReactionAddPack(menuCx) }, func() {
 							d := getStickerDetails()
 							if d.SourcePack == nil || d.SourcePack.RoomID == "" || a.matrix == nil {
 								return
 							}
 							ref := *d.SourcePack
-							a.showToast("Adding sticker pack...")
+							a.showToast(locales.MsgAddingStickerPack(cx))
 							go func() {
 								err := a.matrix.SubscribeToRoomPack(context.Background(), ref)
 								cx.Post(func() {
 									if err != nil {
-										a.showToast("Could not add pack: " + err.Error())
+										a.showToast(locales.ReactionAddPackFailed(cx, err.Error()))
 										return
 									}
-									a.showToast("Added sticker pack")
+									a.showToast(locales.MsgAddedStickerPack(cx))
 								})
 							}()
 						})
@@ -2654,8 +2647,8 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 						d := getStickerDetails()
 						return m != nil && m.IsSticker && d.SourcePack != nil && d.SourcePack.RoomID != ""
 					},
-					Then: func(*core.Scope) core.Node {
-						return a.adwContextMenuItem(lucide.ArrowUpRight, "Open Pack Room", func() {
+					Then: func(menuCx *core.Scope) core.Node {
+						return a.adwContextMenuItemFunc(lucide.ArrowUpRight, func() string { return locales.ReactionOpenPackRoom(menuCx) }, func() {
 							d := getStickerDetails()
 							if d.SourcePack == nil || d.SourcePack.RoomID == "" {
 								return
@@ -2677,9 +2670,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				},
 				a.adwContextMenuItemFunc(lucide.Maximize2, func() string {
 					if m := msgAt(); m != nil && m.IsSticker {
-						return "View Sticker"
+						return locales.MsgViewSticker(cx)
 					}
-					return "View Image"
+					return locales.AttachViewImage(cx)
 				}, func() {
 					if m := msgAt(); isImageMessage(m) {
 						a.lightbox.Set(lightboxTargetFromMessage(m))
@@ -2687,9 +2680,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				}),
 				a.adwContextMenuItemFunc(lucide.Download, func() string {
 					if isImageSaved() {
-						return "Open in Another App"
+						return locales.AttachOpenInApp(cx)
 					}
-					return "Download"
+					return locales.AttachDownload(cx)
 				}, func() {
 					a.startOrOpenAttachment(cx, msgAt())
 				}),
@@ -2722,21 +2715,21 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			card := core.View{
 				LabelFunc: func() string {
 					if isSaved() {
-						return "Open in another app"
+						return locales.AttachOpenInAppLower(cx)
 					}
 					if isDownloading() {
-						return "Downloading attachment"
+						return locales.AttachDownloadingLabel(cx)
 					}
-					return "Download attachment"
+					return locales.AttachDownloadLabel(cx)
 				},
 				Tooltip: a.tooltipFunc(func() string {
 					if isSaved() {
-						return "Open in another app"
+						return locales.AttachOpenInAppLower(cx)
 					}
 					if isDownloading() {
-						return "Downloading..."
+						return locales.AttachDownloading(cx)
 					}
-					return "Download"
+					return locales.AttachDownload(cx)
 				}),
 				OnPress: func(core.PressEvent) {
 					a.startOrOpenAttachment(cx, msgAt())
@@ -2794,7 +2787,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
 						Children: []core.Node{
 							core.Text{
-								ContentFunc: func() string { return attachmentTitle(msgAt()) },
+								ContentFunc: func() string { return attachmentTitle(locales.For(cx), msgAt()) },
 								MaxLines:    1,
 								StyleFunc: func() core.Style {
 									return core.Style{
@@ -2805,7 +2798,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 								},
 							},
 							core.Text{
-								ContentFunc: func() string { return attachmentMeta(msgAt()) },
+								ContentFunc: func() string { return attachmentMeta(locales.For(cx), msgAt()) },
 								MaxLines:    1,
 								StyleFunc: func() core.Style {
 									return core.Style{
@@ -2875,20 +2868,20 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				card,
 				msgAt,
 				reactWith,
-				a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+				a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
 				a.adwContextMenuSeparator(),
 				a.adwContextMenuItemFunc(lucide.Download, func() string {
 					if isSaved() {
-						return "Open in Another App"
+						return locales.AttachOpenInApp(cx)
 					}
-					return "Download"
+					return locales.AttachDownload(cx)
 				}, func() {
 					a.startOrOpenAttachment(cx, msgAt())
 				}),
-				a.adwContextMenuItem(lucide.Copy, "Copy File Name", func() {
+				a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.AttachCopyFileName(cx) }, func() {
 					if m := msgAt(); m != nil && m.Body != "" {
 						cx.SetClipboard(m.Body)
-						a.showToast("Copied file name")
+						a.showToast(locales.AttachCopiedFileName(cx))
 					}
 				}),
 				copyMessageLinkMenuItem,
@@ -2971,7 +2964,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 												senderIDFn,
 												msgRoomIDFn,
 												core.View{
-													Label: "View user details",
+													LabelFunc: func() string { return locales.MsgViewUserDetails(cx) },
 													OnPress: func(core.PressEvent) {
 														if m := msgAt(); m != nil && m.Sender != "" {
 															a.openUserDetails(cx, m.Sender, m.RoomID)
@@ -3014,7 +3007,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 											core.Text{
 												ContentFunc: func() string {
 													if m := msgAt(); m != nil {
-														return m.Timestamp.Local().Format("3:04 PM")
+														return locales.TimeShort(cx, m.Timestamp.Local())
 													}
 													return ""
 												},
@@ -3080,7 +3073,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 														},
 														CustomSpan: func(c textview.Custom) core.Span {
 															return a.linkCustomSpan(cx, c, msgAt, reactWith,
-																a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+																a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
 															)
 														},
 														Selectable: true,
@@ -3230,7 +3223,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		rowView,
 		msgAt,
 		reactWith,
-		a.adwContextMenuItem(lucide.Reply, "Reply", replyAction),
+		a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
 		retryMenuItem,
 		cancelFailedMenuItem,
 		editMenuItem,
@@ -3239,20 +3232,20 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				m := msgAt()
 				return m != nil && m.Body != ""
 			},
-			Then: func(cx *core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.Copy, "Copy Text", func() {
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.MsgCopyText(menuCx) }, func() {
 					sel := menuSelection.Get()
 					if sel == "" {
 						sel = selectedText.Get()
 					}
 					if sel != "" {
-						cx.SetClipboard(sel)
-						a.showToast("Copied")
+						menuCx.SetClipboard(sel)
+						a.showToast(locales.MsgCopied(menuCx))
 						return
 					}
 					if m := msgAt(); m != nil && m.Body != "" {
-						cx.SetClipboard(m.Body)
-						a.showToast("Copied message")
+						menuCx.SetClipboard(m.Body)
+						a.showToast(locales.MsgCopiedMessage(menuCx))
 					}
 				})
 			},

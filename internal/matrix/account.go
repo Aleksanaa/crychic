@@ -24,7 +24,7 @@ type OwnDeviceInfo struct {
 	LastSeen    time.Time
 	IsCurrent   bool
 	Verified    bool
-	TrustLabel  string
+	TrustState  id.TrustState
 	Fingerprint string
 }
 
@@ -34,7 +34,7 @@ type UserDeviceInfo struct {
 	Name        string
 	Fingerprint string
 	Verified    bool
-	TrustLabel  string
+	TrustState  id.TrustState
 }
 
 // UserEncryptionInfo summarizes a user's cross-signing, TOFU, and device verification status.
@@ -141,7 +141,7 @@ func (s *Service) GetOwnDevices(ctx context.Context) ([]OwnDeviceInfo, error) {
 			DisplayName: strings.TrimSpace(d.DisplayName),
 			LastSeenIP:  d.LastSeenIP,
 			IsCurrent:   d.DeviceID == currentID,
-			TrustLabel:  "Unverified",
+			TrustState:  id.TrustStateUnset,
 		}
 		if d.LastSeenTS > 0 {
 			info.LastSeen = time.UnixMilli(d.LastSeenTS)
@@ -151,7 +151,8 @@ func (s *Service) GetOwnDevices(ctx context.Context) ([]OwnDeviceInfo, error) {
 		}
 		if enc, ok := encByID[d.DeviceID]; ok && enc != nil {
 			info.Fingerprint = enc.Fingerprint
-			info.Verified, info.TrustLabel = formatTrustState(enc.Trust)
+			info.TrustState = enc.Trust
+			info.Verified = isTrustedState(enc.Trust)
 		}
 		out = append(out, info)
 	}
@@ -228,31 +229,22 @@ func convertProfileEncryptionInfo(resp *jsoncmd.ProfileEncryptionInfo) *UserEncr
 		if name == "" {
 			name = string(dev.DeviceID)
 		}
-		verified, label := formatTrustState(dev.Trust)
 		info.Devices = append(info.Devices, UserDeviceInfo{
 			DeviceID:    dev.DeviceID,
 			Name:        name,
 			Fingerprint: dev.Fingerprint,
-			Verified:    verified,
-			TrustLabel:  label,
+			Verified:    isTrustedState(dev.Trust),
+			TrustState:  dev.Trust,
 		})
 	}
 	return info
 }
 
-func formatTrustState(t id.TrustState) (bool, string) {
+func isTrustedState(t id.TrustState) bool {
 	switch t {
-	case id.TrustStateVerified:
-		return true, "Verified"
-	case id.TrustStateCrossSignedVerified:
-		return true, "Verified"
-	case id.TrustStateCrossSignedTOFU:
-		return true, "Trusted (TOFU)"
-	case id.TrustStateCrossSignedUntrusted:
-		return false, "Key changed"
-	case id.TrustStateBlacklisted:
-		return false, "Blocked"
+	case id.TrustStateVerified, id.TrustStateCrossSignedVerified, id.TrustStateCrossSignedTOFU:
+		return true
 	default:
-		return false, "Unverified"
+		return false
 	}
 }

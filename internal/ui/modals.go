@@ -10,6 +10,7 @@ import (
 	"image"
 	"math"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -241,13 +242,13 @@ func (a *App) joinRoomDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					errText.Set(err.Error())
+					errText.Set(formatMatrixError(locales.For(cx), err))
 					return
 				}
 				alias.Set("")
 				a.joinOpen.Set(false)
 				a.selectRoom(rid)
-				a.showToast("Joined " + target)
+				a.showToast(locales.ModalJoinedTarget(cx, target))
 			})
 		}()
 	}
@@ -257,20 +258,20 @@ func (a *App) joinRoomDialog(cx *core.Scope) core.Node {
 		OnOpenChange: func(open bool, _ base.Reason) {
 			a.joinOpen.Set(open)
 		},
-		Title: "Join Room",
-		Width: 420,
+		TitleFunc: func() string { return locales.RoomJoin(cx) },
+		Width:     420,
 		Body: []core.Node{
 			core.View{
 				Style: core.Style{Padding: core.All(16), Gap: 12},
 				Children: []core.Node{
 					core.Text{
-						Content: "Enter a room address or ID.",
+						ContentFunc: func() string { return locales.ModalJoinDesc(cx) },
 						StyleFunc: func() core.Style {
 							return core.Style{FontSize: 13, Color: a.palette().Subtext0}
 						},
 					},
 					a.adwBoxedList(cx,
-						a.adwEntryRow(cx, "Address", "#nixos:nixos.org", alias, false, submit),
+						a.adwEntryRowFunc(cx, func() string { return locales.ModalJoinAddressLabel(cx) }, func() string { return "#nixos:nixos.org" }, alias, false, submit),
 					),
 					core.Show{
 						When: func() bool { return errText.Get() != "" },
@@ -285,12 +286,12 @@ func (a *App) joinRoomDialog(cx *core.Scope) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, func() { a.joinOpen.Set(false) }),
+			a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, func() { a.joinOpen.Set(false) }),
 			a.adwCompactButton(cx, func() string {
 				if busy.Get() {
-					return "Joining..."
+					return locales.ModalJoining(cx)
 				}
-				return "Join"
+				return locales.ModalJoinButton(cx)
 			}, adwButtonSuggested, submit),
 		},
 	})
@@ -304,10 +305,10 @@ func (a *App) searchDialog(cx *core.Scope) core.Node {
 				a.rightPopup.Set("")
 			}
 		},
-		Title:  "Search Messages",
-		Width:  460,
-		Height: 460,
-		Body:   a.searchPaneBody(cx),
+		TitleFunc: func() string { return locales.ModalSearchTitle(cx) },
+		Width:     460,
+		Height:    460,
+		Body:      a.searchPaneBody(cx),
 	})
 }
 
@@ -335,7 +336,7 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					a.showToast("Could not load mentions: " + err.Error())
+					a.showToast(locales.ModalMentionsLoadFailed(cx, err.Error()))
 					return
 				}
 				hits.Set(&res)
@@ -366,7 +367,7 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					a.showToast("Search failed: " + err.Error())
+					a.showToast(locales.ModalSearchFailed(cx, err.Error()))
 					return
 				}
 				hits.Set(&res)
@@ -374,7 +375,7 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 		}()
 	}
 
-	modeTab := func(key, label string) core.Node {
+	modeTab := func(key string, label func() string) core.Node {
 		return core.View{
 			OnPress: func(core.PressEvent) {
 				if mode.Get() == key {
@@ -407,7 +408,7 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 			},
 			Children: []core.Node{
 				core.Text{
-					Content: label,
+					ContentFunc: label,
 					StyleFunc: func() core.Style {
 						p := a.palette()
 						selected := mode.Get() == key
@@ -438,9 +439,9 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 				}
 			},
 			Children: []core.Node{
-				modeTab("local", "Local"),
-				modeTab("server", "Server"),
-				modeTab("mentions", "Mentions"),
+				modeTab("local", func() string { return locales.ModalSearchTabLocal(cx) }),
+				modeTab("server", func() string { return locales.ModalSearchTabServer(cx) }),
+				modeTab("mentions", func() string { return locales.ModalSearchTabMentions(cx) }),
 			},
 		},
 		core.Show{
@@ -483,11 +484,11 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 										},
 									},
 									core.Input{
-										Ref:         searchInputRef,
-										Value:       query.Get,
-										Placeholder: "Search messages...",
-										OnChange:    func(s string) { query.Set(s) },
-										OnSubmit:    func(string) { runSearch() },
+										Ref:             searchInputRef,
+										Value:           query.Get,
+										PlaceholderFunc: func() string { return locales.ModalSearchPlaceholder(cx) },
+										OnChange:        func(s string) { query.Set(s) },
+										OnSubmit:        func(string) { runSearch() },
 										StyleFunc: func() core.Style {
 											return core.Style{
 												FlexGrow: 1,
@@ -503,7 +504,7 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 							if busy.Get() {
 								return "..."
 							}
-							return "Search"
+							return locales.ModalSearchButton(cx)
 						}, adwButtonSuggested, runSearch),
 					},
 				}
@@ -519,16 +520,16 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 					},
 					Children: []core.Node{
 						core.Text{
-							Content: "Recent Mentions",
+							ContentFunc: func() string { return locales.ModalRecentMentions(cx) },
 							StyleFunc: func() core.Style {
 								return core.Style{FontSize: 12.5, FontWeight: core.FontWeightBold, Color: a.palette().Subtext0}
 							},
 						},
 						a.adwCompactButton(cx, func() string {
 							if busy.Get() {
-								return "Loading..."
+								return locales.ModalLoading(cx)
 							}
-							return "Refresh"
+							return locales.ModalRefresh(cx)
 						}, adwButtonFlat, loadMentions),
 					},
 				}
@@ -551,9 +552,9 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 										core.Text{
 											ContentFunc: func() string {
 												if mode.Get() == "mentions" {
-													return "No recent mentions found."
+													return locales.ModalNoMentions(cx)
 												}
-												return "No matching messages."
+												return locales.ModalNoMatchingMessages(cx)
 											},
 											StyleFunc: func() core.Style {
 												return core.Style{FontSize: 13, Color: a.palette().Subtext0}
@@ -613,7 +614,7 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 													if ts.IsZero() {
 														return ""
 													}
-													return ts.Local().Format("Jan 2")
+													return locales.DateMonthDay(cx, ts.Local())
 												},
 												MaxLines: 1,
 												StyleFunc: func() core.Style {
@@ -886,19 +887,19 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		if t.UploadID > 0 {
 			newPath, err := a.replaceUploadWithEditedImage(cx, t.UploadID, editImg)
 			if err != nil {
-				a.showToast("Could not save edit: " + err.Error())
+				a.showToast(locales.ModalEditSaveFailed(cx, err.Error()))
 				return
 			}
 			next := *t
 			next.LocalPath = newPath
 			resetEditor()
 			a.lightbox.Set(&next)
-			a.showToast("Updated image")
+			a.showToast(locales.ModalUpdatedImage(cx))
 			return
 		}
 		pngBytes, err := encodeRGBAPNG(editImg)
 		if err != nil {
-			a.showToast("Could not encode image")
+			a.showToast(locales.ModalEncodeImageFailed(cx))
 			return
 		}
 		rid := t.RoomID
@@ -919,7 +920,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 				MIME: "image/png",
 				Data: pngBytes,
 			}})
-			a.showToast("Added edited image to composer")
+			a.showToast(locales.ModalAddedEditedImage(cx))
 		}
 	}
 
@@ -1111,12 +1112,12 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 				closeLightbox()
 			}
 		},
-		Label: "Image Preview",
+		LabelFunc: func() string { return locales.ModalImagePreview(cx) },
 		TitleFunc: func() string {
 			if t := a.lightbox.Get(); t != nil && t.Caption != "" {
 				return formatRoomSubtitle(t.Caption)
 			}
-			return "Image"
+			return locales.ModalImageTitle(cx)
 		},
 		Width:  840,
 		Height: 620,
@@ -1131,18 +1132,18 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 					return px != nil
 				},
 				Then: func(cx *core.Scope) core.Node {
-					return a.adwIconButton(cx, lucide.Pencil, "Edit image", nil, enterEditMode)
+					return a.adwIconButtonFunc(cx, lucide.Pencil, func() string { return locales.ModalEditImage(cx) }, nil, enterEditMode)
 				},
 			},
 			// Zoom controls (available in both preview and edit mode)
-			a.adwIconButton(cx, lucide.ZoomOut, "Zoom out", nil, func() {
+			a.adwIconButtonFunc(cx, lucide.ZoomOut, func() string { return locales.ModalZoomOut(cx) }, nil, func() {
 				setZoom(zoomScale.Get()/1.35, nil, true)
 			}),
 			// Live zoom readout (click to reset to 100%)
 			core.View{
-				Label:   "Reset zoom",
-				Tooltip: a.tooltip("Reset zoom"),
-				OnPress: func(core.PressEvent) { setZoom(1.0, nil, true) },
+				LabelFunc: func() string { return locales.ModalResetZoom(cx) },
+				Tooltip:   a.tooltipFunc(func() string { return locales.ModalResetZoom(cx) }),
+				OnPress:   func(core.PressEvent) { setZoom(1.0, nil, true) },
 				StyleFunc: func() core.Style {
 					p := a.palette()
 					return core.Style{
@@ -1174,7 +1175,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 				},
 			},
 			// Zoom in
-			a.adwIconButton(cx, lucide.ZoomIn, "Zoom in", nil, func() {
+			a.adwIconButtonFunc(cx, lucide.ZoomIn, func() string { return locales.ModalZoomIn(cx) }, nil, func() {
 				setZoom(zoomScale.Get()*1.35, nil, true)
 			}),
 			// Original resolution toggle (remote images only, hidden while editing)
@@ -1185,8 +1186,8 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Label:   "Original resolution",
-						Tooltip: a.tooltip("Load full original resolution"),
+						LabelFunc: func() string { return locales.ModalOriginalResLabel(cx) },
+						Tooltip:   a.tooltipFunc(func() string { return locales.ModalOriginalResTooltip(cx) }),
 						OnPress: func(core.PressEvent) {
 							showOriginal.Set(true)
 						},
@@ -1223,13 +1224,13 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 									if showOriginal.Get() {
 										if rgba, ver := currentPixels(); rgba != nil && ver == 2 {
 											b := rgba.Bounds()
-											return fmt.Sprintf("Original (%dx%d)", b.Dx(), b.Dy())
+											return locales.ModalOriginalWithDim(cx, strconv.Itoa(b.Dx()), strconv.Itoa(b.Dy()))
 										}
 										if origRes.Loading() {
-											return "Loading..."
+											return locales.ModalLoading(cx)
 										}
 									}
-									return "Original"
+									return locales.ModalOriginal(cx)
 								},
 								StyleFunc: func() core.Style {
 									p := a.palette()
@@ -1259,24 +1260,24 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 						LabelFunc: func() string {
 							if dl, ok := dlState(); ok {
 								if dl.Status == downloadDone && dl.Path != "" {
-									return "Open in another app"
+									return locales.AttachOpenInAppLower(cx)
 								}
 								if dl.Status == downloadActive {
-									return "Saving image"
+									return locales.ModalSavingImage(cx)
 								}
 							}
-							return "Save image"
+							return locales.ModalSaveImage(cx)
 						},
 						Tooltip: a.tooltipFunc(func() string {
 							if dl, ok := dlState(); ok {
 								if dl.Status == downloadDone && dl.Path != "" {
-									return "Saved · Open in another app"
+									return locales.ModalSavedOpenInApp(cx)
 								}
 								if dl.Status == downloadActive {
-									return "Downloading..."
+									return locales.AttachDownloading(cx)
 								}
 							}
-							return "Save image"
+							return locales.ModalSaveImage(cx)
 						}),
 						OnPress: func(core.PressEvent) { saveOrOpen() },
 						StyleFunc: func() core.Style {
@@ -1339,11 +1340,11 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			core.Show{
 				When: editing.Get,
 				Then: func(cx *core.Scope) core.Node {
-					toolBtn := func(icon func() *core.SVG, label string, active func() bool, onPress func()) core.Node {
+					toolBtn := func(icon func() *core.SVG, label func() string, active func() bool, onPress func()) core.Node {
 						return core.View{
-							Label:   label,
-							Tooltip: a.tooltip(label),
-							OnPress: func(core.PressEvent) { onPress() },
+							LabelFunc: label,
+							Tooltip:   a.tooltipFunc(label),
+							OnPress:   func(core.PressEvent) { onPress() },
 							StyleFunc: func() core.Style {
 								p := a.palette()
 								bg := core.Transparent
@@ -1375,7 +1376,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 									},
 								},
 								core.Text{
-									Content: label,
+									ContentFunc: label,
 									StyleFunc: func() core.Style {
 										p := a.palette()
 										c := p.Subtext1
@@ -1389,14 +1390,32 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 						}
 					}
 
+					localizedColorName := func(raw string) string {
+						switch raw {
+						case "Red":
+							return locales.EditorColorRed(cx)
+						case "Yellow":
+							return locales.EditorColorYellow(cx)
+						case "Green":
+							return locales.EditorColorGreen(cx)
+						case "Blue":
+							return locales.EditorColorBlue(cx)
+						case "White":
+							return locales.EditorColorWhite(cx)
+						case "Black":
+							return locales.EditorColorBlack(cx)
+						default:
+							return raw
+						}
+					}
 					swatches := make([]core.Node, 0, len(editorColorSwatches))
 					for i, sw := range editorColorSwatches {
 						idx := i
 						hex := sw.Hex
 						name := sw.Name
 						swatches = append(swatches, core.View{
-							Label:   "Color " + name,
-							Tooltip: a.tooltip(name),
+							LabelFunc: func() string { return locales.ModalColorLabel(cx, localizedColorName(name)) },
+							Tooltip:   a.tooltipFunc(func() string { return localizedColorName(name) }),
 							OnPress: func(core.PressEvent) {
 								activeTool.Set(editorToolDraw)
 								colorIdx.Set(idx)
@@ -1423,21 +1442,21 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 					}
 
 					brushSizes := []struct {
-						label string
+						label func(*core.Scope) string
 						dot   core.Points
 					}{
-						{"Small brush", 5},
-						{"Medium brush", 8},
-						{"Large brush", 12},
+						{locales.EditorBrushSmall, 5},
+						{locales.EditorBrushMedium, 8},
+						{locales.EditorBrushLarge, 12},
 					}
 					brushBtns := make([]core.Node, 0, len(brushSizes))
 					for i, bs := range brushSizes {
 						idx := i
 						dot := bs.dot
-						lbl := bs.label
+						lblFn := bs.label
 						brushBtns = append(brushBtns, core.View{
-							Label:   lbl,
-							Tooltip: a.tooltip(lbl),
+							LabelFunc: func() string { return lblFn(cx) },
+							Tooltip:   a.tooltipFunc(func() string { return lblFn(cx) }),
 							OnPress: func(core.PressEvent) {
 								activeTool.Set(editorToolDraw)
 								brushIdx.Set(idx)
@@ -1499,20 +1518,20 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 									Gap:        6,
 								},
 								Children: []core.Node{
-									toolBtn(lucide.Pencil, "Draw", func() bool { return activeTool.Get() == editorToolDraw }, func() {
+									toolBtn(lucide.Pencil, func() string { return locales.EditorToolDraw(cx) }, func() bool { return activeTool.Get() == editorToolDraw }, func() {
 										activeTool.Set(editorToolDraw)
 										cropActive.Set(false)
 										cropRectStage.Set(core.Bounds{})
 									}),
-									toolBtn(lucide.Crop, "Crop", func() bool { return activeTool.Get() == editorToolCrop }, func() {
+									toolBtn(lucide.Crop, func() string { return locales.EditorToolCrop(cx) }, func() bool { return activeTool.Get() == editorToolCrop }, func() {
 										activeTool.Set(editorToolCrop)
 									}),
-									a.adwIconButton(cx, lucide.RotateCcw, "Rotate left", nil, func() { doRotate(false) }),
-									a.adwIconButton(cx, lucide.RotateCw, "Rotate right", nil, func() { doRotate(true) }),
+									a.adwIconButtonFunc(cx, lucide.RotateCcw, func() string { return locales.EditorRotateLeft(cx) }, nil, func() { doRotate(false) }),
+									a.adwIconButtonFunc(cx, lucide.RotateCw, func() string { return locales.EditorRotateRight(cx) }, nil, func() { doRotate(true) }),
 									core.Show{
 										When: func() bool { return undoCount.Get() > 0 },
 										Then: func(cx *core.Scope) core.Node {
-											return a.adwIconButton(cx, lucide.Undo2, "Undo", nil, doUndo)
+											return a.adwIconButtonFunc(cx, lucide.Undo2, func() string { return locales.EditorUndo(cx) }, nil, doUndo)
 										},
 									},
 									core.Show{
@@ -1535,8 +1554,8 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 											return core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Margin: core.Edges{Left: 6}},
 												Children: []core.Node{
-													a.adwCompactButton(cx, func() string { return "Apply Crop" }, adwButtonSuggested, doApplyCrop),
-													a.adwCompactButton(cx, func() string { return "Clear" }, adwButtonRegular, func() {
+													a.adwCompactButton(cx, func() string { return locales.EditorApplyCrop(cx) }, adwButtonSuggested, doApplyCrop),
+													a.adwCompactButton(cx, func() string { return locales.CommonClear(cx) }, adwButtonRegular, func() {
 														cropActive.Set(false)
 														cropRectStage.Set(core.Bounds{})
 													}),
@@ -1549,8 +1568,8 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
-									a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, resetEditor),
-									a.adwCompactButton(cx, func() string { return "Done" }, adwButtonSuggested, saveEditedImage),
+									a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, resetEditor),
+									a.adwCompactButton(cx, func() string { return locales.EditorDone(cx) }, adwButtonSuggested, saveEditedImage),
 								},
 							},
 						},
@@ -1806,8 +1825,8 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 							},
 							Then: func(cx *core.Scope) core.Node {
 								return core.View{
-									Label:   "Previous image",
-									Tooltip: a.tooltip("Previous image"),
+									LabelFunc: func() string { return locales.ModalPrevImage(cx) },
+									Tooltip:   a.tooltipFunc(func() string { return locales.ModalPrevImage(cx) }),
 									OnPress: func(core.PressEvent) {
 										if prev, _ := roomImageNav(); prev != nil {
 											jumpToImage(prev)
@@ -1855,8 +1874,8 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 							},
 							Then: func(cx *core.Scope) core.Node {
 								return core.View{
-									Label:   "Next image",
-									Tooltip: a.tooltip("Next image"),
+									LabelFunc: func() string { return locales.ModalNextImage(cx) },
+									Tooltip:   a.tooltipFunc(func() string { return locales.ModalNextImage(cx) }),
 									OnPress: func(core.PressEvent) {
 										if _, next := roomImageNav(); next != nil {
 											jumpToImage(next)
@@ -1900,22 +1919,22 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 				},
 				a.adwContextMenuItemFunc(lucide.Download, func() string {
 					if dl, ok := dlState(); ok && dl.Status == downloadDone && dl.Path != "" {
-						return "Open in Another App"
+						return locales.AttachOpenInApp(cx)
 					}
-					return "Download"
+					return locales.AttachDownload(cx)
 				}, saveOrOpen),
 				core.Show{
 					When: func() bool { return zoomScale.Get() > 1.05 },
 					Then: func(cx *core.Scope) core.Node {
-						return a.adwContextMenuItem(lucide.RotateCcw, "Reset Zoom", func() {
+						return a.adwContextMenuItemFunc(lucide.RotateCcw, func() string { return locales.ModalResetZoomTitle(cx) }, func() {
 							setZoom(1.0, nil, true)
 						})
 					},
 				},
-				a.adwContextMenuItem(lucide.Copy, "Copy File Name", func() {
+				a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.AttachCopyFileName(cx) }, func() {
 					if t := a.lightbox.Get(); t != nil && t.Filename != "" {
 						cx.SetClipboard(t.Filename)
-						a.showToast("Copied file name")
+						a.showToast(locales.AttachCopiedFileName(cx))
 					}
 				}),
 			),
@@ -1975,8 +1994,8 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 								},
 							},
 							core.View{
-								Label:   "Jump to message",
-								Tooltip: a.tooltip("Jump to message in chat"),
+								LabelFunc: func() string { return locales.ChatJumpToMessage(cx) },
+								Tooltip:   a.tooltipFunc(func() string { return locales.ModalJumpToMsgChat(cx) }),
 								OnPress: func(core.PressEvent) {
 									t := a.lightbox.Get()
 									if t == nil || t.EventID == "" {
@@ -2029,7 +2048,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 													core.Text{
 														ContentFunc: func() string {
 															if t := a.lightbox.Get(); t != nil && !t.Timestamp.IsZero() {
-																return t.Timestamp.Local().Format("Jan 2, 3:04 PM")
+																return locales.DateMonthDayTime(cx, t.Timestamp.Local())
 															}
 															return ""
 														},
@@ -2113,7 +2132,8 @@ func (a *App) deleteMessageDialog(cx *core.Scope) core.Node {
 		}
 		go func() {
 			if err := a.matrix.RedactMessage(context.Background(), roomID, evtID, r); err != nil {
-				a.showToast("Failed to delete message: " + err.Error())
+				errCopy := err
+				cx.Post(func() { a.showToast(locales.ModalDeleteFailed(cx, errCopy.Error())) })
 			}
 		}()
 	}
@@ -2125,9 +2145,8 @@ func (a *App) deleteMessageDialog(cx *core.Scope) core.Node {
 				closeDialog()
 			}
 		},
-		Title: "Delete Message",
-		Label: "Delete Message",
-		Width: 420,
+		TitleFunc: func() string { return locales.ModalDeleteTitle(cx) },
+		Width:     420,
 		Body: []core.Node{
 			core.View{
 				Style: core.Style{
@@ -2137,7 +2156,7 @@ func (a *App) deleteMessageDialog(cx *core.Scope) core.Node {
 				},
 				Children: []core.Node{
 					core.Text{
-						Content: "This message will be permanently deleted for everyone in the room.",
+						ContentFunc: func() string { return locales.ModalDeleteDesc(cx) },
 						StyleFunc: func() core.Style {
 							return core.Style{
 								FontSize:   13,
@@ -2200,14 +2219,14 @@ func (a *App) deleteMessageDialog(cx *core.Scope) core.Node {
 						},
 					},
 					a.adwBoxedList(cx,
-						a.adwEntryRow(cx, "Reason (optional)", "Why is this message being deleted?", reason, false, confirmDelete),
+						a.adwEntryRowFunc(cx, func() string { return locales.ModReasonLabel(cx) }, func() string { return locales.ModalDeleteReasonPlaceholder(cx) }, reason, false, confirmDelete),
 					),
 				},
 			},
 		},
 		Footer: []core.Node{
-			a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, closeDialog),
-			a.adwCompactButton(cx, func() string { return "Delete" }, adwButtonDestructive, confirmDelete),
+			a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, closeDialog),
+			a.adwCompactButton(cx, func() string { return locales.MsgDelete(cx) }, adwButtonDestructive, confirmDelete),
 		},
 	})
 }
@@ -2268,10 +2287,10 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 		return src.OriginalJSON
 	}
 
-	tabBtn := func(tabID, label string) core.Node {
+	tabBtn := func(tabID string, label func() string) core.Node {
 		return core.View{
-			Label: label,
-			Role:  core.RoleTab,
+			LabelFunc: label,
+			Role:      core.RoleTab,
 			OnPress: func(core.PressEvent) {
 				sourceTab.Set(tabID)
 			},
@@ -2291,7 +2310,7 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 			},
 			Children: []core.Node{
 				core.Text{
-					Content: label,
+					ContentFunc: label,
 					StyleFunc: func() core.Style {
 						p := a.palette()
 						c := p.Subtext1
@@ -2314,10 +2333,9 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 				closeDialog()
 			}
 		},
-		Title:  "Message Properties",
-		Label:  "Message Properties",
-		Width:  580,
-		Height: 560,
+		TitleFunc: func() string { return locales.ModalMsgPropsTitle(cx) },
+		Width:     580,
+		Height:    560,
 		Body: []core.Node{
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
@@ -2329,8 +2347,8 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 							Gap:       14,
 						},
 						Children: []core.Node{
-							a.adwPreferencesGroup(cx, "Details", "",
-								a.adwActionRow(cx, "Event ID", func() string {
+							a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsTitle(cx) }, nil,
+								a.adwActionRowFunc(cx, func() string { return locales.ModalEventID(cx) }, func() string {
 									if s := a.msgPropsData.Get(); s != nil {
 										return string(s.EventID)
 									}
@@ -2341,10 +2359,10 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 								}, func() {
 									if s := a.msgPropsData.Get(); s != nil && s.EventID != "" {
 										cx.SetClipboard(string(s.EventID))
-										a.showToast("Copied event ID")
+										a.showToast(locales.ModalCopiedEventID(cx))
 									}
 								}),
-								a.adwActionRow(cx, "Room ID", func() string {
+								a.adwActionRowFunc(cx, func() string { return locales.DetailsRoomID(cx) }, func() string {
 									if s := a.msgPropsData.Get(); s != nil {
 										return string(s.RoomID)
 									}
@@ -2355,10 +2373,10 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 								}, func() {
 									if s := a.msgPropsData.Get(); s != nil && s.RoomID != "" {
 										cx.SetClipboard(string(s.RoomID))
-										a.showToast("Copied room ID")
+										a.showToast(locales.RoomCopiedID(cx))
 									}
 								}),
-								a.adwActionRow(cx, "Sender", nil, core.Show{
+								a.adwActionRowFunc(cx, func() string { return locales.ModalSender(cx) }, nil, core.Show{
 									When: func() bool {
 										s := a.msgPropsData.Get()
 										return s != nil && s.Sender != ""
@@ -2383,21 +2401,21 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 												}
 												return ""
 											},
-											LabelPrefix: "Sender ",
+											LabelFormat: func(name string) string { return locales.ModalSenderLabel(cx, name) },
 											TestID:      "msg-props-sender-pill",
 										})
 									},
 								}, nil),
-								a.adwActionRow(cx, "Timestamp", func() string {
+								a.adwActionRowFunc(cx, func() string { return locales.ModalTimestamp(cx) }, func() string {
 									if s := a.msgPropsData.Get(); s != nil && !s.Timestamp.IsZero() {
-										return s.Timestamp.Local().Format("2006-01-02 15:04:05")
+										return locales.DateTimeSeconds(cx, s.Timestamp.Local())
 									}
 									return ""
 								}, nil, nil),
-								a.adwActionRow(cx, "Type", func() string {
+								a.adwActionRowFunc(cx, func() string { return locales.ModalType(cx) }, func() string {
 									if s := a.msgPropsData.Get(); s != nil {
 										if s.Encrypted {
-											return s.EventType + " (Encrypted)"
+											return locales.ModalTypeEncrypted(cx, s.EventType)
 										}
 										return s.EventType
 									}
@@ -2417,7 +2435,7 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 										},
 										Children: []core.Node{
 											core.Text{
-												Content: "Event Source",
+												ContentFunc: func() string { return locales.ModalEventSource(cx) },
 												StyleFunc: func() core.Style {
 													return core.Style{
 														FontSize:   13,
@@ -2435,8 +2453,8 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 													return core.View{
 														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 														Children: []core.Node{
-															tabBtn("decrypted", "Decrypted"),
-															tabBtn("original", "Original"),
+															tabBtn("decrypted", func() string { return locales.ModalTabDecrypted(cx) }),
+															tabBtn("original", func() string { return locales.ModalOriginal(cx) }),
 														},
 													}
 												},
@@ -2502,21 +2520,21 @@ func (a *App) messagePropertiesDialog(cx *core.Scope) core.Node {
 					return s != nil && s.MatrixToLink != ""
 				},
 				Then: func(*core.Scope) core.Node {
-					return a.adwCompactButton(cx, func() string { return "Copy Link" }, adwButtonRegular, func() {
+					return a.adwCompactButton(cx, func() string { return locales.MsgCopyLink(cx) }, adwButtonRegular, func() {
 						if s := a.msgPropsData.Get(); s != nil && s.MatrixToLink != "" {
 							cx.SetClipboard(s.MatrixToLink)
-							a.showToast("Copied message link")
+							a.showToast(locales.MsgCopiedMessageLink(cx))
 						}
 					})
 				},
 			},
-			a.adwCompactButton(cx, func() string { return "Copy Source" }, adwButtonRegular, func() {
+			a.adwCompactButton(cx, func() string { return locales.ModalCopySource(cx) }, adwButtonRegular, func() {
 				if j := activeJSON(); j != "" {
 					cx.SetClipboard(j)
-					a.showToast("Copied event source")
+					a.showToast(locales.ModalCopiedSource(cx))
 				}
 			}),
-			a.adwCompactButton(cx, func() string { return "Close" }, adwButtonSuggested, closeDialog),
+			a.adwCompactButton(cx, func() string { return locales.CommonClose(cx) }, adwButtonSuggested, closeDialog),
 		},
 	})
 }
@@ -2586,11 +2604,11 @@ func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
 		}
 		sc := matrix.SanitizeEmojiShortcode(shortcode.Get())
 		if sc == "" {
-			errText.Set("Enter a shortcode.")
+			errText.Set(locales.ModalShortcodeEmpty(cx))
 			return
 		}
 		if a.matrix == nil {
-			errText.Set("Not connected.")
+			errText.Set(locales.ModalNotConnected(cx))
 			return
 		}
 		busy.Set(true)
@@ -2623,14 +2641,14 @@ func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					errText.Set(err.Error())
+					errText.Set(formatMatrixError(locales.For(cx), err))
 					return
 				}
 				a.saveEmojiTarget.Set(nil)
 				if isSticker {
-					a.showToast("Saved sticker to Personal Pack")
+					a.showToast(locales.ModalSavedStickerPack(cx))
 				} else {
-					a.showToast("Saved :" + sc + ": to Personal Pack")
+					a.showToast(locales.ModalSavedEmojiPack(cx, sc))
 				}
 			})
 		}()
@@ -2643,8 +2661,8 @@ func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
 				closeDialog()
 			}
 		},
-		Title: "Save to Personal Pack",
-		Width: 380,
+		TitleFunc: func() string { return locales.ReactionSavePersonalPack(cx) },
+		Width:     380,
 		Body: []core.Node{
 			core.View{
 				Style: core.Style{Padding: core.All(16), Gap: 12},
@@ -2696,7 +2714,7 @@ func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
 								},
 							},
 							core.Text{
-								Content: "Choose a shortcode to use this custom emoji in any room.",
+								ContentFunc: func() string { return locales.ModalSaveEmojiDesc(cx) },
 								StyleFunc: func() core.Style {
 									return core.Style{
 										FlexGrow:   1,
@@ -2710,7 +2728,7 @@ func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
 						},
 					},
 					a.adwBoxedList(cx,
-						a.adwEntryRow(cx, "Shortcode", "blobcat", shortcode, false, submit),
+						a.adwEntryRowFunc(cx, func() string { return locales.ModalShortcodeLabel(cx) }, func() string { return "blobcat" }, shortcode, false, submit),
 					),
 					core.View{
 						Style: core.Style{MinHeight: core.Pt(18)},
@@ -2732,12 +2750,12 @@ func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, closeDialog),
+			a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, closeDialog),
 			a.adwCompactButton(cx, func() string {
 				if busy.Get() {
-					return "Saving..."
+					return locales.DetailsSaving(cx)
 				}
-				return "Save"
+				return locales.ModalSave(cx)
 			}, adwButtonSuggested, submit),
 		},
 	})
@@ -2792,11 +2810,11 @@ func (a *App) leaveRoomDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					errText.Set(err.Error())
+					errText.Set(formatMatrixError(locales.For(cx), err))
 					return
 				}
 				a.leaveRoomTarget.Set("")
-				a.showToast("Left " + name)
+				a.showToast(locales.ModalLeftTarget(cx, name))
 			})
 		}()
 	}
@@ -2808,15 +2826,15 @@ func (a *App) leaveRoomDialog(cx *core.Scope) core.Node {
 				closeDialog()
 			}
 		},
-		Title: "Leave Room?",
-		Width: 380,
+		TitleFunc: func() string { return locales.ModalLeaveRoomTitle(cx) },
+		Width:     380,
 		Body: []core.Node{
 			core.View{
 				Style: core.Style{Padding: core.All(16), Gap: 10},
 				Children: []core.Node{
 					core.Text{
 						ContentFunc: func() string {
-							return "Are you sure you want to leave " + roomName() + "?"
+							return locales.ModalLeaveRoomConfirm(cx, roomName())
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{FontSize: 13.5, Color: a.palette().Text}
@@ -2842,12 +2860,12 @@ func (a *App) leaveRoomDialog(cx *core.Scope) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, closeDialog),
+			a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, closeDialog),
 			a.adwCompactButton(cx, func() string {
 				if busy.Get() {
-					return "Leaving..."
+					return locales.DetailsLeaving(cx)
 				}
-				return "Leave Room"
+				return locales.RoomLeave(cx)
 			}, adwButtonDestructive, confirm),
 		},
 	})
@@ -2863,9 +2881,9 @@ func (a *App) pinnedMessagesDialog(cx *core.Scope) core.Node {
 				closeDialog()
 			}
 		},
-		Title:  "Pinned Messages",
-		Width:  460,
-		Height: 480,
+		TitleFunc: func() string { return locales.ModalPinnedTitle(cx) },
+		Width:     460,
+		Height:    480,
 		Body: []core.Node{
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
@@ -2878,7 +2896,7 @@ func (a *App) pinnedMessagesDialog(cx *core.Scope) core.Node {
 								Style: core.Style{Padding: core.All(28), AlignItems: core.AlignCenter},
 								Children: []core.Node{
 									core.Text{
-										Content: "No pinned messages in this room.",
+										ContentFunc: func() string { return locales.ModalNoPinned(cx) },
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 13.5, Color: a.palette().Subtext0}
 										},
@@ -2892,7 +2910,7 @@ func (a *App) pinnedMessagesDialog(cx *core.Scope) core.Node {
 							item := pm
 							var trailing core.Node
 							if canPin {
-								trailing = a.adwIconButton(cx, lucide.PinOff, "Unpin message", nil, func() {
+								trailing = a.adwIconButtonFunc(cx, lucide.PinOff, func() string { return locales.ModalUnpinMessage(cx) }, nil, func() {
 									a.togglePinMessage(cx, rid, item.EventID)
 								})
 							}
@@ -2908,7 +2926,7 @@ func (a *App) pinnedMessagesDialog(cx *core.Scope) core.Node {
 								},
 								Children: []core.Node{
 									core.View{
-										Label: "Jump to pinned message",
+										LabelFunc: func() string { return locales.ChatJumpToPinned(cx) },
 										OnPress: func(core.PressEvent) {
 											closeDialog()
 											a.jumpToMessage(rid, item.EventID)
@@ -2940,9 +2958,10 @@ func (a *App) pinnedMessagesDialog(cx *core.Scope) core.Node {
 													},
 													core.Show{
 														When: func() bool { return !item.Timestamp.IsZero() },
-														Then: func(*core.Scope) core.Node {
+														Then: func(tsCx *core.Scope) core.Node {
+															ts := item.Timestamp.Local()
 															return core.Text{
-																Content: item.Timestamp.Local().Format("Jan 2, 3:04 PM"),
+																ContentFunc: func() string { return locales.DateMonthDayTime(tsCx, ts) },
 																StyleFunc: func() core.Style {
 																	return core.Style{FontSize: 11.5, Color: a.palette().Overlay1}
 																},
@@ -2973,7 +2992,7 @@ func (a *App) pinnedMessagesDialog(cx *core.Scope) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			a.adwCompactButton(cx, func() string { return "Close" }, adwButtonRegular, closeDialog),
+			a.adwCompactButton(cx, func() string { return locales.CommonClose(cx) }, adwButtonRegular, closeDialog),
 		},
 	})
 }

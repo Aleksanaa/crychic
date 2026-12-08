@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -19,6 +20,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 )
 
@@ -75,11 +77,11 @@ func (a *App) pickAndUploadFiles(cx *core.Scope) {
 	}
 	cx.PickFiles(core.PickFilesOptions{
 		Multiple: true,
-		Title:    "Upload files",
-		Button:   "Upload",
+		Title:    locales.UploadPickerTitle(cx),
+		Button:   locales.UploadPickerButton(cx),
 	}, func(files []core.File, err error) {
 		if err != nil {
-			a.showToast("Could not open file picker")
+			a.showToast(locales.UploadPickerFailed(cx))
 			return
 		}
 		if len(files) == 0 {
@@ -152,7 +154,7 @@ func (a *App) enqueueDroppedURIs(cx *core.Scope, roomID id.RoomID, uris []string
 	}
 	if len(files) == 0 {
 		if skipped > 0 {
-			a.showToast("Could not attach dropped item")
+			a.showToast(locales.UploadDropFailed(cx))
 		}
 		return
 	}
@@ -668,13 +670,13 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 				LabelFunc: func() string {
 					u := snap()
 					if u.IsImage {
-						return "Preview " + u.Filename
+						return locales.UploadPreviewFile(cx, u.Filename)
 					}
 					return u.Filename
 				},
 				Tooltip: a.tooltipFunc(func() string {
 					if snap().IsImage {
-						return "Preview & edit image"
+						return locales.UploadPreviewEditImage(cx)
 					}
 					return ""
 				}),
@@ -851,16 +853,16 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 											if pct > 100 {
 												pct = 100
 											}
-											return fmt.Sprintf("Uploading %d%%", pct)
+											return locales.UploadUploadingPct(cx, strconv.Itoa(pct))
 										}
-										return "Uploading..."
+										return locales.UploadUploading(cx)
 									case uploadFailed:
-										return "Upload failed"
+										return locales.UploadFailed(cx)
 									default:
 										if u.Size > 0 {
-											return formatByteSize(u.Size) + " · Ready"
+											return locales.UploadReadyWithSize(cx, formatByteSize(u.Size))
 										}
-										return "Ready"
+										return locales.UploadReady(cx)
 									}
 								},
 								MaxLines: 1,
@@ -888,9 +890,9 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 				When: func() bool { return snap().Status == uploadFailed },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Label:   "Retry upload",
-						Tooltip: a.tooltip("Retry upload"),
-						OnPress: func(core.PressEvent) { a.startUpload(cx, idAt()) },
+						LabelFunc: func() string { return locales.UploadRetry(cx) },
+						Tooltip:   a.tooltipFunc(func() string { return locales.UploadRetry(cx) }),
+						OnPress:   func(core.PressEvent) { a.startUpload(cx, idAt()) },
 						StyleFunc: func() core.Style {
 							return core.Style{
 								Width:          core.Pt(24),
@@ -915,9 +917,9 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 			},
 			// Cancel / Remove button
 			core.View{
-				Label:   "Remove",
-				Tooltip: a.tooltip("Remove"),
-				OnPress: func(core.PressEvent) { a.removeUpload(cx, idAt()) },
+				LabelFunc: func() string { return locales.UploadRemove(cx) },
+				Tooltip:   a.tooltipFunc(func() string { return locales.UploadRemove(cx) }),
+				OnPress:   func(core.PressEvent) { a.removeUpload(cx, idAt()) },
 				StyleFunc: func() core.Style {
 					return core.Style{
 						Width:          core.Pt(24),

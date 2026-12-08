@@ -118,6 +118,7 @@ inviteDecline: Decline
 inviteDeclining: Declining...
 inviteDeclineAndBlock: Decline and Block
 inviteInvitedByLabel: Invited by
+inviteInviterLabel: "Inviter {name}"
 inviteBlockedToast: "Blocked {name}"
 inviteBlockTitle: Decline and Block?
 inviteUserWithID: "{name} ({id})"
@@ -553,3 +554,469 @@ errVerifyInProgress: A verification is already in progress
 errVerifyNoRequest: No verification request to accept
 errVerifyNothingConfirm: Nothing to confirm
 errVerifyEmojiUnavailable: Emoji comparison is not available
+
+# Attachments & downloads
+attachTitle: Attachments
+attachTabImages: Images
+attachTabFiles: Files
+attachTabCount: "{label} ({count})"
+attachNoImagesTitle: No Images
+attachNoImagesDesc: Images shared in this room will appear here.
+attachNoFilesTitle: No Files
+attachNoFilesDesc: Files shared in this room will appear here.
+attachViewImageLabel: View image
+attachViewImage: View Image
+attachOpenInApp: Open in Another App
+attachOpenInAppLower: Open in another app
+attachDownload: Download
+attachDownloadLabel: Download attachment
+attachDownloadingLabel: Downloading attachment
+attachDownloading: Downloading...
+attachDownloadingProgress: "Downloading {downloaded} / {total} ({pct}%)"
+attachSaved: Saved
+attachSavedWithMeta: "Saved · {meta}"
+attachCopyFileName: Copy File Name
+attachCopiedFileName: Copied file name
+
+dlTitle: Downloads
+dlNoDownloadsTitle: No Downloads
+dlNoDownloadsDesc: Files you download from rooms will appear here.
+dlProgress: "{downloaded} / {total} ({pct}%)"
+dlFailed: Download failed
+dlFailedDetail: "Download failed: {err}"
+dlSavedWithSize: "{size} · Saved"
+dlSavedToast: "Saved {file}"
+dlOpenFailed: "Could not open file: {err}"
+dlNoAppAvailable: No application available to open this file
+dlFrom: From
+dlShowInFolderLower: Show in folder
+dlShowInFolder: Show in Folder
+dlRemoveFromList: Remove from List
+
+# Uploads
+uploadPickerTitle: Upload files
+uploadPickerButton: Upload
+uploadPickerFailed: Could not open file picker
+uploadDropFailed: Could not attach dropped item
+uploadPreviewFile: "Preview {file}"
+uploadPreviewEditImage: Preview & edit image
+uploadUploadingPct: "Uploading {pct}%"
+uploadUploading: Uploading...
+uploadFailed: Upload failed
+uploadReadyWithSize: "{size} · Ready"
+uploadReady: Ready
+uploadRetry: Retry upload
+uploadRemove: Remove
+
+# Reactions & emoji/sticker pickers
+pickerTabEmoji: Emoji
+pickerTabSticker: Sticker
+pickerTabInline: Inline
+pickerSendCustomReaction: Send custom reaction
+pickerReactWith: 'React with "{text}"'
+pickerFilterCustomEmojis: Filter custom emojis...
+pickerSearchCustomEmojis: Search custom emojis
+pickerClearFilter: Clear filter
+pickerRecent: Recent
+pickerPackFallback: Pack
+pickerNoMatchingCustomEmojis: No matching custom emojis
+pickerStickerLabel: "Sticker {name}"
+pickerFilterStickers: Filter stickers...
+pickerSearchStickers: Search stickers
+pickerNoStickerPacks: No sticker packs available
+pickerNoMatchingStickers: No matching stickers
+reactionReactEmoji: "React {emoji}"
+reactionMore: More reactions
+reactionReactedBy: "Reacted by · {count}"
+reactionRemove: Remove Reaction
+reactionAdd: Add Reaction
+reactionSavePersonalPack: Save to Personal Pack
+reactionAddPack: Add Pack
+reactionAddingPack: Adding emoji pack...
+reactionAddPackFailed: "Could not add pack: {err}"
+reactionAddedPack: Added emoji pack
+reactionOpenPackRoom: Open Pack Room
+reactionCopyImageURL: Copy Image URL
+reactionCopyEmoji: Copy Emoji
+reactionCopiedImageURL: Copied image URL
+reactionCopied: Copied reaction
+
+# Moderation
+modInviteTitle: Invite to Room
+modInviteDesc: Enter the Matrix ID of the person you want to invite to this room.
+modInviteEmptyErr: Enter a user ID to invite.
+modInviteButton: Invite
+modInviting: Inviting...
+modBanMemberTitle: Ban Member
+modKickMemberTitle: Kick Member
+modBanConfirmDesc: "Ban {name} ({user}) from this room? They will be removed and prevented from rejoining until unbanned."
+modKickConfirmDesc: "Remove {name} ({user}) from this room? They can rejoin if invited or allowed by room rules."
+modReasonLabel: Reason (optional)
+modReasonPlaceholder: Optional reason
+modBan: Ban
+modBanning: Banning...
+modKick: Kick
+modKicking: Kicking...
+modBannedUsersTitle: Banned Users
+modNoBannedUsers: No banned users in this room.
+modUnban: Unban
+modUnbanning: Unbanning...
+modUnbanFailed: "Could not unban: {err}"
+
+# Room & space settings
+roomSettingsTitle: Settings
+roomSettingsSaveFailed: "Could not save settings: {err}"
+roomSettingsSaved: Settings saved
+roomSettingsChooseRoomAvatar: Choose room avatar
+roomSettingsChooseSpaceAvatar: Choose space avatar
+roomSettingsSelect: Select
+roomSettingsAvatarUpdated: Avatar updated
+roomSettingsAvatarUpdateFailed: "Could not update avatar: {err}"
+roomSettingsAvatarRemoved: Avatar removed
+roomSettingsAvatarRemoveFailed: "Could not remove avatar: {err}"
+roomSettingsAvatarSubtitle: Shown in the list and header
+roomSettingsNameLabel: Name
+roomSettingsRoomNamePlaceholder: Room name
+roomSettingsSpaceNamePlaceholder: Space name
+roomSettingsTopicLabel: Topic
+roomSettingsRoomTopicPlaceholder: What is this room about?
+roomSettingsSpaceTopicPlaceholder: What is this space about?
+roomSettingsWhoCanJoin: Who Can Join
+roomSettingsJoinInvite: Invite only
+roomSettingsJoinKnock: Knock
+roomSettingsJoinPublic: Public
+roomSettingsJoinRestricted: Restricted
+roomSettingsJoinRuleFailed: "Could not update join rule: {err}"
+roomSettingsJoinRuleSet: "Join rule set to {rule}"
+roomSettingsPublicDirectory: Public Directory
+roomSettingsDirChecking: Checking directory status...
+roomSettingsDirListed: Listed in your homeserver's public directory
+roomSettingsDirNotListed: Not listed in the public directory
+roomSettingsUpdating: Updating...
+roomSettingsUnpublish: Unpublish
+roomSettingsPublish: Publish
+roomSettingsDirFailed: "Could not update directory visibility: {err}"
+roomSettingsDirPublished: Published to public directory
+roomSettingsDirRemoved: Removed from public directory
+roomSettingsPrimaryAliasFailed: "Could not set primary address: {err}"
+roomSettingsPrimaryAliasSet: "Primary address set to {alias}"
+roomSettingsRemoveAliasFailed: "Could not remove address: {err}"
+roomSettingsRemovedAlias: "Removed {alias}"
+roomSettingsAddAliasFailed: "Could not add address: {err}"
+roomSettingsAddedAlias: "Added {alias}"
+roomSettingsAdding: Adding...
+roomSettingsAdd: Add
+roomSettingsUpgrading: Upgrading...
+roomSettingsConfirmUpgrade: "Confirm v{version}"
+roomSettingsUpgradeTo: "Upgrade to v{version}"
+roomSettingsUpgradeFailed: "Could not upgrade room: {err}"
+roomSettingsUpgradedTo: "Upgraded to version {version}"
+
+# Composer suggestions
+suggestSpaceDesc: "Space · {desc}"
+
+# Device trust states
+trustVerified: Verified
+trustTOFU: Trusted (TOFU)
+trustKeyChanged: Key changed
+trustBlocked: Blocked
+trustUnverified: Unverified
+
+# Members pane
+membersTitle: Members
+membersCount:
+  message: "{count, plural, one {# member} other {# members}}"
+membersSearchPlaceholder: Search members
+membersInviteUser: Invite user
+membersBannedCount: "{count} banned"
+
+# Room, space & user details
+detailsTitle: Details
+detailsUnavailable: No details available.
+detailsLeaveFailed: "Could not leave: {err}"
+detailsLeftSpace: "Left space {name}"
+detailsLeftRoom: "Left room {name}"
+detailsKindSpace: Space
+detailsKindRoom: Room
+detailsCountRooms:
+  message: "{count, plural, one {# room} other {# rooms}}"
+detailsCountSubSpaces:
+  message: "{count, plural, one {# sub-space} other {# sub-spaces}}"
+detailsEncrypted: Encrypted
+detailsViewMembers: View members
+detailsRoomUpgraded: This room has been upgraded.
+detailsOpenNewRoom: Open New Room
+detailsAbout: About
+detailsPrimaryBadge: Primary
+detailsSetPrimaryAddress: Set as primary address
+detailsCopyAddress: Copy address
+detailsRemoveAddress: Remove address
+detailsShowMoreAddresses:
+  message: "{count, plural, one {Show # more address} other {Show # more addresses}}"
+detailsShowFewerAddresses: Show fewer addresses
+detailsRoomID: Room ID
+detailsSpaceID: Space ID
+detailsCopyID: Copy ID
+detailsCopiedID: Copied ID
+detailsSpaces: Spaces
+detailsAddresses: Addresses
+detailsEncryption: Encryption
+detailsNotEncrypted: Not encrypted
+detailsHistoryVisibility: History Visibility
+detailsGuestAccess: Guest Access
+detailsFederation: Federation
+detailsFederationEnabled: Enabled
+detailsFederationDisabled: Disabled (local server only)
+detailsAccessPrivacy: Access & Privacy
+detailsPackItems:
+  message: "{count, plural, one {# item} other {# items}}"
+detailsPackItemsLoaded: "{items} · Loaded"
+detailsPackLoad: Load
+detailsPackUnload: Unload
+detailsPackUnloading: Unloading...
+detailsPackUpdateFailed: "Could not update pack: {err}"
+detailsPackLoadedToast: "Loaded {name}"
+detailsPackUnloadedToast: "Unloaded {name}"
+detailsCustomEmojiPacks: Custom Emoji Packs
+detailsYourRole: Your Role
+detailsMembersJoined: "{joined} joined"
+detailsMembersJoinedInvited: "{joined} joined, {invited} invited"
+detailsCreator: Creator
+detailsCreatorLabel: "Creator {name}"
+detailsCreated: Created
+detailsRoomVersion: Room Version
+detailsVersionValue: "Version {version}"
+detailsVersionUnknown: Unknown
+detailsLeaving: Leaving...
+detailsConfirmLeave: Confirm Leave
+detailsLeaveSpace: Leave Space
+detailsSaving: Saving...
+detailsSaveChanges: Save Changes
+detailsStartingDM: Starting direct chat...
+detailsStartDMFailed: "Could not start chat: {err}"
+detailsUserUnavailable: No user details available.
+detailsPresenceOnline: Online
+detailsPresenceIdle: Idle
+detailsPresenceOffline: Offline
+detailsUserID: User ID
+detailsCopyUserID: Copy user ID
+detailsRoleInRoom: Role in Room
+detailsSharedRooms: Shared Rooms
+detailsRoleMember: Member
+detailsRoleModerator: Moderator
+detailsRoleAdmin: Admin
+detailsRoleLabel: Role
+detailsRoleUpdateFailed: "Could not update role: {err}"
+detailsRoleUpdated: "Set {name} to {role}"
+detailsKickDesc: Remove this member from the room
+detailsBanDesc: Remove and prevent from rejoining
+detailsModeration: Moderation
+detailsEncryptionSecurity: Encryption & Security
+detailsVerificationStatus: Verification Status
+detailsCheckingDevices: Checking devices...
+detailsIdentityKeyChanged: Identity key changed
+detailsIdentityStatus: Identity Status
+detailsMasterKey: Master Key
+detailsCopyMasterKey: Copy master key
+detailsCopiedMasterKey: Copied master key
+detailsIdentityKeyChangedTitle: Identity Key Changed
+detailsIdentityKeyChangedDesc: Reset trust if you verified this user's new key
+detailsResetting: Resetting...
+detailsTrustNewKey: Trust New Key
+detailsResetTrustFailed: "Could not reset key trust: {err}"
+detailsTrustedUpdatedKey: Trusted updated identity key
+detailsDevicesVerifiedSummary:
+  message: "{total, plural, one {{verified} of # device verified} other {{verified} of # devices verified}}"
+detailsDeviceSub: "{deviceID} · {trust}"
+detailsStarting: Starting...
+detailsDirectMessage: Direct Message
+detailsStartDirectChat: Start Direct Chat
+
+# Additional date/time formats
+dateTimeFull: "{t, date, ::yMMMd} {t, time, short}"
+dateTimeSeconds: "{t, date, ::yMMMd} {t, time, medium}"
+
+# Chat & composer
+chatNewMessages:
+  message: "{count, plural, one {# new message} other {# new messages}}"
+chatTypingOne: "{user} is typing..."
+chatTypingTwo: "{user1} and {user2} are typing..."
+chatTypingMany: Several people are typing...
+chatEditFailed: "Failed to edit message: {err}"
+chatUploadFailedFirst: Remove or retry failed uploads first
+chatUploadWait: Wait for upload to finish
+chatSendFailed: "Failed to send: {err}"
+chatSendStickerFailed: "Failed to send sticker: {err}"
+chatPinUpdateFailed: "Could not update pinned message: {err}"
+chatMessageUnpinned: Message unpinned
+chatMessagePinned: Message pinned
+chatJumpToPinned: Jump to pinned message
+chatPinnedTitle: Pinned message
+chatPinnedTitleOf: "Pinned message · {index} of {total}"
+chatAllPinned: All pinned messages
+chatHidePinned: Hide pinned message
+chatBackToRooms: Back to rooms
+chatRoomDetails: Room details
+chatSelectRoom: Select a room
+chatSearchMessages: Search messages
+chatNoMessagesTitle: No Messages
+chatNoMessagesDesc: Messages in this room will appear here.
+chatLoadingEarlier: Loading earlier messages…
+chatNoEarlier: No earlier messages
+chatJumpToNew: Jump to new messages
+chatJumpToLatest: Jump to latest messages
+chatGoToBottom: Go to bottom
+chatDropTitle: Drop files to upload
+chatDropDesc: Release to attach to this message
+chatReplyingTo: Replying to
+chatReplyingToLabel: "Replying to {name}"
+chatJumpToReplied: Jump to replied message
+chatJumpToMessage: Jump to message
+chatCancelReply: Cancel reply
+chatJumpToEdited: Jump to edited message
+chatEditingMessage: "Editing message: {body}"
+chatCancelEdit: Cancel edit
+chatCancelEditTooltip: Cancel edit (Esc)
+chatAttachTooltip: Attach file or image
+chatMessagePlaceholder: "Message {room}"
+chatWriteMessage: Write a message
+chatEmojisStickers: Emojis & stickers
+chatSaveEdit: Save edit
+chatSendMessage: Send message
+chatSendTooltip: Send message (Ctrl+Enter without format)
+chatOrigMsgNotLoaded: Original message not loaded
+chatOrigMsgNotFound: Original message not found in history
+
+# Messages & timeline
+msgAttachmentTitle: Attachment
+msgAudioFile: Audio file
+msgVideoFile: Video file
+msgFileAttachment: File attachment
+msgOpenTarget: "Open {target}"
+msgOpenHostURL: "Open {host}\n{url}"
+msgMentionLabel: "Mention {name}"
+msgCopyLink: Copy Link
+msgCopiedLink: Copied link
+msgReactionUpdateFailed: "Failed to update reaction: {err}"
+msgJumpToMessage: Jump to Message
+msgReply: Reply
+msgEdit: Edit
+msgCopyText: Copy Text
+msgCopied: Copied
+msgCopiedMessage: Copied message
+msgCopyMessageLink: Copy Message Link
+msgCopiedMessageLink: Copied message link
+msgProperties: Properties
+msgDelete: Delete
+msgViewUserDetails: View user details
+msgRoomUpdates:
+  message: "{count, plural, one {# room update} other {# room updates}}"
+msgExpandRoomUpdates: Expand room updates
+msgCollapseRoomUpdates: Collapse room updates
+msgHide: Hide
+msgRetryFailed: "Failed to retry: {err}"
+msgCancelFailed: "Failed to cancel: {err}"
+msgRetrySend: Retry Send
+msgCancelSend: Cancel Send
+msgSending: Sending
+msgSendingEllipsis: Sending...
+msgFailedToSend: Failed to send
+msgRetry: Retry
+msgPin: Pin
+msgUnpin: Unpin
+msgEdited: Edited
+msgEditedAt: "Edited at {time}"
+msgRepliedUserLabel: "Replied user {name}"
+msgCustomReactionCount: "Custom reaction {count}"
+msgReactionCount: "Reaction {emoji} {count}"
+msgViewStickerLabel: View sticker
+msgViewSticker: View Sticker
+msgAddingStickerPack: Adding sticker pack...
+msgAddedStickerPack: Added sticker pack
+
+# Modals & image editor
+modalJoinedTarget: "Joined {target}"
+modalJoinDesc: Enter a room address or ID.
+modalJoinAddressLabel: Address
+modalJoining: Joining...
+modalJoinButton: Join
+modalSearchTitle: Search Messages
+modalMentionsLoadFailed: "Could not load mentions: {err}"
+modalSearchFailed: "Search failed: {err}"
+modalSearchTabLocal: Local
+modalSearchTabServer: Server
+modalSearchTabMentions: Mentions
+modalSearchPlaceholder: Search messages...
+modalSearchButton: Search
+modalRecentMentions: Recent Mentions
+modalLoading: Loading...
+modalRefresh: Refresh
+modalNoMentions: No recent mentions found.
+modalNoMatchingMessages: No matching messages.
+modalEditSaveFailed: "Could not save edit: {err}"
+modalUpdatedImage: Updated image
+modalEncodeImageFailed: Could not encode image
+modalAddedEditedImage: Added edited image to composer
+modalImagePreview: Image Preview
+modalImageTitle: Image
+modalEditImage: Edit image
+modalZoomOut: Zoom out
+modalResetZoom: Reset zoom
+modalResetZoomTitle: Reset Zoom
+modalZoomIn: Zoom in
+modalOriginalResLabel: Original resolution
+modalOriginalResTooltip: Load full original resolution
+modalOriginalWithDim: "Original ({w}x{h})"
+modalOriginal: Original
+modalSavingImage: Saving image
+modalSaveImage: Save image
+modalSavedOpenInApp: Saved · Open in another app
+modalColorLabel: "Color {name}"
+editorColorRed: Red
+editorColorYellow: Yellow
+editorColorGreen: Green
+editorColorBlue: Blue
+editorColorWhite: White
+editorColorBlack: Black
+editorBrushSmall: Small brush
+editorBrushMedium: Medium brush
+editorBrushLarge: Large brush
+editorToolDraw: Draw
+editorToolCrop: Crop
+editorRotateLeft: Rotate left
+editorRotateRight: Rotate right
+editorUndo: Undo
+editorApplyCrop: Apply Crop
+editorDone: Done
+modalPrevImage: Previous image
+modalNextImage: Next image
+modalJumpToMsgChat: Jump to message in chat
+modalDeleteFailed: "Failed to delete message: {err}"
+modalDeleteTitle: Delete Message
+modalDeleteDesc: This message will be permanently deleted for everyone in the room.
+modalDeleteReasonPlaceholder: Why is this message being deleted?
+modalMsgPropsTitle: Message Properties
+modalEventID: Event ID
+modalCopiedEventID: Copied event ID
+modalSender: Sender
+modalSenderLabel: "Sender {name}"
+modalTimestamp: Timestamp
+modalType: Type
+modalTypeEncrypted: "{type} (Encrypted)"
+modalEventSource: Event Source
+modalTabDecrypted: Decrypted
+modalCopySource: Copy Source
+modalCopiedSource: Copied event source
+modalShortcodeEmpty: Enter a shortcode.
+modalNotConnected: Not connected.
+modalSavedStickerPack: Saved sticker to Personal Pack
+modalSavedEmojiPack: "Saved :{shortcode}: to Personal Pack"
+modalSaveEmojiDesc: Choose a shortcode to use this custom emoji in any room.
+modalShortcodeLabel: Shortcode
+modalSave: Save
+modalLeftTarget: "Left {name}"
+modalLeaveRoomTitle: Leave Room?
+modalLeaveRoomConfirm: "Are you sure you want to leave {name}?"
+modalPinnedTitle: Pinned Messages
+modalNoPinned: No pinned messages in this room.
+modalUnpinMessage: Unpin message

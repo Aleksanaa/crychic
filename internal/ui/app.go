@@ -1174,11 +1174,11 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 						ContentFunc: func() string {
 							switch paneKind() {
 							case "search":
-								return "Search Messages"
+								return locales.ModalSearchTitle(cx)
 							case "attachments":
-								return "Attachments"
+								return locales.AttachTitle(cx)
 							default:
-								return "Members"
+								return locales.MembersTitle(cx)
 							}
 						},
 						MaxLines: 1,

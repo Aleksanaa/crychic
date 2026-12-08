@@ -14,6 +14,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 )
 
@@ -88,7 +89,7 @@ func (a *App) inviteUserDialog(cx *core.Scope) core.Node {
 			return
 		}
 		if uid == "" {
-			errMsg.Set("Enter a user ID to invite.")
+			errMsg.Set(locales.ModInviteEmptyErr(cx))
 			return
 		}
 		busy.Set(true)
@@ -98,11 +99,11 @@ func (a *App) inviteUserDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					errMsg.Set(err.Error())
+					errMsg.Set(formatMatrixError(locales.For(cx), err))
 					return
 				}
 				closePopup()
-				a.showToast("Invited " + uid)
+				a.showToast(locales.CmdFeedbackInvited(cx, uid))
 			})
 		}()
 	}
@@ -114,27 +115,27 @@ func (a *App) inviteUserDialog(cx *core.Scope) core.Node {
 				closePopup()
 			}
 		},
-		Title: "Invite to Room",
-		Width: 400,
+		TitleFunc: func() string { return locales.ModInviteTitle(cx) },
+		Width:     400,
 		Body: []core.Node{
 			core.View{
 				Style: core.Style{Padding: core.Edges{Left: 20, Right: 20, Top: 16, Bottom: 8}, Gap: 12},
 				Children: []core.Node{
 					core.Text{
-						Content: "Enter the Matrix ID of the person you want to invite to this room.",
+						ContentFunc: func() string { return locales.ModInviteDesc(cx) },
 						StyleFunc: func() core.Style {
 							return core.Style{FontSize: 13, Color: a.palette().Subtext0}
 						},
 					},
 					a.adwBoxedList(cx,
-						a.adwEntryRow(cx, "Matrix ID", "@alice:example.org", userInput, false, submit),
+						a.adwEntryRowFunc(cx, func() string { return locales.SettingsMatrixID(cx) }, func() string { return "@alice:example.org" }, userInput, false, submit),
 					),
 					a.inlineError(errMsg),
 				},
 			},
 		},
 		Footer: []core.Node{
-			a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, closePopup),
+			a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, closePopup),
 			core.View{
 				OnPress: func(core.PressEvent) { submit() },
 				StyleFunc: func() core.Style {
@@ -162,9 +163,9 @@ func (a *App) inviteUserDialog(cx *core.Scope) core.Node {
 					core.Text{
 						ContentFunc: func() string {
 							if busy.Get() {
-								return "Inviting..."
+								return locales.ModInviting(cx)
 							}
-							return "Invite"
+							return locales.ModInviteButton(cx)
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{FontSize: 13.5, FontWeight: core.FontWeightBold, Color: a.palette().AccentFG}
@@ -206,12 +207,12 @@ func (a *App) moderationConfirmDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					errMsg.Set(err.Error())
+					errMsg.Set(formatMatrixError(locales.For(cx), err))
 					return
 				}
-				label := "Kicked " + target.DisplayName
+				label := locales.CmdFeedbackKicked(cx, target.DisplayName)
 				if target.Action == "ban" {
-					label = "Banned " + target.DisplayName
+					label = locales.CmdFeedbackBanned(cx, target.DisplayName)
 				}
 				closePopup()
 				if a.userDetailsID != nil && a.userDetailsID.Get() == target.UserID {
@@ -231,9 +232,9 @@ func (a *App) moderationConfirmDialog(cx *core.Scope) core.Node {
 		},
 		TitleFunc: func() string {
 			if t := a.modActionTarget.Get(); t != nil && t.Action == "ban" {
-				return "Ban Member"
+				return locales.ModBanMemberTitle(cx)
 			}
-			return "Kick Member"
+			return locales.ModKickMemberTitle(cx)
 		},
 		Width: 400,
 		Body: []core.Node{
@@ -247,35 +248,35 @@ func (a *App) moderationConfirmDialog(cx *core.Scope) core.Node {
 								return ""
 							}
 							if t.Action == "ban" {
-								return fmt.Sprintf("Ban %s (%s) from this room? They will be removed and prevented from rejoining until unbanned.", t.DisplayName, t.UserID)
+								return locales.ModBanConfirmDesc(cx, t.DisplayName, string(t.UserID))
 							}
-							return fmt.Sprintf("Remove %s (%s) from this room? They can rejoin if invited or allowed by room rules.", t.DisplayName, t.UserID)
+							return locales.ModKickConfirmDesc(cx, t.DisplayName, string(t.UserID))
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{FontSize: 13.5, Color: a.palette().Subtext1}
 						},
 					},
 					a.adwBoxedList(cx,
-						a.adwEntryRow(cx, "Reason (optional)", "Optional reason", reason, false, confirm),
+						a.adwEntryRowFunc(cx, func() string { return locales.ModReasonLabel(cx) }, func() string { return locales.ModReasonPlaceholder(cx) }, reason, false, confirm),
 					),
 					a.inlineError(errMsg),
 				},
 			},
 		},
 		Footer: []core.Node{
-			a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, closePopup),
+			a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, closePopup),
 			a.adwCompactButton(cx, func() string {
 				t := a.modActionTarget.Get()
 				if t != nil && t.Action == "ban" {
 					if busy.Get() {
-						return "Banning..."
+						return locales.ModBanning(cx)
 					}
-					return "Ban"
+					return locales.ModBan(cx)
 				}
 				if busy.Get() {
-					return "Kicking..."
+					return locales.ModKicking(cx)
 				}
-				return "Kick"
+				return locales.ModKick(cx)
 			}, adwButtonDestructive, confirm),
 		},
 	})
@@ -296,9 +297,9 @@ func (a *App) bannedMembersDialog(cx *core.Scope) core.Node {
 				closePopup()
 			}
 		},
-		Title:  "Banned Users",
-		Width:  420,
-		Height: 460,
+		TitleFunc: func() string { return locales.ModBannedUsersTitle(cx) },
+		Width:     420,
+		Height:    460,
 		Body: []core.Node{
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
@@ -321,7 +322,7 @@ func (a *App) bannedMembersDialog(cx *core.Scope) core.Node {
 										},
 									},
 									core.Text{
-										Content: "No banned users in this room.",
+										ContentFunc: func() string { return locales.ModNoBannedUsers(cx) },
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 13.5, Color: a.palette().Subtext0}
 										},
@@ -373,9 +374,9 @@ func (a *App) bannedMembersDialog(cx *core.Scope) core.Node {
 									},
 									a.adwCompactButton(cx, func() string {
 										if unbanning.Get() == member.UserID {
-											return "Unbanning..."
+											return locales.ModUnbanning(cx)
 										}
-										return "Unban"
+										return locales.ModUnban(cx)
 									}, adwButtonRegular, func() {
 										if unbanning.Get() != "" || a.matrix == nil {
 											return
@@ -386,10 +387,10 @@ func (a *App) bannedMembersDialog(cx *core.Scope) core.Node {
 											cx.Post(func() {
 												unbanning.Set("")
 												if err != nil {
-													a.showToast("Could not unban: " + err.Error())
+													a.showToast(locales.ModUnbanFailed(cx, err.Error()))
 													return
 												}
-												a.showToast("Unbanned " + member.DisplayName)
+												a.showToast(locales.CmdFeedbackUnbanned(cx, member.DisplayName))
 												a.NotifyStateChanged()
 											})
 										}()

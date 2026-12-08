@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -15,6 +16,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/state"
 )
 
@@ -33,10 +35,10 @@ func (a *App) attachmentsDialog(cx *core.Scope) core.Node {
 				a.rightPopup.Set("")
 			}
 		},
-		Title:  "Attachments",
-		Width:  460,
-		Height: 540,
-		Body:   a.attachmentsPaneBody(cx, func() core.Points { return 138 }),
+		TitleFunc: func() string { return locales.AttachTitle(cx) },
+		Width:     460,
+		Height:    540,
+		Body:      a.attachmentsPaneBody(cx, func() core.Points { return 138 }),
 	})
 }
 
@@ -105,7 +107,7 @@ func (a *App) attachmentsPaneBody(cx *core.Scope, tileHeight func() core.Points)
 		return snapMemo.Get().files
 	}
 
-	tabButton := func(tabID, label string, countFn func() int) core.Node {
+	tabButton := func(tabID string, label func() string, countFn func() int) core.Node {
 		return core.View{
 			OnPress: func(core.PressEvent) { activeTab.Set(tabID) },
 			StyleFunc: func() core.Style {
@@ -128,10 +130,11 @@ func (a *App) attachmentsPaneBody(cx *core.Scope, tileHeight func() core.Points)
 			Children: []core.Node{
 				core.Text{
 					ContentFunc: func() string {
+						l := label()
 						if c := countFn(); c > 0 {
-							return fmt.Sprintf("%s (%d)", label, c)
+							return locales.AttachTabCount(cx, l, strconv.Itoa(c))
 						}
-						return label
+						return l
 					},
 					StyleFunc: func() core.Style {
 						p := a.palette()
@@ -164,8 +167,8 @@ func (a *App) attachmentsPaneBody(cx *core.Scope, tileHeight func() core.Points)
 				}
 			},
 			Children: []core.Node{
-				tabButton("images", "Images", func() int { return len(snapMemo.Get().images) }),
-				tabButton("files", "Files", func() int { return len(snapMemo.Get().files) }),
+				tabButton("images", func() string { return locales.AttachTabImages(cx) }, func() int { return len(snapMemo.Get().images) }),
+				tabButton("files", func() string { return locales.AttachTabFiles(cx) }, func() int { return len(snapMemo.Get().files) }),
 			},
 		},
 		// Content area
@@ -203,7 +206,7 @@ func (a *App) attachmentsPaneBody(cx *core.Scope, tileHeight func() core.Points)
 						return core.View{
 							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 							Children: []core.Node{
-								a.adwStatusPage(cx, lucide.Image, "No Images", "Images shared in this room will appear here."),
+								a.adwStatusPageFunc(cx, lucide.Image, func() string { return locales.AttachNoImagesTitle(cx) }, func() string { return locales.AttachNoImagesDesc(cx) }),
 							},
 						}
 					},
@@ -236,7 +239,7 @@ func (a *App) attachmentsPaneBody(cx *core.Scope, tileHeight func() core.Points)
 						return core.View{
 							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 							Children: []core.Node{
-								a.adwStatusPage(cx, lucide.FileText, "No Files", "Files shared in this room will appear here."),
+								a.adwStatusPageFunc(cx, lucide.FileText, func() string { return locales.AttachNoFilesTitle(cx) }, func() string { return locales.AttachNoFilesDesc(cx) }),
 							},
 						}
 					},
@@ -302,8 +305,8 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 				return ok && dl.Status == downloadDone && dl.Path != ""
 			}
 			tile := core.View{
-				Label:   "View image",
-				OnPress: func(core.PressEvent) { openLightbox() },
+				LabelFunc: func() string { return locales.AttachViewImageLabel(cx) },
+				OnPress:   func(core.PressEvent) { openLightbox() },
 				StyleFunc: func() core.Style {
 					return core.Style{
 						Width:          core.Pct(100),
@@ -349,19 +352,19 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 				core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)},
 				nil,
 				tile,
-				a.adwContextMenuItem(lucide.Maximize2, "View Image", openLightbox),
+				a.adwContextMenuItemFunc(lucide.Maximize2, func() string { return locales.AttachViewImage(cx) }, openLightbox),
 				a.adwContextMenuItemFunc(lucide.Download, func() string {
 					if isSaved() {
-						return "Open in Another App"
+						return locales.AttachOpenInApp(cx)
 					}
-					return "Download"
+					return locales.AttachDownload(cx)
 				}, func() {
 					a.startOrOpenAttachment(cx, msgAt())
 				}),
-				a.adwContextMenuItem(lucide.Copy, "Copy File Name", func() {
+				a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.AttachCopyFileName(cx) }, func() {
 					if m := msgAt(); m != nil && m.Body != "" {
 						cx.SetClipboard(m.Body)
-						a.showToast("Copied file name")
+						a.showToast(locales.AttachCopiedFileName(cx))
 					}
 				}),
 			)
@@ -403,21 +406,21 @@ func (a *App) attachmentFileRow(cx *core.Scope, msgAt func() *state.Message) cor
 	row := core.View{
 		LabelFunc: func() string {
 			if isSaved() {
-				return "Open in another app"
+				return locales.AttachOpenInAppLower(cx)
 			}
 			if isDownloading() {
-				return "Downloading attachment"
+				return locales.AttachDownloadingLabel(cx)
 			}
-			return "Download attachment"
+			return locales.AttachDownloadLabel(cx)
 		},
 		Tooltip: a.tooltipFunc(func() string {
 			if isSaved() {
-				return "Open in another app"
+				return locales.AttachOpenInAppLower(cx)
 			}
 			if isDownloading() {
-				return "Downloading..."
+				return locales.AttachDownloading(cx)
 			}
-			return "Download"
+			return locales.AttachDownload(cx)
 		}),
 		OnPress: func(core.PressEvent) {
 			a.startOrOpenAttachment(cx, msgAt())
@@ -471,7 +474,7 @@ func (a *App) attachmentFileRow(cx *core.Scope, msgAt func() *state.Message) cor
 				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
 				Children: []core.Node{
 					core.Text{
-						ContentFunc: func() string { return attachmentTitle(msgAt()) },
+						ContentFunc: func() string { return attachmentTitle(locales.For(cx), msgAt()) },
 						MaxLines:    1,
 						StyleFunc: func() core.Style {
 							return core.Style{
@@ -487,17 +490,17 @@ func (a *App) attachmentFileRow(cx *core.Scope, msgAt func() *state.Message) cor
 								switch dl.Status {
 								case downloadActive:
 									if dl.Total > 0 {
-										return fmt.Sprintf("Downloading %s / %s (%.0f%%)", formatByteSize(dl.Downloaded), formatByteSize(dl.Total), dl.progressPct())
+										return locales.AttachDownloadingProgress(cx, formatByteSize(dl.Downloaded), formatByteSize(dl.Total), fmt.Sprintf("%.0f", dl.progressPct()))
 									}
-									return "Downloading..."
+									return locales.AttachDownloading(cx)
 								case downloadDone:
-									if meta := attachmentMeta(msgAt()); meta != "" {
-										return "Saved · " + meta
+									if meta := attachmentMeta(locales.For(cx), msgAt()); meta != "" {
+										return locales.AttachSavedWithMeta(cx, meta)
 									}
-									return "Saved"
+									return locales.AttachSaved(cx)
 								}
 							}
-							return attachmentMeta(msgAt())
+							return attachmentMeta(locales.For(cx), msgAt())
 						},
 						MaxLines: 1,
 						StyleFunc: func() core.Style {
@@ -571,16 +574,16 @@ func (a *App) attachmentFileRow(cx *core.Scope, msgAt func() *state.Message) cor
 		row,
 		a.adwContextMenuItemFunc(lucide.Download, func() string {
 			if isSaved() {
-				return "Open in Another App"
+				return locales.AttachOpenInApp(cx)
 			}
-			return "Download"
+			return locales.AttachDownload(cx)
 		}, func() {
 			a.startOrOpenAttachment(cx, msgAt())
 		}),
-		a.adwContextMenuItem(lucide.Copy, "Copy File Name", func() {
+		a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.AttachCopyFileName(cx) }, func() {
 			if m := msgAt(); m != nil && m.Body != "" {
 				cx.SetClipboard(m.Body)
-				a.showToast("Copied file name")
+				a.showToast(locales.AttachCopiedFileName(cx))
 			}
 		}),
 	)

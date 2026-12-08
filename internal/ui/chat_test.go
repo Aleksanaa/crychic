@@ -18,6 +18,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -1877,7 +1878,7 @@ func TestCompactMessageRenderingAndNoInlineActionButtons(t *testing.T) {
 
 	// Right-clicking on the header/hover area outside the text body (e.g. timestamp)
 	// must open the message context menu with Reply.
-	tsLabel := t0.Local().Format("3:04 PM")
+	tsLabel := locales.In("en").TimeShort(t0.Local())
 	app.RightClick("text:" + tsLabel)
 	app.Advance(0)
 	if replies := app.Query("label:Reply"); len(replies) != 1 {
@@ -1915,10 +1916,11 @@ func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
 	})
 
 	// Verify hover tooltip text clearly states destination host + URL.
-	if tip := formatLinkHoverTooltip("https://evil.test/login"); tip != "Open evil.test\nhttps://evil.test/login" {
+	enMsgs := locales.In("en")
+	if tip := formatLinkHoverTooltip(enMsgs, "https://evil.test/login"); tip != "Open evil.test\nhttps://evil.test/login" {
 		t.Fatalf("unexpected link tooltip = %q", tip)
 	}
-	if tip := formatLinkHoverTooltip("https://example.org"); tip != "Open https://example.org" {
+	if tip := formatLinkHoverTooltip(enMsgs, "https://example.org"); tip != "Open https://example.org" {
 		t.Fatalf("unexpected origin link tooltip = %q", tip)
 	}
 
@@ -2004,7 +2006,8 @@ func TestDetailsAboutRendersMarkdownAndLinks(t *testing.T) {
 
 			// Verify the long bare URL wraps across multiple lines inside the About box
 			// instead of overflowing horizontally, and every segment opens the link menu.
-			segs := app.Query("label:" + formatLinkMenuOpenLabel(longURL))
+			enMsgs := locales.In("en")
+			segs := app.Query("label:" + formatLinkMenuOpenLabel(enMsgs, longURL))
 			if len(segs) < 2 {
 				t.Fatalf("expected long URL to split into wrap-able segments, got %d", len(segs))
 			}
@@ -2023,7 +2026,7 @@ func TestDetailsAboutRendersMarkdownAndLinks(t *testing.T) {
 			}
 			app.RightClick("text:CODE_")
 			app.Advance(0)
-			if items := app.Query("text:" + formatLinkMenuOpenLabel(longURL)); len(items) != 1 {
+			if items := app.Query("text:" + formatLinkMenuOpenLabel(enMsgs, longURL)); len(items) != 1 {
 				t.Fatalf("expected right-click Open URL item for long bare link in %s About, got %d", name, len(items))
 			}
 		})
@@ -2056,7 +2059,7 @@ func TestLongSenderNameEllipsizesWithoutPushingTimestamp(t *testing.T) {
 	app.Advance(0)
 
 	nameView := app.Find("text:" + longName)
-	tsView := app.Find("text:" + t0.Local().Format("3:04 PM"))
+	tsView := app.Find("text:" + locales.In("en").TimeShort(t0.Local()))
 
 	nameWin := nameView.WindowFrame()
 	tsWin := tsView.WindowFrame()

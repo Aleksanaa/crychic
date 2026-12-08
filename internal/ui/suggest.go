@@ -159,7 +159,7 @@ func (a *App) mentionSuggestItems(roomID id.RoomID, query string) []composerSugg
 	return out
 }
 
-func (a *App) roomSuggestItems(query string) []composerSuggestItem {
+func (a *App) roomSuggestItems(cx *core.Scope, query string) []composerSuggestItem {
 	if a.store == nil {
 		return nil
 	}
@@ -231,7 +231,7 @@ func (a *App) roomSuggestItems(query string) []composerSuggestItem {
 			insert = "https://matrix.to/#/" + string(r.ID)
 		}
 		if r.IsSpace {
-			desc = "Space · " + desc
+			desc = locales.SuggestSpaceDesc(cx, desc)
 		}
 		out = append(out, composerSuggestItem{
 			ID:          "room:" + string(r.ID),

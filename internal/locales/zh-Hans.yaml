@@ -79,6 +79,7 @@ inviteDecline: 拒绝
 inviteDeclining: 正在拒绝…
 inviteDeclineAndBlock: 拒绝并屏蔽
 inviteInvitedByLabel: 邀请人
+inviteInviterLabel: "邀请人 {name}"
 inviteBlockedToast: "已屏蔽 {name}"
 inviteBlockTitle: 拒绝并屏蔽？
 inviteUserWithID: "{name}（{id}）"
@@ -508,3 +509,469 @@ errVerifyInProgress: 已有验证正在进行中
 errVerifyNoRequest: 没有可接受的验证请求
 errVerifyNothingConfirm: 没有可确认的内容
 errVerifyEmojiUnavailable: 当前无法使用表情符号核对
+
+# Attachments & downloads
+attachTitle: 附件
+attachTabImages: 图片
+attachTabFiles: 文件
+attachTabCount: "{label}（{count}）"
+attachNoImagesTitle: 暂无图片
+attachNoImagesDesc: 此房间中分享的图片会显示在这里。
+attachNoFilesTitle: 暂无文件
+attachNoFilesDesc: 此房间中分享的文件会显示在这里。
+attachViewImageLabel: 查看图片
+attachViewImage: 查看图片
+attachOpenInApp: 用其他应用打开
+attachOpenInAppLower: 用其他应用打开
+attachDownload: 下载
+attachDownloadLabel: 下载附件
+attachDownloadingLabel: 正在下载附件
+attachDownloading: 正在下载…
+attachDownloadingProgress: "正在下载 {downloaded} / {total}（{pct}%）"
+attachSaved: 已保存
+attachSavedWithMeta: "已保存 · {meta}"
+attachCopyFileName: 复制文件名
+attachCopiedFileName: 已复制文件名
+
+dlTitle: 下载
+dlNoDownloadsTitle: 暂无下载
+dlNoDownloadsDesc: 你从房间下载的文件会显示在这里。
+dlProgress: "{downloaded} / {total}（{pct}%）"
+dlFailed: 下载失败
+dlFailedDetail: "下载失败：{err}"
+dlSavedWithSize: "{size} · 已保存"
+dlSavedToast: "已保存 {file}"
+dlOpenFailed: "无法打开文件：{err}"
+dlNoAppAvailable: 没有可打开此文件的应用
+dlFrom: 来自
+dlShowInFolderLower: 在文件夹中显示
+dlShowInFolder: 在文件夹中显示
+dlRemoveFromList: 从列表中移除
+
+# Uploads
+uploadPickerTitle: 上传文件
+uploadPickerButton: 上传
+uploadPickerFailed: 无法打开文件选择器
+uploadDropFailed: 无法附加拖放的项目
+uploadPreviewFile: "预览 {file}"
+uploadPreviewEditImage: 预览并编辑图片
+uploadUploadingPct: "正在上传 {pct}%"
+uploadUploading: 正在上传…
+uploadFailed: 上传失败
+uploadReadyWithSize: "{size} · 就绪"
+uploadReady: 就绪
+uploadRetry: 重试上传
+uploadRemove: 移除
+
+# Reactions & emoji/sticker pickers
+pickerTabEmoji: 表情
+pickerTabSticker: 贴纸
+pickerTabInline: 自定义
+pickerSendCustomReaction: 发送自定义回应
+pickerReactWith: "以“{text}”回应"
+pickerFilterCustomEmojis: 筛选自定义表情…
+pickerSearchCustomEmojis: 搜索自定义表情
+pickerClearFilter: 清除筛选
+pickerRecent: 最近使用
+pickerPackFallback: 表情包
+pickerNoMatchingCustomEmojis: 没有匹配的自定义表情
+pickerStickerLabel: "贴纸 {name}"
+pickerFilterStickers: 筛选贴纸…
+pickerSearchStickers: 搜索贴纸
+pickerNoStickerPacks: 没有可用的贴纸包
+pickerNoMatchingStickers: 没有匹配的贴纸
+reactionReactEmoji: "回应 {emoji}"
+reactionMore: 更多回应
+reactionReactedBy: "回应者 · {count}"
+reactionRemove: 移除回应
+reactionAdd: 添加回应
+reactionSavePersonalPack: 保存到个人表情包
+reactionAddPack: 添加表情包
+reactionAddingPack: 正在添加表情包…
+reactionAddPackFailed: "无法添加表情包：{err}"
+reactionAddedPack: 已添加表情包
+reactionOpenPackRoom: 打开表情包房间
+reactionCopyImageURL: 复制图片链接
+reactionCopyEmoji: 复制表情
+reactionCopiedImageURL: 已复制图片链接
+reactionCopied: 已复制回应
+
+# Moderation
+modInviteTitle: 邀请加入房间
+modInviteDesc: 输入要邀请加入此房间的成员 Matrix ID。
+modInviteEmptyErr: 请输入要邀请的用户 ID。
+modInviteButton: 邀请
+modInviting: 正在邀请…
+modBanMemberTitle: 封禁成员
+modKickMemberTitle: 移出成员
+modBanConfirmDesc: "确定要将 {name}（{user}）封禁出此房间吗？该成员将被移出，且在解除封禁前无法重新加入。"
+modKickConfirmDesc: "确定要将 {name}（{user}）移出此房间吗？若获得邀请或符合房间规则，该成员仍可重新加入。"
+modReasonLabel: 原因（可选）
+modReasonPlaceholder: 可选原因
+modBan: 封禁
+modBanning: 正在封禁…
+modKick: 移出
+modKicking: 正在移出…
+modBannedUsersTitle: 已封禁用户
+modNoBannedUsers: 此房间暂无已封禁用户。
+modUnban: 解除封禁
+modUnbanning: 正在解除封禁…
+modUnbanFailed: "无法解除封禁：{err}"
+
+# Room & space settings
+roomSettingsTitle: 设置
+roomSettingsSaveFailed: "无法保存设置：{err}"
+roomSettingsSaved: 设置已保存
+roomSettingsChooseRoomAvatar: 选择房间头像
+roomSettingsChooseSpaceAvatar: 选择空间头像
+roomSettingsSelect: 选择
+roomSettingsAvatarUpdated: 头像已更新
+roomSettingsAvatarUpdateFailed: "无法更新头像：{err}"
+roomSettingsAvatarRemoved: 头像已移除
+roomSettingsAvatarRemoveFailed: "无法移除头像：{err}"
+roomSettingsAvatarSubtitle: 显示在列表和标题栏中
+roomSettingsNameLabel: 名称
+roomSettingsRoomNamePlaceholder: 房间名称
+roomSettingsSpaceNamePlaceholder: 空间名称
+roomSettingsTopicLabel: 主题
+roomSettingsRoomTopicPlaceholder: 这个房间是关于什么的？
+roomSettingsSpaceTopicPlaceholder: 这个空间是关于什么的？
+roomSettingsWhoCanJoin: 加入权限
+roomSettingsJoinInvite: 仅限受邀
+roomSettingsJoinKnock: 需申请
+roomSettingsJoinPublic: 公开
+roomSettingsJoinRestricted: 受限
+roomSettingsJoinRuleFailed: "无法更新加入权限：{err}"
+roomSettingsJoinRuleSet: "已将加入权限设为{rule}"
+roomSettingsPublicDirectory: 公开目录
+roomSettingsDirChecking: 正在检查目录状态…
+roomSettingsDirListed: 已列在主服务器的公开目录中
+roomSettingsDirNotListed: 未列在公开目录中
+roomSettingsUpdating: 正在更新…
+roomSettingsUnpublish: 取消发布
+roomSettingsPublish: 发布
+roomSettingsDirFailed: "无法更新目录可见性：{err}"
+roomSettingsDirPublished: 已发布到公开目录
+roomSettingsDirRemoved: 已从公开目录移除
+roomSettingsPrimaryAliasFailed: "无法设置主地址：{err}"
+roomSettingsPrimaryAliasSet: "已将主地址设为 {alias}"
+roomSettingsRemoveAliasFailed: "无法移除地址：{err}"
+roomSettingsRemovedAlias: "已移除 {alias}"
+roomSettingsAddAliasFailed: "无法添加地址：{err}"
+roomSettingsAddedAlias: "已添加 {alias}"
+roomSettingsAdding: 正在添加…
+roomSettingsAdd: 添加
+roomSettingsUpgrading: 正在升级…
+roomSettingsConfirmUpgrade: "确认升级到 v{version}"
+roomSettingsUpgradeTo: "升级到 v{version}"
+roomSettingsUpgradeFailed: "无法升级房间：{err}"
+roomSettingsUpgradedTo: "已升级到版本 {version}"
+
+# Composer suggestions
+suggestSpaceDesc: "空间 · {desc}"
+
+# Device trust states
+trustVerified: 已验证
+trustTOFU: 已信任（TOFU）
+trustKeyChanged: 密钥已更改
+trustBlocked: 已屏蔽
+trustUnverified: 未验证
+
+# Members pane
+membersTitle: 成员
+membersCount:
+  message: "{count, plural, other {# 位成员}}"
+membersSearchPlaceholder: 搜索成员
+membersInviteUser: 邀请用户
+membersBannedCount: "{count} 人已封禁"
+
+# Room, space & user details
+detailsTitle: 详情
+detailsUnavailable: 暂无详情。
+detailsLeaveFailed: "无法退出：{err}"
+detailsLeftSpace: "已退出空间 {name}"
+detailsLeftRoom: "已退出房间 {name}"
+detailsKindSpace: 空间
+detailsKindRoom: 房间
+detailsCountRooms:
+  message: "{count, plural, other {# 个房间}}"
+detailsCountSubSpaces:
+  message: "{count, plural, other {# 个子空间}}"
+detailsEncrypted: 已加密
+detailsViewMembers: 查看成员
+detailsRoomUpgraded: 此房间已升级。
+detailsOpenNewRoom: 打开新房间
+detailsAbout: 简介
+detailsPrimaryBadge: 主地址
+detailsSetPrimaryAddress: 设为主地址
+detailsCopyAddress: 复制地址
+detailsRemoveAddress: 移除地址
+detailsShowMoreAddresses:
+  message: "{count, plural, other {显示另外 # 个地址}}"
+detailsShowFewerAddresses: 收起地址
+detailsRoomID: 房间 ID
+detailsSpaceID: 空间 ID
+detailsCopyID: 复制 ID
+detailsCopiedID: 已复制 ID
+detailsSpaces: 所属空间
+detailsAddresses: 地址
+detailsEncryption: 加密
+detailsNotEncrypted: 未加密
+detailsHistoryVisibility: 历史消息可见性
+detailsGuestAccess: 访客访问
+detailsFederation: 联邦
+detailsFederationEnabled: 已启用
+detailsFederationDisabled: 已禁用（仅本地服务器）
+detailsAccessPrivacy: 访问与隐私
+detailsPackItems:
+  message: "{count, plural, other {# 项}}"
+detailsPackItemsLoaded: "{items} · 已加载"
+detailsPackLoad: 加载
+detailsPackUnload: 卸载
+detailsPackUnloading: 正在卸载…
+detailsPackUpdateFailed: "无法更新表情包：{err}"
+detailsPackLoadedToast: "已加载 {name}"
+detailsPackUnloadedToast: "已卸载 {name}"
+detailsCustomEmojiPacks: 自定义表情包
+detailsYourRole: 你的角色
+detailsMembersJoined: "{joined} 人已加入"
+detailsMembersJoinedInvited: "{joined} 人已加入，{invited} 人已受邀"
+detailsCreator: 创建者
+detailsCreatorLabel: "创建者 {name}"
+detailsCreated: 创建时间
+detailsRoomVersion: 房间版本
+detailsVersionValue: "版本 {version}"
+detailsVersionUnknown: 未知
+detailsLeaving: 正在退出…
+detailsConfirmLeave: 确认退出
+detailsLeaveSpace: 退出空间
+detailsSaving: 正在保存…
+detailsSaveChanges: 保存更改
+detailsStartingDM: 正在发起私聊…
+detailsStartDMFailed: "无法发起私聊：{err}"
+detailsUserUnavailable: 暂无用户详情。
+detailsPresenceOnline: 在线
+detailsPresenceIdle: 离开
+detailsPresenceOffline: 离线
+detailsUserID: 用户 ID
+detailsCopyUserID: 复制用户 ID
+detailsRoleInRoom: 房间内角色
+detailsSharedRooms: 共同房间
+detailsRoleMember: 成员
+detailsRoleModerator: 版主
+detailsRoleAdmin: 管理员
+detailsRoleLabel: 角色
+detailsRoleUpdateFailed: "无法更新角色：{err}"
+detailsRoleUpdated: "已将 {name} 设为{role}"
+detailsKickDesc: 将此成员移出房间
+detailsBanDesc: 移出并禁止其重新加入
+detailsModeration: 管理
+detailsEncryptionSecurity: 加密与安全
+detailsVerificationStatus: 验证状态
+detailsCheckingDevices: 正在检查设备…
+detailsIdentityKeyChanged: 身份密钥已更改
+detailsIdentityStatus: 身份状态
+detailsMasterKey: 主密钥
+detailsCopyMasterKey: 复制主密钥
+detailsCopiedMasterKey: 已复制主密钥
+detailsIdentityKeyChangedTitle: 身份密钥已更改
+detailsIdentityKeyChangedDesc: 若已验证该用户的新密钥，请重置信任状态
+detailsResetting: 正在重置…
+detailsTrustNewKey: 信任新密钥
+detailsResetTrustFailed: "无法重置密钥信任状态：{err}"
+detailsTrustedUpdatedKey: 已信任更新后的身份密钥
+detailsDevicesVerifiedSummary:
+  message: "{total, plural, other {已验证 {verified} / # 台设备}}"
+detailsDeviceSub: "{deviceID} · {trust}"
+detailsStarting: 正在发起…
+detailsDirectMessage: 发送私信
+detailsStartDirectChat: 发起私聊
+
+# Additional date/time formats
+dateTimeFull: "{t, date, ::yMMMd} {t, time, short}"
+dateTimeSeconds: "{t, date, ::yMMMd} {t, time, medium}"
+
+# Chat & composer
+chatNewMessages:
+  message: "{count, plural, other {# 条新消息}}"
+chatTypingOne: "{user} 正在输入…"
+chatTypingTwo: "{user1} 和 {user2} 正在输入…"
+chatTypingMany: 多人正在输入…
+chatEditFailed: "无法编辑消息：{err}"
+chatUploadFailedFirst: 请先移除或重试失败的上传
+chatUploadWait: 请等待上传完成
+chatSendFailed: "发送失败：{err}"
+chatSendStickerFailed: "发送贴纸失败：{err}"
+chatPinUpdateFailed: "无法更新置顶消息：{err}"
+chatMessageUnpinned: 已取消置顶消息
+chatMessagePinned: 已置顶消息
+chatJumpToPinned: 跳转到置顶消息
+chatPinnedTitle: 置顶消息
+chatPinnedTitleOf: "置顶消息 · 第 {index} / {total} 条"
+chatAllPinned: 所有置顶消息
+chatHidePinned: 隐藏置顶消息
+chatBackToRooms: 返回房间列表
+chatRoomDetails: 房间详情
+chatSelectRoom: 选择一个房间
+chatSearchMessages: 搜索消息
+chatNoMessagesTitle: 暂无消息
+chatNoMessagesDesc: 此房间中的消息会显示在这里。
+chatLoadingEarlier: 正在加载更早的消息…
+chatNoEarlier: 没有更早的消息了
+chatJumpToNew: 跳转到新消息
+chatJumpToLatest: 跳转到最新消息
+chatGoToBottom: 回到底部
+chatDropTitle: 拖放文件以上传
+chatDropDesc: 松开以附加到此消息
+chatReplyingTo: 正在回复
+chatReplyingToLabel: "正在回复 {name}"
+chatJumpToReplied: 跳转到被回复的消息
+chatJumpToMessage: 跳转到消息
+chatCancelReply: 取消回复
+chatJumpToEdited: 跳转到正在编辑的消息
+chatEditingMessage: "正在编辑消息：{body}"
+chatCancelEdit: 取消编辑
+chatCancelEditTooltip: 取消编辑（Esc）
+chatAttachTooltip: 附加文件或图片
+chatMessagePlaceholder: "发消息给 {room}"
+chatWriteMessage: 输入消息
+chatEmojisStickers: 表情与贴纸
+chatSaveEdit: 保存编辑
+chatSendMessage: 发送消息
+chatSendTooltip: 发送消息（Ctrl+Enter 纯文本发送）
+chatOrigMsgNotLoaded: 原始消息尚未加载
+chatOrigMsgNotFound: 在历史记录中未找到原始消息
+
+# Messages & timeline
+msgAttachmentTitle: 附件
+msgAudioFile: 音频文件
+msgVideoFile: 视频文件
+msgFileAttachment: 文件附件
+msgOpenTarget: "打开 {target}"
+msgOpenHostURL: "打开 {host}\n{url}"
+msgMentionLabel: "提及 {name}"
+msgCopyLink: 复制链接
+msgCopiedLink: 已复制链接
+msgReactionUpdateFailed: "无法更新回应：{err}"
+msgJumpToMessage: 跳转到消息
+msgReply: 回复
+msgEdit: 编辑
+msgCopyText: 复制文本
+msgCopied: 已复制
+msgCopiedMessage: 已复制消息
+msgCopyMessageLink: 复制消息链接
+msgCopiedMessageLink: 已复制消息链接
+msgProperties: 属性
+msgDelete: 删除
+msgViewUserDetails: 查看用户详情
+msgRoomUpdates:
+  message: "{count, plural, other {# 条房间动态}}"
+msgExpandRoomUpdates: 展开房间动态
+msgCollapseRoomUpdates: 收起房间动态
+msgHide: 收起
+msgRetryFailed: "重试失败：{err}"
+msgCancelFailed: "取消失败：{err}"
+msgRetrySend: 重试发送
+msgCancelSend: 取消发送
+msgSending: 正在发送
+msgSendingEllipsis: 正在发送…
+msgFailedToSend: 发送失败
+msgRetry: 重试
+msgPin: 置顶
+msgUnpin: 取消置顶
+msgEdited: 已编辑
+msgEditedAt: "编辑于 {time}"
+msgRepliedUserLabel: "被回复用户 {name}"
+msgCustomReactionCount: "自定义回应 {count}"
+msgReactionCount: "回应 {emoji} {count}"
+msgViewStickerLabel: 查看贴纸
+msgViewSticker: 查看贴纸
+msgAddingStickerPack: 正在添加贴纸包…
+msgAddedStickerPack: 已添加贴纸包
+
+# Modals & image editor
+modalJoinedTarget: "已加入 {target}"
+modalJoinDesc: 输入房间地址或 ID。
+modalJoinAddressLabel: 地址
+modalJoining: 正在加入…
+modalJoinButton: 加入
+modalSearchTitle: 搜索消息
+modalMentionsLoadFailed: "无法加载提及：{err}"
+modalSearchFailed: "搜索失败：{err}"
+modalSearchTabLocal: 本地
+modalSearchTabServer: 服务器
+modalSearchTabMentions: 提及
+modalSearchPlaceholder: 搜索消息…
+modalSearchButton: 搜索
+modalRecentMentions: 最近提及
+modalLoading: 正在加载…
+modalRefresh: 刷新
+modalNoMentions: 未找到最近提及。
+modalNoMatchingMessages: 没有匹配的消息。
+modalEditSaveFailed: "无法保存编辑：{err}"
+modalUpdatedImage: 图片已更新
+modalEncodeImageFailed: 无法编码图片
+modalAddedEditedImage: 已将编辑后的图片添加到输入框
+modalImagePreview: 图片预览
+modalImageTitle: 图片
+modalEditImage: 编辑图片
+modalZoomOut: 缩小
+modalResetZoom: 重置缩放
+modalResetZoomTitle: 重置缩放
+modalZoomIn: 放大
+modalOriginalResLabel: 原始分辨率
+modalOriginalResTooltip: 加载完整原始分辨率
+modalOriginalWithDim: "原图（{w}×{h}）"
+modalOriginal: 原图
+modalSavingImage: 正在保存图片
+modalSaveImage: 保存图片
+modalSavedOpenInApp: 已保存 · 用其他应用打开
+modalColorLabel: "颜色：{name}"
+editorColorRed: 红色
+editorColorYellow: 黄色
+editorColorGreen: 绿色
+editorColorBlue: 蓝色
+editorColorWhite: 白色
+editorColorBlack: 黑色
+editorBrushSmall: 细画笔
+editorBrushMedium: 中等画笔
+editorBrushLarge: 粗画笔
+editorToolDraw: 涂鸦
+editorToolCrop: 裁剪
+editorRotateLeft: 向左旋转
+editorRotateRight: 向右旋转
+editorUndo: 撤销
+editorApplyCrop: 应用裁剪
+editorDone: 完成
+modalPrevImage: 上一张图片
+modalNextImage: 下一张图片
+modalJumpToMsgChat: 跳转到聊天中的消息
+modalDeleteFailed: "无法删除消息：{err}"
+modalDeleteTitle: 删除消息
+modalDeleteDesc: 此消息将为房间中的所有人永久删除。
+modalDeleteReasonPlaceholder: 为什么删除这条消息？
+modalMsgPropsTitle: 消息属性
+modalEventID: 事件 ID
+modalCopiedEventID: 已复制事件 ID
+modalSender: 发送者
+modalSenderLabel: "发送者 {name}"
+modalTimestamp: 时间戳
+modalType: 类型
+modalTypeEncrypted: "{type}（已加密）"
+modalEventSource: 事件源码
+modalTabDecrypted: 已解密
+modalCopySource: 复制源码
+modalCopiedSource: 已复制事件源码
+modalShortcodeEmpty: 请输入短代码。
+modalNotConnected: 未连接。
+modalSavedStickerPack: 已将贴纸保存到个人表情包
+modalSavedEmojiPack: "已将 :{shortcode}: 保存到个人表情包"
+modalSaveEmojiDesc: 选择一个短代码，以便在任意房间使用此自定义表情。
+modalShortcodeLabel: 短代码
+modalSave: 保存
+modalLeftTarget: "已退出 {name}"
+modalLeaveRoomTitle: 退出房间？
+modalLeaveRoomConfirm: "确定要退出 {name} 吗？"
+modalPinnedTitle: 置顶消息
+modalNoPinned: 此房间暂无置顶消息。
+modalUnpinMessage: 取消置顶消息

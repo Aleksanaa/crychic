@@ -510,7 +510,7 @@ func (a *App) inviterLine(cx *core.Scope, invite func() state.Invite) core.Node 
 				RoomID:       func() id.RoomID { return invite().RoomID },
 				FallbackName: func() string { return invite().InviterName },
 				FallbackMXC:  func() id.ContentURIString { return invite().InviterAvatarMXC },
-				LabelPrefix:  "Inviter ",
+				LabelFormat:  func(name string) string { return locales.InviteInviterLabel(cx, name) },
 			}),
 			core.Show{
 				When: func() bool {

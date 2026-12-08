@@ -590,3 +590,238 @@ func TestVlistInvalidateHeightsPreservesScrollAnchor(t *testing.T) {
 		t.Fatalf("anchor screen Y shifted: before=%.1f after=%.1f", anchorScreenY, gotScreenY)
 	}
 }
+
+func TestStage4ChatTimelineAndMenusLocalized(t *testing.T) {
+	rid := id.RoomID("!stage4-chat:example.org")
+	ts := time.Date(2026, time.May, 15, 14, 30, 0, 0, time.Local)
+	st := loggedInStoreForI18nTest()
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[rid] = &state.Room{
+			ID:          rid,
+			Name:        "General",
+			MemberCount: 1,
+		}
+		s.PinnedMessages[rid] = []state.PinnedMessage{
+			{EventID: "$m1", Sender: "@bob:example.org", SenderName: "Bob", Preview: state.MessagePreview{Kind: state.PreviewText, Text: "First pin"}, Timestamp: ts, Resolved: true},
+			{EventID: "$m2", Sender: "@carol:example.org", SenderName: "Carol", Preview: state.MessagePreview{Kind: state.PreviewText, Text: "Second pin"}, Timestamp: ts, Resolved: true},
+		}
+		s.SelectedRoom = rid
+		s.Typing[rid] = []string{"Bob", "Carol"}
+		s.Timelines[rid] = []*state.Message{
+			{
+				EventID:    "$m1",
+				RoomID:     rid,
+				Sender:     "@bob:example.org",
+				SenderName: "Bob",
+				Body:       "Hello from Bob",
+				Timestamp:  ts,
+			},
+			{
+				EventID:    "$m2",
+				RoomID:     rid,
+				Sender:     "@carol:example.org",
+				SenderName: "Carol",
+				Body:       "Second pin",
+				Timestamp:  ts.Add(time.Minute),
+			},
+		}
+		s.TimelineRev[rid] = 1
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "en-US"}))
+	app.Advance(0)
+
+	enMsgs := locales.In("en")
+	zhMsgs := locales.In("zh-Hans")
+
+	app.Find("text:Bob and Carol are typing...")
+	app.Find("text:Pinned message · 1 of 2")
+	app.Find("text:" + enMsgs.TimeShort(ts))
+
+	// Right-click message header timestamp to open message context menu in English.
+	app.RightClick("text:" + enMsgs.TimeShort(ts))
+	app.Advance(0)
+	app.Find("text:Reply")
+	app.Find("text:Copy Text")
+	app.Find("text:Properties")
+	app.Key("escape")
+	app.Advance(0)
+
+	// Switch language live to zh-Hans via settings dialog.
+	a.openSettingsTab("appearance")
+	app.Advance(0)
+	app.Press("id:settings-language-select")
+	app.Advance(0)
+	app.Press("text:简体中文")
+	app.Advance(0)
+	app.Key("escape")
+	app.Advance(0)
+
+	app.Find("text:Bob 和 Carol 正在输入…")
+	app.Find("text:置顶消息 · 第 1 / 2 条")
+	app.Find("text:" + zhMsgs.TimeShort(ts))
+
+	// Right-click message header timestamp to verify localized context menu.
+	app.RightClick("text:" + zhMsgs.TimeShort(ts))
+	app.Advance(0)
+	app.Find("text:回复")
+	app.Find("text:复制文本")
+	app.Find("text:属性")
+}
+
+func TestStage4ModalsAndPanesLocalized(t *testing.T) {
+	rid := id.RoomID("!stage4-modals:example.org")
+	ts := time.Date(2026, time.May, 15, 14, 30, 45, 0, time.Local)
+	st := loggedInStoreForI18nTest()
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[rid] = &state.Room{
+			ID:          rid,
+			Name:        "Lobby",
+			MemberCount: 3,
+		}
+		s.SelectedRoom = rid
+		s.Members[rid] = []state.Member{
+			{UserID: "@alice:example.org", DisplayName: "Alice", PowerLevel: 100},
+			{UserID: "@bob:example.org", DisplayName: "Bob", PowerLevel: 50},
+			{UserID: "@carol:example.org", DisplayName: "Carol", PowerLevel: 0},
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
+	app.Advance(0)
+
+	requireText := func(want string) {
+		t.Helper()
+		if !slices.Contains(app.Texts(), want) {
+			t.Fatalf("expected %q in rendered texts %v", want, app.Texts())
+		}
+	}
+
+	// Empty timeline status page + members pane (default wide right pane).
+	requireText("暂无消息")
+	requireText("此房间中的消息会显示在这里。")
+	requireText("成员")
+	requireText("3 位成员")
+
+	// Attachments pane.
+	a.toggleRightPane("attachments")
+	app.Advance(0)
+	requireText("附件")
+	requireText("图片")
+	requireText("文件")
+	requireText("暂无图片")
+
+	// Search pane.
+	a.toggleRightPane("search")
+	app.Advance(0)
+	requireText("搜索消息")
+	requireText("本地")
+	requireText("服务器")
+	requireText("提及")
+
+	// Downloads dialog.
+	a.downloadsOpen.Set(true)
+	app.Advance(0)
+	requireText("下载")
+	requireText("暂无下载")
+	a.downloadsOpen.Set(false)
+	app.Advance(0)
+
+	// Join Room dialog.
+	a.joinOpen.Set(true)
+	app.Advance(0)
+	requireText("加入房间")
+	requireText("地址")
+	requireText("取消")
+	requireText("加入")
+	a.joinOpen.Set(false)
+	app.Advance(0)
+
+	// Pinned Messages dialog (empty).
+	a.pinnedOpen.Set(true)
+	app.Advance(0)
+	requireText("置顶消息")
+	requireText("此房间暂无置顶消息。")
+	a.pinnedOpen.Set(false)
+	app.Advance(0)
+
+	// Message Properties dialog.
+	a.openMessageProperties(&state.Message{
+		EventID:    "$evt1",
+		RoomID:     rid,
+		Sender:     "@bob:example.org",
+		SenderName: "Bob",
+		Body:       "Hello",
+		Timestamp:  ts,
+	})
+	app.Advance(0)
+	requireText("消息属性")
+	requireText("事件 ID")
+	requireText("房间 ID")
+	requireText("发送者")
+	requireText("时间戳")
+	requireText("事件源码")
+}
+
+func TestStage4FormatHelpersLocalized(t *testing.T) {
+	en := locales.In("en")
+	zh := locales.In("zh-Hans")
+
+	// Plurals: new messages & room updates.
+	if got := formatNewMessagesLabel(en, 1); got != "1 new message" {
+		t.Fatalf("en 1 new msg = %q", got)
+	}
+	if got := formatNewMessagesLabel(en, 4); got != "4 new messages" {
+		t.Fatalf("en 4 new msgs = %q", got)
+	}
+	if got := formatNewMessagesLabel(zh, 4); got != "4 条新消息" {
+		t.Fatalf("zh 4 new msgs = %q", got)
+	}
+	if got := en.MsgRoomUpdates(1); got != "1 room update" {
+		t.Fatalf("en 1 room update = %q", got)
+	}
+	if got := zh.MsgRoomUpdates(5); got != "5 条房间动态" {
+		t.Fatalf("zh 5 room updates = %q", got)
+	}
+
+	// Device trust state labels.
+	trustCases := []struct {
+		state id.TrustState
+		en    string
+		zh    string
+	}{
+		{id.TrustStateVerified, "Verified", "已验证"},
+		{id.TrustStateCrossSignedVerified, "Verified", "已验证"},
+		{id.TrustStateCrossSignedTOFU, "Trusted (TOFU)", "已信任（TOFU）"},
+		{id.TrustStateCrossSignedUntrusted, "Key changed", "密钥已更改"},
+		{id.TrustStateBlacklisted, "Blocked", "已屏蔽"},
+		{id.TrustStateUnset, "Unverified", "未验证"},
+	}
+	for _, tc := range trustCases {
+		if got := formatTrustStateLabel(en, tc.state); got != tc.en {
+			t.Fatalf("en trust(%v) = %q, want %q", tc.state, got, tc.en)
+		}
+		if got := formatTrustStateLabel(zh, tc.state); got != tc.zh {
+			t.Fatalf("zh trust(%v) = %q, want %q", tc.state, got, tc.zh)
+		}
+	}
+
+	// Link hover & open labels.
+	if got := formatLinkHoverTooltip(zh, "https://example.org/docs"); got != "打开 example.org\nhttps://example.org/docs" {
+		t.Fatalf("zh link tooltip = %q", got)
+	}
+	if got := formatLinkMenuOpenLabel(zh, "https://example.org"); got != "打开 https://example.org" {
+		t.Fatalf("zh link menu label = %q", got)
+	}
+
+	// Attachment title & meta fallbacks.
+	audioMsg := &state.Message{MsgType: string(event.MsgAudio)}
+	if got := attachmentTitle(zh, audioMsg); got != "音频" {
+		t.Fatalf("zh audio title = %q", got)
+	}
+	if got := attachmentMeta(zh, audioMsg); got != "音频文件" {
+		t.Fatalf("zh audio meta = %q", got)
+	}
+}

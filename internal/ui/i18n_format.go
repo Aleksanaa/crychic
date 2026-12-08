@@ -783,3 +783,18 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 		return err.Error()
 	}
 }
+
+func formatTrustStateLabel(msgs locales.Messages, t id.TrustState) string {
+	switch t {
+	case id.TrustStateVerified, id.TrustStateCrossSignedVerified:
+		return msgs.TrustVerified()
+	case id.TrustStateCrossSignedTOFU:
+		return msgs.TrustTOFU()
+	case id.TrustStateCrossSignedUntrusted:
+		return msgs.TrustKeyChanged()
+	case id.TrustStateBlacklisted:
+		return msgs.TrustBlocked()
+	default:
+		return msgs.TrustUnverified()
+	}
+}

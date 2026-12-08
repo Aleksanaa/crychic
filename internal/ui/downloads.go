@@ -15,6 +15,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/state"
 )
 
@@ -168,9 +169,9 @@ func (a *App) clearFinishedDownloads() {
 func (a *App) openSavedFile(cx *core.Scope, path, mime string) {
 	cx.OpenFile(core.SharedFile{Path: path, MIME: mime}, func(opened bool, err error) {
 		if err != nil {
-			a.showToast("Could not open file: " + err.Error())
+			a.showToast(locales.DlOpenFailed(cx, err.Error()))
 		} else if !opened {
-			a.showToast("No application available to open this file")
+			a.showToast(locales.DlNoAppAvailable(cx))
 		}
 	})
 }
@@ -193,7 +194,7 @@ func (a *App) startOrOpenAttachment(cx *core.Scope, m *state.Message) {
 		}
 	}
 
-	name := attachmentTitle(m)
+	name := attachmentTitle(locales.For(cx), m)
 	encFile := m.MediaFile
 	mime := m.MediaMime
 	expected := m.MediaSize
@@ -253,7 +254,7 @@ func (a *App) startOrOpenAttachment(cx *core.Scope, m *state.Message) {
 				cur.Status = downloadFailed
 				cur.Error = err.Error()
 				a.upsertDownload(cur)
-				a.showToast("Download failed: " + err.Error())
+				a.showToast(locales.DlFailedDetail(cx, err.Error()))
 				return
 			}
 			finalSize := expected
@@ -267,7 +268,7 @@ func (a *App) startOrOpenAttachment(cx *core.Scope, m *state.Message) {
 			cur.Total = finalSize
 			cur.Status = downloadDone
 			a.upsertDownload(cur)
-			a.showToast("Saved " + filepath.Base(saved))
+			a.showToast(locales.DlSavedToast(cx, filepath.Base(saved)))
 		})
 	}()
 }
@@ -288,14 +289,14 @@ func (a *App) downloadsDialog(cx *core.Scope) core.Node {
 		OnOpenChange: func(open bool, _ base.Reason) {
 			a.downloadsOpen.Set(open)
 		},
-		Title:  "Downloads",
-		Width:  420,
-		Height: 460,
+		TitleFunc: func() string { return locales.DlTitle(cx) },
+		Width:     420,
+		Height:    460,
 		HeaderExtra: []core.Node{
 			core.Show{
 				When: hasFinished,
 				Then: func(cx *core.Scope) core.Node {
-					return a.adwCompactButton(cx, func() string { return "Clear" }, adwButtonRegular, func() {
+					return a.adwCompactButton(cx, func() string { return locales.CommonClear(cx) }, adwButtonRegular, func() {
 						a.clearFinishedDownloads()
 					})
 				},
@@ -324,7 +325,7 @@ func (a *App) downloadsDialog(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 						Children: []core.Node{
-							a.adwStatusPage(cx, lucide.Download, "No Downloads", "Files you download from rooms will appear here."),
+							a.adwStatusPageFunc(cx, lucide.Download, func() string { return locales.DlNoDownloadsTitle(cx) }, func() string { return locales.DlNoDownloadsDesc(cx) }),
 						},
 					}
 				},
@@ -339,22 +340,22 @@ func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
 		switch it.Status {
 		case downloadActive:
 			if it.Total > 0 {
-				return fmt.Sprintf("%s / %s (%.0f%%)", formatByteSize(it.Downloaded), formatByteSize(it.Total), it.progressPct())
+				return locales.DlProgress(cx, formatByteSize(it.Downloaded), formatByteSize(it.Total), fmt.Sprintf("%.0f", it.progressPct()))
 			}
 			if it.Downloaded > 0 {
 				return formatByteSize(it.Downloaded)
 			}
-			return "Downloading..."
+			return locales.AttachDownloading(cx)
 		case downloadFailed:
 			if it.Error != "" {
 				return it.Error
 			}
-			return "Download failed"
+			return locales.DlFailed(cx)
 		default:
 			if it.Total > 0 {
-				return formatByteSize(it.Total) + " · Saved"
+				return locales.DlSavedWithSize(cx, formatByteSize(it.Total))
 			}
-			return "Saved"
+			return locales.AttachSaved(cx)
 		}
 	}
 
@@ -426,7 +427,7 @@ func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
 								},
 								Children: []core.Node{
 									core.Text{
-										Content: "From",
+										ContentFunc: func() string { return locales.DlFrom(cx) },
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 11.5, Color: a.palette().Overlay1}
 										},
@@ -493,11 +494,11 @@ func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
 								Children: []core.Node{
-									a.adwIconButton(cx, lucide.ExternalLink, "Open in another app", nil, func() {
+									a.adwIconButtonFunc(cx, lucide.ExternalLink, func() string { return locales.AttachOpenInAppLower(cx) }, nil, func() {
 										it := item()
 										a.openSavedFile(cx, it.Path, it.MIME)
 									}),
-									a.adwIconButton(cx, lucide.FolderOpen, "Show in folder", nil, func() {
+									a.adwIconButtonFunc(cx, lucide.FolderOpen, func() string { return locales.DlShowInFolderLower(cx) }, nil, func() {
 										it := item()
 										if dir := filepath.Dir(it.Path); dir != "" {
 											a.openSavedFile(cx, dir, "")
@@ -520,11 +521,11 @@ func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
 			When: func() bool { return item().Status == downloadDone && item().Path != "" },
 			Then: func(cx *core.Scope) core.Node {
 				return core.Group{
-					a.adwContextMenuItem(lucide.ExternalLink, "Open in Another App", func() {
+					a.adwContextMenuItemFunc(lucide.ExternalLink, func() string { return locales.AttachOpenInApp(cx) }, func() {
 						it := item()
 						a.openSavedFile(cx, it.Path, it.MIME)
 					}),
-					a.adwContextMenuItem(lucide.FolderOpen, "Show in Folder", func() {
+					a.adwContextMenuItemFunc(lucide.FolderOpen, func() string { return locales.DlShowInFolder(cx) }, func() {
 						it := item()
 						if dir := filepath.Dir(it.Path); dir != "" {
 							a.openSavedFile(cx, dir, "")
@@ -534,16 +535,16 @@ func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
 				}
 			},
 		},
-		a.adwContextMenuItem(lucide.Copy, "Copy File Name", func() {
+		a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.AttachCopyFileName(cx) }, func() {
 			if name := item().Filename; name != "" {
 				cx.SetClipboard(name)
-				a.showToast("Copied file name")
+				a.showToast(locales.AttachCopiedFileName(cx))
 			}
 		}),
 		core.Show{
 			When: func() bool { return item().Status != downloadActive },
 			Then: func(cx *core.Scope) core.Node {
-				return a.adwContextMenuItem(lucide.X, "Remove from List", func() {
+				return a.adwContextMenuItemFunc(lucide.X, func() string { return locales.DlRemoveFromList(cx) }, func() {
 					a.removeDownload(item().MXC)
 				})
 			},

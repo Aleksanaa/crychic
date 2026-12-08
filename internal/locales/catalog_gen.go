@@ -61,6 +61,7 @@ var Parameters = map[string][]string{
 	"SpaceNameWithKind":                 {"name"},
 	"InviteRowLabel":                    {"name"},
 	"InviteInvitedBy":                   {"name"},
+	"InviteInviterLabel":                {"name"},
 	"InviteBlockedToast":                {"name"},
 	"InviteUserWithID":                  {"name", "id"},
 	"InviteBlockBody":                   {"name"},
@@ -158,6 +159,101 @@ var Parameters = map[string][]string{
 	"ErrCmdRawMsgJSONDetail":            {"err"},
 	"ErrAuthUnreachable":                {"server", "err"},
 	"ErrAuthNoLoginMethod":              {"server"},
+	"AttachTabCount":                    {"label", "count"},
+	"AttachDownloadingProgress":         {"downloaded", "total", "pct"},
+	"AttachSavedWithMeta":               {"meta"},
+	"DlProgress":                        {"downloaded", "total", "pct"},
+	"DlFailedDetail":                    {"err"},
+	"DlSavedWithSize":                   {"size"},
+	"DlSavedToast":                      {"file"},
+	"DlOpenFailed":                      {"err"},
+	"UploadPreviewFile":                 {"file"},
+	"UploadUploadingPct":                {"pct"},
+	"UploadReadyWithSize":               {"size"},
+	"PickerReactWith":                   {"text"},
+	"PickerStickerLabel":                {"name"},
+	"ReactionReactEmoji":                {"emoji"},
+	"ReactionReactedBy":                 {"count"},
+	"ReactionAddPackFailed":             {"err"},
+	"ModBanConfirmDesc":                 {"name", "user"},
+	"ModKickConfirmDesc":                {"name", "user"},
+	"ModUnbanFailed":                    {"err"},
+	"RoomSettingsSaveFailed":            {"err"},
+	"RoomSettingsAvatarUpdateFailed":    {"err"},
+	"RoomSettingsAvatarRemoveFailed":    {"err"},
+	"RoomSettingsJoinRuleFailed":        {"err"},
+	"RoomSettingsJoinRuleSet":           {"rule"},
+	"RoomSettingsDirFailed":             {"err"},
+	"RoomSettingsPrimaryAliasFailed":    {"err"},
+	"RoomSettingsPrimaryAliasSet":       {"alias"},
+	"RoomSettingsRemoveAliasFailed":     {"err"},
+	"RoomSettingsRemovedAlias":          {"alias"},
+	"RoomSettingsAddAliasFailed":        {"err"},
+	"RoomSettingsAddedAlias":            {"alias"},
+	"RoomSettingsConfirmUpgrade":        {"version"},
+	"RoomSettingsUpgradeTo":             {"version"},
+	"RoomSettingsUpgradeFailed":         {"err"},
+	"RoomSettingsUpgradedTo":            {"version"},
+	"SuggestSpaceDesc":                  {"desc"},
+	"MembersCount":                      {"count"},
+	"MembersBannedCount":                {"count"},
+	"DetailsLeaveFailed":                {"err"},
+	"DetailsLeftSpace":                  {"name"},
+	"DetailsLeftRoom":                   {"name"},
+	"DetailsCountRooms":                 {"count"},
+	"DetailsCountSubSpaces":             {"count"},
+	"DetailsShowMoreAddresses":          {"count"},
+	"DetailsPackItems":                  {"count"},
+	"DetailsPackItemsLoaded":            {"items"},
+	"DetailsPackUpdateFailed":           {"err"},
+	"DetailsPackLoadedToast":            {"name"},
+	"DetailsPackUnloadedToast":          {"name"},
+	"DetailsMembersJoined":              {"joined"},
+	"DetailsMembersJoinedInvited":       {"joined", "invited"},
+	"DetailsCreatorLabel":               {"name"},
+	"DetailsVersionValue":               {"version"},
+	"DetailsStartDMFailed":              {"err"},
+	"DetailsRoleUpdateFailed":           {"err"},
+	"DetailsRoleUpdated":                {"name", "role"},
+	"DetailsResetTrustFailed":           {"err"},
+	"DetailsDevicesVerifiedSummary":     {"total", "verified"},
+	"DetailsDeviceSub":                  {"deviceID", "trust"},
+	"DateTimeFull":                      {"t_"},
+	"DateTimeSeconds":                   {"t_"},
+	"ChatNewMessages":                   {"count"},
+	"ChatTypingOne":                     {"user"},
+	"ChatTypingTwo":                     {"user1", "user2"},
+	"ChatEditFailed":                    {"err"},
+	"ChatSendFailed":                    {"err"},
+	"ChatSendStickerFailed":             {"err"},
+	"ChatPinUpdateFailed":               {"err"},
+	"ChatPinnedTitleOf":                 {"index", "total"},
+	"ChatReplyingToLabel":               {"name"},
+	"ChatEditingMessage":                {"body"},
+	"ChatMessagePlaceholder":            {"room"},
+	"MsgOpenTarget":                     {"target"},
+	"MsgOpenHostURL":                    {"host", "url"},
+	"MsgMentionLabel":                   {"name"},
+	"MsgReactionUpdateFailed":           {"err"},
+	"MsgRoomUpdates":                    {"count"},
+	"MsgRetryFailed":                    {"err"},
+	"MsgCancelFailed":                   {"err"},
+	"MsgEditedAt":                       {"time_"},
+	"MsgRepliedUserLabel":               {"name"},
+	"MsgCustomReactionCount":            {"count"},
+	"MsgReactionCount":                  {"emoji", "count"},
+	"ModalJoinedTarget":                 {"target"},
+	"ModalMentionsLoadFailed":           {"err"},
+	"ModalSearchFailed":                 {"err"},
+	"ModalEditSaveFailed":               {"err"},
+	"ModalOriginalWithDim":              {"w", "h"},
+	"ModalColorLabel":                   {"name"},
+	"ModalDeleteFailed":                 {"err"},
+	"ModalSenderLabel":                  {"name"},
+	"ModalTypeEncrypted":                {"type_"},
+	"ModalSavedEmojiPack":               {"shortcode"},
+	"ModalLeftTarget":                   {"name"},
+	"ModalLeaveRoomConfirm":             {"name"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -180,6 +276,7 @@ type Translation struct {
 	SpaceNameWithKind                 func(name string) string
 	InviteRowLabel                    func(name string) string
 	InviteInvitedBy                   func(name string) string
+	InviteInviterLabel                func(name string) string
 	InviteBlockedToast                func(name string) string
 	InviteUserWithID                  func(name string, id string) string
 	InviteBlockBody                   func(name string) string
@@ -277,6 +374,101 @@ type Translation struct {
 	ErrCmdRawMsgJSONDetail            func(err string) string
 	ErrAuthUnreachable                func(server string, err string) string
 	ErrAuthNoLoginMethod              func(server string) string
+	AttachTabCount                    func(label string, count string) string
+	AttachDownloadingProgress         func(downloaded string, total string, pct string) string
+	AttachSavedWithMeta               func(meta string) string
+	DlProgress                        func(downloaded string, total string, pct string) string
+	DlFailedDetail                    func(err string) string
+	DlSavedWithSize                   func(size string) string
+	DlSavedToast                      func(file string) string
+	DlOpenFailed                      func(err string) string
+	UploadPreviewFile                 func(file string) string
+	UploadUploadingPct                func(pct string) string
+	UploadReadyWithSize               func(size string) string
+	PickerReactWith                   func(text string) string
+	PickerStickerLabel                func(name string) string
+	ReactionReactEmoji                func(emoji string) string
+	ReactionReactedBy                 func(count string) string
+	ReactionAddPackFailed             func(err string) string
+	ModBanConfirmDesc                 func(name string, user string) string
+	ModKickConfirmDesc                func(name string, user string) string
+	ModUnbanFailed                    func(err string) string
+	RoomSettingsSaveFailed            func(err string) string
+	RoomSettingsAvatarUpdateFailed    func(err string) string
+	RoomSettingsAvatarRemoveFailed    func(err string) string
+	RoomSettingsJoinRuleFailed        func(err string) string
+	RoomSettingsJoinRuleSet           func(rule string) string
+	RoomSettingsDirFailed             func(err string) string
+	RoomSettingsPrimaryAliasFailed    func(err string) string
+	RoomSettingsPrimaryAliasSet       func(alias string) string
+	RoomSettingsRemoveAliasFailed     func(err string) string
+	RoomSettingsRemovedAlias          func(alias string) string
+	RoomSettingsAddAliasFailed        func(err string) string
+	RoomSettingsAddedAlias            func(alias string) string
+	RoomSettingsConfirmUpgrade        func(version string) string
+	RoomSettingsUpgradeTo             func(version string) string
+	RoomSettingsUpgradeFailed         func(err string) string
+	RoomSettingsUpgradedTo            func(version string) string
+	SuggestSpaceDesc                  func(desc string) string
+	MembersCount                      func(count int) string
+	MembersBannedCount                func(count string) string
+	DetailsLeaveFailed                func(err string) string
+	DetailsLeftSpace                  func(name string) string
+	DetailsLeftRoom                   func(name string) string
+	DetailsCountRooms                 func(count int) string
+	DetailsCountSubSpaces             func(count int) string
+	DetailsShowMoreAddresses          func(count int) string
+	DetailsPackItems                  func(count int) string
+	DetailsPackItemsLoaded            func(items string) string
+	DetailsPackUpdateFailed           func(err string) string
+	DetailsPackLoadedToast            func(name string) string
+	DetailsPackUnloadedToast          func(name string) string
+	DetailsMembersJoined              func(joined string) string
+	DetailsMembersJoinedInvited       func(joined string, invited string) string
+	DetailsCreatorLabel               func(name string) string
+	DetailsVersionValue               func(version string) string
+	DetailsStartDMFailed              func(err string) string
+	DetailsRoleUpdateFailed           func(err string) string
+	DetailsRoleUpdated                func(name string, role string) string
+	DetailsResetTrustFailed           func(err string) string
+	DetailsDevicesVerifiedSummary     func(total int, verified string) string
+	DetailsDeviceSub                  func(deviceID string, trust string) string
+	DateTimeFull                      func(hc string, t_ time.Time) string
+	DateTimeSeconds                   func(hc string, t_ time.Time) string
+	ChatNewMessages                   func(count int) string
+	ChatTypingOne                     func(user string) string
+	ChatTypingTwo                     func(user1 string, user2 string) string
+	ChatEditFailed                    func(err string) string
+	ChatSendFailed                    func(err string) string
+	ChatSendStickerFailed             func(err string) string
+	ChatPinUpdateFailed               func(err string) string
+	ChatPinnedTitleOf                 func(index string, total string) string
+	ChatReplyingToLabel               func(name string) string
+	ChatEditingMessage                func(body string) string
+	ChatMessagePlaceholder            func(room string) string
+	MsgOpenTarget                     func(target string) string
+	MsgOpenHostURL                    func(host string, url string) string
+	MsgMentionLabel                   func(name string) string
+	MsgReactionUpdateFailed           func(err string) string
+	MsgRoomUpdates                    func(count int) string
+	MsgRetryFailed                    func(err string) string
+	MsgCancelFailed                   func(err string) string
+	MsgEditedAt                       func(time_ string) string
+	MsgRepliedUserLabel               func(name string) string
+	MsgCustomReactionCount            func(count string) string
+	MsgReactionCount                  func(emoji string, count string) string
+	ModalJoinedTarget                 func(target string) string
+	ModalMentionsLoadFailed           func(err string) string
+	ModalSearchFailed                 func(err string) string
+	ModalEditSaveFailed               func(err string) string
+	ModalOriginalWithDim              func(w string, h string) string
+	ModalColorLabel                   func(name string) string
+	ModalDeleteFailed                 func(err string) string
+	ModalSenderLabel                  func(name string) string
+	ModalTypeEncrypted                func(type_ string) string
+	ModalSavedEmojiPack               func(shortcode string) string
+	ModalLeftTarget                   func(name string) string
+	ModalLeaveRoomConfirm             func(name string) string
 }
 
 var supplied = map[string]Translation{}
@@ -656,6 +848,342 @@ const (
 	textErrVerifyNoRequest
 	textErrVerifyNothingConfirm
 	textErrVerifyEmojiUnavailable
+	textAttachTitle
+	textAttachTabImages
+	textAttachTabFiles
+	textAttachNoImagesTitle
+	textAttachNoImagesDesc
+	textAttachNoFilesTitle
+	textAttachNoFilesDesc
+	textAttachViewImageLabel
+	textAttachViewImage
+	textAttachOpenInApp
+	textAttachOpenInAppLower
+	textAttachDownload
+	textAttachDownloadLabel
+	textAttachDownloadingLabel
+	textAttachDownloading
+	textAttachSaved
+	textAttachCopyFileName
+	textAttachCopiedFileName
+	textDlTitle
+	textDlNoDownloadsTitle
+	textDlNoDownloadsDesc
+	textDlFailed
+	textDlNoAppAvailable
+	textDlFrom
+	textDlShowInFolderLower
+	textDlShowInFolder
+	textDlRemoveFromList
+	textUploadPickerTitle
+	textUploadPickerButton
+	textUploadPickerFailed
+	textUploadDropFailed
+	textUploadPreviewEditImage
+	textUploadUploading
+	textUploadFailed
+	textUploadReady
+	textUploadRetry
+	textUploadRemove
+	textPickerTabEmoji
+	textPickerTabSticker
+	textPickerTabInline
+	textPickerSendCustomReaction
+	textPickerFilterCustomEmojis
+	textPickerSearchCustomEmojis
+	textPickerClearFilter
+	textPickerRecent
+	textPickerPackFallback
+	textPickerNoMatchingCustomEmojis
+	textPickerFilterStickers
+	textPickerSearchStickers
+	textPickerNoStickerPacks
+	textPickerNoMatchingStickers
+	textReactionMore
+	textReactionRemove
+	textReactionAdd
+	textReactionSavePersonalPack
+	textReactionAddPack
+	textReactionAddingPack
+	textReactionAddedPack
+	textReactionOpenPackRoom
+	textReactionCopyImageURL
+	textReactionCopyEmoji
+	textReactionCopiedImageURL
+	textReactionCopied
+	textModInviteTitle
+	textModInviteDesc
+	textModInviteEmptyErr
+	textModInviteButton
+	textModInviting
+	textModBanMemberTitle
+	textModKickMemberTitle
+	textModReasonLabel
+	textModReasonPlaceholder
+	textModBan
+	textModBanning
+	textModKick
+	textModKicking
+	textModBannedUsersTitle
+	textModNoBannedUsers
+	textModUnban
+	textModUnbanning
+	textRoomSettingsTitle
+	textRoomSettingsSaved
+	textRoomSettingsChooseRoomAvatar
+	textRoomSettingsChooseSpaceAvatar
+	textRoomSettingsSelect
+	textRoomSettingsAvatarUpdated
+	textRoomSettingsAvatarRemoved
+	textRoomSettingsAvatarSubtitle
+	textRoomSettingsNameLabel
+	textRoomSettingsRoomNamePlaceholder
+	textRoomSettingsSpaceNamePlaceholder
+	textRoomSettingsTopicLabel
+	textRoomSettingsRoomTopicPlaceholder
+	textRoomSettingsSpaceTopicPlaceholder
+	textRoomSettingsWhoCanJoin
+	textRoomSettingsJoinInvite
+	textRoomSettingsJoinKnock
+	textRoomSettingsJoinPublic
+	textRoomSettingsJoinRestricted
+	textRoomSettingsPublicDirectory
+	textRoomSettingsDirChecking
+	textRoomSettingsDirListed
+	textRoomSettingsDirNotListed
+	textRoomSettingsUpdating
+	textRoomSettingsUnpublish
+	textRoomSettingsPublish
+	textRoomSettingsDirPublished
+	textRoomSettingsDirRemoved
+	textRoomSettingsAdding
+	textRoomSettingsAdd
+	textRoomSettingsUpgrading
+	textTrustVerified
+	textTrustTOFU
+	textTrustKeyChanged
+	textTrustBlocked
+	textTrustUnverified
+	textMembersTitle
+	textMembersSearchPlaceholder
+	textMembersInviteUser
+	textDetailsTitle
+	textDetailsUnavailable
+	textDetailsKindSpace
+	textDetailsKindRoom
+	textDetailsEncrypted
+	textDetailsViewMembers
+	textDetailsRoomUpgraded
+	textDetailsOpenNewRoom
+	textDetailsAbout
+	textDetailsPrimaryBadge
+	textDetailsSetPrimaryAddress
+	textDetailsCopyAddress
+	textDetailsRemoveAddress
+	textDetailsShowFewerAddresses
+	textDetailsRoomID
+	textDetailsSpaceID
+	textDetailsCopyID
+	textDetailsCopiedID
+	textDetailsSpaces
+	textDetailsAddresses
+	textDetailsEncryption
+	textDetailsNotEncrypted
+	textDetailsHistoryVisibility
+	textDetailsGuestAccess
+	textDetailsFederation
+	textDetailsFederationEnabled
+	textDetailsFederationDisabled
+	textDetailsAccessPrivacy
+	textDetailsPackLoad
+	textDetailsPackUnload
+	textDetailsPackUnloading
+	textDetailsCustomEmojiPacks
+	textDetailsYourRole
+	textDetailsCreator
+	textDetailsCreated
+	textDetailsRoomVersion
+	textDetailsVersionUnknown
+	textDetailsLeaving
+	textDetailsConfirmLeave
+	textDetailsLeaveSpace
+	textDetailsSaving
+	textDetailsSaveChanges
+	textDetailsStartingDM
+	textDetailsUserUnavailable
+	textDetailsPresenceOnline
+	textDetailsPresenceIdle
+	textDetailsPresenceOffline
+	textDetailsUserID
+	textDetailsCopyUserID
+	textDetailsRoleInRoom
+	textDetailsSharedRooms
+	textDetailsRoleMember
+	textDetailsRoleModerator
+	textDetailsRoleAdmin
+	textDetailsRoleLabel
+	textDetailsKickDesc
+	textDetailsBanDesc
+	textDetailsModeration
+	textDetailsEncryptionSecurity
+	textDetailsVerificationStatus
+	textDetailsCheckingDevices
+	textDetailsIdentityKeyChanged
+	textDetailsIdentityStatus
+	textDetailsMasterKey
+	textDetailsCopyMasterKey
+	textDetailsCopiedMasterKey
+	textDetailsIdentityKeyChangedTitle
+	textDetailsIdentityKeyChangedDesc
+	textDetailsResetting
+	textDetailsTrustNewKey
+	textDetailsTrustedUpdatedKey
+	textDetailsStarting
+	textDetailsDirectMessage
+	textDetailsStartDirectChat
+	textChatTypingMany
+	textChatUploadFailedFirst
+	textChatUploadWait
+	textChatMessageUnpinned
+	textChatMessagePinned
+	textChatJumpToPinned
+	textChatPinnedTitle
+	textChatAllPinned
+	textChatHidePinned
+	textChatBackToRooms
+	textChatRoomDetails
+	textChatSelectRoom
+	textChatSearchMessages
+	textChatNoMessagesTitle
+	textChatNoMessagesDesc
+	textChatLoadingEarlier
+	textChatNoEarlier
+	textChatJumpToNew
+	textChatJumpToLatest
+	textChatGoToBottom
+	textChatDropTitle
+	textChatDropDesc
+	textChatReplyingTo
+	textChatJumpToReplied
+	textChatJumpToMessage
+	textChatCancelReply
+	textChatJumpToEdited
+	textChatCancelEdit
+	textChatCancelEditTooltip
+	textChatAttachTooltip
+	textChatWriteMessage
+	textChatEmojisStickers
+	textChatSaveEdit
+	textChatSendMessage
+	textChatSendTooltip
+	textChatOrigMsgNotLoaded
+	textChatOrigMsgNotFound
+	textMsgAttachmentTitle
+	textMsgAudioFile
+	textMsgVideoFile
+	textMsgFileAttachment
+	textMsgCopyLink
+	textMsgCopiedLink
+	textMsgJumpToMessage
+	textMsgReply
+	textMsgEdit
+	textMsgCopyText
+	textMsgCopied
+	textMsgCopiedMessage
+	textMsgCopyMessageLink
+	textMsgCopiedMessageLink
+	textMsgProperties
+	textMsgDelete
+	textMsgViewUserDetails
+	textMsgExpandRoomUpdates
+	textMsgCollapseRoomUpdates
+	textMsgHide
+	textMsgRetrySend
+	textMsgCancelSend
+	textMsgSending
+	textMsgSendingEllipsis
+	textMsgFailedToSend
+	textMsgRetry
+	textMsgPin
+	textMsgUnpin
+	textMsgEdited
+	textMsgViewStickerLabel
+	textMsgViewSticker
+	textMsgAddingStickerPack
+	textMsgAddedStickerPack
+	textModalJoinDesc
+	textModalJoinAddressLabel
+	textModalJoining
+	textModalJoinButton
+	textModalSearchTitle
+	textModalSearchTabLocal
+	textModalSearchTabServer
+	textModalSearchTabMentions
+	textModalSearchPlaceholder
+	textModalSearchButton
+	textModalRecentMentions
+	textModalLoading
+	textModalRefresh
+	textModalNoMentions
+	textModalNoMatchingMessages
+	textModalUpdatedImage
+	textModalEncodeImageFailed
+	textModalAddedEditedImage
+	textModalImagePreview
+	textModalImageTitle
+	textModalEditImage
+	textModalZoomOut
+	textModalResetZoom
+	textModalResetZoomTitle
+	textModalZoomIn
+	textModalOriginalResLabel
+	textModalOriginalResTooltip
+	textModalOriginal
+	textModalSavingImage
+	textModalSaveImage
+	textModalSavedOpenInApp
+	textEditorColorRed
+	textEditorColorYellow
+	textEditorColorGreen
+	textEditorColorBlue
+	textEditorColorWhite
+	textEditorColorBlack
+	textEditorBrushSmall
+	textEditorBrushMedium
+	textEditorBrushLarge
+	textEditorToolDraw
+	textEditorToolCrop
+	textEditorRotateLeft
+	textEditorRotateRight
+	textEditorUndo
+	textEditorApplyCrop
+	textEditorDone
+	textModalPrevImage
+	textModalNextImage
+	textModalJumpToMsgChat
+	textModalDeleteTitle
+	textModalDeleteDesc
+	textModalDeleteReasonPlaceholder
+	textModalMsgPropsTitle
+	textModalEventID
+	textModalCopiedEventID
+	textModalSender
+	textModalTimestamp
+	textModalType
+	textModalEventSource
+	textModalTabDecrypted
+	textModalCopySource
+	textModalCopiedSource
+	textModalShortcodeEmpty
+	textModalNotConnected
+	textModalSavedStickerPack
+	textModalSaveEmojiDesc
+	textModalShortcodeLabel
+	textModalSave
+	textModalLeaveRoomTitle
+	textModalPinnedTitle
+	textModalNoPinned
+	textModalUnpinMessage
 	numTexts
 )
 
@@ -1035,10 +1563,346 @@ var keyOfText = [numTexts]string{
 	"errVerifyNoRequest",
 	"errVerifyNothingConfirm",
 	"errVerifyEmojiUnavailable",
+	"attachTitle",
+	"attachTabImages",
+	"attachTabFiles",
+	"attachNoImagesTitle",
+	"attachNoImagesDesc",
+	"attachNoFilesTitle",
+	"attachNoFilesDesc",
+	"attachViewImageLabel",
+	"attachViewImage",
+	"attachOpenInApp",
+	"attachOpenInAppLower",
+	"attachDownload",
+	"attachDownloadLabel",
+	"attachDownloadingLabel",
+	"attachDownloading",
+	"attachSaved",
+	"attachCopyFileName",
+	"attachCopiedFileName",
+	"dlTitle",
+	"dlNoDownloadsTitle",
+	"dlNoDownloadsDesc",
+	"dlFailed",
+	"dlNoAppAvailable",
+	"dlFrom",
+	"dlShowInFolderLower",
+	"dlShowInFolder",
+	"dlRemoveFromList",
+	"uploadPickerTitle",
+	"uploadPickerButton",
+	"uploadPickerFailed",
+	"uploadDropFailed",
+	"uploadPreviewEditImage",
+	"uploadUploading",
+	"uploadFailed",
+	"uploadReady",
+	"uploadRetry",
+	"uploadRemove",
+	"pickerTabEmoji",
+	"pickerTabSticker",
+	"pickerTabInline",
+	"pickerSendCustomReaction",
+	"pickerFilterCustomEmojis",
+	"pickerSearchCustomEmojis",
+	"pickerClearFilter",
+	"pickerRecent",
+	"pickerPackFallback",
+	"pickerNoMatchingCustomEmojis",
+	"pickerFilterStickers",
+	"pickerSearchStickers",
+	"pickerNoStickerPacks",
+	"pickerNoMatchingStickers",
+	"reactionMore",
+	"reactionRemove",
+	"reactionAdd",
+	"reactionSavePersonalPack",
+	"reactionAddPack",
+	"reactionAddingPack",
+	"reactionAddedPack",
+	"reactionOpenPackRoom",
+	"reactionCopyImageURL",
+	"reactionCopyEmoji",
+	"reactionCopiedImageURL",
+	"reactionCopied",
+	"modInviteTitle",
+	"modInviteDesc",
+	"modInviteEmptyErr",
+	"modInviteButton",
+	"modInviting",
+	"modBanMemberTitle",
+	"modKickMemberTitle",
+	"modReasonLabel",
+	"modReasonPlaceholder",
+	"modBan",
+	"modBanning",
+	"modKick",
+	"modKicking",
+	"modBannedUsersTitle",
+	"modNoBannedUsers",
+	"modUnban",
+	"modUnbanning",
+	"roomSettingsTitle",
+	"roomSettingsSaved",
+	"roomSettingsChooseRoomAvatar",
+	"roomSettingsChooseSpaceAvatar",
+	"roomSettingsSelect",
+	"roomSettingsAvatarUpdated",
+	"roomSettingsAvatarRemoved",
+	"roomSettingsAvatarSubtitle",
+	"roomSettingsNameLabel",
+	"roomSettingsRoomNamePlaceholder",
+	"roomSettingsSpaceNamePlaceholder",
+	"roomSettingsTopicLabel",
+	"roomSettingsRoomTopicPlaceholder",
+	"roomSettingsSpaceTopicPlaceholder",
+	"roomSettingsWhoCanJoin",
+	"roomSettingsJoinInvite",
+	"roomSettingsJoinKnock",
+	"roomSettingsJoinPublic",
+	"roomSettingsJoinRestricted",
+	"roomSettingsPublicDirectory",
+	"roomSettingsDirChecking",
+	"roomSettingsDirListed",
+	"roomSettingsDirNotListed",
+	"roomSettingsUpdating",
+	"roomSettingsUnpublish",
+	"roomSettingsPublish",
+	"roomSettingsDirPublished",
+	"roomSettingsDirRemoved",
+	"roomSettingsAdding",
+	"roomSettingsAdd",
+	"roomSettingsUpgrading",
+	"trustVerified",
+	"trustTOFU",
+	"trustKeyChanged",
+	"trustBlocked",
+	"trustUnverified",
+	"membersTitle",
+	"membersSearchPlaceholder",
+	"membersInviteUser",
+	"detailsTitle",
+	"detailsUnavailable",
+	"detailsKindSpace",
+	"detailsKindRoom",
+	"detailsEncrypted",
+	"detailsViewMembers",
+	"detailsRoomUpgraded",
+	"detailsOpenNewRoom",
+	"detailsAbout",
+	"detailsPrimaryBadge",
+	"detailsSetPrimaryAddress",
+	"detailsCopyAddress",
+	"detailsRemoveAddress",
+	"detailsShowFewerAddresses",
+	"detailsRoomID",
+	"detailsSpaceID",
+	"detailsCopyID",
+	"detailsCopiedID",
+	"detailsSpaces",
+	"detailsAddresses",
+	"detailsEncryption",
+	"detailsNotEncrypted",
+	"detailsHistoryVisibility",
+	"detailsGuestAccess",
+	"detailsFederation",
+	"detailsFederationEnabled",
+	"detailsFederationDisabled",
+	"detailsAccessPrivacy",
+	"detailsPackLoad",
+	"detailsPackUnload",
+	"detailsPackUnloading",
+	"detailsCustomEmojiPacks",
+	"detailsYourRole",
+	"detailsCreator",
+	"detailsCreated",
+	"detailsRoomVersion",
+	"detailsVersionUnknown",
+	"detailsLeaving",
+	"detailsConfirmLeave",
+	"detailsLeaveSpace",
+	"detailsSaving",
+	"detailsSaveChanges",
+	"detailsStartingDM",
+	"detailsUserUnavailable",
+	"detailsPresenceOnline",
+	"detailsPresenceIdle",
+	"detailsPresenceOffline",
+	"detailsUserID",
+	"detailsCopyUserID",
+	"detailsRoleInRoom",
+	"detailsSharedRooms",
+	"detailsRoleMember",
+	"detailsRoleModerator",
+	"detailsRoleAdmin",
+	"detailsRoleLabel",
+	"detailsKickDesc",
+	"detailsBanDesc",
+	"detailsModeration",
+	"detailsEncryptionSecurity",
+	"detailsVerificationStatus",
+	"detailsCheckingDevices",
+	"detailsIdentityKeyChanged",
+	"detailsIdentityStatus",
+	"detailsMasterKey",
+	"detailsCopyMasterKey",
+	"detailsCopiedMasterKey",
+	"detailsIdentityKeyChangedTitle",
+	"detailsIdentityKeyChangedDesc",
+	"detailsResetting",
+	"detailsTrustNewKey",
+	"detailsTrustedUpdatedKey",
+	"detailsStarting",
+	"detailsDirectMessage",
+	"detailsStartDirectChat",
+	"chatTypingMany",
+	"chatUploadFailedFirst",
+	"chatUploadWait",
+	"chatMessageUnpinned",
+	"chatMessagePinned",
+	"chatJumpToPinned",
+	"chatPinnedTitle",
+	"chatAllPinned",
+	"chatHidePinned",
+	"chatBackToRooms",
+	"chatRoomDetails",
+	"chatSelectRoom",
+	"chatSearchMessages",
+	"chatNoMessagesTitle",
+	"chatNoMessagesDesc",
+	"chatLoadingEarlier",
+	"chatNoEarlier",
+	"chatJumpToNew",
+	"chatJumpToLatest",
+	"chatGoToBottom",
+	"chatDropTitle",
+	"chatDropDesc",
+	"chatReplyingTo",
+	"chatJumpToReplied",
+	"chatJumpToMessage",
+	"chatCancelReply",
+	"chatJumpToEdited",
+	"chatCancelEdit",
+	"chatCancelEditTooltip",
+	"chatAttachTooltip",
+	"chatWriteMessage",
+	"chatEmojisStickers",
+	"chatSaveEdit",
+	"chatSendMessage",
+	"chatSendTooltip",
+	"chatOrigMsgNotLoaded",
+	"chatOrigMsgNotFound",
+	"msgAttachmentTitle",
+	"msgAudioFile",
+	"msgVideoFile",
+	"msgFileAttachment",
+	"msgCopyLink",
+	"msgCopiedLink",
+	"msgJumpToMessage",
+	"msgReply",
+	"msgEdit",
+	"msgCopyText",
+	"msgCopied",
+	"msgCopiedMessage",
+	"msgCopyMessageLink",
+	"msgCopiedMessageLink",
+	"msgProperties",
+	"msgDelete",
+	"msgViewUserDetails",
+	"msgExpandRoomUpdates",
+	"msgCollapseRoomUpdates",
+	"msgHide",
+	"msgRetrySend",
+	"msgCancelSend",
+	"msgSending",
+	"msgSendingEllipsis",
+	"msgFailedToSend",
+	"msgRetry",
+	"msgPin",
+	"msgUnpin",
+	"msgEdited",
+	"msgViewStickerLabel",
+	"msgViewSticker",
+	"msgAddingStickerPack",
+	"msgAddedStickerPack",
+	"modalJoinDesc",
+	"modalJoinAddressLabel",
+	"modalJoining",
+	"modalJoinButton",
+	"modalSearchTitle",
+	"modalSearchTabLocal",
+	"modalSearchTabServer",
+	"modalSearchTabMentions",
+	"modalSearchPlaceholder",
+	"modalSearchButton",
+	"modalRecentMentions",
+	"modalLoading",
+	"modalRefresh",
+	"modalNoMentions",
+	"modalNoMatchingMessages",
+	"modalUpdatedImage",
+	"modalEncodeImageFailed",
+	"modalAddedEditedImage",
+	"modalImagePreview",
+	"modalImageTitle",
+	"modalEditImage",
+	"modalZoomOut",
+	"modalResetZoom",
+	"modalResetZoomTitle",
+	"modalZoomIn",
+	"modalOriginalResLabel",
+	"modalOriginalResTooltip",
+	"modalOriginal",
+	"modalSavingImage",
+	"modalSaveImage",
+	"modalSavedOpenInApp",
+	"editorColorRed",
+	"editorColorYellow",
+	"editorColorGreen",
+	"editorColorBlue",
+	"editorColorWhite",
+	"editorColorBlack",
+	"editorBrushSmall",
+	"editorBrushMedium",
+	"editorBrushLarge",
+	"editorToolDraw",
+	"editorToolCrop",
+	"editorRotateLeft",
+	"editorRotateRight",
+	"editorUndo",
+	"editorApplyCrop",
+	"editorDone",
+	"modalPrevImage",
+	"modalNextImage",
+	"modalJumpToMsgChat",
+	"modalDeleteTitle",
+	"modalDeleteDesc",
+	"modalDeleteReasonPlaceholder",
+	"modalMsgPropsTitle",
+	"modalEventID",
+	"modalCopiedEventID",
+	"modalSender",
+	"modalTimestamp",
+	"modalType",
+	"modalEventSource",
+	"modalTabDecrypted",
+	"modalCopySource",
+	"modalCopiedSource",
+	"modalShortcodeEmpty",
+	"modalNotConnected",
+	"modalSavedStickerPack",
+	"modalSaveEmojiDesc",
+	"modalShortcodeLabel",
+	"modalSave",
+	"modalLeaveRoomTitle",
+	"modalPinnedTitle",
+	"modalNoPinned",
+	"modalUnpinMessage",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("CrychicEnglishLanguageFollow systemColor SchemeBackCancelCloseContinueYesNoClearSelectorUserUnavailableCalculating...Log OutLogged outShow CrychicQuitNew messageEncrypted messageMark as ReadNew invitationInvited you to chatSpace invitationRoom invitationYesterdayTheme: Catppuccin LatteTheme: Catppuccin MochaSwitch color schemeSwitch Color SchemeResize room sidebarResize right sidebarOuter SpaceDirect MessagesJoin room or spaceSpace DetailsSpace detailsOpen SpaceCopy Space IDCopied space IDSort rooms (Activity / A-Z)Sorted alphabeticallySorted by recent activityJoin roomSearch messagesFavouritesRoomsLow PriorityInvitesInvited you to chatRoom inviteBack to roomsAcceptJoining...DeclineDeclining...Decline and BlockInvited byDecline and Block?Blocking...No messages yetUnread rooms onlyShowing unread roomsShowing all roomsDownloadsAccount & SettingsEdit profile & accountEdit ProfileDevices & SecurityPreferencesCopy Matrix IDCopied Matrix IDAdded to favoritesRemoved from favoritesSet FavoriteUnset FavoriteMoved to low priorityRemoved from low priorityLow PriorityRemove from Low PriorityDefaultAll MessagesAllMentions & KeywordsMentionsMuteFollowOffAll DevicesThis DeviceMarked as unreadMarked as readMark as ReadMark as UnreadOpen RoomRoom DetailsJoin RoomLeave RoomCopy AddressCopied addressCopy Room IDCopied room IDUser DetailsDirect ChatMentionCopy User IDCopied user IDKick from RoomBan from RoomThe main public Matrix homeserverMozilla communityNixOS communityKDE communityEnter a homeserver address.Signed inThe code expired. Try again.The login was declined.Enter your username and password.Enter your recovery key.Device verifiedCustom homeserverChoose a HomeserverContinue in BrowserWaiting for BrowserLog In with Another DeviceRequesting CodeUsernamePasswordLogging in...Log InScan the code, or open the link and enter the code.Login codeCopy codeCopied codeOpen in browserWaiting for approvalOpen on This DeviceThe code could not be shown.the other deviceVerification RequestAcceptDeclineWaiting for Other DeviceAccept the request on one of your other signed-in devices.Compare Emoji InsteadScan the CodeVerification codeConfirm ScanCompare EmojiThey MatchThey Don't MatchGetting KeysCopying encryption keys from your other devices.Verification CancelledEncryption Not Set UpSet up encryption in another Matrix app, then sign in here again.Enter Recovery KeyEnter your recovery key or passphrase to decrypt message history.Recovery KeyVerifying...VerifyUse Another DeviceScan a code or compare emoji with a signed-in deviceUse Recovery KeyEnter the key you saved when you set up encryptionVerify This DeviceConfirm it's you to read your encrypted messages.Device VerificationProfileAppearanceNotificationsStorageDevicesConfirm Log OutCancel log outConnectedConnecting...Connection issueChange avatarRemove avatarDisplay nameSave display nameEdit display nameDisplay name updatedChoose profile avatarProfile avatar updatedProfile avatar removedAccountAvatarShown in rooms and member listsMatrix IDHomeserverCopy homeserverCopied homeserverCurrent DeviceCopy device IDCopied device IDCould not open system settingsThis DeviceShow NotificationsBlocked in system settingsNot available on this systemOpen SettingsShow Message ContentPlay SoundAccount NotificationsGroup ChatsDirect MessagesMentionsRoom MentionsInvitationsSound for Direct MessagesSound for MentionsKeywordsAdd KeywordRemove keywordKeywords cannot contain slashesMedia CacheCache LimitCached MediaCache clearedRefresh devicesNo devices found.This deviceSigned-in DevicesMessage deletedUnable to decryptYouStickerPhotoImageVideoAudioFileMessageLoading pinned message...ReplyOriginal messageAdminsModeratorsMembersPublic (anyone can join)Invite onlyKnock to request accessSpace members or inviteSpace members, knock, or invitePrivateAnyone (world readable)All members (shared)Members since invitedMembers since joiningAllowedNot allowedEnd-to-end encryptedThe verification timed out.The devices did not match. Nothing was verified.The verification was cancelled.The other device does not support emoji verification.Could not get the encryption keys from your other devices. Try again, or use your recovery key.The verification could not be completed.DogCatLionHorseUnicornPigElephantRabbitPandaRoosterPenguinTurtleFishOctopusButterflyFlowerTreeCactusMushroomGlobeMoonCloudFireBananaAppleStrawberryCornPizzaCakeHeartSmileyRobotHatGlassesSpannerSantaThumbs UpUmbrellaHourglassClockGiftLight BulbBookPencilPaperclipScissorsLockKeyHammerTelephoneFlagTrainBicycleAeroplaneRocketTrophyBallGuitarTrumpetBellAnchorHeadphonesFolderPin<action><message><html><json>[message]<room><@user:server><@user:server> [reason]<text><name>Send an action messageSend a notice messageSend an unformatted plain-text messageSend a message written in HTMLSend a message from raw JSON contentSend a message ending with ¯\\_(ツ)_/¯Send a message ending with (╯°□°)╯︵ ┻━┻Send a message ending with ┬─┬ノ( º _ ºノ)Join a room by #alias:server or !room_idLeave the current roomInvite a user to this roomKick a user from this roomBan a user from this roomUnban a user from this roomSet this room's topicSet this room's nameChange your global display nameChange your display name in this roomReset outbound encryption session for this roomLeft roomRoom topic updatedRoom name updatedDisplay name updatedRoom display name updatedOutbound encryption session reset/rawmsg expects a JSON objectClient unavailableNo room selectedEncryption store unavailableHomeserver does not support browser loginThis homeserver does not support logging in with another deviceNot logged inA verification is already in progressNo verification request to acceptNothing to confirmEmoji comparison is not available",
+var textsEn = i18n.NewTexts("CrychicEnglishLanguageFollow systemColor SchemeBackCancelCloseContinueYesNoClearSelectorUserUnavailableCalculating...Log OutLogged outShow CrychicQuitNew messageEncrypted messageMark as ReadNew invitationInvited you to chatSpace invitationRoom invitationYesterdayTheme: Catppuccin LatteTheme: Catppuccin MochaSwitch color schemeSwitch Color SchemeResize room sidebarResize right sidebarOuter SpaceDirect MessagesJoin room or spaceSpace DetailsSpace detailsOpen SpaceCopy Space IDCopied space IDSort rooms (Activity / A-Z)Sorted alphabeticallySorted by recent activityJoin roomSearch messagesFavouritesRoomsLow PriorityInvitesInvited you to chatRoom inviteBack to roomsAcceptJoining...DeclineDeclining...Decline and BlockInvited byDecline and Block?Blocking...No messages yetUnread rooms onlyShowing unread roomsShowing all roomsDownloadsAccount & SettingsEdit profile & accountEdit ProfileDevices & SecurityPreferencesCopy Matrix IDCopied Matrix IDAdded to favoritesRemoved from favoritesSet FavoriteUnset FavoriteMoved to low priorityRemoved from low priorityLow PriorityRemove from Low PriorityDefaultAll MessagesAllMentions & KeywordsMentionsMuteFollowOffAll DevicesThis DeviceMarked as unreadMarked as readMark as ReadMark as UnreadOpen RoomRoom DetailsJoin RoomLeave RoomCopy AddressCopied addressCopy Room IDCopied room IDUser DetailsDirect ChatMentionCopy User IDCopied user IDKick from RoomBan from RoomThe main public Matrix homeserverMozilla communityNixOS communityKDE communityEnter a homeserver address.Signed inThe code expired. Try again.The login was declined.Enter your username and password.Enter your recovery key.Device verifiedCustom homeserverChoose a HomeserverContinue in BrowserWaiting for BrowserLog In with Another DeviceRequesting CodeUsernamePasswordLogging in...Log InScan the code, or open the link and enter the code.Login codeCopy codeCopied codeOpen in browserWaiting for approvalOpen on This DeviceThe code could not be shown.the other deviceVerification RequestAcceptDeclineWaiting for Other DeviceAccept the request on one of your other signed-in devices.Compare Emoji InsteadScan the CodeVerification codeConfirm ScanCompare EmojiThey MatchThey Don't MatchGetting KeysCopying encryption keys from your other devices.Verification CancelledEncryption Not Set UpSet up encryption in another Matrix app, then sign in here again.Enter Recovery KeyEnter your recovery key or passphrase to decrypt message history.Recovery KeyVerifying...VerifyUse Another DeviceScan a code or compare emoji with a signed-in deviceUse Recovery KeyEnter the key you saved when you set up encryptionVerify This DeviceConfirm it's you to read your encrypted messages.Device VerificationProfileAppearanceNotificationsStorageDevicesConfirm Log OutCancel log outConnectedConnecting...Connection issueChange avatarRemove avatarDisplay nameSave display nameEdit display nameDisplay name updatedChoose profile avatarProfile avatar updatedProfile avatar removedAccountAvatarShown in rooms and member listsMatrix IDHomeserverCopy homeserverCopied homeserverCurrent DeviceCopy device IDCopied device IDCould not open system settingsThis DeviceShow NotificationsBlocked in system settingsNot available on this systemOpen SettingsShow Message ContentPlay SoundAccount NotificationsGroup ChatsDirect MessagesMentionsRoom MentionsInvitationsSound for Direct MessagesSound for MentionsKeywordsAdd KeywordRemove keywordKeywords cannot contain slashesMedia CacheCache LimitCached MediaCache clearedRefresh devicesNo devices found.This deviceSigned-in DevicesMessage deletedUnable to decryptYouStickerPhotoImageVideoAudioFileMessageLoading pinned message...ReplyOriginal messageAdminsModeratorsMembersPublic (anyone can join)Invite onlyKnock to request accessSpace members or inviteSpace members, knock, or invitePrivateAnyone (world readable)All members (shared)Members since invitedMembers since joiningAllowedNot allowedEnd-to-end encryptedThe verification timed out.The devices did not match. Nothing was verified.The verification was cancelled.The other device does not support emoji verification.Could not get the encryption keys from your other devices. Try again, or use your recovery key.The verification could not be completed.DogCatLionHorseUnicornPigElephantRabbitPandaRoosterPenguinTurtleFishOctopusButterflyFlowerTreeCactusMushroomGlobeMoonCloudFireBananaAppleStrawberryCornPizzaCakeHeartSmileyRobotHatGlassesSpannerSantaThumbs UpUmbrellaHourglassClockGiftLight BulbBookPencilPaperclipScissorsLockKeyHammerTelephoneFlagTrainBicycleAeroplaneRocketTrophyBallGuitarTrumpetBellAnchorHeadphonesFolderPin<action><message><html><json>[message]<room><@user:server><@user:server> [reason]<text><name>Send an action messageSend a notice messageSend an unformatted plain-text messageSend a message written in HTMLSend a message from raw JSON contentSend a message ending with ¯\\_(ツ)_/¯Send a message ending with (╯°□°)╯︵ ┻━┻Send a message ending with ┬─┬ノ( º _ ºノ)Join a room by #alias:server or !room_idLeave the current roomInvite a user to this roomKick a user from this roomBan a user from this roomUnban a user from this roomSet this room's topicSet this room's nameChange your global display nameChange your display name in this roomReset outbound encryption session for this roomLeft roomRoom topic updatedRoom name updatedDisplay name updatedRoom display name updatedOutbound encryption session reset/rawmsg expects a JSON objectClient unavailableNo room selectedEncryption store unavailableHomeserver does not support browser loginThis homeserver does not support logging in with another deviceNot logged inA verification is already in progressNo verification request to acceptNothing to confirmEmoji comparison is not availableAttachmentsImagesFilesNo ImagesImages shared in this room will appear here.No FilesFiles shared in this room will appear here.View imageView ImageOpen in Another AppOpen in another appDownloadDownload attachmentDownloading attachmentDownloading...SavedCopy File NameCopied file nameDownloadsNo DownloadsFiles you download from rooms will appear here.Download failedNo application available to open this fileFromShow in folderShow in FolderRemove from ListUpload filesUploadCould not open file pickerCould not attach dropped itemPreview & edit imageUploading...Upload failedReadyRetry uploadRemoveEmojiStickerInlineSend custom reactionFilter custom emojis...Search custom emojisClear filterRecentPackNo matching custom emojisFilter stickers...Search stickersNo sticker packs availableNo matching stickersMore reactionsRemove ReactionAdd ReactionSave to Personal PackAdd PackAdding emoji pack...Added emoji packOpen Pack RoomCopy Image URLCopy EmojiCopied image URLCopied reactionInvite to RoomEnter the Matrix ID of the person you want to invite to this room.Enter a user ID to invite.InviteInviting...Ban MemberKick MemberReason (optional)Optional reasonBanBanning...KickKicking...Banned UsersNo banned users in this room.UnbanUnbanning...SettingsSettings savedChoose room avatarChoose space avatarSelectAvatar updatedAvatar removedShown in the list and headerNameRoom nameSpace nameTopicWhat is this room about?What is this space about?Who Can JoinInvite onlyKnockPublicRestrictedPublic DirectoryChecking directory status...Listed in your homeserver's public directoryNot listed in the public directoryUpdating...UnpublishPublishPublished to public directoryRemoved from public directoryAdding...AddUpgrading...VerifiedTrusted (TOFU)Key changedBlockedUnverifiedMembersSearch membersInvite userDetailsNo details available.SpaceRoomEncryptedView membersThis room has been upgraded.Open New RoomAboutPrimarySet as primary addressCopy addressRemove addressShow fewer addressesRoom IDSpace IDCopy IDCopied IDSpacesAddressesEncryptionNot encryptedHistory VisibilityGuest AccessFederationEnabledDisabled (local server only)Access & PrivacyLoadUnloadUnloading...Custom Emoji PacksYour RoleCreatorCreatedRoom VersionUnknownLeaving...Confirm LeaveLeave SpaceSaving...Save ChangesStarting direct chat...No user details available.OnlineIdleOfflineUser IDCopy user IDRole in RoomShared RoomsMemberModeratorAdminRoleRemove this member from the roomRemove and prevent from rejoiningModerationEncryption & SecurityVerification StatusChecking devices...Identity key changedIdentity StatusMaster KeyCopy master keyCopied master keyIdentity Key ChangedReset trust if you verified this user's new keyResetting...Trust New KeyTrusted updated identity keyStarting...Direct MessageStart Direct ChatSeveral people are typing...Remove or retry failed uploads firstWait for upload to finishMessage unpinnedMessage pinnedJump to pinned messagePinned messageAll pinned messagesHide pinned messageBack to roomsRoom detailsSelect a roomSearch messagesNo MessagesMessages in this room will appear here.Loading earlier messages…No earlier messagesJump to new messagesJump to latest messagesGo to bottomDrop files to uploadRelease to attach to this messageReplying toJump to replied messageJump to messageCancel replyJump to edited messageCancel editCancel edit (Esc)Attach file or imageWrite a messageEmojis & stickersSave editSend messageSend message (Ctrl+Enter without format)Original message not loadedOriginal message not found in historyAttachmentAudio fileVideo fileFile attachmentCopy LinkCopied linkJump to MessageReplyEditCopy TextCopiedCopied messageCopy Message LinkCopied message linkPropertiesDeleteView user detailsExpand room updatesCollapse room updatesHideRetry SendCancel SendSendingSending...Failed to sendRetryPinUnpinEditedView stickerView StickerAdding sticker pack...Added sticker packEnter a room address or ID.AddressJoining...JoinSearch MessagesLocalServerMentionsSearch messages...SearchRecent MentionsLoading...RefreshNo recent mentions found.No matching messages.Updated imageCould not encode imageAdded edited image to composerImage PreviewImageEdit imageZoom outReset zoomReset ZoomZoom inOriginal resolutionLoad full original resolutionOriginalSaving imageSave imageSaved · Open in another appRedYellowGreenBlueWhiteBlackSmall brushMedium brushLarge brushDrawCropRotate leftRotate rightUndoApply CropDonePrevious imageNext imageJump to message in chatDelete MessageThis message will be permanently deleted for everyone in the room.Why is this message being deleted?Message PropertiesEvent IDCopied event IDSenderTimestampTypeEvent SourceDecryptedCopy SourceCopied event sourceEnter a shortcode.Not connected.Saved sticker to Personal PackChoose a shortcode to use this custom emoji in any room.ShortcodeSaveLeave Room?Pinned MessagesNo pinned messages in this room.Unpin message",
 	[]uint16{
 		7, 7, 8, 13, 12, 4, 6, 5, 8, 3, 2, 5, 6, 2, 4, 11,
 		14, 7, 10, 12, 4, 11, 17, 12, 14, 19, 16, 15, 9, 23, 23, 19,
@@ -1063,11 +1927,32 @@ var textsEn = i18n.NewTexts("CrychicEnglishLanguageFollow systemColor SchemeBack
 		6, 7, 4, 6, 10, 6, 3, 8, 9, 6, 6, 9, 6, 14, 23, 6,
 		6, 22, 21, 38, 30, 36, 40, 55, 52, 40, 22, 26, 26, 25, 27, 21,
 		20, 31, 37, 47, 9, 18, 17, 20, 25, 33, 29, 18, 16, 28, 41, 63,
-		13, 37, 33, 18, 33,
+		13, 37, 33, 18, 33, 11, 6, 5, 9, 44, 8, 43, 10, 10, 19, 19,
+		8, 19, 22, 14, 5, 14, 16, 9, 12, 47, 15, 42, 4, 14, 14, 16,
+		12, 6, 26, 29, 20, 12, 13, 5, 12, 6, 5, 7, 6, 20, 23, 20,
+		12, 6, 4, 25, 18, 15, 26, 20, 14, 15, 12, 21, 8, 20, 16, 14,
+		14, 10, 16, 15, 14, 66, 26, 6, 11, 10, 11, 17, 15, 3, 10, 4,
+		10, 12, 29, 5, 12, 8, 14, 18, 19, 6, 14, 14, 28, 4, 9, 10,
+		5, 24, 25, 12, 11, 5, 6, 10, 16, 28, 44, 34, 11, 9, 7, 29,
+		29, 9, 3, 12, 8, 14, 11, 7, 10, 7, 14, 11, 7, 21, 5, 4,
+		9, 12, 28, 13, 5, 7, 22, 12, 14, 20, 7, 8, 7, 9, 6, 9,
+		10, 13, 18, 12, 10, 7, 28, 16, 4, 6, 12, 18, 9, 7, 7, 12,
+		7, 10, 13, 11, 9, 12, 23, 26, 6, 4, 7, 7, 12, 12, 12, 6,
+		9, 5, 4, 32, 33, 10, 21, 19, 19, 20, 15, 10, 15, 17, 20, 47,
+		12, 13, 28, 11, 14, 17, 28, 36, 25, 16, 14, 22, 14, 19, 19, 13,
+		12, 13, 15, 11, 39, 27, 19, 20, 23, 12, 20, 33, 11, 23, 15, 12,
+		22, 11, 17, 20, 15, 17, 9, 12, 40, 27, 37, 10, 10, 10, 15, 9,
+		11, 15, 5, 4, 9, 6, 14, 17, 19, 10, 6, 17, 19, 21, 4, 10,
+		11, 7, 10, 14, 5, 3, 5, 6, 12, 12, 22, 18, 27, 7, 10, 4,
+		15, 5, 6, 8, 18, 6, 15, 10, 7, 25, 21, 13, 22, 30, 13, 5,
+		10, 8, 10, 10, 7, 19, 29, 8, 12, 10, 28, 3, 6, 5, 4, 5,
+		5, 11, 12, 11, 4, 4, 11, 12, 4, 10, 4, 14, 10, 23, 14, 66,
+		34, 18, 8, 15, 6, 9, 4, 12, 9, 11, 19, 18, 14, 30, 56, 9,
+		4, 11, 15, 32, 13,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("Crychic简体中文语言跟随系统配色方案返回取消关闭继续是否清除选择或用户不可用计算中…退出登录已退出登录显示 Crychic退出新消息加密消息标为已读新邀请邀请你私聊空间邀请房间邀请昨天主题：Catppuccin Latte主题：Catppuccin Mocha切换配色方案切换配色方案调整房间侧栏宽度调整右侧栏宽度主页私信加入房间或空间空间详情空间详情打开空间复制空间 ID已复制空间 ID房间排序（最近活跃 / 字母顺序）已按字母顺序排序已按最近活跃排序加入房间搜索消息收藏房间低优先级邀请邀请你私聊房间邀请返回房间列表接受正在加入…拒绝正在拒绝…拒绝并屏蔽邀请人拒绝并屏蔽？正在屏蔽…暂无消息仅显示未读房间仅显示未读房间显示全部房间下载账号与设置编辑资料与账号编辑资料设备与安全偏好设置复制 Matrix ID已复制 Matrix ID已添加到收藏已取消收藏设为收藏取消收藏已移至低优先级已移出低优先级设为低优先级取消低优先级默认所有消息全部提及与关键词仅提及静音跟随关闭所有设备当前设备已标记为未读已标记为已读标为已读标为未读打开房间房间详情加入房间离开房间复制地址已复制地址复制房间 ID已复制房间 ID用户详情私聊提及复制用户 ID已复制用户 ID移出房间封禁成员主要公共 Matrix 主服务器Mozilla 社区NixOS 社区KDE 社区请输入主服务器地址。已登录验证码已过期，请重试。登录请求已被拒绝。请输入用户名和密码。请输入恢复密钥。设备已验证自定义主服务器选择主服务器在浏览器中继续等待浏览器响应使用其他设备登录正在请求验证码用户名密码登录中…登录扫描二维码，或打开链接并输入验证码。登录二维码复制验证码已复制验证码在浏览器中打开等待确认在当前设备打开无法显示二维码。另一台设备验证请求接受拒绝等待另一台设备请在你的其他已登录设备上接受此请求。改用表情符号核对扫描二维码验证二维码确认扫码核对表情符号一致不一致正在获取密钥正在从你的其他设备复制加密密钥。验证已取消尚未设置加密请先在其他 Matrix 应用中设置加密，然后在此重新登录。输入恢复密钥输入恢复密钥或密码短语以解密历史消息。恢复密钥验证中…验证使用其他设备与已登录设备扫码或核对表情符号使用恢复密钥输入设置加密时保存的密钥验证此设备确认本人身份以读取加密消息。设备验证个人资料外观通知存储设备确认退出登录取消退出登录已连接连接中…连接异常更换头像移除头像显示名称保存显示名称编辑显示名称显示名称已更新选择头像头像已更新头像已移除账号头像显示在房间与成员列表中Matrix ID主服务器复制主服务器地址已复制主服务器地址当前设备复制设备 ID已复制设备 ID无法打开系统设置当前设备显示通知已在系统设置中禁用当前系统不可用打开设置显示消息内容播放提示音账号通知群聊私聊提及我@room 提及邀请私聊提示音提及提示音关键词添加关键词移除关键词关键词不能包含斜杠媒体缓存缓存上限已缓存媒体缓存已清除刷新设备列表未找到设备。当前设备已登录设备消息已删除无法解密你贴纸图片图片视频音频文件消息正在加载置顶消息…回复原消息管理员版主成员公开（任何人可加入）仅限受邀需申请加入空间成员或受邀空间成员、申请或受邀私密任何人（公开可读）所有成员（共享）受邀后的成员加入后的成员允许不允许端到端加密验证已超时。设备信息不一致，未完成验证。验证已取消。另一台设备不支持表情符号验证。无法从其他设备获取加密密钥。请重试，或使用恢复密钥。无法完成验证。狗猫狮子马独角兽猪大象兔子熊猫公鸡企鹅乌龟鱼章鱼蝴蝶花树仙人掌蘑菇地球月亮云火香蕉苹果草莓玉米披萨蛋糕爱心笑脸机器人帽子眼镜扳手圣诞老人点赞雨伞沙漏时钟礼物灯泡书铅笔回形针剪刀锁钥匙锤子电话旗帜火车自行车飞机火箭奖杯球吉他小号铃铛船锚耳机文件夹图钉<动作><消息><html><json>[消息]<房间><@用户:服务器><@用户:服务器> [原因]<文本><名称>发送动作消息发送通知消息发送无格式纯文本消息发送 HTML 格式消息通过原始 JSON 内容发送消息发送以 ¯\\_(ツ)_/¯ 结尾的消息发送以 (╯°□°)╯︵ ┻━┻ 结尾的消息发送以 ┬─┬ノ( º _ ºノ) 结尾的消息通过 #地址:服务器 或 !房间ID 加入房间离开当前房间邀请用户加入此房间将用户移出此房间在此房间封禁用户在此房间解除封禁设置此房间的主题设置此房间的名称更改全局显示名称更改在此房间中的显示名称重置此房间的发送加密会话已离开房间房间主题已更新房间名称已更新显示名称已更新房间显示名称已更新已重置发送加密会话/rawmsg 需要一个 JSON 对象客户端不可用未选择房间加密存储不可用主服务器不支持浏览器登录此主服务器不支持通过其他设备登录尚未登录已有验证正在进行中没有可接受的验证请求没有可确认的内容当前无法使用表情符号核对",
+var textsZhHans = i18n.NewTexts("Crychic简体中文语言跟随系统配色方案返回取消关闭继续是否清除选择或用户不可用计算中…退出登录已退出登录显示 Crychic退出新消息加密消息标为已读新邀请邀请你私聊空间邀请房间邀请昨天主题：Catppuccin Latte主题：Catppuccin Mocha切换配色方案切换配色方案调整房间侧栏宽度调整右侧栏宽度主页私信加入房间或空间空间详情空间详情打开空间复制空间 ID已复制空间 ID房间排序（最近活跃 / 字母顺序）已按字母顺序排序已按最近活跃排序加入房间搜索消息收藏房间低优先级邀请邀请你私聊房间邀请返回房间列表接受正在加入…拒绝正在拒绝…拒绝并屏蔽邀请人拒绝并屏蔽？正在屏蔽…暂无消息仅显示未读房间仅显示未读房间显示全部房间下载账号与设置编辑资料与账号编辑资料设备与安全偏好设置复制 Matrix ID已复制 Matrix ID已添加到收藏已取消收藏设为收藏取消收藏已移至低优先级已移出低优先级设为低优先级取消低优先级默认所有消息全部提及与关键词仅提及静音跟随关闭所有设备当前设备已标记为未读已标记为已读标为已读标为未读打开房间房间详情加入房间离开房间复制地址已复制地址复制房间 ID已复制房间 ID用户详情私聊提及复制用户 ID已复制用户 ID移出房间封禁成员主要公共 Matrix 主服务器Mozilla 社区NixOS 社区KDE 社区请输入主服务器地址。已登录验证码已过期，请重试。登录请求已被拒绝。请输入用户名和密码。请输入恢复密钥。设备已验证自定义主服务器选择主服务器在浏览器中继续等待浏览器响应使用其他设备登录正在请求验证码用户名密码登录中…登录扫描二维码，或打开链接并输入验证码。登录二维码复制验证码已复制验证码在浏览器中打开等待确认在当前设备打开无法显示二维码。另一台设备验证请求接受拒绝等待另一台设备请在你的其他已登录设备上接受此请求。改用表情符号核对扫描二维码验证二维码确认扫码核对表情符号一致不一致正在获取密钥正在从你的其他设备复制加密密钥。验证已取消尚未设置加密请先在其他 Matrix 应用中设置加密，然后在此重新登录。输入恢复密钥输入恢复密钥或密码短语以解密历史消息。恢复密钥验证中…验证使用其他设备与已登录设备扫码或核对表情符号使用恢复密钥输入设置加密时保存的密钥验证此设备确认本人身份以读取加密消息。设备验证个人资料外观通知存储设备确认退出登录取消退出登录已连接连接中…连接异常更换头像移除头像显示名称保存显示名称编辑显示名称显示名称已更新选择头像头像已更新头像已移除账号头像显示在房间与成员列表中Matrix ID主服务器复制主服务器地址已复制主服务器地址当前设备复制设备 ID已复制设备 ID无法打开系统设置当前设备显示通知已在系统设置中禁用当前系统不可用打开设置显示消息内容播放提示音账号通知群聊私聊提及我@room 提及邀请私聊提示音提及提示音关键词添加关键词移除关键词关键词不能包含斜杠媒体缓存缓存上限已缓存媒体缓存已清除刷新设备列表未找到设备。当前设备已登录设备消息已删除无法解密你贴纸图片图片视频音频文件消息正在加载置顶消息…回复原消息管理员版主成员公开（任何人可加入）仅限受邀需申请加入空间成员或受邀空间成员、申请或受邀私密任何人（公开可读）所有成员（共享）受邀后的成员加入后的成员允许不允许端到端加密验证已超时。设备信息不一致，未完成验证。验证已取消。另一台设备不支持表情符号验证。无法从其他设备获取加密密钥。请重试，或使用恢复密钥。无法完成验证。狗猫狮子马独角兽猪大象兔子熊猫公鸡企鹅乌龟鱼章鱼蝴蝶花树仙人掌蘑菇地球月亮云火香蕉苹果草莓玉米披萨蛋糕爱心笑脸机器人帽子眼镜扳手圣诞老人点赞雨伞沙漏时钟礼物灯泡书铅笔回形针剪刀锁钥匙锤子电话旗帜火车自行车飞机火箭奖杯球吉他小号铃铛船锚耳机文件夹图钉<动作><消息><html><json>[消息]<房间><@用户:服务器><@用户:服务器> [原因]<文本><名称>发送动作消息发送通知消息发送无格式纯文本消息发送 HTML 格式消息通过原始 JSON 内容发送消息发送以 ¯\\_(ツ)_/¯ 结尾的消息发送以 (╯°□°)╯︵ ┻━┻ 结尾的消息发送以 ┬─┬ノ( º _ ºノ) 结尾的消息通过 #地址:服务器 或 !房间ID 加入房间离开当前房间邀请用户加入此房间将用户移出此房间在此房间封禁用户在此房间解除封禁设置此房间的主题设置此房间的名称更改全局显示名称更改在此房间中的显示名称重置此房间的发送加密会话已离开房间房间主题已更新房间名称已更新显示名称已更新房间显示名称已更新已重置发送加密会话/rawmsg 需要一个 JSON 对象客户端不可用未选择房间加密存储不可用主服务器不支持浏览器登录此主服务器不支持通过其他设备登录尚未登录已有验证正在进行中没有可接受的验证请求没有可确认的内容当前无法使用表情符号核对附件图片文件暂无图片此房间中分享的图片会显示在这里。暂无文件此房间中分享的文件会显示在这里。查看图片查看图片用其他应用打开用其他应用打开下载下载附件正在下载附件正在下载…已保存复制文件名已复制文件名下载暂无下载你从房间下载的文件会显示在这里。下载失败没有可打开此文件的应用来自在文件夹中显示在文件夹中显示从列表中移除上传文件上传无法打开文件选择器无法附加拖放的项目预览并编辑图片正在上传…上传失败就绪重试上传移除表情贴纸自定义发送自定义回应筛选自定义表情…搜索自定义表情清除筛选最近使用表情包没有匹配的自定义表情筛选贴纸…搜索贴纸没有可用的贴纸包没有匹配的贴纸更多回应移除回应添加回应保存到个人表情包添加表情包正在添加表情包…已添加表情包打开表情包房间复制图片链接复制表情已复制图片链接已复制回应邀请加入房间输入要邀请加入此房间的成员 Matrix ID。请输入要邀请的用户 ID。邀请正在邀请…封禁成员移出成员原因（可选）可选原因封禁正在封禁…移出正在移出…已封禁用户此房间暂无已封禁用户。解除封禁正在解除封禁…设置设置已保存选择房间头像选择空间头像选择头像已更新头像已移除显示在列表和标题栏中名称房间名称空间名称主题这个房间是关于什么的？这个空间是关于什么的？加入权限仅限受邀需申请公开受限公开目录正在检查目录状态…已列在主服务器的公开目录中未列在公开目录中正在更新…取消发布发布已发布到公开目录已从公开目录移除正在添加…添加正在升级…已验证已信任（TOFU）密钥已更改已屏蔽未验证成员搜索成员邀请用户详情暂无详情。空间房间已加密查看成员此房间已升级。打开新房间简介主地址设为主地址复制地址移除地址收起地址房间 ID空间 ID复制 ID已复制 ID所属空间地址加密未加密历史消息可见性访客访问联邦已启用已禁用（仅本地服务器）访问与隐私加载卸载正在卸载…自定义表情包你的角色创建者创建时间房间版本未知正在退出…确认退出退出空间正在保存…保存更改正在发起私聊…暂无用户详情。在线离开离线用户 ID复制用户 ID房间内角色共同房间成员版主管理员角色将此成员移出房间移出并禁止其重新加入管理加密与安全验证状态正在检查设备…身份密钥已更改身份状态主密钥复制主密钥已复制主密钥身份密钥已更改若已验证该用户的新密钥，请重置信任状态正在重置…信任新密钥已信任更新后的身份密钥正在发起…发送私信发起私聊多人正在输入…请先移除或重试失败的上传请等待上传完成已取消置顶消息已置顶消息跳转到置顶消息置顶消息所有置顶消息隐藏置顶消息返回房间列表房间详情选择一个房间搜索消息暂无消息此房间中的消息会显示在这里。正在加载更早的消息…没有更早的消息了跳转到新消息跳转到最新消息回到底部拖放文件以上传松开以附加到此消息正在回复跳转到被回复的消息跳转到消息取消回复跳转到正在编辑的消息取消编辑取消编辑（Esc）附加文件或图片输入消息表情与贴纸保存编辑发送消息发送消息（Ctrl+Enter 纯文本发送）原始消息尚未加载在历史记录中未找到原始消息附件音频文件视频文件文件附件复制链接已复制链接跳转到消息回复编辑复制文本已复制已复制消息复制消息链接已复制消息链接属性删除查看用户详情展开房间动态收起房间动态收起重试发送取消发送正在发送正在发送…发送失败重试置顶取消置顶已编辑查看贴纸查看贴纸正在添加贴纸包…已添加贴纸包输入房间地址或 ID。地址正在加入…加入搜索消息本地服务器提及搜索消息…搜索最近提及正在加载…刷新未找到最近提及。没有匹配的消息。图片已更新无法编码图片已将编辑后的图片添加到输入框图片预览图片编辑图片缩小重置缩放重置缩放放大原始分辨率加载完整原始分辨率原图正在保存图片保存图片已保存 · 用其他应用打开红色黄色绿色蓝色白色黑色细画笔中等画笔粗画笔涂鸦裁剪向左旋转向右旋转撤销应用裁剪完成上一张图片下一张图片跳转到聊天中的消息删除消息此消息将为房间中的所有人永久删除。为什么删除这条消息？消息属性事件 ID已复制事件 ID发送者时间戳类型事件源码已解密复制源码已复制事件源码请输入短代码。未连接。已将贴纸保存到个人表情包选择一个短代码，以便在任意房间使用此自定义表情。短代码保存退出房间？置顶消息此房间暂无置顶消息。取消置顶消息",
 	[]uint16{
 		7, 12, 6, 12, 12, 6, 6, 6, 6, 3, 3, 6, 6, 3, 6, 9,
 		12, 12, 15, 14, 6, 9, 12, 12, 9, 15, 12, 12, 6, 25, 25, 18,
@@ -1092,7 +1977,28 @@ var textsZhHans = i18n.NewTexts("Crychic简体中文语言跟随系统配色方�
 		6, 6, 6, 6, 6, 9, 6, 8, 8, 6, 6, 8, 8, 19, 28, 8,
 		8, 18, 18, 30, 24, 36, 39, 54, 51, 51, 18, 27, 24, 24, 24, 24,
 		24, 24, 36, 36, 15, 21, 21, 21, 27, 27, 32, 18, 15, 21, 36, 48,
-		12, 27, 30, 24, 36,
+		12, 27, 30, 24, 36, 6, 6, 6, 12, 48, 12, 48, 12, 12, 21, 21,
+		6, 12, 18, 15, 9, 15, 18, 6, 12, 48, 12, 33, 6, 21, 21, 18,
+		12, 6, 27, 27, 21, 15, 12, 6, 12, 6, 6, 6, 9, 21, 24, 21,
+		12, 12, 9, 30, 15, 12, 24, 21, 12, 12, 12, 24, 15, 24, 18, 21,
+		18, 12, 21, 15, 18, 52, 33, 6, 15, 12, 12, 18, 12, 6, 15, 6,
+		15, 15, 33, 12, 21, 6, 15, 18, 18, 6, 15, 15, 30, 6, 12, 12,
+		6, 33, 33, 12, 12, 9, 6, 6, 12, 27, 39, 24, 15, 12, 6, 24,
+		24, 15, 6, 15, 9, 19, 15, 9, 9, 6, 12, 12, 6, 15, 6, 6,
+		9, 12, 21, 15, 6, 9, 15, 12, 12, 12, 9, 9, 9, 12, 12, 6,
+		6, 9, 21, 12, 6, 9, 33, 15, 6, 6, 15, 18, 12, 9, 12, 12,
+		6, 15, 12, 12, 15, 12, 21, 21, 6, 6, 6, 9, 15, 15, 12, 6,
+		6, 9, 6, 24, 30, 6, 15, 12, 21, 21, 12, 9, 15, 18, 21, 57,
+		15, 15, 33, 15, 12, 12, 21, 36, 21, 21, 15, 21, 12, 18, 18, 18,
+		12, 18, 12, 12, 42, 30, 24, 18, 21, 12, 21, 27, 12, 27, 15, 12,
+		30, 12, 21, 21, 12, 15, 12, 12, 44, 24, 39, 6, 12, 12, 12, 12,
+		15, 15, 6, 6, 12, 9, 15, 18, 21, 6, 6, 18, 18, 18, 6, 12,
+		12, 12, 15, 12, 6, 6, 12, 9, 12, 12, 24, 18, 27, 6, 15, 6,
+		12, 6, 9, 6, 15, 6, 12, 15, 6, 24, 24, 15, 18, 42, 12, 6,
+		12, 6, 12, 12, 6, 15, 27, 6, 18, 12, 34, 6, 6, 6, 6, 6,
+		6, 9, 12, 9, 6, 6, 12, 12, 6, 12, 6, 15, 15, 27, 12, 51,
+		30, 12, 9, 18, 9, 9, 6, 12, 9, 12, 21, 21, 12, 36, 72, 9,
+		6, 15, 12, 30, 18,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1200,6 +2106,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.InviteInvitedBy != nil {
 		s.InviteInvitedBy = t.InviteInvitedBy
+	}
+	if t.InviteInviterLabel != nil {
+		s.InviteInviterLabel = t.InviteInviterLabel
 	}
 	if t.InviteBlockedToast != nil {
 		s.InviteBlockedToast = t.InviteBlockedToast
@@ -1491,6 +2400,291 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ErrAuthNoLoginMethod != nil {
 		s.ErrAuthNoLoginMethod = t.ErrAuthNoLoginMethod
+	}
+	if t.AttachTabCount != nil {
+		s.AttachTabCount = t.AttachTabCount
+	}
+	if t.AttachDownloadingProgress != nil {
+		s.AttachDownloadingProgress = t.AttachDownloadingProgress
+	}
+	if t.AttachSavedWithMeta != nil {
+		s.AttachSavedWithMeta = t.AttachSavedWithMeta
+	}
+	if t.DlProgress != nil {
+		s.DlProgress = t.DlProgress
+	}
+	if t.DlFailedDetail != nil {
+		s.DlFailedDetail = t.DlFailedDetail
+	}
+	if t.DlSavedWithSize != nil {
+		s.DlSavedWithSize = t.DlSavedWithSize
+	}
+	if t.DlSavedToast != nil {
+		s.DlSavedToast = t.DlSavedToast
+	}
+	if t.DlOpenFailed != nil {
+		s.DlOpenFailed = t.DlOpenFailed
+	}
+	if t.UploadPreviewFile != nil {
+		s.UploadPreviewFile = t.UploadPreviewFile
+	}
+	if t.UploadUploadingPct != nil {
+		s.UploadUploadingPct = t.UploadUploadingPct
+	}
+	if t.UploadReadyWithSize != nil {
+		s.UploadReadyWithSize = t.UploadReadyWithSize
+	}
+	if t.PickerReactWith != nil {
+		s.PickerReactWith = t.PickerReactWith
+	}
+	if t.PickerStickerLabel != nil {
+		s.PickerStickerLabel = t.PickerStickerLabel
+	}
+	if t.ReactionReactEmoji != nil {
+		s.ReactionReactEmoji = t.ReactionReactEmoji
+	}
+	if t.ReactionReactedBy != nil {
+		s.ReactionReactedBy = t.ReactionReactedBy
+	}
+	if t.ReactionAddPackFailed != nil {
+		s.ReactionAddPackFailed = t.ReactionAddPackFailed
+	}
+	if t.ModBanConfirmDesc != nil {
+		s.ModBanConfirmDesc = t.ModBanConfirmDesc
+	}
+	if t.ModKickConfirmDesc != nil {
+		s.ModKickConfirmDesc = t.ModKickConfirmDesc
+	}
+	if t.ModUnbanFailed != nil {
+		s.ModUnbanFailed = t.ModUnbanFailed
+	}
+	if t.RoomSettingsSaveFailed != nil {
+		s.RoomSettingsSaveFailed = t.RoomSettingsSaveFailed
+	}
+	if t.RoomSettingsAvatarUpdateFailed != nil {
+		s.RoomSettingsAvatarUpdateFailed = t.RoomSettingsAvatarUpdateFailed
+	}
+	if t.RoomSettingsAvatarRemoveFailed != nil {
+		s.RoomSettingsAvatarRemoveFailed = t.RoomSettingsAvatarRemoveFailed
+	}
+	if t.RoomSettingsJoinRuleFailed != nil {
+		s.RoomSettingsJoinRuleFailed = t.RoomSettingsJoinRuleFailed
+	}
+	if t.RoomSettingsJoinRuleSet != nil {
+		s.RoomSettingsJoinRuleSet = t.RoomSettingsJoinRuleSet
+	}
+	if t.RoomSettingsDirFailed != nil {
+		s.RoomSettingsDirFailed = t.RoomSettingsDirFailed
+	}
+	if t.RoomSettingsPrimaryAliasFailed != nil {
+		s.RoomSettingsPrimaryAliasFailed = t.RoomSettingsPrimaryAliasFailed
+	}
+	if t.RoomSettingsPrimaryAliasSet != nil {
+		s.RoomSettingsPrimaryAliasSet = t.RoomSettingsPrimaryAliasSet
+	}
+	if t.RoomSettingsRemoveAliasFailed != nil {
+		s.RoomSettingsRemoveAliasFailed = t.RoomSettingsRemoveAliasFailed
+	}
+	if t.RoomSettingsRemovedAlias != nil {
+		s.RoomSettingsRemovedAlias = t.RoomSettingsRemovedAlias
+	}
+	if t.RoomSettingsAddAliasFailed != nil {
+		s.RoomSettingsAddAliasFailed = t.RoomSettingsAddAliasFailed
+	}
+	if t.RoomSettingsAddedAlias != nil {
+		s.RoomSettingsAddedAlias = t.RoomSettingsAddedAlias
+	}
+	if t.RoomSettingsConfirmUpgrade != nil {
+		s.RoomSettingsConfirmUpgrade = t.RoomSettingsConfirmUpgrade
+	}
+	if t.RoomSettingsUpgradeTo != nil {
+		s.RoomSettingsUpgradeTo = t.RoomSettingsUpgradeTo
+	}
+	if t.RoomSettingsUpgradeFailed != nil {
+		s.RoomSettingsUpgradeFailed = t.RoomSettingsUpgradeFailed
+	}
+	if t.RoomSettingsUpgradedTo != nil {
+		s.RoomSettingsUpgradedTo = t.RoomSettingsUpgradedTo
+	}
+	if t.SuggestSpaceDesc != nil {
+		s.SuggestSpaceDesc = t.SuggestSpaceDesc
+	}
+	if t.MembersCount != nil {
+		s.MembersCount = t.MembersCount
+	}
+	if t.MembersBannedCount != nil {
+		s.MembersBannedCount = t.MembersBannedCount
+	}
+	if t.DetailsLeaveFailed != nil {
+		s.DetailsLeaveFailed = t.DetailsLeaveFailed
+	}
+	if t.DetailsLeftSpace != nil {
+		s.DetailsLeftSpace = t.DetailsLeftSpace
+	}
+	if t.DetailsLeftRoom != nil {
+		s.DetailsLeftRoom = t.DetailsLeftRoom
+	}
+	if t.DetailsCountRooms != nil {
+		s.DetailsCountRooms = t.DetailsCountRooms
+	}
+	if t.DetailsCountSubSpaces != nil {
+		s.DetailsCountSubSpaces = t.DetailsCountSubSpaces
+	}
+	if t.DetailsShowMoreAddresses != nil {
+		s.DetailsShowMoreAddresses = t.DetailsShowMoreAddresses
+	}
+	if t.DetailsPackItems != nil {
+		s.DetailsPackItems = t.DetailsPackItems
+	}
+	if t.DetailsPackItemsLoaded != nil {
+		s.DetailsPackItemsLoaded = t.DetailsPackItemsLoaded
+	}
+	if t.DetailsPackUpdateFailed != nil {
+		s.DetailsPackUpdateFailed = t.DetailsPackUpdateFailed
+	}
+	if t.DetailsPackLoadedToast != nil {
+		s.DetailsPackLoadedToast = t.DetailsPackLoadedToast
+	}
+	if t.DetailsPackUnloadedToast != nil {
+		s.DetailsPackUnloadedToast = t.DetailsPackUnloadedToast
+	}
+	if t.DetailsMembersJoined != nil {
+		s.DetailsMembersJoined = t.DetailsMembersJoined
+	}
+	if t.DetailsMembersJoinedInvited != nil {
+		s.DetailsMembersJoinedInvited = t.DetailsMembersJoinedInvited
+	}
+	if t.DetailsCreatorLabel != nil {
+		s.DetailsCreatorLabel = t.DetailsCreatorLabel
+	}
+	if t.DetailsVersionValue != nil {
+		s.DetailsVersionValue = t.DetailsVersionValue
+	}
+	if t.DetailsStartDMFailed != nil {
+		s.DetailsStartDMFailed = t.DetailsStartDMFailed
+	}
+	if t.DetailsRoleUpdateFailed != nil {
+		s.DetailsRoleUpdateFailed = t.DetailsRoleUpdateFailed
+	}
+	if t.DetailsRoleUpdated != nil {
+		s.DetailsRoleUpdated = t.DetailsRoleUpdated
+	}
+	if t.DetailsResetTrustFailed != nil {
+		s.DetailsResetTrustFailed = t.DetailsResetTrustFailed
+	}
+	if t.DetailsDevicesVerifiedSummary != nil {
+		s.DetailsDevicesVerifiedSummary = t.DetailsDevicesVerifiedSummary
+	}
+	if t.DetailsDeviceSub != nil {
+		s.DetailsDeviceSub = t.DetailsDeviceSub
+	}
+	if t.DateTimeFull != nil {
+		s.DateTimeFull = t.DateTimeFull
+	}
+	if t.DateTimeSeconds != nil {
+		s.DateTimeSeconds = t.DateTimeSeconds
+	}
+	if t.ChatNewMessages != nil {
+		s.ChatNewMessages = t.ChatNewMessages
+	}
+	if t.ChatTypingOne != nil {
+		s.ChatTypingOne = t.ChatTypingOne
+	}
+	if t.ChatTypingTwo != nil {
+		s.ChatTypingTwo = t.ChatTypingTwo
+	}
+	if t.ChatEditFailed != nil {
+		s.ChatEditFailed = t.ChatEditFailed
+	}
+	if t.ChatSendFailed != nil {
+		s.ChatSendFailed = t.ChatSendFailed
+	}
+	if t.ChatSendStickerFailed != nil {
+		s.ChatSendStickerFailed = t.ChatSendStickerFailed
+	}
+	if t.ChatPinUpdateFailed != nil {
+		s.ChatPinUpdateFailed = t.ChatPinUpdateFailed
+	}
+	if t.ChatPinnedTitleOf != nil {
+		s.ChatPinnedTitleOf = t.ChatPinnedTitleOf
+	}
+	if t.ChatReplyingToLabel != nil {
+		s.ChatReplyingToLabel = t.ChatReplyingToLabel
+	}
+	if t.ChatEditingMessage != nil {
+		s.ChatEditingMessage = t.ChatEditingMessage
+	}
+	if t.ChatMessagePlaceholder != nil {
+		s.ChatMessagePlaceholder = t.ChatMessagePlaceholder
+	}
+	if t.MsgOpenTarget != nil {
+		s.MsgOpenTarget = t.MsgOpenTarget
+	}
+	if t.MsgOpenHostURL != nil {
+		s.MsgOpenHostURL = t.MsgOpenHostURL
+	}
+	if t.MsgMentionLabel != nil {
+		s.MsgMentionLabel = t.MsgMentionLabel
+	}
+	if t.MsgReactionUpdateFailed != nil {
+		s.MsgReactionUpdateFailed = t.MsgReactionUpdateFailed
+	}
+	if t.MsgRoomUpdates != nil {
+		s.MsgRoomUpdates = t.MsgRoomUpdates
+	}
+	if t.MsgRetryFailed != nil {
+		s.MsgRetryFailed = t.MsgRetryFailed
+	}
+	if t.MsgCancelFailed != nil {
+		s.MsgCancelFailed = t.MsgCancelFailed
+	}
+	if t.MsgEditedAt != nil {
+		s.MsgEditedAt = t.MsgEditedAt
+	}
+	if t.MsgRepliedUserLabel != nil {
+		s.MsgRepliedUserLabel = t.MsgRepliedUserLabel
+	}
+	if t.MsgCustomReactionCount != nil {
+		s.MsgCustomReactionCount = t.MsgCustomReactionCount
+	}
+	if t.MsgReactionCount != nil {
+		s.MsgReactionCount = t.MsgReactionCount
+	}
+	if t.ModalJoinedTarget != nil {
+		s.ModalJoinedTarget = t.ModalJoinedTarget
+	}
+	if t.ModalMentionsLoadFailed != nil {
+		s.ModalMentionsLoadFailed = t.ModalMentionsLoadFailed
+	}
+	if t.ModalSearchFailed != nil {
+		s.ModalSearchFailed = t.ModalSearchFailed
+	}
+	if t.ModalEditSaveFailed != nil {
+		s.ModalEditSaveFailed = t.ModalEditSaveFailed
+	}
+	if t.ModalOriginalWithDim != nil {
+		s.ModalOriginalWithDim = t.ModalOriginalWithDim
+	}
+	if t.ModalColorLabel != nil {
+		s.ModalColorLabel = t.ModalColorLabel
+	}
+	if t.ModalDeleteFailed != nil {
+		s.ModalDeleteFailed = t.ModalDeleteFailed
+	}
+	if t.ModalSenderLabel != nil {
+		s.ModalSenderLabel = t.ModalSenderLabel
+	}
+	if t.ModalTypeEncrypted != nil {
+		s.ModalTypeEncrypted = t.ModalTypeEncrypted
+	}
+	if t.ModalSavedEmojiPack != nil {
+		s.ModalSavedEmojiPack = t.ModalSavedEmojiPack
+	}
+	if t.ModalLeftTarget != nil {
+		s.ModalLeftTarget = t.ModalLeftTarget
+	}
+	if t.ModalLeaveRoomConfirm != nil {
+		s.ModalLeaveRoomConfirm = t.ModalLeaveRoomConfirm
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -2279,6 +3473,28 @@ func InviteInvitedByLabel(cx *core.Scope) string { return textFor(cx, textInvite
 
 // InviteInvitedByLabel is the package's InviteInvitedByLabel in the language of msgs.
 func (msgs Messages) InviteInvitedByLabel() string { return msgs.text(textInviteInvitedByLabel) }
+
+// InviteInviterLabel says "Inviter {name}"
+// in the language the app shows under cx.
+func InviteInviterLabel(cx *core.Scope, name string) string { return For(cx).InviteInviterLabel(name) }
+
+// InviteInviterLabel is the package's InviteInviterLabel in the language of msgs.
+func (msgs Messages) InviteInviterLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InviteInviterLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].InviteInviterLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Inviter " + msgs.arg(name)
+		case "zh-Hans":
+			return "邀请人 " + name
+		}
+	}
+}
 
 // InviteBlockedToast says "Blocked {name}"
 // in the language the app shows under cx.
@@ -6930,6 +8146,4822 @@ func ErrVerifyEmojiUnavailable(cx *core.Scope) string {
 func (msgs Messages) ErrVerifyEmojiUnavailable() string {
 	return msgs.text(textErrVerifyEmojiUnavailable)
 }
+
+// AttachTitle says "Attachments"
+// in the language the app shows under cx.
+func AttachTitle(cx *core.Scope) string { return textFor(cx, textAttachTitle) }
+
+// AttachTitle is the package's AttachTitle in the language of msgs.
+func (msgs Messages) AttachTitle() string { return msgs.text(textAttachTitle) }
+
+// AttachTabImages says "Images"
+// in the language the app shows under cx.
+func AttachTabImages(cx *core.Scope) string { return textFor(cx, textAttachTabImages) }
+
+// AttachTabImages is the package's AttachTabImages in the language of msgs.
+func (msgs Messages) AttachTabImages() string { return msgs.text(textAttachTabImages) }
+
+// AttachTabFiles says "Files"
+// in the language the app shows under cx.
+func AttachTabFiles(cx *core.Scope) string { return textFor(cx, textAttachTabFiles) }
+
+// AttachTabFiles is the package's AttachTabFiles in the language of msgs.
+func (msgs Messages) AttachTabFiles() string { return msgs.text(textAttachTabFiles) }
+
+// AttachTabCount says "{label} ({count})"
+// in the language the app shows under cx.
+func AttachTabCount(cx *core.Scope, label string, count string) string {
+	return For(cx).AttachTabCount(label, count)
+}
+
+// AttachTabCount is the package's AttachTabCount in the language of msgs.
+func (msgs Messages) AttachTabCount(label string, count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AttachTabCount(label, count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AttachTabCount; f != nil {
+			return f(label, count)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(label) + " (" + msgs.arg(count) + ")"
+		case "zh-Hans":
+			return label + "（" + count + "）"
+		}
+	}
+}
+
+// AttachNoImagesTitle says "No Images"
+// in the language the app shows under cx.
+func AttachNoImagesTitle(cx *core.Scope) string { return textFor(cx, textAttachNoImagesTitle) }
+
+// AttachNoImagesTitle is the package's AttachNoImagesTitle in the language of msgs.
+func (msgs Messages) AttachNoImagesTitle() string { return msgs.text(textAttachNoImagesTitle) }
+
+// AttachNoImagesDesc says "Images shared in this room will appear here."
+// in the language the app shows under cx.
+func AttachNoImagesDesc(cx *core.Scope) string { return textFor(cx, textAttachNoImagesDesc) }
+
+// AttachNoImagesDesc is the package's AttachNoImagesDesc in the language of msgs.
+func (msgs Messages) AttachNoImagesDesc() string { return msgs.text(textAttachNoImagesDesc) }
+
+// AttachNoFilesTitle says "No Files"
+// in the language the app shows under cx.
+func AttachNoFilesTitle(cx *core.Scope) string { return textFor(cx, textAttachNoFilesTitle) }
+
+// AttachNoFilesTitle is the package's AttachNoFilesTitle in the language of msgs.
+func (msgs Messages) AttachNoFilesTitle() string { return msgs.text(textAttachNoFilesTitle) }
+
+// AttachNoFilesDesc says "Files shared in this room will appear here."
+// in the language the app shows under cx.
+func AttachNoFilesDesc(cx *core.Scope) string { return textFor(cx, textAttachNoFilesDesc) }
+
+// AttachNoFilesDesc is the package's AttachNoFilesDesc in the language of msgs.
+func (msgs Messages) AttachNoFilesDesc() string { return msgs.text(textAttachNoFilesDesc) }
+
+// AttachViewImageLabel says "View image"
+// in the language the app shows under cx.
+func AttachViewImageLabel(cx *core.Scope) string { return textFor(cx, textAttachViewImageLabel) }
+
+// AttachViewImageLabel is the package's AttachViewImageLabel in the language of msgs.
+func (msgs Messages) AttachViewImageLabel() string { return msgs.text(textAttachViewImageLabel) }
+
+// AttachViewImage says "View Image"
+// in the language the app shows under cx.
+func AttachViewImage(cx *core.Scope) string { return textFor(cx, textAttachViewImage) }
+
+// AttachViewImage is the package's AttachViewImage in the language of msgs.
+func (msgs Messages) AttachViewImage() string { return msgs.text(textAttachViewImage) }
+
+// AttachOpenInApp says "Open in Another App"
+// in the language the app shows under cx.
+func AttachOpenInApp(cx *core.Scope) string { return textFor(cx, textAttachOpenInApp) }
+
+// AttachOpenInApp is the package's AttachOpenInApp in the language of msgs.
+func (msgs Messages) AttachOpenInApp() string { return msgs.text(textAttachOpenInApp) }
+
+// AttachOpenInAppLower says "Open in another app"
+// in the language the app shows under cx.
+func AttachOpenInAppLower(cx *core.Scope) string { return textFor(cx, textAttachOpenInAppLower) }
+
+// AttachOpenInAppLower is the package's AttachOpenInAppLower in the language of msgs.
+func (msgs Messages) AttachOpenInAppLower() string { return msgs.text(textAttachOpenInAppLower) }
+
+// AttachDownload says "Download"
+// in the language the app shows under cx.
+func AttachDownload(cx *core.Scope) string { return textFor(cx, textAttachDownload) }
+
+// AttachDownload is the package's AttachDownload in the language of msgs.
+func (msgs Messages) AttachDownload() string { return msgs.text(textAttachDownload) }
+
+// AttachDownloadLabel says "Download attachment"
+// in the language the app shows under cx.
+func AttachDownloadLabel(cx *core.Scope) string { return textFor(cx, textAttachDownloadLabel) }
+
+// AttachDownloadLabel is the package's AttachDownloadLabel in the language of msgs.
+func (msgs Messages) AttachDownloadLabel() string { return msgs.text(textAttachDownloadLabel) }
+
+// AttachDownloadingLabel says "Downloading attachment"
+// in the language the app shows under cx.
+func AttachDownloadingLabel(cx *core.Scope) string { return textFor(cx, textAttachDownloadingLabel) }
+
+// AttachDownloadingLabel is the package's AttachDownloadingLabel in the language of msgs.
+func (msgs Messages) AttachDownloadingLabel() string { return msgs.text(textAttachDownloadingLabel) }
+
+// AttachDownloading says "Downloading..."
+// in the language the app shows under cx.
+func AttachDownloading(cx *core.Scope) string { return textFor(cx, textAttachDownloading) }
+
+// AttachDownloading is the package's AttachDownloading in the language of msgs.
+func (msgs Messages) AttachDownloading() string { return msgs.text(textAttachDownloading) }
+
+// AttachDownloadingProgress says "Downloading {downloaded} / {total} ({pct}%)"
+// in the language the app shows under cx.
+func AttachDownloadingProgress(cx *core.Scope, downloaded string, total string, pct string) string {
+	return For(cx).AttachDownloadingProgress(downloaded, total, pct)
+}
+
+// AttachDownloadingProgress is the package's AttachDownloadingProgress in the language of msgs.
+func (msgs Messages) AttachDownloadingProgress(downloaded string, total string, pct string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AttachDownloadingProgress(downloaded, total, pct))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AttachDownloadingProgress; f != nil {
+			return f(downloaded, total, pct)
+		}
+		switch lang {
+		case "", "en":
+			return "Downloading " + msgs.arg(downloaded) + " / " + msgs.arg(total) + " (" + msgs.arg(pct) + "%)"
+		case "zh-Hans":
+			return "正在下载 " + downloaded + " / " + total + "（" + pct + "%）"
+		}
+	}
+}
+
+// AttachSaved says "Saved"
+// in the language the app shows under cx.
+func AttachSaved(cx *core.Scope) string { return textFor(cx, textAttachSaved) }
+
+// AttachSaved is the package's AttachSaved in the language of msgs.
+func (msgs Messages) AttachSaved() string { return msgs.text(textAttachSaved) }
+
+// AttachSavedWithMeta says "Saved · {meta}"
+// in the language the app shows under cx.
+func AttachSavedWithMeta(cx *core.Scope, meta string) string {
+	return For(cx).AttachSavedWithMeta(meta)
+}
+
+// AttachSavedWithMeta is the package's AttachSavedWithMeta in the language of msgs.
+func (msgs Messages) AttachSavedWithMeta(meta string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AttachSavedWithMeta(meta))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AttachSavedWithMeta; f != nil {
+			return f(meta)
+		}
+		switch lang {
+		case "", "en":
+			return "Saved · " + msgs.arg(meta)
+		case "zh-Hans":
+			return "已保存 · " + meta
+		}
+	}
+}
+
+// AttachCopyFileName says "Copy File Name"
+// in the language the app shows under cx.
+func AttachCopyFileName(cx *core.Scope) string { return textFor(cx, textAttachCopyFileName) }
+
+// AttachCopyFileName is the package's AttachCopyFileName in the language of msgs.
+func (msgs Messages) AttachCopyFileName() string { return msgs.text(textAttachCopyFileName) }
+
+// AttachCopiedFileName says "Copied file name"
+// in the language the app shows under cx.
+func AttachCopiedFileName(cx *core.Scope) string { return textFor(cx, textAttachCopiedFileName) }
+
+// AttachCopiedFileName is the package's AttachCopiedFileName in the language of msgs.
+func (msgs Messages) AttachCopiedFileName() string { return msgs.text(textAttachCopiedFileName) }
+
+// DlTitle says "Downloads"
+// in the language the app shows under cx.
+func DlTitle(cx *core.Scope) string { return textFor(cx, textDlTitle) }
+
+// DlTitle is the package's DlTitle in the language of msgs.
+func (msgs Messages) DlTitle() string { return msgs.text(textDlTitle) }
+
+// DlNoDownloadsTitle says "No Downloads"
+// in the language the app shows under cx.
+func DlNoDownloadsTitle(cx *core.Scope) string { return textFor(cx, textDlNoDownloadsTitle) }
+
+// DlNoDownloadsTitle is the package's DlNoDownloadsTitle in the language of msgs.
+func (msgs Messages) DlNoDownloadsTitle() string { return msgs.text(textDlNoDownloadsTitle) }
+
+// DlNoDownloadsDesc says "Files you download from rooms will appear here."
+// in the language the app shows under cx.
+func DlNoDownloadsDesc(cx *core.Scope) string { return textFor(cx, textDlNoDownloadsDesc) }
+
+// DlNoDownloadsDesc is the package's DlNoDownloadsDesc in the language of msgs.
+func (msgs Messages) DlNoDownloadsDesc() string { return msgs.text(textDlNoDownloadsDesc) }
+
+// DlProgress says "{downloaded} / {total} ({pct}%)"
+// in the language the app shows under cx.
+func DlProgress(cx *core.Scope, downloaded string, total string, pct string) string {
+	return For(cx).DlProgress(downloaded, total, pct)
+}
+
+// DlProgress is the package's DlProgress in the language of msgs.
+func (msgs Messages) DlProgress(downloaded string, total string, pct string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DlProgress(downloaded, total, pct))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DlProgress; f != nil {
+			return f(downloaded, total, pct)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(downloaded) + " / " + msgs.arg(total) + " (" + msgs.arg(pct) + "%)"
+		case "zh-Hans":
+			return downloaded + " / " + total + "（" + pct + "%）"
+		}
+	}
+}
+
+// DlFailed says "Download failed"
+// in the language the app shows under cx.
+func DlFailed(cx *core.Scope) string { return textFor(cx, textDlFailed) }
+
+// DlFailed is the package's DlFailed in the language of msgs.
+func (msgs Messages) DlFailed() string { return msgs.text(textDlFailed) }
+
+// DlFailedDetail says "Download failed: {err}"
+// in the language the app shows under cx.
+func DlFailedDetail(cx *core.Scope, err string) string { return For(cx).DlFailedDetail(err) }
+
+// DlFailedDetail is the package's DlFailedDetail in the language of msgs.
+func (msgs Messages) DlFailedDetail(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DlFailedDetail(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DlFailedDetail; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Download failed: " + msgs.arg(err)
+		case "zh-Hans":
+			return "下载失败：" + err
+		}
+	}
+}
+
+// DlSavedWithSize says "{size} · Saved"
+// in the language the app shows under cx.
+func DlSavedWithSize(cx *core.Scope, size string) string { return For(cx).DlSavedWithSize(size) }
+
+// DlSavedWithSize is the package's DlSavedWithSize in the language of msgs.
+func (msgs Messages) DlSavedWithSize(size string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DlSavedWithSize(size))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DlSavedWithSize; f != nil {
+			return f(size)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(size) + " · Saved"
+		case "zh-Hans":
+			return size + " · 已保存"
+		}
+	}
+}
+
+// DlSavedToast says "Saved {file}"
+// in the language the app shows under cx.
+func DlSavedToast(cx *core.Scope, file string) string { return For(cx).DlSavedToast(file) }
+
+// DlSavedToast is the package's DlSavedToast in the language of msgs.
+func (msgs Messages) DlSavedToast(file string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DlSavedToast(file))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DlSavedToast; f != nil {
+			return f(file)
+		}
+		switch lang {
+		case "", "en":
+			return "Saved " + msgs.arg(file)
+		case "zh-Hans":
+			return "已保存 " + file
+		}
+	}
+}
+
+// DlOpenFailed says "Could not open file: {err}"
+// in the language the app shows under cx.
+func DlOpenFailed(cx *core.Scope, err string) string { return For(cx).DlOpenFailed(err) }
+
+// DlOpenFailed is the package's DlOpenFailed in the language of msgs.
+func (msgs Messages) DlOpenFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DlOpenFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DlOpenFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not open file: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法打开文件：" + err
+		}
+	}
+}
+
+// DlNoAppAvailable says "No application available to open this file"
+// in the language the app shows under cx.
+func DlNoAppAvailable(cx *core.Scope) string { return textFor(cx, textDlNoAppAvailable) }
+
+// DlNoAppAvailable is the package's DlNoAppAvailable in the language of msgs.
+func (msgs Messages) DlNoAppAvailable() string { return msgs.text(textDlNoAppAvailable) }
+
+// DlFrom says "From"
+// in the language the app shows under cx.
+func DlFrom(cx *core.Scope) string { return textFor(cx, textDlFrom) }
+
+// DlFrom is the package's DlFrom in the language of msgs.
+func (msgs Messages) DlFrom() string { return msgs.text(textDlFrom) }
+
+// DlShowInFolderLower says "Show in folder"
+// in the language the app shows under cx.
+func DlShowInFolderLower(cx *core.Scope) string { return textFor(cx, textDlShowInFolderLower) }
+
+// DlShowInFolderLower is the package's DlShowInFolderLower in the language of msgs.
+func (msgs Messages) DlShowInFolderLower() string { return msgs.text(textDlShowInFolderLower) }
+
+// DlShowInFolder says "Show in Folder"
+// in the language the app shows under cx.
+func DlShowInFolder(cx *core.Scope) string { return textFor(cx, textDlShowInFolder) }
+
+// DlShowInFolder is the package's DlShowInFolder in the language of msgs.
+func (msgs Messages) DlShowInFolder() string { return msgs.text(textDlShowInFolder) }
+
+// DlRemoveFromList says "Remove from List"
+// in the language the app shows under cx.
+func DlRemoveFromList(cx *core.Scope) string { return textFor(cx, textDlRemoveFromList) }
+
+// DlRemoveFromList is the package's DlRemoveFromList in the language of msgs.
+func (msgs Messages) DlRemoveFromList() string { return msgs.text(textDlRemoveFromList) }
+
+// UploadPickerTitle says "Upload files"
+// in the language the app shows under cx.
+func UploadPickerTitle(cx *core.Scope) string { return textFor(cx, textUploadPickerTitle) }
+
+// UploadPickerTitle is the package's UploadPickerTitle in the language of msgs.
+func (msgs Messages) UploadPickerTitle() string { return msgs.text(textUploadPickerTitle) }
+
+// UploadPickerButton says "Upload"
+// in the language the app shows under cx.
+func UploadPickerButton(cx *core.Scope) string { return textFor(cx, textUploadPickerButton) }
+
+// UploadPickerButton is the package's UploadPickerButton in the language of msgs.
+func (msgs Messages) UploadPickerButton() string { return msgs.text(textUploadPickerButton) }
+
+// UploadPickerFailed says "Could not open file picker"
+// in the language the app shows under cx.
+func UploadPickerFailed(cx *core.Scope) string { return textFor(cx, textUploadPickerFailed) }
+
+// UploadPickerFailed is the package's UploadPickerFailed in the language of msgs.
+func (msgs Messages) UploadPickerFailed() string { return msgs.text(textUploadPickerFailed) }
+
+// UploadDropFailed says "Could not attach dropped item"
+// in the language the app shows under cx.
+func UploadDropFailed(cx *core.Scope) string { return textFor(cx, textUploadDropFailed) }
+
+// UploadDropFailed is the package's UploadDropFailed in the language of msgs.
+func (msgs Messages) UploadDropFailed() string { return msgs.text(textUploadDropFailed) }
+
+// UploadPreviewFile says "Preview {file}"
+// in the language the app shows under cx.
+func UploadPreviewFile(cx *core.Scope, file string) string { return For(cx).UploadPreviewFile(file) }
+
+// UploadPreviewFile is the package's UploadPreviewFile in the language of msgs.
+func (msgs Messages) UploadPreviewFile(file string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UploadPreviewFile(file))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UploadPreviewFile; f != nil {
+			return f(file)
+		}
+		switch lang {
+		case "", "en":
+			return "Preview " + msgs.arg(file)
+		case "zh-Hans":
+			return "预览 " + file
+		}
+	}
+}
+
+// UploadPreviewEditImage says "Preview & edit image"
+// in the language the app shows under cx.
+func UploadPreviewEditImage(cx *core.Scope) string { return textFor(cx, textUploadPreviewEditImage) }
+
+// UploadPreviewEditImage is the package's UploadPreviewEditImage in the language of msgs.
+func (msgs Messages) UploadPreviewEditImage() string { return msgs.text(textUploadPreviewEditImage) }
+
+// UploadUploadingPct says "Uploading {pct}%"
+// in the language the app shows under cx.
+func UploadUploadingPct(cx *core.Scope, pct string) string { return For(cx).UploadUploadingPct(pct) }
+
+// UploadUploadingPct is the package's UploadUploadingPct in the language of msgs.
+func (msgs Messages) UploadUploadingPct(pct string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UploadUploadingPct(pct))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UploadUploadingPct; f != nil {
+			return f(pct)
+		}
+		switch lang {
+		case "", "en":
+			return "Uploading " + msgs.arg(pct) + "%"
+		case "zh-Hans":
+			return "正在上传 " + pct + "%"
+		}
+	}
+}
+
+// UploadUploading says "Uploading..."
+// in the language the app shows under cx.
+func UploadUploading(cx *core.Scope) string { return textFor(cx, textUploadUploading) }
+
+// UploadUploading is the package's UploadUploading in the language of msgs.
+func (msgs Messages) UploadUploading() string { return msgs.text(textUploadUploading) }
+
+// UploadFailed says "Upload failed"
+// in the language the app shows under cx.
+func UploadFailed(cx *core.Scope) string { return textFor(cx, textUploadFailed) }
+
+// UploadFailed is the package's UploadFailed in the language of msgs.
+func (msgs Messages) UploadFailed() string { return msgs.text(textUploadFailed) }
+
+// UploadReadyWithSize says "{size} · Ready"
+// in the language the app shows under cx.
+func UploadReadyWithSize(cx *core.Scope, size string) string {
+	return For(cx).UploadReadyWithSize(size)
+}
+
+// UploadReadyWithSize is the package's UploadReadyWithSize in the language of msgs.
+func (msgs Messages) UploadReadyWithSize(size string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UploadReadyWithSize(size))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UploadReadyWithSize; f != nil {
+			return f(size)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(size) + " · Ready"
+		case "zh-Hans":
+			return size + " · 就绪"
+		}
+	}
+}
+
+// UploadReady says "Ready"
+// in the language the app shows under cx.
+func UploadReady(cx *core.Scope) string { return textFor(cx, textUploadReady) }
+
+// UploadReady is the package's UploadReady in the language of msgs.
+func (msgs Messages) UploadReady() string { return msgs.text(textUploadReady) }
+
+// UploadRetry says "Retry upload"
+// in the language the app shows under cx.
+func UploadRetry(cx *core.Scope) string { return textFor(cx, textUploadRetry) }
+
+// UploadRetry is the package's UploadRetry in the language of msgs.
+func (msgs Messages) UploadRetry() string { return msgs.text(textUploadRetry) }
+
+// UploadRemove says "Remove"
+// in the language the app shows under cx.
+func UploadRemove(cx *core.Scope) string { return textFor(cx, textUploadRemove) }
+
+// UploadRemove is the package's UploadRemove in the language of msgs.
+func (msgs Messages) UploadRemove() string { return msgs.text(textUploadRemove) }
+
+// PickerTabEmoji says "Emoji"
+// in the language the app shows under cx.
+func PickerTabEmoji(cx *core.Scope) string { return textFor(cx, textPickerTabEmoji) }
+
+// PickerTabEmoji is the package's PickerTabEmoji in the language of msgs.
+func (msgs Messages) PickerTabEmoji() string { return msgs.text(textPickerTabEmoji) }
+
+// PickerTabSticker says "Sticker"
+// in the language the app shows under cx.
+func PickerTabSticker(cx *core.Scope) string { return textFor(cx, textPickerTabSticker) }
+
+// PickerTabSticker is the package's PickerTabSticker in the language of msgs.
+func (msgs Messages) PickerTabSticker() string { return msgs.text(textPickerTabSticker) }
+
+// PickerTabInline says "Inline"
+// in the language the app shows under cx.
+func PickerTabInline(cx *core.Scope) string { return textFor(cx, textPickerTabInline) }
+
+// PickerTabInline is the package's PickerTabInline in the language of msgs.
+func (msgs Messages) PickerTabInline() string { return msgs.text(textPickerTabInline) }
+
+// PickerSendCustomReaction says "Send custom reaction"
+// in the language the app shows under cx.
+func PickerSendCustomReaction(cx *core.Scope) string {
+	return textFor(cx, textPickerSendCustomReaction)
+}
+
+// PickerSendCustomReaction is the package's PickerSendCustomReaction in the language of msgs.
+func (msgs Messages) PickerSendCustomReaction() string {
+	return msgs.text(textPickerSendCustomReaction)
+}
+
+// PickerReactWith says "React with \"{text}\""
+// in the language the app shows under cx.
+func PickerReactWith(cx *core.Scope, text string) string { return For(cx).PickerReactWith(text) }
+
+// PickerReactWith is the package's PickerReactWith in the language of msgs.
+func (msgs Messages) PickerReactWith(text string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PickerReactWith(text))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PickerReactWith; f != nil {
+			return f(text)
+		}
+		switch lang {
+		case "", "en":
+			return "React with \"" + msgs.arg(text) + "\""
+		case "zh-Hans":
+			return "以“" + text + "”回应"
+		}
+	}
+}
+
+// PickerFilterCustomEmojis says "Filter custom emojis..."
+// in the language the app shows under cx.
+func PickerFilterCustomEmojis(cx *core.Scope) string {
+	return textFor(cx, textPickerFilterCustomEmojis)
+}
+
+// PickerFilterCustomEmojis is the package's PickerFilterCustomEmojis in the language of msgs.
+func (msgs Messages) PickerFilterCustomEmojis() string {
+	return msgs.text(textPickerFilterCustomEmojis)
+}
+
+// PickerSearchCustomEmojis says "Search custom emojis"
+// in the language the app shows under cx.
+func PickerSearchCustomEmojis(cx *core.Scope) string {
+	return textFor(cx, textPickerSearchCustomEmojis)
+}
+
+// PickerSearchCustomEmojis is the package's PickerSearchCustomEmojis in the language of msgs.
+func (msgs Messages) PickerSearchCustomEmojis() string {
+	return msgs.text(textPickerSearchCustomEmojis)
+}
+
+// PickerClearFilter says "Clear filter"
+// in the language the app shows under cx.
+func PickerClearFilter(cx *core.Scope) string { return textFor(cx, textPickerClearFilter) }
+
+// PickerClearFilter is the package's PickerClearFilter in the language of msgs.
+func (msgs Messages) PickerClearFilter() string { return msgs.text(textPickerClearFilter) }
+
+// PickerRecent says "Recent"
+// in the language the app shows under cx.
+func PickerRecent(cx *core.Scope) string { return textFor(cx, textPickerRecent) }
+
+// PickerRecent is the package's PickerRecent in the language of msgs.
+func (msgs Messages) PickerRecent() string { return msgs.text(textPickerRecent) }
+
+// PickerPackFallback says "Pack"
+// in the language the app shows under cx.
+func PickerPackFallback(cx *core.Scope) string { return textFor(cx, textPickerPackFallback) }
+
+// PickerPackFallback is the package's PickerPackFallback in the language of msgs.
+func (msgs Messages) PickerPackFallback() string { return msgs.text(textPickerPackFallback) }
+
+// PickerNoMatchingCustomEmojis says "No matching custom emojis"
+// in the language the app shows under cx.
+func PickerNoMatchingCustomEmojis(cx *core.Scope) string {
+	return textFor(cx, textPickerNoMatchingCustomEmojis)
+}
+
+// PickerNoMatchingCustomEmojis is the package's PickerNoMatchingCustomEmojis in the language of msgs.
+func (msgs Messages) PickerNoMatchingCustomEmojis() string {
+	return msgs.text(textPickerNoMatchingCustomEmojis)
+}
+
+// PickerStickerLabel says "Sticker {name}"
+// in the language the app shows under cx.
+func PickerStickerLabel(cx *core.Scope, name string) string { return For(cx).PickerStickerLabel(name) }
+
+// PickerStickerLabel is the package's PickerStickerLabel in the language of msgs.
+func (msgs Messages) PickerStickerLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PickerStickerLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PickerStickerLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Sticker " + msgs.arg(name)
+		case "zh-Hans":
+			return "贴纸 " + name
+		}
+	}
+}
+
+// PickerFilterStickers says "Filter stickers..."
+// in the language the app shows under cx.
+func PickerFilterStickers(cx *core.Scope) string { return textFor(cx, textPickerFilterStickers) }
+
+// PickerFilterStickers is the package's PickerFilterStickers in the language of msgs.
+func (msgs Messages) PickerFilterStickers() string { return msgs.text(textPickerFilterStickers) }
+
+// PickerSearchStickers says "Search stickers"
+// in the language the app shows under cx.
+func PickerSearchStickers(cx *core.Scope) string { return textFor(cx, textPickerSearchStickers) }
+
+// PickerSearchStickers is the package's PickerSearchStickers in the language of msgs.
+func (msgs Messages) PickerSearchStickers() string { return msgs.text(textPickerSearchStickers) }
+
+// PickerNoStickerPacks says "No sticker packs available"
+// in the language the app shows under cx.
+func PickerNoStickerPacks(cx *core.Scope) string { return textFor(cx, textPickerNoStickerPacks) }
+
+// PickerNoStickerPacks is the package's PickerNoStickerPacks in the language of msgs.
+func (msgs Messages) PickerNoStickerPacks() string { return msgs.text(textPickerNoStickerPacks) }
+
+// PickerNoMatchingStickers says "No matching stickers"
+// in the language the app shows under cx.
+func PickerNoMatchingStickers(cx *core.Scope) string {
+	return textFor(cx, textPickerNoMatchingStickers)
+}
+
+// PickerNoMatchingStickers is the package's PickerNoMatchingStickers in the language of msgs.
+func (msgs Messages) PickerNoMatchingStickers() string {
+	return msgs.text(textPickerNoMatchingStickers)
+}
+
+// ReactionReactEmoji says "React {emoji}"
+// in the language the app shows under cx.
+func ReactionReactEmoji(cx *core.Scope, emoji string) string {
+	return For(cx).ReactionReactEmoji(emoji)
+}
+
+// ReactionReactEmoji is the package's ReactionReactEmoji in the language of msgs.
+func (msgs Messages) ReactionReactEmoji(emoji string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReactionReactEmoji(emoji))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ReactionReactEmoji; f != nil {
+			return f(emoji)
+		}
+		switch lang {
+		case "", "en":
+			return "React " + msgs.arg(emoji)
+		case "zh-Hans":
+			return "回应 " + emoji
+		}
+	}
+}
+
+// ReactionMore says "More reactions"
+// in the language the app shows under cx.
+func ReactionMore(cx *core.Scope) string { return textFor(cx, textReactionMore) }
+
+// ReactionMore is the package's ReactionMore in the language of msgs.
+func (msgs Messages) ReactionMore() string { return msgs.text(textReactionMore) }
+
+// ReactionReactedBy says "Reacted by · {count}"
+// in the language the app shows under cx.
+func ReactionReactedBy(cx *core.Scope, count string) string { return For(cx).ReactionReactedBy(count) }
+
+// ReactionReactedBy is the package's ReactionReactedBy in the language of msgs.
+func (msgs Messages) ReactionReactedBy(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReactionReactedBy(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ReactionReactedBy; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return "Reacted by · " + msgs.arg(count)
+		case "zh-Hans":
+			return "回应者 · " + count
+		}
+	}
+}
+
+// ReactionRemove says "Remove Reaction"
+// in the language the app shows under cx.
+func ReactionRemove(cx *core.Scope) string { return textFor(cx, textReactionRemove) }
+
+// ReactionRemove is the package's ReactionRemove in the language of msgs.
+func (msgs Messages) ReactionRemove() string { return msgs.text(textReactionRemove) }
+
+// ReactionAdd says "Add Reaction"
+// in the language the app shows under cx.
+func ReactionAdd(cx *core.Scope) string { return textFor(cx, textReactionAdd) }
+
+// ReactionAdd is the package's ReactionAdd in the language of msgs.
+func (msgs Messages) ReactionAdd() string { return msgs.text(textReactionAdd) }
+
+// ReactionSavePersonalPack says "Save to Personal Pack"
+// in the language the app shows under cx.
+func ReactionSavePersonalPack(cx *core.Scope) string {
+	return textFor(cx, textReactionSavePersonalPack)
+}
+
+// ReactionSavePersonalPack is the package's ReactionSavePersonalPack in the language of msgs.
+func (msgs Messages) ReactionSavePersonalPack() string {
+	return msgs.text(textReactionSavePersonalPack)
+}
+
+// ReactionAddPack says "Add Pack"
+// in the language the app shows under cx.
+func ReactionAddPack(cx *core.Scope) string { return textFor(cx, textReactionAddPack) }
+
+// ReactionAddPack is the package's ReactionAddPack in the language of msgs.
+func (msgs Messages) ReactionAddPack() string { return msgs.text(textReactionAddPack) }
+
+// ReactionAddingPack says "Adding emoji pack..."
+// in the language the app shows under cx.
+func ReactionAddingPack(cx *core.Scope) string { return textFor(cx, textReactionAddingPack) }
+
+// ReactionAddingPack is the package's ReactionAddingPack in the language of msgs.
+func (msgs Messages) ReactionAddingPack() string { return msgs.text(textReactionAddingPack) }
+
+// ReactionAddPackFailed says "Could not add pack: {err}"
+// in the language the app shows under cx.
+func ReactionAddPackFailed(cx *core.Scope, err string) string {
+	return For(cx).ReactionAddPackFailed(err)
+}
+
+// ReactionAddPackFailed is the package's ReactionAddPackFailed in the language of msgs.
+func (msgs Messages) ReactionAddPackFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReactionAddPackFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ReactionAddPackFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not add pack: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法添加表情包：" + err
+		}
+	}
+}
+
+// ReactionAddedPack says "Added emoji pack"
+// in the language the app shows under cx.
+func ReactionAddedPack(cx *core.Scope) string { return textFor(cx, textReactionAddedPack) }
+
+// ReactionAddedPack is the package's ReactionAddedPack in the language of msgs.
+func (msgs Messages) ReactionAddedPack() string { return msgs.text(textReactionAddedPack) }
+
+// ReactionOpenPackRoom says "Open Pack Room"
+// in the language the app shows under cx.
+func ReactionOpenPackRoom(cx *core.Scope) string { return textFor(cx, textReactionOpenPackRoom) }
+
+// ReactionOpenPackRoom is the package's ReactionOpenPackRoom in the language of msgs.
+func (msgs Messages) ReactionOpenPackRoom() string { return msgs.text(textReactionOpenPackRoom) }
+
+// ReactionCopyImageURL says "Copy Image URL"
+// in the language the app shows under cx.
+func ReactionCopyImageURL(cx *core.Scope) string { return textFor(cx, textReactionCopyImageURL) }
+
+// ReactionCopyImageURL is the package's ReactionCopyImageURL in the language of msgs.
+func (msgs Messages) ReactionCopyImageURL() string { return msgs.text(textReactionCopyImageURL) }
+
+// ReactionCopyEmoji says "Copy Emoji"
+// in the language the app shows under cx.
+func ReactionCopyEmoji(cx *core.Scope) string { return textFor(cx, textReactionCopyEmoji) }
+
+// ReactionCopyEmoji is the package's ReactionCopyEmoji in the language of msgs.
+func (msgs Messages) ReactionCopyEmoji() string { return msgs.text(textReactionCopyEmoji) }
+
+// ReactionCopiedImageURL says "Copied image URL"
+// in the language the app shows under cx.
+func ReactionCopiedImageURL(cx *core.Scope) string { return textFor(cx, textReactionCopiedImageURL) }
+
+// ReactionCopiedImageURL is the package's ReactionCopiedImageURL in the language of msgs.
+func (msgs Messages) ReactionCopiedImageURL() string { return msgs.text(textReactionCopiedImageURL) }
+
+// ReactionCopied says "Copied reaction"
+// in the language the app shows under cx.
+func ReactionCopied(cx *core.Scope) string { return textFor(cx, textReactionCopied) }
+
+// ReactionCopied is the package's ReactionCopied in the language of msgs.
+func (msgs Messages) ReactionCopied() string { return msgs.text(textReactionCopied) }
+
+// ModInviteTitle says "Invite to Room"
+// in the language the app shows under cx.
+func ModInviteTitle(cx *core.Scope) string { return textFor(cx, textModInviteTitle) }
+
+// ModInviteTitle is the package's ModInviteTitle in the language of msgs.
+func (msgs Messages) ModInviteTitle() string { return msgs.text(textModInviteTitle) }
+
+// ModInviteDesc says "Enter the Matrix ID of the person you want to invite to this room."
+// in the language the app shows under cx.
+func ModInviteDesc(cx *core.Scope) string { return textFor(cx, textModInviteDesc) }
+
+// ModInviteDesc is the package's ModInviteDesc in the language of msgs.
+func (msgs Messages) ModInviteDesc() string { return msgs.text(textModInviteDesc) }
+
+// ModInviteEmptyErr says "Enter a user ID to invite."
+// in the language the app shows under cx.
+func ModInviteEmptyErr(cx *core.Scope) string { return textFor(cx, textModInviteEmptyErr) }
+
+// ModInviteEmptyErr is the package's ModInviteEmptyErr in the language of msgs.
+func (msgs Messages) ModInviteEmptyErr() string { return msgs.text(textModInviteEmptyErr) }
+
+// ModInviteButton says "Invite"
+// in the language the app shows under cx.
+func ModInviteButton(cx *core.Scope) string { return textFor(cx, textModInviteButton) }
+
+// ModInviteButton is the package's ModInviteButton in the language of msgs.
+func (msgs Messages) ModInviteButton() string { return msgs.text(textModInviteButton) }
+
+// ModInviting says "Inviting..."
+// in the language the app shows under cx.
+func ModInviting(cx *core.Scope) string { return textFor(cx, textModInviting) }
+
+// ModInviting is the package's ModInviting in the language of msgs.
+func (msgs Messages) ModInviting() string { return msgs.text(textModInviting) }
+
+// ModBanMemberTitle says "Ban Member"
+// in the language the app shows under cx.
+func ModBanMemberTitle(cx *core.Scope) string { return textFor(cx, textModBanMemberTitle) }
+
+// ModBanMemberTitle is the package's ModBanMemberTitle in the language of msgs.
+func (msgs Messages) ModBanMemberTitle() string { return msgs.text(textModBanMemberTitle) }
+
+// ModKickMemberTitle says "Kick Member"
+// in the language the app shows under cx.
+func ModKickMemberTitle(cx *core.Scope) string { return textFor(cx, textModKickMemberTitle) }
+
+// ModKickMemberTitle is the package's ModKickMemberTitle in the language of msgs.
+func (msgs Messages) ModKickMemberTitle() string { return msgs.text(textModKickMemberTitle) }
+
+// ModBanConfirmDesc says "Ban {name} ({user}) from this room? They will be removed and prevented from rejoining until unbanned."
+// in the language the app shows under cx.
+func ModBanConfirmDesc(cx *core.Scope, name string, user string) string {
+	return For(cx).ModBanConfirmDesc(name, user)
+}
+
+// ModBanConfirmDesc is the package's ModBanConfirmDesc in the language of msgs.
+func (msgs Messages) ModBanConfirmDesc(name string, user string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModBanConfirmDesc(name, user))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModBanConfirmDesc; f != nil {
+			return f(name, user)
+		}
+		switch lang {
+		case "", "en":
+			return "Ban " + msgs.arg(name) + " (" + msgs.arg(user) + ") from this room? They will be removed and prevented from rejoining until unbanned."
+		case "zh-Hans":
+			return "确定要将 " + name + "（" + user + "）封禁出此房间吗？该成员将被移出，且在解除封禁前无法重新加入。"
+		}
+	}
+}
+
+// ModKickConfirmDesc says "Remove {name} ({user}) from this room? They can rejoin if invited or allowed by room rules."
+// in the language the app shows under cx.
+func ModKickConfirmDesc(cx *core.Scope, name string, user string) string {
+	return For(cx).ModKickConfirmDesc(name, user)
+}
+
+// ModKickConfirmDesc is the package's ModKickConfirmDesc in the language of msgs.
+func (msgs Messages) ModKickConfirmDesc(name string, user string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModKickConfirmDesc(name, user))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModKickConfirmDesc; f != nil {
+			return f(name, user)
+		}
+		switch lang {
+		case "", "en":
+			return "Remove " + msgs.arg(name) + " (" + msgs.arg(user) + ") from this room? They can rejoin if invited or allowed by room rules."
+		case "zh-Hans":
+			return "确定要将 " + name + "（" + user + "）移出此房间吗？若获得邀请或符合房间规则，该成员仍可重新加入。"
+		}
+	}
+}
+
+// ModReasonLabel says "Reason (optional)"
+// in the language the app shows under cx.
+func ModReasonLabel(cx *core.Scope) string { return textFor(cx, textModReasonLabel) }
+
+// ModReasonLabel is the package's ModReasonLabel in the language of msgs.
+func (msgs Messages) ModReasonLabel() string { return msgs.text(textModReasonLabel) }
+
+// ModReasonPlaceholder says "Optional reason"
+// in the language the app shows under cx.
+func ModReasonPlaceholder(cx *core.Scope) string { return textFor(cx, textModReasonPlaceholder) }
+
+// ModReasonPlaceholder is the package's ModReasonPlaceholder in the language of msgs.
+func (msgs Messages) ModReasonPlaceholder() string { return msgs.text(textModReasonPlaceholder) }
+
+// ModBan says "Ban"
+// in the language the app shows under cx.
+func ModBan(cx *core.Scope) string { return textFor(cx, textModBan) }
+
+// ModBan is the package's ModBan in the language of msgs.
+func (msgs Messages) ModBan() string { return msgs.text(textModBan) }
+
+// ModBanning says "Banning..."
+// in the language the app shows under cx.
+func ModBanning(cx *core.Scope) string { return textFor(cx, textModBanning) }
+
+// ModBanning is the package's ModBanning in the language of msgs.
+func (msgs Messages) ModBanning() string { return msgs.text(textModBanning) }
+
+// ModKick says "Kick"
+// in the language the app shows under cx.
+func ModKick(cx *core.Scope) string { return textFor(cx, textModKick) }
+
+// ModKick is the package's ModKick in the language of msgs.
+func (msgs Messages) ModKick() string { return msgs.text(textModKick) }
+
+// ModKicking says "Kicking..."
+// in the language the app shows under cx.
+func ModKicking(cx *core.Scope) string { return textFor(cx, textModKicking) }
+
+// ModKicking is the package's ModKicking in the language of msgs.
+func (msgs Messages) ModKicking() string { return msgs.text(textModKicking) }
+
+// ModBannedUsersTitle says "Banned Users"
+// in the language the app shows under cx.
+func ModBannedUsersTitle(cx *core.Scope) string { return textFor(cx, textModBannedUsersTitle) }
+
+// ModBannedUsersTitle is the package's ModBannedUsersTitle in the language of msgs.
+func (msgs Messages) ModBannedUsersTitle() string { return msgs.text(textModBannedUsersTitle) }
+
+// ModNoBannedUsers says "No banned users in this room."
+// in the language the app shows under cx.
+func ModNoBannedUsers(cx *core.Scope) string { return textFor(cx, textModNoBannedUsers) }
+
+// ModNoBannedUsers is the package's ModNoBannedUsers in the language of msgs.
+func (msgs Messages) ModNoBannedUsers() string { return msgs.text(textModNoBannedUsers) }
+
+// ModUnban says "Unban"
+// in the language the app shows under cx.
+func ModUnban(cx *core.Scope) string { return textFor(cx, textModUnban) }
+
+// ModUnban is the package's ModUnban in the language of msgs.
+func (msgs Messages) ModUnban() string { return msgs.text(textModUnban) }
+
+// ModUnbanning says "Unbanning..."
+// in the language the app shows under cx.
+func ModUnbanning(cx *core.Scope) string { return textFor(cx, textModUnbanning) }
+
+// ModUnbanning is the package's ModUnbanning in the language of msgs.
+func (msgs Messages) ModUnbanning() string { return msgs.text(textModUnbanning) }
+
+// ModUnbanFailed says "Could not unban: {err}"
+// in the language the app shows under cx.
+func ModUnbanFailed(cx *core.Scope, err string) string { return For(cx).ModUnbanFailed(err) }
+
+// ModUnbanFailed is the package's ModUnbanFailed in the language of msgs.
+func (msgs Messages) ModUnbanFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModUnbanFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModUnbanFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not unban: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法解除封禁：" + err
+		}
+	}
+}
+
+// RoomSettingsTitle says "Settings"
+// in the language the app shows under cx.
+func RoomSettingsTitle(cx *core.Scope) string { return textFor(cx, textRoomSettingsTitle) }
+
+// RoomSettingsTitle is the package's RoomSettingsTitle in the language of msgs.
+func (msgs Messages) RoomSettingsTitle() string { return msgs.text(textRoomSettingsTitle) }
+
+// RoomSettingsSaveFailed says "Could not save settings: {err}"
+// in the language the app shows under cx.
+func RoomSettingsSaveFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomSettingsSaveFailed(err)
+}
+
+// RoomSettingsSaveFailed is the package's RoomSettingsSaveFailed in the language of msgs.
+func (msgs Messages) RoomSettingsSaveFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsSaveFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsSaveFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not save settings: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法保存设置：" + err
+		}
+	}
+}
+
+// RoomSettingsSaved says "Settings saved"
+// in the language the app shows under cx.
+func RoomSettingsSaved(cx *core.Scope) string { return textFor(cx, textRoomSettingsSaved) }
+
+// RoomSettingsSaved is the package's RoomSettingsSaved in the language of msgs.
+func (msgs Messages) RoomSettingsSaved() string { return msgs.text(textRoomSettingsSaved) }
+
+// RoomSettingsChooseRoomAvatar says "Choose room avatar"
+// in the language the app shows under cx.
+func RoomSettingsChooseRoomAvatar(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsChooseRoomAvatar)
+}
+
+// RoomSettingsChooseRoomAvatar is the package's RoomSettingsChooseRoomAvatar in the language of msgs.
+func (msgs Messages) RoomSettingsChooseRoomAvatar() string {
+	return msgs.text(textRoomSettingsChooseRoomAvatar)
+}
+
+// RoomSettingsChooseSpaceAvatar says "Choose space avatar"
+// in the language the app shows under cx.
+func RoomSettingsChooseSpaceAvatar(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsChooseSpaceAvatar)
+}
+
+// RoomSettingsChooseSpaceAvatar is the package's RoomSettingsChooseSpaceAvatar in the language of msgs.
+func (msgs Messages) RoomSettingsChooseSpaceAvatar() string {
+	return msgs.text(textRoomSettingsChooseSpaceAvatar)
+}
+
+// RoomSettingsSelect says "Select"
+// in the language the app shows under cx.
+func RoomSettingsSelect(cx *core.Scope) string { return textFor(cx, textRoomSettingsSelect) }
+
+// RoomSettingsSelect is the package's RoomSettingsSelect in the language of msgs.
+func (msgs Messages) RoomSettingsSelect() string { return msgs.text(textRoomSettingsSelect) }
+
+// RoomSettingsAvatarUpdated says "Avatar updated"
+// in the language the app shows under cx.
+func RoomSettingsAvatarUpdated(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsAvatarUpdated)
+}
+
+// RoomSettingsAvatarUpdated is the package's RoomSettingsAvatarUpdated in the language of msgs.
+func (msgs Messages) RoomSettingsAvatarUpdated() string {
+	return msgs.text(textRoomSettingsAvatarUpdated)
+}
+
+// RoomSettingsAvatarUpdateFailed says "Could not update avatar: {err}"
+// in the language the app shows under cx.
+func RoomSettingsAvatarUpdateFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomSettingsAvatarUpdateFailed(err)
+}
+
+// RoomSettingsAvatarUpdateFailed is the package's RoomSettingsAvatarUpdateFailed in the language of msgs.
+func (msgs Messages) RoomSettingsAvatarUpdateFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsAvatarUpdateFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsAvatarUpdateFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update avatar: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新头像：" + err
+		}
+	}
+}
+
+// RoomSettingsAvatarRemoved says "Avatar removed"
+// in the language the app shows under cx.
+func RoomSettingsAvatarRemoved(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsAvatarRemoved)
+}
+
+// RoomSettingsAvatarRemoved is the package's RoomSettingsAvatarRemoved in the language of msgs.
+func (msgs Messages) RoomSettingsAvatarRemoved() string {
+	return msgs.text(textRoomSettingsAvatarRemoved)
+}
+
+// RoomSettingsAvatarRemoveFailed says "Could not remove avatar: {err}"
+// in the language the app shows under cx.
+func RoomSettingsAvatarRemoveFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomSettingsAvatarRemoveFailed(err)
+}
+
+// RoomSettingsAvatarRemoveFailed is the package's RoomSettingsAvatarRemoveFailed in the language of msgs.
+func (msgs Messages) RoomSettingsAvatarRemoveFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsAvatarRemoveFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsAvatarRemoveFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not remove avatar: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法移除头像：" + err
+		}
+	}
+}
+
+// RoomSettingsAvatarSubtitle says "Shown in the list and header"
+// in the language the app shows under cx.
+func RoomSettingsAvatarSubtitle(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsAvatarSubtitle)
+}
+
+// RoomSettingsAvatarSubtitle is the package's RoomSettingsAvatarSubtitle in the language of msgs.
+func (msgs Messages) RoomSettingsAvatarSubtitle() string {
+	return msgs.text(textRoomSettingsAvatarSubtitle)
+}
+
+// RoomSettingsNameLabel says "Name"
+// in the language the app shows under cx.
+func RoomSettingsNameLabel(cx *core.Scope) string { return textFor(cx, textRoomSettingsNameLabel) }
+
+// RoomSettingsNameLabel is the package's RoomSettingsNameLabel in the language of msgs.
+func (msgs Messages) RoomSettingsNameLabel() string { return msgs.text(textRoomSettingsNameLabel) }
+
+// RoomSettingsRoomNamePlaceholder says "Room name"
+// in the language the app shows under cx.
+func RoomSettingsRoomNamePlaceholder(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsRoomNamePlaceholder)
+}
+
+// RoomSettingsRoomNamePlaceholder is the package's RoomSettingsRoomNamePlaceholder in the language of msgs.
+func (msgs Messages) RoomSettingsRoomNamePlaceholder() string {
+	return msgs.text(textRoomSettingsRoomNamePlaceholder)
+}
+
+// RoomSettingsSpaceNamePlaceholder says "Space name"
+// in the language the app shows under cx.
+func RoomSettingsSpaceNamePlaceholder(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsSpaceNamePlaceholder)
+}
+
+// RoomSettingsSpaceNamePlaceholder is the package's RoomSettingsSpaceNamePlaceholder in the language of msgs.
+func (msgs Messages) RoomSettingsSpaceNamePlaceholder() string {
+	return msgs.text(textRoomSettingsSpaceNamePlaceholder)
+}
+
+// RoomSettingsTopicLabel says "Topic"
+// in the language the app shows under cx.
+func RoomSettingsTopicLabel(cx *core.Scope) string { return textFor(cx, textRoomSettingsTopicLabel) }
+
+// RoomSettingsTopicLabel is the package's RoomSettingsTopicLabel in the language of msgs.
+func (msgs Messages) RoomSettingsTopicLabel() string { return msgs.text(textRoomSettingsTopicLabel) }
+
+// RoomSettingsRoomTopicPlaceholder says "What is this room about?"
+// in the language the app shows under cx.
+func RoomSettingsRoomTopicPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsRoomTopicPlaceholder)
+}
+
+// RoomSettingsRoomTopicPlaceholder is the package's RoomSettingsRoomTopicPlaceholder in the language of msgs.
+func (msgs Messages) RoomSettingsRoomTopicPlaceholder() string {
+	return msgs.text(textRoomSettingsRoomTopicPlaceholder)
+}
+
+// RoomSettingsSpaceTopicPlaceholder says "What is this space about?"
+// in the language the app shows under cx.
+func RoomSettingsSpaceTopicPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsSpaceTopicPlaceholder)
+}
+
+// RoomSettingsSpaceTopicPlaceholder is the package's RoomSettingsSpaceTopicPlaceholder in the language of msgs.
+func (msgs Messages) RoomSettingsSpaceTopicPlaceholder() string {
+	return msgs.text(textRoomSettingsSpaceTopicPlaceholder)
+}
+
+// RoomSettingsWhoCanJoin says "Who Can Join"
+// in the language the app shows under cx.
+func RoomSettingsWhoCanJoin(cx *core.Scope) string { return textFor(cx, textRoomSettingsWhoCanJoin) }
+
+// RoomSettingsWhoCanJoin is the package's RoomSettingsWhoCanJoin in the language of msgs.
+func (msgs Messages) RoomSettingsWhoCanJoin() string { return msgs.text(textRoomSettingsWhoCanJoin) }
+
+// RoomSettingsJoinInvite says "Invite only"
+// in the language the app shows under cx.
+func RoomSettingsJoinInvite(cx *core.Scope) string { return textFor(cx, textRoomSettingsJoinInvite) }
+
+// RoomSettingsJoinInvite is the package's RoomSettingsJoinInvite in the language of msgs.
+func (msgs Messages) RoomSettingsJoinInvite() string { return msgs.text(textRoomSettingsJoinInvite) }
+
+// RoomSettingsJoinKnock says "Knock"
+// in the language the app shows under cx.
+func RoomSettingsJoinKnock(cx *core.Scope) string { return textFor(cx, textRoomSettingsJoinKnock) }
+
+// RoomSettingsJoinKnock is the package's RoomSettingsJoinKnock in the language of msgs.
+func (msgs Messages) RoomSettingsJoinKnock() string { return msgs.text(textRoomSettingsJoinKnock) }
+
+// RoomSettingsJoinPublic says "Public"
+// in the language the app shows under cx.
+func RoomSettingsJoinPublic(cx *core.Scope) string { return textFor(cx, textRoomSettingsJoinPublic) }
+
+// RoomSettingsJoinPublic is the package's RoomSettingsJoinPublic in the language of msgs.
+func (msgs Messages) RoomSettingsJoinPublic() string { return msgs.text(textRoomSettingsJoinPublic) }
+
+// RoomSettingsJoinRestricted says "Restricted"
+// in the language the app shows under cx.
+func RoomSettingsJoinRestricted(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsJoinRestricted)
+}
+
+// RoomSettingsJoinRestricted is the package's RoomSettingsJoinRestricted in the language of msgs.
+func (msgs Messages) RoomSettingsJoinRestricted() string {
+	return msgs.text(textRoomSettingsJoinRestricted)
+}
+
+// RoomSettingsJoinRuleFailed says "Could not update join rule: {err}"
+// in the language the app shows under cx.
+func RoomSettingsJoinRuleFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomSettingsJoinRuleFailed(err)
+}
+
+// RoomSettingsJoinRuleFailed is the package's RoomSettingsJoinRuleFailed in the language of msgs.
+func (msgs Messages) RoomSettingsJoinRuleFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsJoinRuleFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsJoinRuleFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update join rule: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新加入权限：" + err
+		}
+	}
+}
+
+// RoomSettingsJoinRuleSet says "Join rule set to {rule}"
+// in the language the app shows under cx.
+func RoomSettingsJoinRuleSet(cx *core.Scope, rule string) string {
+	return For(cx).RoomSettingsJoinRuleSet(rule)
+}
+
+// RoomSettingsJoinRuleSet is the package's RoomSettingsJoinRuleSet in the language of msgs.
+func (msgs Messages) RoomSettingsJoinRuleSet(rule string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsJoinRuleSet(rule))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsJoinRuleSet; f != nil {
+			return f(rule)
+		}
+		switch lang {
+		case "", "en":
+			return "Join rule set to " + msgs.arg(rule)
+		case "zh-Hans":
+			return "已将加入权限设为" + rule
+		}
+	}
+}
+
+// RoomSettingsPublicDirectory says "Public Directory"
+// in the language the app shows under cx.
+func RoomSettingsPublicDirectory(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsPublicDirectory)
+}
+
+// RoomSettingsPublicDirectory is the package's RoomSettingsPublicDirectory in the language of msgs.
+func (msgs Messages) RoomSettingsPublicDirectory() string {
+	return msgs.text(textRoomSettingsPublicDirectory)
+}
+
+// RoomSettingsDirChecking says "Checking directory status..."
+// in the language the app shows under cx.
+func RoomSettingsDirChecking(cx *core.Scope) string { return textFor(cx, textRoomSettingsDirChecking) }
+
+// RoomSettingsDirChecking is the package's RoomSettingsDirChecking in the language of msgs.
+func (msgs Messages) RoomSettingsDirChecking() string { return msgs.text(textRoomSettingsDirChecking) }
+
+// RoomSettingsDirListed says "Listed in your homeserver's public directory"
+// in the language the app shows under cx.
+func RoomSettingsDirListed(cx *core.Scope) string { return textFor(cx, textRoomSettingsDirListed) }
+
+// RoomSettingsDirListed is the package's RoomSettingsDirListed in the language of msgs.
+func (msgs Messages) RoomSettingsDirListed() string { return msgs.text(textRoomSettingsDirListed) }
+
+// RoomSettingsDirNotListed says "Not listed in the public directory"
+// in the language the app shows under cx.
+func RoomSettingsDirNotListed(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsDirNotListed)
+}
+
+// RoomSettingsDirNotListed is the package's RoomSettingsDirNotListed in the language of msgs.
+func (msgs Messages) RoomSettingsDirNotListed() string {
+	return msgs.text(textRoomSettingsDirNotListed)
+}
+
+// RoomSettingsUpdating says "Updating..."
+// in the language the app shows under cx.
+func RoomSettingsUpdating(cx *core.Scope) string { return textFor(cx, textRoomSettingsUpdating) }
+
+// RoomSettingsUpdating is the package's RoomSettingsUpdating in the language of msgs.
+func (msgs Messages) RoomSettingsUpdating() string { return msgs.text(textRoomSettingsUpdating) }
+
+// RoomSettingsUnpublish says "Unpublish"
+// in the language the app shows under cx.
+func RoomSettingsUnpublish(cx *core.Scope) string { return textFor(cx, textRoomSettingsUnpublish) }
+
+// RoomSettingsUnpublish is the package's RoomSettingsUnpublish in the language of msgs.
+func (msgs Messages) RoomSettingsUnpublish() string { return msgs.text(textRoomSettingsUnpublish) }
+
+// RoomSettingsPublish says "Publish"
+// in the language the app shows under cx.
+func RoomSettingsPublish(cx *core.Scope) string { return textFor(cx, textRoomSettingsPublish) }
+
+// RoomSettingsPublish is the package's RoomSettingsPublish in the language of msgs.
+func (msgs Messages) RoomSettingsPublish() string { return msgs.text(textRoomSettingsPublish) }
+
+// RoomSettingsDirFailed says "Could not update directory visibility: {err}"
+// in the language the app shows under cx.
+func RoomSettingsDirFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomSettingsDirFailed(err)
+}
+
+// RoomSettingsDirFailed is the package's RoomSettingsDirFailed in the language of msgs.
+func (msgs Messages) RoomSettingsDirFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsDirFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsDirFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update directory visibility: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新目录可见性：" + err
+		}
+	}
+}
+
+// RoomSettingsDirPublished says "Published to public directory"
+// in the language the app shows under cx.
+func RoomSettingsDirPublished(cx *core.Scope) string {
+	return textFor(cx, textRoomSettingsDirPublished)
+}
+
+// RoomSettingsDirPublished is the package's RoomSettingsDirPublished in the language of msgs.
+func (msgs Messages) RoomSettingsDirPublished() string {
+	return msgs.text(textRoomSettingsDirPublished)
+}
+
+// RoomSettingsDirRemoved says "Removed from public directory"
+// in the language the app shows under cx.
+func RoomSettingsDirRemoved(cx *core.Scope) string { return textFor(cx, textRoomSettingsDirRemoved) }
+
+// RoomSettingsDirRemoved is the package's RoomSettingsDirRemoved in the language of msgs.
+func (msgs Messages) RoomSettingsDirRemoved() string { return msgs.text(textRoomSettingsDirRemoved) }
+
+// RoomSettingsPrimaryAliasFailed says "Could not set primary address: {err}"
+// in the language the app shows under cx.
+func RoomSettingsPrimaryAliasFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomSettingsPrimaryAliasFailed(err)
+}
+
+// RoomSettingsPrimaryAliasFailed is the package's RoomSettingsPrimaryAliasFailed in the language of msgs.
+func (msgs Messages) RoomSettingsPrimaryAliasFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsPrimaryAliasFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsPrimaryAliasFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not set primary address: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法设置主地址：" + err
+		}
+	}
+}
+
+// RoomSettingsPrimaryAliasSet says "Primary address set to {alias}"
+// in the language the app shows under cx.
+func RoomSettingsPrimaryAliasSet(cx *core.Scope, alias string) string {
+	return For(cx).RoomSettingsPrimaryAliasSet(alias)
+}
+
+// RoomSettingsPrimaryAliasSet is the package's RoomSettingsPrimaryAliasSet in the language of msgs.
+func (msgs Messages) RoomSettingsPrimaryAliasSet(alias string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsPrimaryAliasSet(alias))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsPrimaryAliasSet; f != nil {
+			return f(alias)
+		}
+		switch lang {
+		case "", "en":
+			return "Primary address set to " + msgs.arg(alias)
+		case "zh-Hans":
+			return "已将主地址设为 " + alias
+		}
+	}
+}
+
+// RoomSettingsRemoveAliasFailed says "Could not remove address: {err}"
+// in the language the app shows under cx.
+func RoomSettingsRemoveAliasFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomSettingsRemoveAliasFailed(err)
+}
+
+// RoomSettingsRemoveAliasFailed is the package's RoomSettingsRemoveAliasFailed in the language of msgs.
+func (msgs Messages) RoomSettingsRemoveAliasFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsRemoveAliasFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsRemoveAliasFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not remove address: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法移除地址：" + err
+		}
+	}
+}
+
+// RoomSettingsRemovedAlias says "Removed {alias}"
+// in the language the app shows under cx.
+func RoomSettingsRemovedAlias(cx *core.Scope, alias string) string {
+	return For(cx).RoomSettingsRemovedAlias(alias)
+}
+
+// RoomSettingsRemovedAlias is the package's RoomSettingsRemovedAlias in the language of msgs.
+func (msgs Messages) RoomSettingsRemovedAlias(alias string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsRemovedAlias(alias))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsRemovedAlias; f != nil {
+			return f(alias)
+		}
+		switch lang {
+		case "", "en":
+			return "Removed " + msgs.arg(alias)
+		case "zh-Hans":
+			return "已移除 " + alias
+		}
+	}
+}
+
+// RoomSettingsAddAliasFailed says "Could not add address: {err}"
+// in the language the app shows under cx.
+func RoomSettingsAddAliasFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomSettingsAddAliasFailed(err)
+}
+
+// RoomSettingsAddAliasFailed is the package's RoomSettingsAddAliasFailed in the language of msgs.
+func (msgs Messages) RoomSettingsAddAliasFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsAddAliasFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsAddAliasFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not add address: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法添加地址：" + err
+		}
+	}
+}
+
+// RoomSettingsAddedAlias says "Added {alias}"
+// in the language the app shows under cx.
+func RoomSettingsAddedAlias(cx *core.Scope, alias string) string {
+	return For(cx).RoomSettingsAddedAlias(alias)
+}
+
+// RoomSettingsAddedAlias is the package's RoomSettingsAddedAlias in the language of msgs.
+func (msgs Messages) RoomSettingsAddedAlias(alias string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsAddedAlias(alias))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsAddedAlias; f != nil {
+			return f(alias)
+		}
+		switch lang {
+		case "", "en":
+			return "Added " + msgs.arg(alias)
+		case "zh-Hans":
+			return "已添加 " + alias
+		}
+	}
+}
+
+// RoomSettingsAdding says "Adding..."
+// in the language the app shows under cx.
+func RoomSettingsAdding(cx *core.Scope) string { return textFor(cx, textRoomSettingsAdding) }
+
+// RoomSettingsAdding is the package's RoomSettingsAdding in the language of msgs.
+func (msgs Messages) RoomSettingsAdding() string { return msgs.text(textRoomSettingsAdding) }
+
+// RoomSettingsAdd says "Add"
+// in the language the app shows under cx.
+func RoomSettingsAdd(cx *core.Scope) string { return textFor(cx, textRoomSettingsAdd) }
+
+// RoomSettingsAdd is the package's RoomSettingsAdd in the language of msgs.
+func (msgs Messages) RoomSettingsAdd() string { return msgs.text(textRoomSettingsAdd) }
+
+// RoomSettingsUpgrading says "Upgrading..."
+// in the language the app shows under cx.
+func RoomSettingsUpgrading(cx *core.Scope) string { return textFor(cx, textRoomSettingsUpgrading) }
+
+// RoomSettingsUpgrading is the package's RoomSettingsUpgrading in the language of msgs.
+func (msgs Messages) RoomSettingsUpgrading() string { return msgs.text(textRoomSettingsUpgrading) }
+
+// RoomSettingsConfirmUpgrade says "Confirm v{version}"
+// in the language the app shows under cx.
+func RoomSettingsConfirmUpgrade(cx *core.Scope, version string) string {
+	return For(cx).RoomSettingsConfirmUpgrade(version)
+}
+
+// RoomSettingsConfirmUpgrade is the package's RoomSettingsConfirmUpgrade in the language of msgs.
+func (msgs Messages) RoomSettingsConfirmUpgrade(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsConfirmUpgrade(version))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsConfirmUpgrade; f != nil {
+			return f(version)
+		}
+		switch lang {
+		case "", "en":
+			return "Confirm v" + msgs.arg(version)
+		case "zh-Hans":
+			return "确认升级到 v" + version
+		}
+	}
+}
+
+// RoomSettingsUpgradeTo says "Upgrade to v{version}"
+// in the language the app shows under cx.
+func RoomSettingsUpgradeTo(cx *core.Scope, version string) string {
+	return For(cx).RoomSettingsUpgradeTo(version)
+}
+
+// RoomSettingsUpgradeTo is the package's RoomSettingsUpgradeTo in the language of msgs.
+func (msgs Messages) RoomSettingsUpgradeTo(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsUpgradeTo(version))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsUpgradeTo; f != nil {
+			return f(version)
+		}
+		switch lang {
+		case "", "en":
+			return "Upgrade to v" + msgs.arg(version)
+		case "zh-Hans":
+			return "升级到 v" + version
+		}
+	}
+}
+
+// RoomSettingsUpgradeFailed says "Could not upgrade room: {err}"
+// in the language the app shows under cx.
+func RoomSettingsUpgradeFailed(cx *core.Scope, err string) string {
+	return For(cx).RoomSettingsUpgradeFailed(err)
+}
+
+// RoomSettingsUpgradeFailed is the package's RoomSettingsUpgradeFailed in the language of msgs.
+func (msgs Messages) RoomSettingsUpgradeFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsUpgradeFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsUpgradeFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not upgrade room: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法升级房间：" + err
+		}
+	}
+}
+
+// RoomSettingsUpgradedTo says "Upgraded to version {version}"
+// in the language the app shows under cx.
+func RoomSettingsUpgradedTo(cx *core.Scope, version string) string {
+	return For(cx).RoomSettingsUpgradedTo(version)
+}
+
+// RoomSettingsUpgradedTo is the package's RoomSettingsUpgradedTo in the language of msgs.
+func (msgs Messages) RoomSettingsUpgradedTo(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomSettingsUpgradedTo(version))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomSettingsUpgradedTo; f != nil {
+			return f(version)
+		}
+		switch lang {
+		case "", "en":
+			return "Upgraded to version " + msgs.arg(version)
+		case "zh-Hans":
+			return "已升级到版本 " + version
+		}
+	}
+}
+
+// SuggestSpaceDesc says "Space · {desc}"
+// in the language the app shows under cx.
+func SuggestSpaceDesc(cx *core.Scope, desc string) string { return For(cx).SuggestSpaceDesc(desc) }
+
+// SuggestSpaceDesc is the package's SuggestSpaceDesc in the language of msgs.
+func (msgs Messages) SuggestSpaceDesc(desc string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SuggestSpaceDesc(desc))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SuggestSpaceDesc; f != nil {
+			return f(desc)
+		}
+		switch lang {
+		case "", "en":
+			return "Space · " + msgs.arg(desc)
+		case "zh-Hans":
+			return "空间 · " + desc
+		}
+	}
+}
+
+// TrustVerified says "Verified"
+// in the language the app shows under cx.
+func TrustVerified(cx *core.Scope) string { return textFor(cx, textTrustVerified) }
+
+// TrustVerified is the package's TrustVerified in the language of msgs.
+func (msgs Messages) TrustVerified() string { return msgs.text(textTrustVerified) }
+
+// TrustTOFU says "Trusted (TOFU)"
+// in the language the app shows under cx.
+func TrustTOFU(cx *core.Scope) string { return textFor(cx, textTrustTOFU) }
+
+// TrustTOFU is the package's TrustTOFU in the language of msgs.
+func (msgs Messages) TrustTOFU() string { return msgs.text(textTrustTOFU) }
+
+// TrustKeyChanged says "Key changed"
+// in the language the app shows under cx.
+func TrustKeyChanged(cx *core.Scope) string { return textFor(cx, textTrustKeyChanged) }
+
+// TrustKeyChanged is the package's TrustKeyChanged in the language of msgs.
+func (msgs Messages) TrustKeyChanged() string { return msgs.text(textTrustKeyChanged) }
+
+// TrustBlocked says "Blocked"
+// in the language the app shows under cx.
+func TrustBlocked(cx *core.Scope) string { return textFor(cx, textTrustBlocked) }
+
+// TrustBlocked is the package's TrustBlocked in the language of msgs.
+func (msgs Messages) TrustBlocked() string { return msgs.text(textTrustBlocked) }
+
+// TrustUnverified says "Unverified"
+// in the language the app shows under cx.
+func TrustUnverified(cx *core.Scope) string { return textFor(cx, textTrustUnverified) }
+
+// TrustUnverified is the package's TrustUnverified in the language of msgs.
+func (msgs Messages) TrustUnverified() string { return msgs.text(textTrustUnverified) }
+
+// MembersTitle says "Members"
+// in the language the app shows under cx.
+func MembersTitle(cx *core.Scope) string { return textFor(cx, textMembersTitle) }
+
+// MembersTitle is the package's MembersTitle in the language of msgs.
+func (msgs Messages) MembersTitle() string { return msgs.text(textMembersTitle) }
+
+// MembersCount says "{count, plural, one {# member} other {# members}}"
+// in the language the app shows under cx.
+func MembersCount(cx *core.Scope, count int) string { return For(cx).MembersCount(count) }
+
+// MembersCount is the package's MembersCount in the language of msgs.
+func (msgs Messages) MembersCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MembersCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MembersCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" member")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" members")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 位成员")
+			}
+			return b.String()
+		}
+	}
+}
+
+// MembersSearchPlaceholder says "Search members"
+// in the language the app shows under cx.
+func MembersSearchPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textMembersSearchPlaceholder)
+}
+
+// MembersSearchPlaceholder is the package's MembersSearchPlaceholder in the language of msgs.
+func (msgs Messages) MembersSearchPlaceholder() string {
+	return msgs.text(textMembersSearchPlaceholder)
+}
+
+// MembersInviteUser says "Invite user"
+// in the language the app shows under cx.
+func MembersInviteUser(cx *core.Scope) string { return textFor(cx, textMembersInviteUser) }
+
+// MembersInviteUser is the package's MembersInviteUser in the language of msgs.
+func (msgs Messages) MembersInviteUser() string { return msgs.text(textMembersInviteUser) }
+
+// MembersBannedCount says "{count} banned"
+// in the language the app shows under cx.
+func MembersBannedCount(cx *core.Scope, count string) string {
+	return For(cx).MembersBannedCount(count)
+}
+
+// MembersBannedCount is the package's MembersBannedCount in the language of msgs.
+func (msgs Messages) MembersBannedCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MembersBannedCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MembersBannedCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " banned"
+		case "zh-Hans":
+			return count + " 人已封禁"
+		}
+	}
+}
+
+// DetailsTitle says "Details"
+// in the language the app shows under cx.
+func DetailsTitle(cx *core.Scope) string { return textFor(cx, textDetailsTitle) }
+
+// DetailsTitle is the package's DetailsTitle in the language of msgs.
+func (msgs Messages) DetailsTitle() string { return msgs.text(textDetailsTitle) }
+
+// DetailsUnavailable says "No details available."
+// in the language the app shows under cx.
+func DetailsUnavailable(cx *core.Scope) string { return textFor(cx, textDetailsUnavailable) }
+
+// DetailsUnavailable is the package's DetailsUnavailable in the language of msgs.
+func (msgs Messages) DetailsUnavailable() string { return msgs.text(textDetailsUnavailable) }
+
+// DetailsLeaveFailed says "Could not leave: {err}"
+// in the language the app shows under cx.
+func DetailsLeaveFailed(cx *core.Scope, err string) string { return For(cx).DetailsLeaveFailed(err) }
+
+// DetailsLeaveFailed is the package's DetailsLeaveFailed in the language of msgs.
+func (msgs Messages) DetailsLeaveFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsLeaveFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsLeaveFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not leave: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法退出：" + err
+		}
+	}
+}
+
+// DetailsLeftSpace says "Left space {name}"
+// in the language the app shows under cx.
+func DetailsLeftSpace(cx *core.Scope, name string) string { return For(cx).DetailsLeftSpace(name) }
+
+// DetailsLeftSpace is the package's DetailsLeftSpace in the language of msgs.
+func (msgs Messages) DetailsLeftSpace(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsLeftSpace(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsLeftSpace; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Left space " + msgs.arg(name)
+		case "zh-Hans":
+			return "已退出空间 " + name
+		}
+	}
+}
+
+// DetailsLeftRoom says "Left room {name}"
+// in the language the app shows under cx.
+func DetailsLeftRoom(cx *core.Scope, name string) string { return For(cx).DetailsLeftRoom(name) }
+
+// DetailsLeftRoom is the package's DetailsLeftRoom in the language of msgs.
+func (msgs Messages) DetailsLeftRoom(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsLeftRoom(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsLeftRoom; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Left room " + msgs.arg(name)
+		case "zh-Hans":
+			return "已退出房间 " + name
+		}
+	}
+}
+
+// DetailsKindSpace says "Space"
+// in the language the app shows under cx.
+func DetailsKindSpace(cx *core.Scope) string { return textFor(cx, textDetailsKindSpace) }
+
+// DetailsKindSpace is the package's DetailsKindSpace in the language of msgs.
+func (msgs Messages) DetailsKindSpace() string { return msgs.text(textDetailsKindSpace) }
+
+// DetailsKindRoom says "Room"
+// in the language the app shows under cx.
+func DetailsKindRoom(cx *core.Scope) string { return textFor(cx, textDetailsKindRoom) }
+
+// DetailsKindRoom is the package's DetailsKindRoom in the language of msgs.
+func (msgs Messages) DetailsKindRoom() string { return msgs.text(textDetailsKindRoom) }
+
+// DetailsCountRooms says "{count, plural, one {# room} other {# rooms}}"
+// in the language the app shows under cx.
+func DetailsCountRooms(cx *core.Scope, count int) string { return For(cx).DetailsCountRooms(count) }
+
+// DetailsCountRooms is the package's DetailsCountRooms in the language of msgs.
+func (msgs Messages) DetailsCountRooms(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsCountRooms(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsCountRooms; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" room")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" rooms")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个房间")
+			}
+			return b.String()
+		}
+	}
+}
+
+// DetailsCountSubSpaces says "{count, plural, one {# sub-space} other {# sub-spaces}}"
+// in the language the app shows under cx.
+func DetailsCountSubSpaces(cx *core.Scope, count int) string {
+	return For(cx).DetailsCountSubSpaces(count)
+}
+
+// DetailsCountSubSpaces is the package's DetailsCountSubSpaces in the language of msgs.
+func (msgs Messages) DetailsCountSubSpaces(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsCountSubSpaces(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsCountSubSpaces; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" sub-space")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" sub-spaces")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个子空间")
+			}
+			return b.String()
+		}
+	}
+}
+
+// DetailsEncrypted says "Encrypted"
+// in the language the app shows under cx.
+func DetailsEncrypted(cx *core.Scope) string { return textFor(cx, textDetailsEncrypted) }
+
+// DetailsEncrypted is the package's DetailsEncrypted in the language of msgs.
+func (msgs Messages) DetailsEncrypted() string { return msgs.text(textDetailsEncrypted) }
+
+// DetailsViewMembers says "View members"
+// in the language the app shows under cx.
+func DetailsViewMembers(cx *core.Scope) string { return textFor(cx, textDetailsViewMembers) }
+
+// DetailsViewMembers is the package's DetailsViewMembers in the language of msgs.
+func (msgs Messages) DetailsViewMembers() string { return msgs.text(textDetailsViewMembers) }
+
+// DetailsRoomUpgraded says "This room has been upgraded."
+// in the language the app shows under cx.
+func DetailsRoomUpgraded(cx *core.Scope) string { return textFor(cx, textDetailsRoomUpgraded) }
+
+// DetailsRoomUpgraded is the package's DetailsRoomUpgraded in the language of msgs.
+func (msgs Messages) DetailsRoomUpgraded() string { return msgs.text(textDetailsRoomUpgraded) }
+
+// DetailsOpenNewRoom says "Open New Room"
+// in the language the app shows under cx.
+func DetailsOpenNewRoom(cx *core.Scope) string { return textFor(cx, textDetailsOpenNewRoom) }
+
+// DetailsOpenNewRoom is the package's DetailsOpenNewRoom in the language of msgs.
+func (msgs Messages) DetailsOpenNewRoom() string { return msgs.text(textDetailsOpenNewRoom) }
+
+// DetailsAbout says "About"
+// in the language the app shows under cx.
+func DetailsAbout(cx *core.Scope) string { return textFor(cx, textDetailsAbout) }
+
+// DetailsAbout is the package's DetailsAbout in the language of msgs.
+func (msgs Messages) DetailsAbout() string { return msgs.text(textDetailsAbout) }
+
+// DetailsPrimaryBadge says "Primary"
+// in the language the app shows under cx.
+func DetailsPrimaryBadge(cx *core.Scope) string { return textFor(cx, textDetailsPrimaryBadge) }
+
+// DetailsPrimaryBadge is the package's DetailsPrimaryBadge in the language of msgs.
+func (msgs Messages) DetailsPrimaryBadge() string { return msgs.text(textDetailsPrimaryBadge) }
+
+// DetailsSetPrimaryAddress says "Set as primary address"
+// in the language the app shows under cx.
+func DetailsSetPrimaryAddress(cx *core.Scope) string {
+	return textFor(cx, textDetailsSetPrimaryAddress)
+}
+
+// DetailsSetPrimaryAddress is the package's DetailsSetPrimaryAddress in the language of msgs.
+func (msgs Messages) DetailsSetPrimaryAddress() string {
+	return msgs.text(textDetailsSetPrimaryAddress)
+}
+
+// DetailsCopyAddress says "Copy address"
+// in the language the app shows under cx.
+func DetailsCopyAddress(cx *core.Scope) string { return textFor(cx, textDetailsCopyAddress) }
+
+// DetailsCopyAddress is the package's DetailsCopyAddress in the language of msgs.
+func (msgs Messages) DetailsCopyAddress() string { return msgs.text(textDetailsCopyAddress) }
+
+// DetailsRemoveAddress says "Remove address"
+// in the language the app shows under cx.
+func DetailsRemoveAddress(cx *core.Scope) string { return textFor(cx, textDetailsRemoveAddress) }
+
+// DetailsRemoveAddress is the package's DetailsRemoveAddress in the language of msgs.
+func (msgs Messages) DetailsRemoveAddress() string { return msgs.text(textDetailsRemoveAddress) }
+
+// DetailsShowMoreAddresses says "{count, plural, one {Show # more address} other {Show # more addresses}}"
+// in the language the app shows under cx.
+func DetailsShowMoreAddresses(cx *core.Scope, count int) string {
+	return For(cx).DetailsShowMoreAddresses(count)
+}
+
+// DetailsShowMoreAddresses is the package's DetailsShowMoreAddresses in the language of msgs.
+func (msgs Messages) DetailsShowMoreAddresses(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsShowMoreAddresses(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsShowMoreAddresses; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Show ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more address")
+			default:
+				b.WriteString("Show ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more addresses")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("显示另外 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个地址")
+			}
+			return b.String()
+		}
+	}
+}
+
+// DetailsShowFewerAddresses says "Show fewer addresses"
+// in the language the app shows under cx.
+func DetailsShowFewerAddresses(cx *core.Scope) string {
+	return textFor(cx, textDetailsShowFewerAddresses)
+}
+
+// DetailsShowFewerAddresses is the package's DetailsShowFewerAddresses in the language of msgs.
+func (msgs Messages) DetailsShowFewerAddresses() string {
+	return msgs.text(textDetailsShowFewerAddresses)
+}
+
+// DetailsRoomID says "Room ID"
+// in the language the app shows under cx.
+func DetailsRoomID(cx *core.Scope) string { return textFor(cx, textDetailsRoomID) }
+
+// DetailsRoomID is the package's DetailsRoomID in the language of msgs.
+func (msgs Messages) DetailsRoomID() string { return msgs.text(textDetailsRoomID) }
+
+// DetailsSpaceID says "Space ID"
+// in the language the app shows under cx.
+func DetailsSpaceID(cx *core.Scope) string { return textFor(cx, textDetailsSpaceID) }
+
+// DetailsSpaceID is the package's DetailsSpaceID in the language of msgs.
+func (msgs Messages) DetailsSpaceID() string { return msgs.text(textDetailsSpaceID) }
+
+// DetailsCopyID says "Copy ID"
+// in the language the app shows under cx.
+func DetailsCopyID(cx *core.Scope) string { return textFor(cx, textDetailsCopyID) }
+
+// DetailsCopyID is the package's DetailsCopyID in the language of msgs.
+func (msgs Messages) DetailsCopyID() string { return msgs.text(textDetailsCopyID) }
+
+// DetailsCopiedID says "Copied ID"
+// in the language the app shows under cx.
+func DetailsCopiedID(cx *core.Scope) string { return textFor(cx, textDetailsCopiedID) }
+
+// DetailsCopiedID is the package's DetailsCopiedID in the language of msgs.
+func (msgs Messages) DetailsCopiedID() string { return msgs.text(textDetailsCopiedID) }
+
+// DetailsSpaces says "Spaces"
+// in the language the app shows under cx.
+func DetailsSpaces(cx *core.Scope) string { return textFor(cx, textDetailsSpaces) }
+
+// DetailsSpaces is the package's DetailsSpaces in the language of msgs.
+func (msgs Messages) DetailsSpaces() string { return msgs.text(textDetailsSpaces) }
+
+// DetailsAddresses says "Addresses"
+// in the language the app shows under cx.
+func DetailsAddresses(cx *core.Scope) string { return textFor(cx, textDetailsAddresses) }
+
+// DetailsAddresses is the package's DetailsAddresses in the language of msgs.
+func (msgs Messages) DetailsAddresses() string { return msgs.text(textDetailsAddresses) }
+
+// DetailsEncryption says "Encryption"
+// in the language the app shows under cx.
+func DetailsEncryption(cx *core.Scope) string { return textFor(cx, textDetailsEncryption) }
+
+// DetailsEncryption is the package's DetailsEncryption in the language of msgs.
+func (msgs Messages) DetailsEncryption() string { return msgs.text(textDetailsEncryption) }
+
+// DetailsNotEncrypted says "Not encrypted"
+// in the language the app shows under cx.
+func DetailsNotEncrypted(cx *core.Scope) string { return textFor(cx, textDetailsNotEncrypted) }
+
+// DetailsNotEncrypted is the package's DetailsNotEncrypted in the language of msgs.
+func (msgs Messages) DetailsNotEncrypted() string { return msgs.text(textDetailsNotEncrypted) }
+
+// DetailsHistoryVisibility says "History Visibility"
+// in the language the app shows under cx.
+func DetailsHistoryVisibility(cx *core.Scope) string {
+	return textFor(cx, textDetailsHistoryVisibility)
+}
+
+// DetailsHistoryVisibility is the package's DetailsHistoryVisibility in the language of msgs.
+func (msgs Messages) DetailsHistoryVisibility() string {
+	return msgs.text(textDetailsHistoryVisibility)
+}
+
+// DetailsGuestAccess says "Guest Access"
+// in the language the app shows under cx.
+func DetailsGuestAccess(cx *core.Scope) string { return textFor(cx, textDetailsGuestAccess) }
+
+// DetailsGuestAccess is the package's DetailsGuestAccess in the language of msgs.
+func (msgs Messages) DetailsGuestAccess() string { return msgs.text(textDetailsGuestAccess) }
+
+// DetailsFederation says "Federation"
+// in the language the app shows under cx.
+func DetailsFederation(cx *core.Scope) string { return textFor(cx, textDetailsFederation) }
+
+// DetailsFederation is the package's DetailsFederation in the language of msgs.
+func (msgs Messages) DetailsFederation() string { return msgs.text(textDetailsFederation) }
+
+// DetailsFederationEnabled says "Enabled"
+// in the language the app shows under cx.
+func DetailsFederationEnabled(cx *core.Scope) string {
+	return textFor(cx, textDetailsFederationEnabled)
+}
+
+// DetailsFederationEnabled is the package's DetailsFederationEnabled in the language of msgs.
+func (msgs Messages) DetailsFederationEnabled() string {
+	return msgs.text(textDetailsFederationEnabled)
+}
+
+// DetailsFederationDisabled says "Disabled (local server only)"
+// in the language the app shows under cx.
+func DetailsFederationDisabled(cx *core.Scope) string {
+	return textFor(cx, textDetailsFederationDisabled)
+}
+
+// DetailsFederationDisabled is the package's DetailsFederationDisabled in the language of msgs.
+func (msgs Messages) DetailsFederationDisabled() string {
+	return msgs.text(textDetailsFederationDisabled)
+}
+
+// DetailsAccessPrivacy says "Access & Privacy"
+// in the language the app shows under cx.
+func DetailsAccessPrivacy(cx *core.Scope) string { return textFor(cx, textDetailsAccessPrivacy) }
+
+// DetailsAccessPrivacy is the package's DetailsAccessPrivacy in the language of msgs.
+func (msgs Messages) DetailsAccessPrivacy() string { return msgs.text(textDetailsAccessPrivacy) }
+
+// DetailsPackItems says "{count, plural, one {# item} other {# items}}"
+// in the language the app shows under cx.
+func DetailsPackItems(cx *core.Scope, count int) string { return For(cx).DetailsPackItems(count) }
+
+// DetailsPackItems is the package's DetailsPackItems in the language of msgs.
+func (msgs Messages) DetailsPackItems(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsPackItems(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsPackItems; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" item")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" items")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 项")
+			}
+			return b.String()
+		}
+	}
+}
+
+// DetailsPackItemsLoaded says "{items} · Loaded"
+// in the language the app shows under cx.
+func DetailsPackItemsLoaded(cx *core.Scope, items string) string {
+	return For(cx).DetailsPackItemsLoaded(items)
+}
+
+// DetailsPackItemsLoaded is the package's DetailsPackItemsLoaded in the language of msgs.
+func (msgs Messages) DetailsPackItemsLoaded(items string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsPackItemsLoaded(items))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsPackItemsLoaded; f != nil {
+			return f(items)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(items) + " · Loaded"
+		case "zh-Hans":
+			return items + " · 已加载"
+		}
+	}
+}
+
+// DetailsPackLoad says "Load"
+// in the language the app shows under cx.
+func DetailsPackLoad(cx *core.Scope) string { return textFor(cx, textDetailsPackLoad) }
+
+// DetailsPackLoad is the package's DetailsPackLoad in the language of msgs.
+func (msgs Messages) DetailsPackLoad() string { return msgs.text(textDetailsPackLoad) }
+
+// DetailsPackUnload says "Unload"
+// in the language the app shows under cx.
+func DetailsPackUnload(cx *core.Scope) string { return textFor(cx, textDetailsPackUnload) }
+
+// DetailsPackUnload is the package's DetailsPackUnload in the language of msgs.
+func (msgs Messages) DetailsPackUnload() string { return msgs.text(textDetailsPackUnload) }
+
+// DetailsPackUnloading says "Unloading..."
+// in the language the app shows under cx.
+func DetailsPackUnloading(cx *core.Scope) string { return textFor(cx, textDetailsPackUnloading) }
+
+// DetailsPackUnloading is the package's DetailsPackUnloading in the language of msgs.
+func (msgs Messages) DetailsPackUnloading() string { return msgs.text(textDetailsPackUnloading) }
+
+// DetailsPackUpdateFailed says "Could not update pack: {err}"
+// in the language the app shows under cx.
+func DetailsPackUpdateFailed(cx *core.Scope, err string) string {
+	return For(cx).DetailsPackUpdateFailed(err)
+}
+
+// DetailsPackUpdateFailed is the package's DetailsPackUpdateFailed in the language of msgs.
+func (msgs Messages) DetailsPackUpdateFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsPackUpdateFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsPackUpdateFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update pack: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新表情包：" + err
+		}
+	}
+}
+
+// DetailsPackLoadedToast says "Loaded {name}"
+// in the language the app shows under cx.
+func DetailsPackLoadedToast(cx *core.Scope, name string) string {
+	return For(cx).DetailsPackLoadedToast(name)
+}
+
+// DetailsPackLoadedToast is the package's DetailsPackLoadedToast in the language of msgs.
+func (msgs Messages) DetailsPackLoadedToast(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsPackLoadedToast(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsPackLoadedToast; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Loaded " + msgs.arg(name)
+		case "zh-Hans":
+			return "已加载 " + name
+		}
+	}
+}
+
+// DetailsPackUnloadedToast says "Unloaded {name}"
+// in the language the app shows under cx.
+func DetailsPackUnloadedToast(cx *core.Scope, name string) string {
+	return For(cx).DetailsPackUnloadedToast(name)
+}
+
+// DetailsPackUnloadedToast is the package's DetailsPackUnloadedToast in the language of msgs.
+func (msgs Messages) DetailsPackUnloadedToast(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsPackUnloadedToast(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsPackUnloadedToast; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Unloaded " + msgs.arg(name)
+		case "zh-Hans":
+			return "已卸载 " + name
+		}
+	}
+}
+
+// DetailsCustomEmojiPacks says "Custom Emoji Packs"
+// in the language the app shows under cx.
+func DetailsCustomEmojiPacks(cx *core.Scope) string { return textFor(cx, textDetailsCustomEmojiPacks) }
+
+// DetailsCustomEmojiPacks is the package's DetailsCustomEmojiPacks in the language of msgs.
+func (msgs Messages) DetailsCustomEmojiPacks() string { return msgs.text(textDetailsCustomEmojiPacks) }
+
+// DetailsYourRole says "Your Role"
+// in the language the app shows under cx.
+func DetailsYourRole(cx *core.Scope) string { return textFor(cx, textDetailsYourRole) }
+
+// DetailsYourRole is the package's DetailsYourRole in the language of msgs.
+func (msgs Messages) DetailsYourRole() string { return msgs.text(textDetailsYourRole) }
+
+// DetailsMembersJoined says "{joined} joined"
+// in the language the app shows under cx.
+func DetailsMembersJoined(cx *core.Scope, joined string) string {
+	return For(cx).DetailsMembersJoined(joined)
+}
+
+// DetailsMembersJoined is the package's DetailsMembersJoined in the language of msgs.
+func (msgs Messages) DetailsMembersJoined(joined string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsMembersJoined(joined))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsMembersJoined; f != nil {
+			return f(joined)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(joined) + " joined"
+		case "zh-Hans":
+			return joined + " 人已加入"
+		}
+	}
+}
+
+// DetailsMembersJoinedInvited says "{joined} joined, {invited} invited"
+// in the language the app shows under cx.
+func DetailsMembersJoinedInvited(cx *core.Scope, joined string, invited string) string {
+	return For(cx).DetailsMembersJoinedInvited(joined, invited)
+}
+
+// DetailsMembersJoinedInvited is the package's DetailsMembersJoinedInvited in the language of msgs.
+func (msgs Messages) DetailsMembersJoinedInvited(joined string, invited string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsMembersJoinedInvited(joined, invited))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsMembersJoinedInvited; f != nil {
+			return f(joined, invited)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(joined) + " joined, " + msgs.arg(invited) + " invited"
+		case "zh-Hans":
+			return joined + " 人已加入，" + invited + " 人已受邀"
+		}
+	}
+}
+
+// DetailsCreator says "Creator"
+// in the language the app shows under cx.
+func DetailsCreator(cx *core.Scope) string { return textFor(cx, textDetailsCreator) }
+
+// DetailsCreator is the package's DetailsCreator in the language of msgs.
+func (msgs Messages) DetailsCreator() string { return msgs.text(textDetailsCreator) }
+
+// DetailsCreatorLabel says "Creator {name}"
+// in the language the app shows under cx.
+func DetailsCreatorLabel(cx *core.Scope, name string) string {
+	return For(cx).DetailsCreatorLabel(name)
+}
+
+// DetailsCreatorLabel is the package's DetailsCreatorLabel in the language of msgs.
+func (msgs Messages) DetailsCreatorLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsCreatorLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsCreatorLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Creator " + msgs.arg(name)
+		case "zh-Hans":
+			return "创建者 " + name
+		}
+	}
+}
+
+// DetailsCreated says "Created"
+// in the language the app shows under cx.
+func DetailsCreated(cx *core.Scope) string { return textFor(cx, textDetailsCreated) }
+
+// DetailsCreated is the package's DetailsCreated in the language of msgs.
+func (msgs Messages) DetailsCreated() string { return msgs.text(textDetailsCreated) }
+
+// DetailsRoomVersion says "Room Version"
+// in the language the app shows under cx.
+func DetailsRoomVersion(cx *core.Scope) string { return textFor(cx, textDetailsRoomVersion) }
+
+// DetailsRoomVersion is the package's DetailsRoomVersion in the language of msgs.
+func (msgs Messages) DetailsRoomVersion() string { return msgs.text(textDetailsRoomVersion) }
+
+// DetailsVersionValue says "Version {version}"
+// in the language the app shows under cx.
+func DetailsVersionValue(cx *core.Scope, version string) string {
+	return For(cx).DetailsVersionValue(version)
+}
+
+// DetailsVersionValue is the package's DetailsVersionValue in the language of msgs.
+func (msgs Messages) DetailsVersionValue(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsVersionValue(version))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsVersionValue; f != nil {
+			return f(version)
+		}
+		switch lang {
+		case "", "en":
+			return "Version " + msgs.arg(version)
+		case "zh-Hans":
+			return "版本 " + version
+		}
+	}
+}
+
+// DetailsVersionUnknown says "Unknown"
+// in the language the app shows under cx.
+func DetailsVersionUnknown(cx *core.Scope) string { return textFor(cx, textDetailsVersionUnknown) }
+
+// DetailsVersionUnknown is the package's DetailsVersionUnknown in the language of msgs.
+func (msgs Messages) DetailsVersionUnknown() string { return msgs.text(textDetailsVersionUnknown) }
+
+// DetailsLeaving says "Leaving..."
+// in the language the app shows under cx.
+func DetailsLeaving(cx *core.Scope) string { return textFor(cx, textDetailsLeaving) }
+
+// DetailsLeaving is the package's DetailsLeaving in the language of msgs.
+func (msgs Messages) DetailsLeaving() string { return msgs.text(textDetailsLeaving) }
+
+// DetailsConfirmLeave says "Confirm Leave"
+// in the language the app shows under cx.
+func DetailsConfirmLeave(cx *core.Scope) string { return textFor(cx, textDetailsConfirmLeave) }
+
+// DetailsConfirmLeave is the package's DetailsConfirmLeave in the language of msgs.
+func (msgs Messages) DetailsConfirmLeave() string { return msgs.text(textDetailsConfirmLeave) }
+
+// DetailsLeaveSpace says "Leave Space"
+// in the language the app shows under cx.
+func DetailsLeaveSpace(cx *core.Scope) string { return textFor(cx, textDetailsLeaveSpace) }
+
+// DetailsLeaveSpace is the package's DetailsLeaveSpace in the language of msgs.
+func (msgs Messages) DetailsLeaveSpace() string { return msgs.text(textDetailsLeaveSpace) }
+
+// DetailsSaving says "Saving..."
+// in the language the app shows under cx.
+func DetailsSaving(cx *core.Scope) string { return textFor(cx, textDetailsSaving) }
+
+// DetailsSaving is the package's DetailsSaving in the language of msgs.
+func (msgs Messages) DetailsSaving() string { return msgs.text(textDetailsSaving) }
+
+// DetailsSaveChanges says "Save Changes"
+// in the language the app shows under cx.
+func DetailsSaveChanges(cx *core.Scope) string { return textFor(cx, textDetailsSaveChanges) }
+
+// DetailsSaveChanges is the package's DetailsSaveChanges in the language of msgs.
+func (msgs Messages) DetailsSaveChanges() string { return msgs.text(textDetailsSaveChanges) }
+
+// DetailsStartingDM says "Starting direct chat..."
+// in the language the app shows under cx.
+func DetailsStartingDM(cx *core.Scope) string { return textFor(cx, textDetailsStartingDM) }
+
+// DetailsStartingDM is the package's DetailsStartingDM in the language of msgs.
+func (msgs Messages) DetailsStartingDM() string { return msgs.text(textDetailsStartingDM) }
+
+// DetailsStartDMFailed says "Could not start chat: {err}"
+// in the language the app shows under cx.
+func DetailsStartDMFailed(cx *core.Scope, err string) string {
+	return For(cx).DetailsStartDMFailed(err)
+}
+
+// DetailsStartDMFailed is the package's DetailsStartDMFailed in the language of msgs.
+func (msgs Messages) DetailsStartDMFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsStartDMFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsStartDMFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not start chat: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法发起私聊：" + err
+		}
+	}
+}
+
+// DetailsUserUnavailable says "No user details available."
+// in the language the app shows under cx.
+func DetailsUserUnavailable(cx *core.Scope) string { return textFor(cx, textDetailsUserUnavailable) }
+
+// DetailsUserUnavailable is the package's DetailsUserUnavailable in the language of msgs.
+func (msgs Messages) DetailsUserUnavailable() string { return msgs.text(textDetailsUserUnavailable) }
+
+// DetailsPresenceOnline says "Online"
+// in the language the app shows under cx.
+func DetailsPresenceOnline(cx *core.Scope) string { return textFor(cx, textDetailsPresenceOnline) }
+
+// DetailsPresenceOnline is the package's DetailsPresenceOnline in the language of msgs.
+func (msgs Messages) DetailsPresenceOnline() string { return msgs.text(textDetailsPresenceOnline) }
+
+// DetailsPresenceIdle says "Idle"
+// in the language the app shows under cx.
+func DetailsPresenceIdle(cx *core.Scope) string { return textFor(cx, textDetailsPresenceIdle) }
+
+// DetailsPresenceIdle is the package's DetailsPresenceIdle in the language of msgs.
+func (msgs Messages) DetailsPresenceIdle() string { return msgs.text(textDetailsPresenceIdle) }
+
+// DetailsPresenceOffline says "Offline"
+// in the language the app shows under cx.
+func DetailsPresenceOffline(cx *core.Scope) string { return textFor(cx, textDetailsPresenceOffline) }
+
+// DetailsPresenceOffline is the package's DetailsPresenceOffline in the language of msgs.
+func (msgs Messages) DetailsPresenceOffline() string { return msgs.text(textDetailsPresenceOffline) }
+
+// DetailsUserID says "User ID"
+// in the language the app shows under cx.
+func DetailsUserID(cx *core.Scope) string { return textFor(cx, textDetailsUserID) }
+
+// DetailsUserID is the package's DetailsUserID in the language of msgs.
+func (msgs Messages) DetailsUserID() string { return msgs.text(textDetailsUserID) }
+
+// DetailsCopyUserID says "Copy user ID"
+// in the language the app shows under cx.
+func DetailsCopyUserID(cx *core.Scope) string { return textFor(cx, textDetailsCopyUserID) }
+
+// DetailsCopyUserID is the package's DetailsCopyUserID in the language of msgs.
+func (msgs Messages) DetailsCopyUserID() string { return msgs.text(textDetailsCopyUserID) }
+
+// DetailsRoleInRoom says "Role in Room"
+// in the language the app shows under cx.
+func DetailsRoleInRoom(cx *core.Scope) string { return textFor(cx, textDetailsRoleInRoom) }
+
+// DetailsRoleInRoom is the package's DetailsRoleInRoom in the language of msgs.
+func (msgs Messages) DetailsRoleInRoom() string { return msgs.text(textDetailsRoleInRoom) }
+
+// DetailsSharedRooms says "Shared Rooms"
+// in the language the app shows under cx.
+func DetailsSharedRooms(cx *core.Scope) string { return textFor(cx, textDetailsSharedRooms) }
+
+// DetailsSharedRooms is the package's DetailsSharedRooms in the language of msgs.
+func (msgs Messages) DetailsSharedRooms() string { return msgs.text(textDetailsSharedRooms) }
+
+// DetailsRoleMember says "Member"
+// in the language the app shows under cx.
+func DetailsRoleMember(cx *core.Scope) string { return textFor(cx, textDetailsRoleMember) }
+
+// DetailsRoleMember is the package's DetailsRoleMember in the language of msgs.
+func (msgs Messages) DetailsRoleMember() string { return msgs.text(textDetailsRoleMember) }
+
+// DetailsRoleModerator says "Moderator"
+// in the language the app shows under cx.
+func DetailsRoleModerator(cx *core.Scope) string { return textFor(cx, textDetailsRoleModerator) }
+
+// DetailsRoleModerator is the package's DetailsRoleModerator in the language of msgs.
+func (msgs Messages) DetailsRoleModerator() string { return msgs.text(textDetailsRoleModerator) }
+
+// DetailsRoleAdmin says "Admin"
+// in the language the app shows under cx.
+func DetailsRoleAdmin(cx *core.Scope) string { return textFor(cx, textDetailsRoleAdmin) }
+
+// DetailsRoleAdmin is the package's DetailsRoleAdmin in the language of msgs.
+func (msgs Messages) DetailsRoleAdmin() string { return msgs.text(textDetailsRoleAdmin) }
+
+// DetailsRoleLabel says "Role"
+// in the language the app shows under cx.
+func DetailsRoleLabel(cx *core.Scope) string { return textFor(cx, textDetailsRoleLabel) }
+
+// DetailsRoleLabel is the package's DetailsRoleLabel in the language of msgs.
+func (msgs Messages) DetailsRoleLabel() string { return msgs.text(textDetailsRoleLabel) }
+
+// DetailsRoleUpdateFailed says "Could not update role: {err}"
+// in the language the app shows under cx.
+func DetailsRoleUpdateFailed(cx *core.Scope, err string) string {
+	return For(cx).DetailsRoleUpdateFailed(err)
+}
+
+// DetailsRoleUpdateFailed is the package's DetailsRoleUpdateFailed in the language of msgs.
+func (msgs Messages) DetailsRoleUpdateFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsRoleUpdateFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsRoleUpdateFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update role: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新角色：" + err
+		}
+	}
+}
+
+// DetailsRoleUpdated says "Set {name} to {role}"
+// in the language the app shows under cx.
+func DetailsRoleUpdated(cx *core.Scope, name string, role string) string {
+	return For(cx).DetailsRoleUpdated(name, role)
+}
+
+// DetailsRoleUpdated is the package's DetailsRoleUpdated in the language of msgs.
+func (msgs Messages) DetailsRoleUpdated(name string, role string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsRoleUpdated(name, role))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsRoleUpdated; f != nil {
+			return f(name, role)
+		}
+		switch lang {
+		case "", "en":
+			return "Set " + msgs.arg(name) + " to " + msgs.arg(role)
+		case "zh-Hans":
+			return "已将 " + name + " 设为" + role
+		}
+	}
+}
+
+// DetailsKickDesc says "Remove this member from the room"
+// in the language the app shows under cx.
+func DetailsKickDesc(cx *core.Scope) string { return textFor(cx, textDetailsKickDesc) }
+
+// DetailsKickDesc is the package's DetailsKickDesc in the language of msgs.
+func (msgs Messages) DetailsKickDesc() string { return msgs.text(textDetailsKickDesc) }
+
+// DetailsBanDesc says "Remove and prevent from rejoining"
+// in the language the app shows under cx.
+func DetailsBanDesc(cx *core.Scope) string { return textFor(cx, textDetailsBanDesc) }
+
+// DetailsBanDesc is the package's DetailsBanDesc in the language of msgs.
+func (msgs Messages) DetailsBanDesc() string { return msgs.text(textDetailsBanDesc) }
+
+// DetailsModeration says "Moderation"
+// in the language the app shows under cx.
+func DetailsModeration(cx *core.Scope) string { return textFor(cx, textDetailsModeration) }
+
+// DetailsModeration is the package's DetailsModeration in the language of msgs.
+func (msgs Messages) DetailsModeration() string { return msgs.text(textDetailsModeration) }
+
+// DetailsEncryptionSecurity says "Encryption & Security"
+// in the language the app shows under cx.
+func DetailsEncryptionSecurity(cx *core.Scope) string {
+	return textFor(cx, textDetailsEncryptionSecurity)
+}
+
+// DetailsEncryptionSecurity is the package's DetailsEncryptionSecurity in the language of msgs.
+func (msgs Messages) DetailsEncryptionSecurity() string {
+	return msgs.text(textDetailsEncryptionSecurity)
+}
+
+// DetailsVerificationStatus says "Verification Status"
+// in the language the app shows under cx.
+func DetailsVerificationStatus(cx *core.Scope) string {
+	return textFor(cx, textDetailsVerificationStatus)
+}
+
+// DetailsVerificationStatus is the package's DetailsVerificationStatus in the language of msgs.
+func (msgs Messages) DetailsVerificationStatus() string {
+	return msgs.text(textDetailsVerificationStatus)
+}
+
+// DetailsCheckingDevices says "Checking devices..."
+// in the language the app shows under cx.
+func DetailsCheckingDevices(cx *core.Scope) string { return textFor(cx, textDetailsCheckingDevices) }
+
+// DetailsCheckingDevices is the package's DetailsCheckingDevices in the language of msgs.
+func (msgs Messages) DetailsCheckingDevices() string { return msgs.text(textDetailsCheckingDevices) }
+
+// DetailsIdentityKeyChanged says "Identity key changed"
+// in the language the app shows under cx.
+func DetailsIdentityKeyChanged(cx *core.Scope) string {
+	return textFor(cx, textDetailsIdentityKeyChanged)
+}
+
+// DetailsIdentityKeyChanged is the package's DetailsIdentityKeyChanged in the language of msgs.
+func (msgs Messages) DetailsIdentityKeyChanged() string {
+	return msgs.text(textDetailsIdentityKeyChanged)
+}
+
+// DetailsIdentityStatus says "Identity Status"
+// in the language the app shows under cx.
+func DetailsIdentityStatus(cx *core.Scope) string { return textFor(cx, textDetailsIdentityStatus) }
+
+// DetailsIdentityStatus is the package's DetailsIdentityStatus in the language of msgs.
+func (msgs Messages) DetailsIdentityStatus() string { return msgs.text(textDetailsIdentityStatus) }
+
+// DetailsMasterKey says "Master Key"
+// in the language the app shows under cx.
+func DetailsMasterKey(cx *core.Scope) string { return textFor(cx, textDetailsMasterKey) }
+
+// DetailsMasterKey is the package's DetailsMasterKey in the language of msgs.
+func (msgs Messages) DetailsMasterKey() string { return msgs.text(textDetailsMasterKey) }
+
+// DetailsCopyMasterKey says "Copy master key"
+// in the language the app shows under cx.
+func DetailsCopyMasterKey(cx *core.Scope) string { return textFor(cx, textDetailsCopyMasterKey) }
+
+// DetailsCopyMasterKey is the package's DetailsCopyMasterKey in the language of msgs.
+func (msgs Messages) DetailsCopyMasterKey() string { return msgs.text(textDetailsCopyMasterKey) }
+
+// DetailsCopiedMasterKey says "Copied master key"
+// in the language the app shows under cx.
+func DetailsCopiedMasterKey(cx *core.Scope) string { return textFor(cx, textDetailsCopiedMasterKey) }
+
+// DetailsCopiedMasterKey is the package's DetailsCopiedMasterKey in the language of msgs.
+func (msgs Messages) DetailsCopiedMasterKey() string { return msgs.text(textDetailsCopiedMasterKey) }
+
+// DetailsIdentityKeyChangedTitle says "Identity Key Changed"
+// in the language the app shows under cx.
+func DetailsIdentityKeyChangedTitle(cx *core.Scope) string {
+	return textFor(cx, textDetailsIdentityKeyChangedTitle)
+}
+
+// DetailsIdentityKeyChangedTitle is the package's DetailsIdentityKeyChangedTitle in the language of msgs.
+func (msgs Messages) DetailsIdentityKeyChangedTitle() string {
+	return msgs.text(textDetailsIdentityKeyChangedTitle)
+}
+
+// DetailsIdentityKeyChangedDesc says "Reset trust if you verified this user's new key"
+// in the language the app shows under cx.
+func DetailsIdentityKeyChangedDesc(cx *core.Scope) string {
+	return textFor(cx, textDetailsIdentityKeyChangedDesc)
+}
+
+// DetailsIdentityKeyChangedDesc is the package's DetailsIdentityKeyChangedDesc in the language of msgs.
+func (msgs Messages) DetailsIdentityKeyChangedDesc() string {
+	return msgs.text(textDetailsIdentityKeyChangedDesc)
+}
+
+// DetailsResetting says "Resetting..."
+// in the language the app shows under cx.
+func DetailsResetting(cx *core.Scope) string { return textFor(cx, textDetailsResetting) }
+
+// DetailsResetting is the package's DetailsResetting in the language of msgs.
+func (msgs Messages) DetailsResetting() string { return msgs.text(textDetailsResetting) }
+
+// DetailsTrustNewKey says "Trust New Key"
+// in the language the app shows under cx.
+func DetailsTrustNewKey(cx *core.Scope) string { return textFor(cx, textDetailsTrustNewKey) }
+
+// DetailsTrustNewKey is the package's DetailsTrustNewKey in the language of msgs.
+func (msgs Messages) DetailsTrustNewKey() string { return msgs.text(textDetailsTrustNewKey) }
+
+// DetailsResetTrustFailed says "Could not reset key trust: {err}"
+// in the language the app shows under cx.
+func DetailsResetTrustFailed(cx *core.Scope, err string) string {
+	return For(cx).DetailsResetTrustFailed(err)
+}
+
+// DetailsResetTrustFailed is the package's DetailsResetTrustFailed in the language of msgs.
+func (msgs Messages) DetailsResetTrustFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsResetTrustFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsResetTrustFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not reset key trust: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法重置密钥信任状态：" + err
+		}
+	}
+}
+
+// DetailsTrustedUpdatedKey says "Trusted updated identity key"
+// in the language the app shows under cx.
+func DetailsTrustedUpdatedKey(cx *core.Scope) string {
+	return textFor(cx, textDetailsTrustedUpdatedKey)
+}
+
+// DetailsTrustedUpdatedKey is the package's DetailsTrustedUpdatedKey in the language of msgs.
+func (msgs Messages) DetailsTrustedUpdatedKey() string {
+	return msgs.text(textDetailsTrustedUpdatedKey)
+}
+
+// DetailsDevicesVerifiedSummary says "{total, plural, one {{verified} of # device verified} other {{verified} of # devices verified}}"
+// in the language the app shows under cx.
+func DetailsDevicesVerifiedSummary(cx *core.Scope, total int, verified string) string {
+	return For(cx).DetailsDevicesVerifiedSummary(total, verified)
+}
+
+// DetailsDevicesVerifiedSummary is the package's DetailsDevicesVerifiedSummary in the language of msgs.
+func (msgs Messages) DetailsDevicesVerifiedSummary(total int, verified string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsDevicesVerifiedSummary(total, verified))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsDevicesVerifiedSummary; f != nil {
+			return f(total, verified)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(total)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(verified))
+				b.WriteString(" of ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
+				b.WriteString(" device verified")
+			default:
+				b.WriteString(msgs.arg(verified))
+				b.WriteString(" of ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
+				b.WriteString(" devices verified")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(total)) {
+			default:
+				b.WriteString("已验证 ")
+				b.WriteString(verified)
+				b.WriteString(" / ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(total)))
+				b.WriteString(" 台设备")
+			}
+			return b.String()
+		}
+	}
+}
+
+// DetailsDeviceSub says "{deviceID} · {trust}"
+// in the language the app shows under cx.
+func DetailsDeviceSub(cx *core.Scope, deviceID string, trust string) string {
+	return For(cx).DetailsDeviceSub(deviceID, trust)
+}
+
+// DetailsDeviceSub is the package's DetailsDeviceSub in the language of msgs.
+func (msgs Messages) DetailsDeviceSub(deviceID string, trust string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DetailsDeviceSub(deviceID, trust))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DetailsDeviceSub; f != nil {
+			return f(deviceID, trust)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(deviceID) + " · " + msgs.arg(trust)
+		case "zh-Hans":
+			return deviceID + " · " + trust
+		}
+	}
+}
+
+// DetailsStarting says "Starting..."
+// in the language the app shows under cx.
+func DetailsStarting(cx *core.Scope) string { return textFor(cx, textDetailsStarting) }
+
+// DetailsStarting is the package's DetailsStarting in the language of msgs.
+func (msgs Messages) DetailsStarting() string { return msgs.text(textDetailsStarting) }
+
+// DetailsDirectMessage says "Direct Message"
+// in the language the app shows under cx.
+func DetailsDirectMessage(cx *core.Scope) string { return textFor(cx, textDetailsDirectMessage) }
+
+// DetailsDirectMessage is the package's DetailsDirectMessage in the language of msgs.
+func (msgs Messages) DetailsDirectMessage() string { return msgs.text(textDetailsDirectMessage) }
+
+// DetailsStartDirectChat says "Start Direct Chat"
+// in the language the app shows under cx.
+func DetailsStartDirectChat(cx *core.Scope) string { return textFor(cx, textDetailsStartDirectChat) }
+
+// DetailsStartDirectChat is the package's DetailsStartDirectChat in the language of msgs.
+func (msgs Messages) DetailsStartDirectChat() string { return msgs.text(textDetailsStartDirectChat) }
+
+// DateTimeFull says "{t, date, ::yMMMd} {t, time, short}"
+// in the language the app shows under cx.
+func DateTimeFull(cx *core.Scope, t_ time.Time) string { return For(cx).DateTimeFull(t_) }
+
+// DateTimeFull is the package's DateTimeFull in the language of msgs.
+func (msgs Messages) DateTimeFull(t_ time.Time) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DateTimeFull(t_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DateTimeFull; f != nil {
+			return f(msgs.hc, t_)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatDate(msgs.dated("en"), t_, i18n.DateOptions{Skeleton: "yMMMd"})) + " " + msgs.arg(i18n.FormatDate(msgs.dated("en"), t_, i18n.DateOptions{Time: i18n.ShortStyle}))
+		case "zh-Hans":
+			return i18n.FormatDate(msgs.dated("zh-Hans"), t_, i18n.DateOptions{Skeleton: "yMMMd"}) + " " + i18n.FormatDate(msgs.dated("zh-Hans"), t_, i18n.DateOptions{Time: i18n.ShortStyle})
+		}
+	}
+}
+
+// DateTimeSeconds says "{t, date, ::yMMMd} {t, time, medium}"
+// in the language the app shows under cx.
+func DateTimeSeconds(cx *core.Scope, t_ time.Time) string { return For(cx).DateTimeSeconds(t_) }
+
+// DateTimeSeconds is the package's DateTimeSeconds in the language of msgs.
+func (msgs Messages) DateTimeSeconds(t_ time.Time) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DateTimeSeconds(t_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DateTimeSeconds; f != nil {
+			return f(msgs.hc, t_)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatDate(msgs.dated("en"), t_, i18n.DateOptions{Skeleton: "yMMMd"})) + " " + msgs.arg(i18n.FormatDate(msgs.dated("en"), t_, i18n.DateOptions{Time: i18n.MediumStyle}))
+		case "zh-Hans":
+			return i18n.FormatDate(msgs.dated("zh-Hans"), t_, i18n.DateOptions{Skeleton: "yMMMd"}) + " " + i18n.FormatDate(msgs.dated("zh-Hans"), t_, i18n.DateOptions{Time: i18n.MediumStyle})
+		}
+	}
+}
+
+// ChatNewMessages says "{count, plural, one {# new message} other {# new messages}}"
+// in the language the app shows under cx.
+func ChatNewMessages(cx *core.Scope, count int) string { return For(cx).ChatNewMessages(count) }
+
+// ChatNewMessages is the package's ChatNewMessages in the language of msgs.
+func (msgs Messages) ChatNewMessages(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatNewMessages(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatNewMessages; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" new message")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" new messages")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 条新消息")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ChatTypingOne says "{user} is typing..."
+// in the language the app shows under cx.
+func ChatTypingOne(cx *core.Scope, user string) string { return For(cx).ChatTypingOne(user) }
+
+// ChatTypingOne is the package's ChatTypingOne in the language of msgs.
+func (msgs Messages) ChatTypingOne(user string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatTypingOne(user))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatTypingOne; f != nil {
+			return f(user)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(user) + " is typing..."
+		case "zh-Hans":
+			return user + " 正在输入…"
+		}
+	}
+}
+
+// ChatTypingTwo says "{user1} and {user2} are typing..."
+// in the language the app shows under cx.
+func ChatTypingTwo(cx *core.Scope, user1 string, user2 string) string {
+	return For(cx).ChatTypingTwo(user1, user2)
+}
+
+// ChatTypingTwo is the package's ChatTypingTwo in the language of msgs.
+func (msgs Messages) ChatTypingTwo(user1 string, user2 string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatTypingTwo(user1, user2))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatTypingTwo; f != nil {
+			return f(user1, user2)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(user1) + " and " + msgs.arg(user2) + " are typing..."
+		case "zh-Hans":
+			return user1 + " 和 " + user2 + " 正在输入…"
+		}
+	}
+}
+
+// ChatTypingMany says "Several people are typing..."
+// in the language the app shows under cx.
+func ChatTypingMany(cx *core.Scope) string { return textFor(cx, textChatTypingMany) }
+
+// ChatTypingMany is the package's ChatTypingMany in the language of msgs.
+func (msgs Messages) ChatTypingMany() string { return msgs.text(textChatTypingMany) }
+
+// ChatEditFailed says "Failed to edit message: {err}"
+// in the language the app shows under cx.
+func ChatEditFailed(cx *core.Scope, err string) string { return For(cx).ChatEditFailed(err) }
+
+// ChatEditFailed is the package's ChatEditFailed in the language of msgs.
+func (msgs Messages) ChatEditFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatEditFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatEditFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Failed to edit message: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法编辑消息：" + err
+		}
+	}
+}
+
+// ChatUploadFailedFirst says "Remove or retry failed uploads first"
+// in the language the app shows under cx.
+func ChatUploadFailedFirst(cx *core.Scope) string { return textFor(cx, textChatUploadFailedFirst) }
+
+// ChatUploadFailedFirst is the package's ChatUploadFailedFirst in the language of msgs.
+func (msgs Messages) ChatUploadFailedFirst() string { return msgs.text(textChatUploadFailedFirst) }
+
+// ChatUploadWait says "Wait for upload to finish"
+// in the language the app shows under cx.
+func ChatUploadWait(cx *core.Scope) string { return textFor(cx, textChatUploadWait) }
+
+// ChatUploadWait is the package's ChatUploadWait in the language of msgs.
+func (msgs Messages) ChatUploadWait() string { return msgs.text(textChatUploadWait) }
+
+// ChatSendFailed says "Failed to send: {err}"
+// in the language the app shows under cx.
+func ChatSendFailed(cx *core.Scope, err string) string { return For(cx).ChatSendFailed(err) }
+
+// ChatSendFailed is the package's ChatSendFailed in the language of msgs.
+func (msgs Messages) ChatSendFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatSendFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatSendFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Failed to send: " + msgs.arg(err)
+		case "zh-Hans":
+			return "发送失败：" + err
+		}
+	}
+}
+
+// ChatSendStickerFailed says "Failed to send sticker: {err}"
+// in the language the app shows under cx.
+func ChatSendStickerFailed(cx *core.Scope, err string) string {
+	return For(cx).ChatSendStickerFailed(err)
+}
+
+// ChatSendStickerFailed is the package's ChatSendStickerFailed in the language of msgs.
+func (msgs Messages) ChatSendStickerFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatSendStickerFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatSendStickerFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Failed to send sticker: " + msgs.arg(err)
+		case "zh-Hans":
+			return "发送贴纸失败：" + err
+		}
+	}
+}
+
+// ChatPinUpdateFailed says "Could not update pinned message: {err}"
+// in the language the app shows under cx.
+func ChatPinUpdateFailed(cx *core.Scope, err string) string { return For(cx).ChatPinUpdateFailed(err) }
+
+// ChatPinUpdateFailed is the package's ChatPinUpdateFailed in the language of msgs.
+func (msgs Messages) ChatPinUpdateFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatPinUpdateFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatPinUpdateFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not update pinned message: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新置顶消息：" + err
+		}
+	}
+}
+
+// ChatMessageUnpinned says "Message unpinned"
+// in the language the app shows under cx.
+func ChatMessageUnpinned(cx *core.Scope) string { return textFor(cx, textChatMessageUnpinned) }
+
+// ChatMessageUnpinned is the package's ChatMessageUnpinned in the language of msgs.
+func (msgs Messages) ChatMessageUnpinned() string { return msgs.text(textChatMessageUnpinned) }
+
+// ChatMessagePinned says "Message pinned"
+// in the language the app shows under cx.
+func ChatMessagePinned(cx *core.Scope) string { return textFor(cx, textChatMessagePinned) }
+
+// ChatMessagePinned is the package's ChatMessagePinned in the language of msgs.
+func (msgs Messages) ChatMessagePinned() string { return msgs.text(textChatMessagePinned) }
+
+// ChatJumpToPinned says "Jump to pinned message"
+// in the language the app shows under cx.
+func ChatJumpToPinned(cx *core.Scope) string { return textFor(cx, textChatJumpToPinned) }
+
+// ChatJumpToPinned is the package's ChatJumpToPinned in the language of msgs.
+func (msgs Messages) ChatJumpToPinned() string { return msgs.text(textChatJumpToPinned) }
+
+// ChatPinnedTitle says "Pinned message"
+// in the language the app shows under cx.
+func ChatPinnedTitle(cx *core.Scope) string { return textFor(cx, textChatPinnedTitle) }
+
+// ChatPinnedTitle is the package's ChatPinnedTitle in the language of msgs.
+func (msgs Messages) ChatPinnedTitle() string { return msgs.text(textChatPinnedTitle) }
+
+// ChatPinnedTitleOf says "Pinned message · {index} of {total}"
+// in the language the app shows under cx.
+func ChatPinnedTitleOf(cx *core.Scope, index string, total string) string {
+	return For(cx).ChatPinnedTitleOf(index, total)
+}
+
+// ChatPinnedTitleOf is the package's ChatPinnedTitleOf in the language of msgs.
+func (msgs Messages) ChatPinnedTitleOf(index string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatPinnedTitleOf(index, total))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatPinnedTitleOf; f != nil {
+			return f(index, total)
+		}
+		switch lang {
+		case "", "en":
+			return "Pinned message · " + msgs.arg(index) + " of " + msgs.arg(total)
+		case "zh-Hans":
+			return "置顶消息 · 第 " + index + " / " + total + " 条"
+		}
+	}
+}
+
+// ChatAllPinned says "All pinned messages"
+// in the language the app shows under cx.
+func ChatAllPinned(cx *core.Scope) string { return textFor(cx, textChatAllPinned) }
+
+// ChatAllPinned is the package's ChatAllPinned in the language of msgs.
+func (msgs Messages) ChatAllPinned() string { return msgs.text(textChatAllPinned) }
+
+// ChatHidePinned says "Hide pinned message"
+// in the language the app shows under cx.
+func ChatHidePinned(cx *core.Scope) string { return textFor(cx, textChatHidePinned) }
+
+// ChatHidePinned is the package's ChatHidePinned in the language of msgs.
+func (msgs Messages) ChatHidePinned() string { return msgs.text(textChatHidePinned) }
+
+// ChatBackToRooms says "Back to rooms"
+// in the language the app shows under cx.
+func ChatBackToRooms(cx *core.Scope) string { return textFor(cx, textChatBackToRooms) }
+
+// ChatBackToRooms is the package's ChatBackToRooms in the language of msgs.
+func (msgs Messages) ChatBackToRooms() string { return msgs.text(textChatBackToRooms) }
+
+// ChatRoomDetails says "Room details"
+// in the language the app shows under cx.
+func ChatRoomDetails(cx *core.Scope) string { return textFor(cx, textChatRoomDetails) }
+
+// ChatRoomDetails is the package's ChatRoomDetails in the language of msgs.
+func (msgs Messages) ChatRoomDetails() string { return msgs.text(textChatRoomDetails) }
+
+// ChatSelectRoom says "Select a room"
+// in the language the app shows under cx.
+func ChatSelectRoom(cx *core.Scope) string { return textFor(cx, textChatSelectRoom) }
+
+// ChatSelectRoom is the package's ChatSelectRoom in the language of msgs.
+func (msgs Messages) ChatSelectRoom() string { return msgs.text(textChatSelectRoom) }
+
+// ChatSearchMessages says "Search messages"
+// in the language the app shows under cx.
+func ChatSearchMessages(cx *core.Scope) string { return textFor(cx, textChatSearchMessages) }
+
+// ChatSearchMessages is the package's ChatSearchMessages in the language of msgs.
+func (msgs Messages) ChatSearchMessages() string { return msgs.text(textChatSearchMessages) }
+
+// ChatNoMessagesTitle says "No Messages"
+// in the language the app shows under cx.
+func ChatNoMessagesTitle(cx *core.Scope) string { return textFor(cx, textChatNoMessagesTitle) }
+
+// ChatNoMessagesTitle is the package's ChatNoMessagesTitle in the language of msgs.
+func (msgs Messages) ChatNoMessagesTitle() string { return msgs.text(textChatNoMessagesTitle) }
+
+// ChatNoMessagesDesc says "Messages in this room will appear here."
+// in the language the app shows under cx.
+func ChatNoMessagesDesc(cx *core.Scope) string { return textFor(cx, textChatNoMessagesDesc) }
+
+// ChatNoMessagesDesc is the package's ChatNoMessagesDesc in the language of msgs.
+func (msgs Messages) ChatNoMessagesDesc() string { return msgs.text(textChatNoMessagesDesc) }
+
+// ChatLoadingEarlier says "Loading earlier messages…"
+// in the language the app shows under cx.
+func ChatLoadingEarlier(cx *core.Scope) string { return textFor(cx, textChatLoadingEarlier) }
+
+// ChatLoadingEarlier is the package's ChatLoadingEarlier in the language of msgs.
+func (msgs Messages) ChatLoadingEarlier() string { return msgs.text(textChatLoadingEarlier) }
+
+// ChatNoEarlier says "No earlier messages"
+// in the language the app shows under cx.
+func ChatNoEarlier(cx *core.Scope) string { return textFor(cx, textChatNoEarlier) }
+
+// ChatNoEarlier is the package's ChatNoEarlier in the language of msgs.
+func (msgs Messages) ChatNoEarlier() string { return msgs.text(textChatNoEarlier) }
+
+// ChatJumpToNew says "Jump to new messages"
+// in the language the app shows under cx.
+func ChatJumpToNew(cx *core.Scope) string { return textFor(cx, textChatJumpToNew) }
+
+// ChatJumpToNew is the package's ChatJumpToNew in the language of msgs.
+func (msgs Messages) ChatJumpToNew() string { return msgs.text(textChatJumpToNew) }
+
+// ChatJumpToLatest says "Jump to latest messages"
+// in the language the app shows under cx.
+func ChatJumpToLatest(cx *core.Scope) string { return textFor(cx, textChatJumpToLatest) }
+
+// ChatJumpToLatest is the package's ChatJumpToLatest in the language of msgs.
+func (msgs Messages) ChatJumpToLatest() string { return msgs.text(textChatJumpToLatest) }
+
+// ChatGoToBottom says "Go to bottom"
+// in the language the app shows under cx.
+func ChatGoToBottom(cx *core.Scope) string { return textFor(cx, textChatGoToBottom) }
+
+// ChatGoToBottom is the package's ChatGoToBottom in the language of msgs.
+func (msgs Messages) ChatGoToBottom() string { return msgs.text(textChatGoToBottom) }
+
+// ChatDropTitle says "Drop files to upload"
+// in the language the app shows under cx.
+func ChatDropTitle(cx *core.Scope) string { return textFor(cx, textChatDropTitle) }
+
+// ChatDropTitle is the package's ChatDropTitle in the language of msgs.
+func (msgs Messages) ChatDropTitle() string { return msgs.text(textChatDropTitle) }
+
+// ChatDropDesc says "Release to attach to this message"
+// in the language the app shows under cx.
+func ChatDropDesc(cx *core.Scope) string { return textFor(cx, textChatDropDesc) }
+
+// ChatDropDesc is the package's ChatDropDesc in the language of msgs.
+func (msgs Messages) ChatDropDesc() string { return msgs.text(textChatDropDesc) }
+
+// ChatReplyingTo says "Replying to"
+// in the language the app shows under cx.
+func ChatReplyingTo(cx *core.Scope) string { return textFor(cx, textChatReplyingTo) }
+
+// ChatReplyingTo is the package's ChatReplyingTo in the language of msgs.
+func (msgs Messages) ChatReplyingTo() string { return msgs.text(textChatReplyingTo) }
+
+// ChatReplyingToLabel says "Replying to {name}"
+// in the language the app shows under cx.
+func ChatReplyingToLabel(cx *core.Scope, name string) string {
+	return For(cx).ChatReplyingToLabel(name)
+}
+
+// ChatReplyingToLabel is the package's ChatReplyingToLabel in the language of msgs.
+func (msgs Messages) ChatReplyingToLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatReplyingToLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatReplyingToLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Replying to " + msgs.arg(name)
+		case "zh-Hans":
+			return "正在回复 " + name
+		}
+	}
+}
+
+// ChatJumpToReplied says "Jump to replied message"
+// in the language the app shows under cx.
+func ChatJumpToReplied(cx *core.Scope) string { return textFor(cx, textChatJumpToReplied) }
+
+// ChatJumpToReplied is the package's ChatJumpToReplied in the language of msgs.
+func (msgs Messages) ChatJumpToReplied() string { return msgs.text(textChatJumpToReplied) }
+
+// ChatJumpToMessage says "Jump to message"
+// in the language the app shows under cx.
+func ChatJumpToMessage(cx *core.Scope) string { return textFor(cx, textChatJumpToMessage) }
+
+// ChatJumpToMessage is the package's ChatJumpToMessage in the language of msgs.
+func (msgs Messages) ChatJumpToMessage() string { return msgs.text(textChatJumpToMessage) }
+
+// ChatCancelReply says "Cancel reply"
+// in the language the app shows under cx.
+func ChatCancelReply(cx *core.Scope) string { return textFor(cx, textChatCancelReply) }
+
+// ChatCancelReply is the package's ChatCancelReply in the language of msgs.
+func (msgs Messages) ChatCancelReply() string { return msgs.text(textChatCancelReply) }
+
+// ChatJumpToEdited says "Jump to edited message"
+// in the language the app shows under cx.
+func ChatJumpToEdited(cx *core.Scope) string { return textFor(cx, textChatJumpToEdited) }
+
+// ChatJumpToEdited is the package's ChatJumpToEdited in the language of msgs.
+func (msgs Messages) ChatJumpToEdited() string { return msgs.text(textChatJumpToEdited) }
+
+// ChatEditingMessage says "Editing message: {body}"
+// in the language the app shows under cx.
+func ChatEditingMessage(cx *core.Scope, body string) string { return For(cx).ChatEditingMessage(body) }
+
+// ChatEditingMessage is the package's ChatEditingMessage in the language of msgs.
+func (msgs Messages) ChatEditingMessage(body string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatEditingMessage(body))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatEditingMessage; f != nil {
+			return f(body)
+		}
+		switch lang {
+		case "", "en":
+			return "Editing message: " + msgs.arg(body)
+		case "zh-Hans":
+			return "正在编辑消息：" + body
+		}
+	}
+}
+
+// ChatCancelEdit says "Cancel edit"
+// in the language the app shows under cx.
+func ChatCancelEdit(cx *core.Scope) string { return textFor(cx, textChatCancelEdit) }
+
+// ChatCancelEdit is the package's ChatCancelEdit in the language of msgs.
+func (msgs Messages) ChatCancelEdit() string { return msgs.text(textChatCancelEdit) }
+
+// ChatCancelEditTooltip says "Cancel edit (Esc)"
+// in the language the app shows under cx.
+func ChatCancelEditTooltip(cx *core.Scope) string { return textFor(cx, textChatCancelEditTooltip) }
+
+// ChatCancelEditTooltip is the package's ChatCancelEditTooltip in the language of msgs.
+func (msgs Messages) ChatCancelEditTooltip() string { return msgs.text(textChatCancelEditTooltip) }
+
+// ChatAttachTooltip says "Attach file or image"
+// in the language the app shows under cx.
+func ChatAttachTooltip(cx *core.Scope) string { return textFor(cx, textChatAttachTooltip) }
+
+// ChatAttachTooltip is the package's ChatAttachTooltip in the language of msgs.
+func (msgs Messages) ChatAttachTooltip() string { return msgs.text(textChatAttachTooltip) }
+
+// ChatMessagePlaceholder says "Message {room}"
+// in the language the app shows under cx.
+func ChatMessagePlaceholder(cx *core.Scope, room string) string {
+	return For(cx).ChatMessagePlaceholder(room)
+}
+
+// ChatMessagePlaceholder is the package's ChatMessagePlaceholder in the language of msgs.
+func (msgs Messages) ChatMessagePlaceholder(room string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatMessagePlaceholder(room))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatMessagePlaceholder; f != nil {
+			return f(room)
+		}
+		switch lang {
+		case "", "en":
+			return "Message " + msgs.arg(room)
+		case "zh-Hans":
+			return "发消息给 " + room
+		}
+	}
+}
+
+// ChatWriteMessage says "Write a message"
+// in the language the app shows under cx.
+func ChatWriteMessage(cx *core.Scope) string { return textFor(cx, textChatWriteMessage) }
+
+// ChatWriteMessage is the package's ChatWriteMessage in the language of msgs.
+func (msgs Messages) ChatWriteMessage() string { return msgs.text(textChatWriteMessage) }
+
+// ChatEmojisStickers says "Emojis & stickers"
+// in the language the app shows under cx.
+func ChatEmojisStickers(cx *core.Scope) string { return textFor(cx, textChatEmojisStickers) }
+
+// ChatEmojisStickers is the package's ChatEmojisStickers in the language of msgs.
+func (msgs Messages) ChatEmojisStickers() string { return msgs.text(textChatEmojisStickers) }
+
+// ChatSaveEdit says "Save edit"
+// in the language the app shows under cx.
+func ChatSaveEdit(cx *core.Scope) string { return textFor(cx, textChatSaveEdit) }
+
+// ChatSaveEdit is the package's ChatSaveEdit in the language of msgs.
+func (msgs Messages) ChatSaveEdit() string { return msgs.text(textChatSaveEdit) }
+
+// ChatSendMessage says "Send message"
+// in the language the app shows under cx.
+func ChatSendMessage(cx *core.Scope) string { return textFor(cx, textChatSendMessage) }
+
+// ChatSendMessage is the package's ChatSendMessage in the language of msgs.
+func (msgs Messages) ChatSendMessage() string { return msgs.text(textChatSendMessage) }
+
+// ChatSendTooltip says "Send message (Ctrl+Enter without format)"
+// in the language the app shows under cx.
+func ChatSendTooltip(cx *core.Scope) string { return textFor(cx, textChatSendTooltip) }
+
+// ChatSendTooltip is the package's ChatSendTooltip in the language of msgs.
+func (msgs Messages) ChatSendTooltip() string { return msgs.text(textChatSendTooltip) }
+
+// ChatOrigMsgNotLoaded says "Original message not loaded"
+// in the language the app shows under cx.
+func ChatOrigMsgNotLoaded(cx *core.Scope) string { return textFor(cx, textChatOrigMsgNotLoaded) }
+
+// ChatOrigMsgNotLoaded is the package's ChatOrigMsgNotLoaded in the language of msgs.
+func (msgs Messages) ChatOrigMsgNotLoaded() string { return msgs.text(textChatOrigMsgNotLoaded) }
+
+// ChatOrigMsgNotFound says "Original message not found in history"
+// in the language the app shows under cx.
+func ChatOrigMsgNotFound(cx *core.Scope) string { return textFor(cx, textChatOrigMsgNotFound) }
+
+// ChatOrigMsgNotFound is the package's ChatOrigMsgNotFound in the language of msgs.
+func (msgs Messages) ChatOrigMsgNotFound() string { return msgs.text(textChatOrigMsgNotFound) }
+
+// MsgAttachmentTitle says "Attachment"
+// in the language the app shows under cx.
+func MsgAttachmentTitle(cx *core.Scope) string { return textFor(cx, textMsgAttachmentTitle) }
+
+// MsgAttachmentTitle is the package's MsgAttachmentTitle in the language of msgs.
+func (msgs Messages) MsgAttachmentTitle() string { return msgs.text(textMsgAttachmentTitle) }
+
+// MsgAudioFile says "Audio file"
+// in the language the app shows under cx.
+func MsgAudioFile(cx *core.Scope) string { return textFor(cx, textMsgAudioFile) }
+
+// MsgAudioFile is the package's MsgAudioFile in the language of msgs.
+func (msgs Messages) MsgAudioFile() string { return msgs.text(textMsgAudioFile) }
+
+// MsgVideoFile says "Video file"
+// in the language the app shows under cx.
+func MsgVideoFile(cx *core.Scope) string { return textFor(cx, textMsgVideoFile) }
+
+// MsgVideoFile is the package's MsgVideoFile in the language of msgs.
+func (msgs Messages) MsgVideoFile() string { return msgs.text(textMsgVideoFile) }
+
+// MsgFileAttachment says "File attachment"
+// in the language the app shows under cx.
+func MsgFileAttachment(cx *core.Scope) string { return textFor(cx, textMsgFileAttachment) }
+
+// MsgFileAttachment is the package's MsgFileAttachment in the language of msgs.
+func (msgs Messages) MsgFileAttachment() string { return msgs.text(textMsgFileAttachment) }
+
+// MsgOpenTarget says "Open {target}"
+// in the language the app shows under cx.
+func MsgOpenTarget(cx *core.Scope, target string) string { return For(cx).MsgOpenTarget(target) }
+
+// MsgOpenTarget is the package's MsgOpenTarget in the language of msgs.
+func (msgs Messages) MsgOpenTarget(target string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgOpenTarget(target))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgOpenTarget; f != nil {
+			return f(target)
+		}
+		switch lang {
+		case "", "en":
+			return "Open " + msgs.arg(target)
+		case "zh-Hans":
+			return "打开 " + target
+		}
+	}
+}
+
+// MsgOpenHostURL says "Open {host}\n{url}"
+// in the language the app shows under cx.
+func MsgOpenHostURL(cx *core.Scope, host string, url string) string {
+	return For(cx).MsgOpenHostURL(host, url)
+}
+
+// MsgOpenHostURL is the package's MsgOpenHostURL in the language of msgs.
+func (msgs Messages) MsgOpenHostURL(host string, url string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgOpenHostURL(host, url))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgOpenHostURL; f != nil {
+			return f(host, url)
+		}
+		switch lang {
+		case "", "en":
+			return "Open " + msgs.arg(host) + "\n" + msgs.arg(url)
+		case "zh-Hans":
+			return "打开 " + host + "\n" + url
+		}
+	}
+}
+
+// MsgMentionLabel says "Mention {name}"
+// in the language the app shows under cx.
+func MsgMentionLabel(cx *core.Scope, name string) string { return For(cx).MsgMentionLabel(name) }
+
+// MsgMentionLabel is the package's MsgMentionLabel in the language of msgs.
+func (msgs Messages) MsgMentionLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgMentionLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgMentionLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Mention " + msgs.arg(name)
+		case "zh-Hans":
+			return "提及 " + name
+		}
+	}
+}
+
+// MsgCopyLink says "Copy Link"
+// in the language the app shows under cx.
+func MsgCopyLink(cx *core.Scope) string { return textFor(cx, textMsgCopyLink) }
+
+// MsgCopyLink is the package's MsgCopyLink in the language of msgs.
+func (msgs Messages) MsgCopyLink() string { return msgs.text(textMsgCopyLink) }
+
+// MsgCopiedLink says "Copied link"
+// in the language the app shows under cx.
+func MsgCopiedLink(cx *core.Scope) string { return textFor(cx, textMsgCopiedLink) }
+
+// MsgCopiedLink is the package's MsgCopiedLink in the language of msgs.
+func (msgs Messages) MsgCopiedLink() string { return msgs.text(textMsgCopiedLink) }
+
+// MsgReactionUpdateFailed says "Failed to update reaction: {err}"
+// in the language the app shows under cx.
+func MsgReactionUpdateFailed(cx *core.Scope, err string) string {
+	return For(cx).MsgReactionUpdateFailed(err)
+}
+
+// MsgReactionUpdateFailed is the package's MsgReactionUpdateFailed in the language of msgs.
+func (msgs Messages) MsgReactionUpdateFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgReactionUpdateFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgReactionUpdateFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Failed to update reaction: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法更新回应：" + err
+		}
+	}
+}
+
+// MsgJumpToMessage says "Jump to Message"
+// in the language the app shows under cx.
+func MsgJumpToMessage(cx *core.Scope) string { return textFor(cx, textMsgJumpToMessage) }
+
+// MsgJumpToMessage is the package's MsgJumpToMessage in the language of msgs.
+func (msgs Messages) MsgJumpToMessage() string { return msgs.text(textMsgJumpToMessage) }
+
+// MsgReply says "Reply"
+// in the language the app shows under cx.
+func MsgReply(cx *core.Scope) string { return textFor(cx, textMsgReply) }
+
+// MsgReply is the package's MsgReply in the language of msgs.
+func (msgs Messages) MsgReply() string { return msgs.text(textMsgReply) }
+
+// MsgEdit says "Edit"
+// in the language the app shows under cx.
+func MsgEdit(cx *core.Scope) string { return textFor(cx, textMsgEdit) }
+
+// MsgEdit is the package's MsgEdit in the language of msgs.
+func (msgs Messages) MsgEdit() string { return msgs.text(textMsgEdit) }
+
+// MsgCopyText says "Copy Text"
+// in the language the app shows under cx.
+func MsgCopyText(cx *core.Scope) string { return textFor(cx, textMsgCopyText) }
+
+// MsgCopyText is the package's MsgCopyText in the language of msgs.
+func (msgs Messages) MsgCopyText() string { return msgs.text(textMsgCopyText) }
+
+// MsgCopied says "Copied"
+// in the language the app shows under cx.
+func MsgCopied(cx *core.Scope) string { return textFor(cx, textMsgCopied) }
+
+// MsgCopied is the package's MsgCopied in the language of msgs.
+func (msgs Messages) MsgCopied() string { return msgs.text(textMsgCopied) }
+
+// MsgCopiedMessage says "Copied message"
+// in the language the app shows under cx.
+func MsgCopiedMessage(cx *core.Scope) string { return textFor(cx, textMsgCopiedMessage) }
+
+// MsgCopiedMessage is the package's MsgCopiedMessage in the language of msgs.
+func (msgs Messages) MsgCopiedMessage() string { return msgs.text(textMsgCopiedMessage) }
+
+// MsgCopyMessageLink says "Copy Message Link"
+// in the language the app shows under cx.
+func MsgCopyMessageLink(cx *core.Scope) string { return textFor(cx, textMsgCopyMessageLink) }
+
+// MsgCopyMessageLink is the package's MsgCopyMessageLink in the language of msgs.
+func (msgs Messages) MsgCopyMessageLink() string { return msgs.text(textMsgCopyMessageLink) }
+
+// MsgCopiedMessageLink says "Copied message link"
+// in the language the app shows under cx.
+func MsgCopiedMessageLink(cx *core.Scope) string { return textFor(cx, textMsgCopiedMessageLink) }
+
+// MsgCopiedMessageLink is the package's MsgCopiedMessageLink in the language of msgs.
+func (msgs Messages) MsgCopiedMessageLink() string { return msgs.text(textMsgCopiedMessageLink) }
+
+// MsgProperties says "Properties"
+// in the language the app shows under cx.
+func MsgProperties(cx *core.Scope) string { return textFor(cx, textMsgProperties) }
+
+// MsgProperties is the package's MsgProperties in the language of msgs.
+func (msgs Messages) MsgProperties() string { return msgs.text(textMsgProperties) }
+
+// MsgDelete says "Delete"
+// in the language the app shows under cx.
+func MsgDelete(cx *core.Scope) string { return textFor(cx, textMsgDelete) }
+
+// MsgDelete is the package's MsgDelete in the language of msgs.
+func (msgs Messages) MsgDelete() string { return msgs.text(textMsgDelete) }
+
+// MsgViewUserDetails says "View user details"
+// in the language the app shows under cx.
+func MsgViewUserDetails(cx *core.Scope) string { return textFor(cx, textMsgViewUserDetails) }
+
+// MsgViewUserDetails is the package's MsgViewUserDetails in the language of msgs.
+func (msgs Messages) MsgViewUserDetails() string { return msgs.text(textMsgViewUserDetails) }
+
+// MsgRoomUpdates says "{count, plural, one {# room update} other {# room updates}}"
+// in the language the app shows under cx.
+func MsgRoomUpdates(cx *core.Scope, count int) string { return For(cx).MsgRoomUpdates(count) }
+
+// MsgRoomUpdates is the package's MsgRoomUpdates in the language of msgs.
+func (msgs Messages) MsgRoomUpdates(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgRoomUpdates(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgRoomUpdates; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" room update")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" room updates")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 条房间动态")
+			}
+			return b.String()
+		}
+	}
+}
+
+// MsgExpandRoomUpdates says "Expand room updates"
+// in the language the app shows under cx.
+func MsgExpandRoomUpdates(cx *core.Scope) string { return textFor(cx, textMsgExpandRoomUpdates) }
+
+// MsgExpandRoomUpdates is the package's MsgExpandRoomUpdates in the language of msgs.
+func (msgs Messages) MsgExpandRoomUpdates() string { return msgs.text(textMsgExpandRoomUpdates) }
+
+// MsgCollapseRoomUpdates says "Collapse room updates"
+// in the language the app shows under cx.
+func MsgCollapseRoomUpdates(cx *core.Scope) string { return textFor(cx, textMsgCollapseRoomUpdates) }
+
+// MsgCollapseRoomUpdates is the package's MsgCollapseRoomUpdates in the language of msgs.
+func (msgs Messages) MsgCollapseRoomUpdates() string { return msgs.text(textMsgCollapseRoomUpdates) }
+
+// MsgHide says "Hide"
+// in the language the app shows under cx.
+func MsgHide(cx *core.Scope) string { return textFor(cx, textMsgHide) }
+
+// MsgHide is the package's MsgHide in the language of msgs.
+func (msgs Messages) MsgHide() string { return msgs.text(textMsgHide) }
+
+// MsgRetryFailed says "Failed to retry: {err}"
+// in the language the app shows under cx.
+func MsgRetryFailed(cx *core.Scope, err string) string { return For(cx).MsgRetryFailed(err) }
+
+// MsgRetryFailed is the package's MsgRetryFailed in the language of msgs.
+func (msgs Messages) MsgRetryFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgRetryFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgRetryFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Failed to retry: " + msgs.arg(err)
+		case "zh-Hans":
+			return "重试失败：" + err
+		}
+	}
+}
+
+// MsgCancelFailed says "Failed to cancel: {err}"
+// in the language the app shows under cx.
+func MsgCancelFailed(cx *core.Scope, err string) string { return For(cx).MsgCancelFailed(err) }
+
+// MsgCancelFailed is the package's MsgCancelFailed in the language of msgs.
+func (msgs Messages) MsgCancelFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgCancelFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgCancelFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Failed to cancel: " + msgs.arg(err)
+		case "zh-Hans":
+			return "取消失败：" + err
+		}
+	}
+}
+
+// MsgRetrySend says "Retry Send"
+// in the language the app shows under cx.
+func MsgRetrySend(cx *core.Scope) string { return textFor(cx, textMsgRetrySend) }
+
+// MsgRetrySend is the package's MsgRetrySend in the language of msgs.
+func (msgs Messages) MsgRetrySend() string { return msgs.text(textMsgRetrySend) }
+
+// MsgCancelSend says "Cancel Send"
+// in the language the app shows under cx.
+func MsgCancelSend(cx *core.Scope) string { return textFor(cx, textMsgCancelSend) }
+
+// MsgCancelSend is the package's MsgCancelSend in the language of msgs.
+func (msgs Messages) MsgCancelSend() string { return msgs.text(textMsgCancelSend) }
+
+// MsgSending says "Sending"
+// in the language the app shows under cx.
+func MsgSending(cx *core.Scope) string { return textFor(cx, textMsgSending) }
+
+// MsgSending is the package's MsgSending in the language of msgs.
+func (msgs Messages) MsgSending() string { return msgs.text(textMsgSending) }
+
+// MsgSendingEllipsis says "Sending..."
+// in the language the app shows under cx.
+func MsgSendingEllipsis(cx *core.Scope) string { return textFor(cx, textMsgSendingEllipsis) }
+
+// MsgSendingEllipsis is the package's MsgSendingEllipsis in the language of msgs.
+func (msgs Messages) MsgSendingEllipsis() string { return msgs.text(textMsgSendingEllipsis) }
+
+// MsgFailedToSend says "Failed to send"
+// in the language the app shows under cx.
+func MsgFailedToSend(cx *core.Scope) string { return textFor(cx, textMsgFailedToSend) }
+
+// MsgFailedToSend is the package's MsgFailedToSend in the language of msgs.
+func (msgs Messages) MsgFailedToSend() string { return msgs.text(textMsgFailedToSend) }
+
+// MsgRetry says "Retry"
+// in the language the app shows under cx.
+func MsgRetry(cx *core.Scope) string { return textFor(cx, textMsgRetry) }
+
+// MsgRetry is the package's MsgRetry in the language of msgs.
+func (msgs Messages) MsgRetry() string { return msgs.text(textMsgRetry) }
+
+// MsgPin says "Pin"
+// in the language the app shows under cx.
+func MsgPin(cx *core.Scope) string { return textFor(cx, textMsgPin) }
+
+// MsgPin is the package's MsgPin in the language of msgs.
+func (msgs Messages) MsgPin() string { return msgs.text(textMsgPin) }
+
+// MsgUnpin says "Unpin"
+// in the language the app shows under cx.
+func MsgUnpin(cx *core.Scope) string { return textFor(cx, textMsgUnpin) }
+
+// MsgUnpin is the package's MsgUnpin in the language of msgs.
+func (msgs Messages) MsgUnpin() string { return msgs.text(textMsgUnpin) }
+
+// MsgEdited says "Edited"
+// in the language the app shows under cx.
+func MsgEdited(cx *core.Scope) string { return textFor(cx, textMsgEdited) }
+
+// MsgEdited is the package's MsgEdited in the language of msgs.
+func (msgs Messages) MsgEdited() string { return msgs.text(textMsgEdited) }
+
+// MsgEditedAt says "Edited at {time}"
+// in the language the app shows under cx.
+func MsgEditedAt(cx *core.Scope, time_ string) string { return For(cx).MsgEditedAt(time_) }
+
+// MsgEditedAt is the package's MsgEditedAt in the language of msgs.
+func (msgs Messages) MsgEditedAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgEditedAt(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgEditedAt; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Edited at " + msgs.arg(time_)
+		case "zh-Hans":
+			return "编辑于 " + time_
+		}
+	}
+}
+
+// MsgRepliedUserLabel says "Replied user {name}"
+// in the language the app shows under cx.
+func MsgRepliedUserLabel(cx *core.Scope, name string) string {
+	return For(cx).MsgRepliedUserLabel(name)
+}
+
+// MsgRepliedUserLabel is the package's MsgRepliedUserLabel in the language of msgs.
+func (msgs Messages) MsgRepliedUserLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgRepliedUserLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgRepliedUserLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Replied user " + msgs.arg(name)
+		case "zh-Hans":
+			return "被回复用户 " + name
+		}
+	}
+}
+
+// MsgCustomReactionCount says "Custom reaction {count}"
+// in the language the app shows under cx.
+func MsgCustomReactionCount(cx *core.Scope, count string) string {
+	return For(cx).MsgCustomReactionCount(count)
+}
+
+// MsgCustomReactionCount is the package's MsgCustomReactionCount in the language of msgs.
+func (msgs Messages) MsgCustomReactionCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgCustomReactionCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgCustomReactionCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return "Custom reaction " + msgs.arg(count)
+		case "zh-Hans":
+			return "自定义回应 " + count
+		}
+	}
+}
+
+// MsgReactionCount says "Reaction {emoji} {count}"
+// in the language the app shows under cx.
+func MsgReactionCount(cx *core.Scope, emoji string, count string) string {
+	return For(cx).MsgReactionCount(emoji, count)
+}
+
+// MsgReactionCount is the package's MsgReactionCount in the language of msgs.
+func (msgs Messages) MsgReactionCount(emoji string, count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgReactionCount(emoji, count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgReactionCount; f != nil {
+			return f(emoji, count)
+		}
+		switch lang {
+		case "", "en":
+			return "Reaction " + msgs.arg(emoji) + " " + msgs.arg(count)
+		case "zh-Hans":
+			return "回应 " + emoji + " " + count
+		}
+	}
+}
+
+// MsgViewStickerLabel says "View sticker"
+// in the language the app shows under cx.
+func MsgViewStickerLabel(cx *core.Scope) string { return textFor(cx, textMsgViewStickerLabel) }
+
+// MsgViewStickerLabel is the package's MsgViewStickerLabel in the language of msgs.
+func (msgs Messages) MsgViewStickerLabel() string { return msgs.text(textMsgViewStickerLabel) }
+
+// MsgViewSticker says "View Sticker"
+// in the language the app shows under cx.
+func MsgViewSticker(cx *core.Scope) string { return textFor(cx, textMsgViewSticker) }
+
+// MsgViewSticker is the package's MsgViewSticker in the language of msgs.
+func (msgs Messages) MsgViewSticker() string { return msgs.text(textMsgViewSticker) }
+
+// MsgAddingStickerPack says "Adding sticker pack..."
+// in the language the app shows under cx.
+func MsgAddingStickerPack(cx *core.Scope) string { return textFor(cx, textMsgAddingStickerPack) }
+
+// MsgAddingStickerPack is the package's MsgAddingStickerPack in the language of msgs.
+func (msgs Messages) MsgAddingStickerPack() string { return msgs.text(textMsgAddingStickerPack) }
+
+// MsgAddedStickerPack says "Added sticker pack"
+// in the language the app shows under cx.
+func MsgAddedStickerPack(cx *core.Scope) string { return textFor(cx, textMsgAddedStickerPack) }
+
+// MsgAddedStickerPack is the package's MsgAddedStickerPack in the language of msgs.
+func (msgs Messages) MsgAddedStickerPack() string { return msgs.text(textMsgAddedStickerPack) }
+
+// ModalJoinedTarget says "Joined {target}"
+// in the language the app shows under cx.
+func ModalJoinedTarget(cx *core.Scope, target string) string {
+	return For(cx).ModalJoinedTarget(target)
+}
+
+// ModalJoinedTarget is the package's ModalJoinedTarget in the language of msgs.
+func (msgs Messages) ModalJoinedTarget(target string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalJoinedTarget(target))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalJoinedTarget; f != nil {
+			return f(target)
+		}
+		switch lang {
+		case "", "en":
+			return "Joined " + msgs.arg(target)
+		case "zh-Hans":
+			return "已加入 " + target
+		}
+	}
+}
+
+// ModalJoinDesc says "Enter a room address or ID."
+// in the language the app shows under cx.
+func ModalJoinDesc(cx *core.Scope) string { return textFor(cx, textModalJoinDesc) }
+
+// ModalJoinDesc is the package's ModalJoinDesc in the language of msgs.
+func (msgs Messages) ModalJoinDesc() string { return msgs.text(textModalJoinDesc) }
+
+// ModalJoinAddressLabel says "Address"
+// in the language the app shows under cx.
+func ModalJoinAddressLabel(cx *core.Scope) string { return textFor(cx, textModalJoinAddressLabel) }
+
+// ModalJoinAddressLabel is the package's ModalJoinAddressLabel in the language of msgs.
+func (msgs Messages) ModalJoinAddressLabel() string { return msgs.text(textModalJoinAddressLabel) }
+
+// ModalJoining says "Joining..."
+// in the language the app shows under cx.
+func ModalJoining(cx *core.Scope) string { return textFor(cx, textModalJoining) }
+
+// ModalJoining is the package's ModalJoining in the language of msgs.
+func (msgs Messages) ModalJoining() string { return msgs.text(textModalJoining) }
+
+// ModalJoinButton says "Join"
+// in the language the app shows under cx.
+func ModalJoinButton(cx *core.Scope) string { return textFor(cx, textModalJoinButton) }
+
+// ModalJoinButton is the package's ModalJoinButton in the language of msgs.
+func (msgs Messages) ModalJoinButton() string { return msgs.text(textModalJoinButton) }
+
+// ModalSearchTitle says "Search Messages"
+// in the language the app shows under cx.
+func ModalSearchTitle(cx *core.Scope) string { return textFor(cx, textModalSearchTitle) }
+
+// ModalSearchTitle is the package's ModalSearchTitle in the language of msgs.
+func (msgs Messages) ModalSearchTitle() string { return msgs.text(textModalSearchTitle) }
+
+// ModalMentionsLoadFailed says "Could not load mentions: {err}"
+// in the language the app shows under cx.
+func ModalMentionsLoadFailed(cx *core.Scope, err string) string {
+	return For(cx).ModalMentionsLoadFailed(err)
+}
+
+// ModalMentionsLoadFailed is the package's ModalMentionsLoadFailed in the language of msgs.
+func (msgs Messages) ModalMentionsLoadFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalMentionsLoadFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalMentionsLoadFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not load mentions: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法加载提及：" + err
+		}
+	}
+}
+
+// ModalSearchFailed says "Search failed: {err}"
+// in the language the app shows under cx.
+func ModalSearchFailed(cx *core.Scope, err string) string { return For(cx).ModalSearchFailed(err) }
+
+// ModalSearchFailed is the package's ModalSearchFailed in the language of msgs.
+func (msgs Messages) ModalSearchFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalSearchFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalSearchFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Search failed: " + msgs.arg(err)
+		case "zh-Hans":
+			return "搜索失败：" + err
+		}
+	}
+}
+
+// ModalSearchTabLocal says "Local"
+// in the language the app shows under cx.
+func ModalSearchTabLocal(cx *core.Scope) string { return textFor(cx, textModalSearchTabLocal) }
+
+// ModalSearchTabLocal is the package's ModalSearchTabLocal in the language of msgs.
+func (msgs Messages) ModalSearchTabLocal() string { return msgs.text(textModalSearchTabLocal) }
+
+// ModalSearchTabServer says "Server"
+// in the language the app shows under cx.
+func ModalSearchTabServer(cx *core.Scope) string { return textFor(cx, textModalSearchTabServer) }
+
+// ModalSearchTabServer is the package's ModalSearchTabServer in the language of msgs.
+func (msgs Messages) ModalSearchTabServer() string { return msgs.text(textModalSearchTabServer) }
+
+// ModalSearchTabMentions says "Mentions"
+// in the language the app shows under cx.
+func ModalSearchTabMentions(cx *core.Scope) string { return textFor(cx, textModalSearchTabMentions) }
+
+// ModalSearchTabMentions is the package's ModalSearchTabMentions in the language of msgs.
+func (msgs Messages) ModalSearchTabMentions() string { return msgs.text(textModalSearchTabMentions) }
+
+// ModalSearchPlaceholder says "Search messages..."
+// in the language the app shows under cx.
+func ModalSearchPlaceholder(cx *core.Scope) string { return textFor(cx, textModalSearchPlaceholder) }
+
+// ModalSearchPlaceholder is the package's ModalSearchPlaceholder in the language of msgs.
+func (msgs Messages) ModalSearchPlaceholder() string { return msgs.text(textModalSearchPlaceholder) }
+
+// ModalSearchButton says "Search"
+// in the language the app shows under cx.
+func ModalSearchButton(cx *core.Scope) string { return textFor(cx, textModalSearchButton) }
+
+// ModalSearchButton is the package's ModalSearchButton in the language of msgs.
+func (msgs Messages) ModalSearchButton() string { return msgs.text(textModalSearchButton) }
+
+// ModalRecentMentions says "Recent Mentions"
+// in the language the app shows under cx.
+func ModalRecentMentions(cx *core.Scope) string { return textFor(cx, textModalRecentMentions) }
+
+// ModalRecentMentions is the package's ModalRecentMentions in the language of msgs.
+func (msgs Messages) ModalRecentMentions() string { return msgs.text(textModalRecentMentions) }
+
+// ModalLoading says "Loading..."
+// in the language the app shows under cx.
+func ModalLoading(cx *core.Scope) string { return textFor(cx, textModalLoading) }
+
+// ModalLoading is the package's ModalLoading in the language of msgs.
+func (msgs Messages) ModalLoading() string { return msgs.text(textModalLoading) }
+
+// ModalRefresh says "Refresh"
+// in the language the app shows under cx.
+func ModalRefresh(cx *core.Scope) string { return textFor(cx, textModalRefresh) }
+
+// ModalRefresh is the package's ModalRefresh in the language of msgs.
+func (msgs Messages) ModalRefresh() string { return msgs.text(textModalRefresh) }
+
+// ModalNoMentions says "No recent mentions found."
+// in the language the app shows under cx.
+func ModalNoMentions(cx *core.Scope) string { return textFor(cx, textModalNoMentions) }
+
+// ModalNoMentions is the package's ModalNoMentions in the language of msgs.
+func (msgs Messages) ModalNoMentions() string { return msgs.text(textModalNoMentions) }
+
+// ModalNoMatchingMessages says "No matching messages."
+// in the language the app shows under cx.
+func ModalNoMatchingMessages(cx *core.Scope) string { return textFor(cx, textModalNoMatchingMessages) }
+
+// ModalNoMatchingMessages is the package's ModalNoMatchingMessages in the language of msgs.
+func (msgs Messages) ModalNoMatchingMessages() string { return msgs.text(textModalNoMatchingMessages) }
+
+// ModalEditSaveFailed says "Could not save edit: {err}"
+// in the language the app shows under cx.
+func ModalEditSaveFailed(cx *core.Scope, err string) string { return For(cx).ModalEditSaveFailed(err) }
+
+// ModalEditSaveFailed is the package's ModalEditSaveFailed in the language of msgs.
+func (msgs Messages) ModalEditSaveFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalEditSaveFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalEditSaveFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not save edit: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法保存编辑：" + err
+		}
+	}
+}
+
+// ModalUpdatedImage says "Updated image"
+// in the language the app shows under cx.
+func ModalUpdatedImage(cx *core.Scope) string { return textFor(cx, textModalUpdatedImage) }
+
+// ModalUpdatedImage is the package's ModalUpdatedImage in the language of msgs.
+func (msgs Messages) ModalUpdatedImage() string { return msgs.text(textModalUpdatedImage) }
+
+// ModalEncodeImageFailed says "Could not encode image"
+// in the language the app shows under cx.
+func ModalEncodeImageFailed(cx *core.Scope) string { return textFor(cx, textModalEncodeImageFailed) }
+
+// ModalEncodeImageFailed is the package's ModalEncodeImageFailed in the language of msgs.
+func (msgs Messages) ModalEncodeImageFailed() string { return msgs.text(textModalEncodeImageFailed) }
+
+// ModalAddedEditedImage says "Added edited image to composer"
+// in the language the app shows under cx.
+func ModalAddedEditedImage(cx *core.Scope) string { return textFor(cx, textModalAddedEditedImage) }
+
+// ModalAddedEditedImage is the package's ModalAddedEditedImage in the language of msgs.
+func (msgs Messages) ModalAddedEditedImage() string { return msgs.text(textModalAddedEditedImage) }
+
+// ModalImagePreview says "Image Preview"
+// in the language the app shows under cx.
+func ModalImagePreview(cx *core.Scope) string { return textFor(cx, textModalImagePreview) }
+
+// ModalImagePreview is the package's ModalImagePreview in the language of msgs.
+func (msgs Messages) ModalImagePreview() string { return msgs.text(textModalImagePreview) }
+
+// ModalImageTitle says "Image"
+// in the language the app shows under cx.
+func ModalImageTitle(cx *core.Scope) string { return textFor(cx, textModalImageTitle) }
+
+// ModalImageTitle is the package's ModalImageTitle in the language of msgs.
+func (msgs Messages) ModalImageTitle() string { return msgs.text(textModalImageTitle) }
+
+// ModalEditImage says "Edit image"
+// in the language the app shows under cx.
+func ModalEditImage(cx *core.Scope) string { return textFor(cx, textModalEditImage) }
+
+// ModalEditImage is the package's ModalEditImage in the language of msgs.
+func (msgs Messages) ModalEditImage() string { return msgs.text(textModalEditImage) }
+
+// ModalZoomOut says "Zoom out"
+// in the language the app shows under cx.
+func ModalZoomOut(cx *core.Scope) string { return textFor(cx, textModalZoomOut) }
+
+// ModalZoomOut is the package's ModalZoomOut in the language of msgs.
+func (msgs Messages) ModalZoomOut() string { return msgs.text(textModalZoomOut) }
+
+// ModalResetZoom says "Reset zoom"
+// in the language the app shows under cx.
+func ModalResetZoom(cx *core.Scope) string { return textFor(cx, textModalResetZoom) }
+
+// ModalResetZoom is the package's ModalResetZoom in the language of msgs.
+func (msgs Messages) ModalResetZoom() string { return msgs.text(textModalResetZoom) }
+
+// ModalResetZoomTitle says "Reset Zoom"
+// in the language the app shows under cx.
+func ModalResetZoomTitle(cx *core.Scope) string { return textFor(cx, textModalResetZoomTitle) }
+
+// ModalResetZoomTitle is the package's ModalResetZoomTitle in the language of msgs.
+func (msgs Messages) ModalResetZoomTitle() string { return msgs.text(textModalResetZoomTitle) }
+
+// ModalZoomIn says "Zoom in"
+// in the language the app shows under cx.
+func ModalZoomIn(cx *core.Scope) string { return textFor(cx, textModalZoomIn) }
+
+// ModalZoomIn is the package's ModalZoomIn in the language of msgs.
+func (msgs Messages) ModalZoomIn() string { return msgs.text(textModalZoomIn) }
+
+// ModalOriginalResLabel says "Original resolution"
+// in the language the app shows under cx.
+func ModalOriginalResLabel(cx *core.Scope) string { return textFor(cx, textModalOriginalResLabel) }
+
+// ModalOriginalResLabel is the package's ModalOriginalResLabel in the language of msgs.
+func (msgs Messages) ModalOriginalResLabel() string { return msgs.text(textModalOriginalResLabel) }
+
+// ModalOriginalResTooltip says "Load full original resolution"
+// in the language the app shows under cx.
+func ModalOriginalResTooltip(cx *core.Scope) string { return textFor(cx, textModalOriginalResTooltip) }
+
+// ModalOriginalResTooltip is the package's ModalOriginalResTooltip in the language of msgs.
+func (msgs Messages) ModalOriginalResTooltip() string { return msgs.text(textModalOriginalResTooltip) }
+
+// ModalOriginalWithDim says "Original ({w}x{h})"
+// in the language the app shows under cx.
+func ModalOriginalWithDim(cx *core.Scope, w string, h string) string {
+	return For(cx).ModalOriginalWithDim(w, h)
+}
+
+// ModalOriginalWithDim is the package's ModalOriginalWithDim in the language of msgs.
+func (msgs Messages) ModalOriginalWithDim(w string, h string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalOriginalWithDim(w, h))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalOriginalWithDim; f != nil {
+			return f(w, h)
+		}
+		switch lang {
+		case "", "en":
+			return "Original (" + msgs.arg(w) + "x" + msgs.arg(h) + ")"
+		case "zh-Hans":
+			return "原图（" + w + "×" + h + "）"
+		}
+	}
+}
+
+// ModalOriginal says "Original"
+// in the language the app shows under cx.
+func ModalOriginal(cx *core.Scope) string { return textFor(cx, textModalOriginal) }
+
+// ModalOriginal is the package's ModalOriginal in the language of msgs.
+func (msgs Messages) ModalOriginal() string { return msgs.text(textModalOriginal) }
+
+// ModalSavingImage says "Saving image"
+// in the language the app shows under cx.
+func ModalSavingImage(cx *core.Scope) string { return textFor(cx, textModalSavingImage) }
+
+// ModalSavingImage is the package's ModalSavingImage in the language of msgs.
+func (msgs Messages) ModalSavingImage() string { return msgs.text(textModalSavingImage) }
+
+// ModalSaveImage says "Save image"
+// in the language the app shows under cx.
+func ModalSaveImage(cx *core.Scope) string { return textFor(cx, textModalSaveImage) }
+
+// ModalSaveImage is the package's ModalSaveImage in the language of msgs.
+func (msgs Messages) ModalSaveImage() string { return msgs.text(textModalSaveImage) }
+
+// ModalSavedOpenInApp says "Saved · Open in another app"
+// in the language the app shows under cx.
+func ModalSavedOpenInApp(cx *core.Scope) string { return textFor(cx, textModalSavedOpenInApp) }
+
+// ModalSavedOpenInApp is the package's ModalSavedOpenInApp in the language of msgs.
+func (msgs Messages) ModalSavedOpenInApp() string { return msgs.text(textModalSavedOpenInApp) }
+
+// ModalColorLabel says "Color {name}"
+// in the language the app shows under cx.
+func ModalColorLabel(cx *core.Scope, name string) string { return For(cx).ModalColorLabel(name) }
+
+// ModalColorLabel is the package's ModalColorLabel in the language of msgs.
+func (msgs Messages) ModalColorLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalColorLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalColorLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Color " + msgs.arg(name)
+		case "zh-Hans":
+			return "颜色：" + name
+		}
+	}
+}
+
+// EditorColorRed says "Red"
+// in the language the app shows under cx.
+func EditorColorRed(cx *core.Scope) string { return textFor(cx, textEditorColorRed) }
+
+// EditorColorRed is the package's EditorColorRed in the language of msgs.
+func (msgs Messages) EditorColorRed() string { return msgs.text(textEditorColorRed) }
+
+// EditorColorYellow says "Yellow"
+// in the language the app shows under cx.
+func EditorColorYellow(cx *core.Scope) string { return textFor(cx, textEditorColorYellow) }
+
+// EditorColorYellow is the package's EditorColorYellow in the language of msgs.
+func (msgs Messages) EditorColorYellow() string { return msgs.text(textEditorColorYellow) }
+
+// EditorColorGreen says "Green"
+// in the language the app shows under cx.
+func EditorColorGreen(cx *core.Scope) string { return textFor(cx, textEditorColorGreen) }
+
+// EditorColorGreen is the package's EditorColorGreen in the language of msgs.
+func (msgs Messages) EditorColorGreen() string { return msgs.text(textEditorColorGreen) }
+
+// EditorColorBlue says "Blue"
+// in the language the app shows under cx.
+func EditorColorBlue(cx *core.Scope) string { return textFor(cx, textEditorColorBlue) }
+
+// EditorColorBlue is the package's EditorColorBlue in the language of msgs.
+func (msgs Messages) EditorColorBlue() string { return msgs.text(textEditorColorBlue) }
+
+// EditorColorWhite says "White"
+// in the language the app shows under cx.
+func EditorColorWhite(cx *core.Scope) string { return textFor(cx, textEditorColorWhite) }
+
+// EditorColorWhite is the package's EditorColorWhite in the language of msgs.
+func (msgs Messages) EditorColorWhite() string { return msgs.text(textEditorColorWhite) }
+
+// EditorColorBlack says "Black"
+// in the language the app shows under cx.
+func EditorColorBlack(cx *core.Scope) string { return textFor(cx, textEditorColorBlack) }
+
+// EditorColorBlack is the package's EditorColorBlack in the language of msgs.
+func (msgs Messages) EditorColorBlack() string { return msgs.text(textEditorColorBlack) }
+
+// EditorBrushSmall says "Small brush"
+// in the language the app shows under cx.
+func EditorBrushSmall(cx *core.Scope) string { return textFor(cx, textEditorBrushSmall) }
+
+// EditorBrushSmall is the package's EditorBrushSmall in the language of msgs.
+func (msgs Messages) EditorBrushSmall() string { return msgs.text(textEditorBrushSmall) }
+
+// EditorBrushMedium says "Medium brush"
+// in the language the app shows under cx.
+func EditorBrushMedium(cx *core.Scope) string { return textFor(cx, textEditorBrushMedium) }
+
+// EditorBrushMedium is the package's EditorBrushMedium in the language of msgs.
+func (msgs Messages) EditorBrushMedium() string { return msgs.text(textEditorBrushMedium) }
+
+// EditorBrushLarge says "Large brush"
+// in the language the app shows under cx.
+func EditorBrushLarge(cx *core.Scope) string { return textFor(cx, textEditorBrushLarge) }
+
+// EditorBrushLarge is the package's EditorBrushLarge in the language of msgs.
+func (msgs Messages) EditorBrushLarge() string { return msgs.text(textEditorBrushLarge) }
+
+// EditorToolDraw says "Draw"
+// in the language the app shows under cx.
+func EditorToolDraw(cx *core.Scope) string { return textFor(cx, textEditorToolDraw) }
+
+// EditorToolDraw is the package's EditorToolDraw in the language of msgs.
+func (msgs Messages) EditorToolDraw() string { return msgs.text(textEditorToolDraw) }
+
+// EditorToolCrop says "Crop"
+// in the language the app shows under cx.
+func EditorToolCrop(cx *core.Scope) string { return textFor(cx, textEditorToolCrop) }
+
+// EditorToolCrop is the package's EditorToolCrop in the language of msgs.
+func (msgs Messages) EditorToolCrop() string { return msgs.text(textEditorToolCrop) }
+
+// EditorRotateLeft says "Rotate left"
+// in the language the app shows under cx.
+func EditorRotateLeft(cx *core.Scope) string { return textFor(cx, textEditorRotateLeft) }
+
+// EditorRotateLeft is the package's EditorRotateLeft in the language of msgs.
+func (msgs Messages) EditorRotateLeft() string { return msgs.text(textEditorRotateLeft) }
+
+// EditorRotateRight says "Rotate right"
+// in the language the app shows under cx.
+func EditorRotateRight(cx *core.Scope) string { return textFor(cx, textEditorRotateRight) }
+
+// EditorRotateRight is the package's EditorRotateRight in the language of msgs.
+func (msgs Messages) EditorRotateRight() string { return msgs.text(textEditorRotateRight) }
+
+// EditorUndo says "Undo"
+// in the language the app shows under cx.
+func EditorUndo(cx *core.Scope) string { return textFor(cx, textEditorUndo) }
+
+// EditorUndo is the package's EditorUndo in the language of msgs.
+func (msgs Messages) EditorUndo() string { return msgs.text(textEditorUndo) }
+
+// EditorApplyCrop says "Apply Crop"
+// in the language the app shows under cx.
+func EditorApplyCrop(cx *core.Scope) string { return textFor(cx, textEditorApplyCrop) }
+
+// EditorApplyCrop is the package's EditorApplyCrop in the language of msgs.
+func (msgs Messages) EditorApplyCrop() string { return msgs.text(textEditorApplyCrop) }
+
+// EditorDone says "Done"
+// in the language the app shows under cx.
+func EditorDone(cx *core.Scope) string { return textFor(cx, textEditorDone) }
+
+// EditorDone is the package's EditorDone in the language of msgs.
+func (msgs Messages) EditorDone() string { return msgs.text(textEditorDone) }
+
+// ModalPrevImage says "Previous image"
+// in the language the app shows under cx.
+func ModalPrevImage(cx *core.Scope) string { return textFor(cx, textModalPrevImage) }
+
+// ModalPrevImage is the package's ModalPrevImage in the language of msgs.
+func (msgs Messages) ModalPrevImage() string { return msgs.text(textModalPrevImage) }
+
+// ModalNextImage says "Next image"
+// in the language the app shows under cx.
+func ModalNextImage(cx *core.Scope) string { return textFor(cx, textModalNextImage) }
+
+// ModalNextImage is the package's ModalNextImage in the language of msgs.
+func (msgs Messages) ModalNextImage() string { return msgs.text(textModalNextImage) }
+
+// ModalJumpToMsgChat says "Jump to message in chat"
+// in the language the app shows under cx.
+func ModalJumpToMsgChat(cx *core.Scope) string { return textFor(cx, textModalJumpToMsgChat) }
+
+// ModalJumpToMsgChat is the package's ModalJumpToMsgChat in the language of msgs.
+func (msgs Messages) ModalJumpToMsgChat() string { return msgs.text(textModalJumpToMsgChat) }
+
+// ModalDeleteFailed says "Failed to delete message: {err}"
+// in the language the app shows under cx.
+func ModalDeleteFailed(cx *core.Scope, err string) string { return For(cx).ModalDeleteFailed(err) }
+
+// ModalDeleteFailed is the package's ModalDeleteFailed in the language of msgs.
+func (msgs Messages) ModalDeleteFailed(err string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalDeleteFailed(err))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalDeleteFailed; f != nil {
+			return f(err)
+		}
+		switch lang {
+		case "", "en":
+			return "Failed to delete message: " + msgs.arg(err)
+		case "zh-Hans":
+			return "无法删除消息：" + err
+		}
+	}
+}
+
+// ModalDeleteTitle says "Delete Message"
+// in the language the app shows under cx.
+func ModalDeleteTitle(cx *core.Scope) string { return textFor(cx, textModalDeleteTitle) }
+
+// ModalDeleteTitle is the package's ModalDeleteTitle in the language of msgs.
+func (msgs Messages) ModalDeleteTitle() string { return msgs.text(textModalDeleteTitle) }
+
+// ModalDeleteDesc says "This message will be permanently deleted for everyone in the room."
+// in the language the app shows under cx.
+func ModalDeleteDesc(cx *core.Scope) string { return textFor(cx, textModalDeleteDesc) }
+
+// ModalDeleteDesc is the package's ModalDeleteDesc in the language of msgs.
+func (msgs Messages) ModalDeleteDesc() string { return msgs.text(textModalDeleteDesc) }
+
+// ModalDeleteReasonPlaceholder says "Why is this message being deleted?"
+// in the language the app shows under cx.
+func ModalDeleteReasonPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textModalDeleteReasonPlaceholder)
+}
+
+// ModalDeleteReasonPlaceholder is the package's ModalDeleteReasonPlaceholder in the language of msgs.
+func (msgs Messages) ModalDeleteReasonPlaceholder() string {
+	return msgs.text(textModalDeleteReasonPlaceholder)
+}
+
+// ModalMsgPropsTitle says "Message Properties"
+// in the language the app shows under cx.
+func ModalMsgPropsTitle(cx *core.Scope) string { return textFor(cx, textModalMsgPropsTitle) }
+
+// ModalMsgPropsTitle is the package's ModalMsgPropsTitle in the language of msgs.
+func (msgs Messages) ModalMsgPropsTitle() string { return msgs.text(textModalMsgPropsTitle) }
+
+// ModalEventID says "Event ID"
+// in the language the app shows under cx.
+func ModalEventID(cx *core.Scope) string { return textFor(cx, textModalEventID) }
+
+// ModalEventID is the package's ModalEventID in the language of msgs.
+func (msgs Messages) ModalEventID() string { return msgs.text(textModalEventID) }
+
+// ModalCopiedEventID says "Copied event ID"
+// in the language the app shows under cx.
+func ModalCopiedEventID(cx *core.Scope) string { return textFor(cx, textModalCopiedEventID) }
+
+// ModalCopiedEventID is the package's ModalCopiedEventID in the language of msgs.
+func (msgs Messages) ModalCopiedEventID() string { return msgs.text(textModalCopiedEventID) }
+
+// ModalSender says "Sender"
+// in the language the app shows under cx.
+func ModalSender(cx *core.Scope) string { return textFor(cx, textModalSender) }
+
+// ModalSender is the package's ModalSender in the language of msgs.
+func (msgs Messages) ModalSender() string { return msgs.text(textModalSender) }
+
+// ModalSenderLabel says "Sender {name}"
+// in the language the app shows under cx.
+func ModalSenderLabel(cx *core.Scope, name string) string { return For(cx).ModalSenderLabel(name) }
+
+// ModalSenderLabel is the package's ModalSenderLabel in the language of msgs.
+func (msgs Messages) ModalSenderLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalSenderLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalSenderLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Sender " + msgs.arg(name)
+		case "zh-Hans":
+			return "发送者 " + name
+		}
+	}
+}
+
+// ModalTimestamp says "Timestamp"
+// in the language the app shows under cx.
+func ModalTimestamp(cx *core.Scope) string { return textFor(cx, textModalTimestamp) }
+
+// ModalTimestamp is the package's ModalTimestamp in the language of msgs.
+func (msgs Messages) ModalTimestamp() string { return msgs.text(textModalTimestamp) }
+
+// ModalType says "Type"
+// in the language the app shows under cx.
+func ModalType(cx *core.Scope) string { return textFor(cx, textModalType) }
+
+// ModalType is the package's ModalType in the language of msgs.
+func (msgs Messages) ModalType() string { return msgs.text(textModalType) }
+
+// ModalTypeEncrypted says "{type} (Encrypted)"
+// in the language the app shows under cx.
+func ModalTypeEncrypted(cx *core.Scope, type_ string) string {
+	return For(cx).ModalTypeEncrypted(type_)
+}
+
+// ModalTypeEncrypted is the package's ModalTypeEncrypted in the language of msgs.
+func (msgs Messages) ModalTypeEncrypted(type_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalTypeEncrypted(type_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalTypeEncrypted; f != nil {
+			return f(type_)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(type_) + " (Encrypted)"
+		case "zh-Hans":
+			return type_ + "（已加密）"
+		}
+	}
+}
+
+// ModalEventSource says "Event Source"
+// in the language the app shows under cx.
+func ModalEventSource(cx *core.Scope) string { return textFor(cx, textModalEventSource) }
+
+// ModalEventSource is the package's ModalEventSource in the language of msgs.
+func (msgs Messages) ModalEventSource() string { return msgs.text(textModalEventSource) }
+
+// ModalTabDecrypted says "Decrypted"
+// in the language the app shows under cx.
+func ModalTabDecrypted(cx *core.Scope) string { return textFor(cx, textModalTabDecrypted) }
+
+// ModalTabDecrypted is the package's ModalTabDecrypted in the language of msgs.
+func (msgs Messages) ModalTabDecrypted() string { return msgs.text(textModalTabDecrypted) }
+
+// ModalCopySource says "Copy Source"
+// in the language the app shows under cx.
+func ModalCopySource(cx *core.Scope) string { return textFor(cx, textModalCopySource) }
+
+// ModalCopySource is the package's ModalCopySource in the language of msgs.
+func (msgs Messages) ModalCopySource() string { return msgs.text(textModalCopySource) }
+
+// ModalCopiedSource says "Copied event source"
+// in the language the app shows under cx.
+func ModalCopiedSource(cx *core.Scope) string { return textFor(cx, textModalCopiedSource) }
+
+// ModalCopiedSource is the package's ModalCopiedSource in the language of msgs.
+func (msgs Messages) ModalCopiedSource() string { return msgs.text(textModalCopiedSource) }
+
+// ModalShortcodeEmpty says "Enter a shortcode."
+// in the language the app shows under cx.
+func ModalShortcodeEmpty(cx *core.Scope) string { return textFor(cx, textModalShortcodeEmpty) }
+
+// ModalShortcodeEmpty is the package's ModalShortcodeEmpty in the language of msgs.
+func (msgs Messages) ModalShortcodeEmpty() string { return msgs.text(textModalShortcodeEmpty) }
+
+// ModalNotConnected says "Not connected."
+// in the language the app shows under cx.
+func ModalNotConnected(cx *core.Scope) string { return textFor(cx, textModalNotConnected) }
+
+// ModalNotConnected is the package's ModalNotConnected in the language of msgs.
+func (msgs Messages) ModalNotConnected() string { return msgs.text(textModalNotConnected) }
+
+// ModalSavedStickerPack says "Saved sticker to Personal Pack"
+// in the language the app shows under cx.
+func ModalSavedStickerPack(cx *core.Scope) string { return textFor(cx, textModalSavedStickerPack) }
+
+// ModalSavedStickerPack is the package's ModalSavedStickerPack in the language of msgs.
+func (msgs Messages) ModalSavedStickerPack() string { return msgs.text(textModalSavedStickerPack) }
+
+// ModalSavedEmojiPack says "Saved :{shortcode}: to Personal Pack"
+// in the language the app shows under cx.
+func ModalSavedEmojiPack(cx *core.Scope, shortcode string) string {
+	return For(cx).ModalSavedEmojiPack(shortcode)
+}
+
+// ModalSavedEmojiPack is the package's ModalSavedEmojiPack in the language of msgs.
+func (msgs Messages) ModalSavedEmojiPack(shortcode string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalSavedEmojiPack(shortcode))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalSavedEmojiPack; f != nil {
+			return f(shortcode)
+		}
+		switch lang {
+		case "", "en":
+			return "Saved :" + msgs.arg(shortcode) + ": to Personal Pack"
+		case "zh-Hans":
+			return "已将 :" + shortcode + ": 保存到个人表情包"
+		}
+	}
+}
+
+// ModalSaveEmojiDesc says "Choose a shortcode to use this custom emoji in any room."
+// in the language the app shows under cx.
+func ModalSaveEmojiDesc(cx *core.Scope) string { return textFor(cx, textModalSaveEmojiDesc) }
+
+// ModalSaveEmojiDesc is the package's ModalSaveEmojiDesc in the language of msgs.
+func (msgs Messages) ModalSaveEmojiDesc() string { return msgs.text(textModalSaveEmojiDesc) }
+
+// ModalShortcodeLabel says "Shortcode"
+// in the language the app shows under cx.
+func ModalShortcodeLabel(cx *core.Scope) string { return textFor(cx, textModalShortcodeLabel) }
+
+// ModalShortcodeLabel is the package's ModalShortcodeLabel in the language of msgs.
+func (msgs Messages) ModalShortcodeLabel() string { return msgs.text(textModalShortcodeLabel) }
+
+// ModalSave says "Save"
+// in the language the app shows under cx.
+func ModalSave(cx *core.Scope) string { return textFor(cx, textModalSave) }
+
+// ModalSave is the package's ModalSave in the language of msgs.
+func (msgs Messages) ModalSave() string { return msgs.text(textModalSave) }
+
+// ModalLeftTarget says "Left {name}"
+// in the language the app shows under cx.
+func ModalLeftTarget(cx *core.Scope, name string) string { return For(cx).ModalLeftTarget(name) }
+
+// ModalLeftTarget is the package's ModalLeftTarget in the language of msgs.
+func (msgs Messages) ModalLeftTarget(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalLeftTarget(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalLeftTarget; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Left " + msgs.arg(name)
+		case "zh-Hans":
+			return "已退出 " + name
+		}
+	}
+}
+
+// ModalLeaveRoomTitle says "Leave Room?"
+// in the language the app shows under cx.
+func ModalLeaveRoomTitle(cx *core.Scope) string { return textFor(cx, textModalLeaveRoomTitle) }
+
+// ModalLeaveRoomTitle is the package's ModalLeaveRoomTitle in the language of msgs.
+func (msgs Messages) ModalLeaveRoomTitle() string { return msgs.text(textModalLeaveRoomTitle) }
+
+// ModalLeaveRoomConfirm says "Are you sure you want to leave {name}?"
+// in the language the app shows under cx.
+func ModalLeaveRoomConfirm(cx *core.Scope, name string) string {
+	return For(cx).ModalLeaveRoomConfirm(name)
+}
+
+// ModalLeaveRoomConfirm is the package's ModalLeaveRoomConfirm in the language of msgs.
+func (msgs Messages) ModalLeaveRoomConfirm(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModalLeaveRoomConfirm(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ModalLeaveRoomConfirm; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Are you sure you want to leave " + msgs.arg(name) + "?"
+		case "zh-Hans":
+			return "确定要退出 " + name + " 吗？"
+		}
+	}
+}
+
+// ModalPinnedTitle says "Pinned Messages"
+// in the language the app shows under cx.
+func ModalPinnedTitle(cx *core.Scope) string { return textFor(cx, textModalPinnedTitle) }
+
+// ModalPinnedTitle is the package's ModalPinnedTitle in the language of msgs.
+func (msgs Messages) ModalPinnedTitle() string { return msgs.text(textModalPinnedTitle) }
+
+// ModalNoPinned says "No pinned messages in this room."
+// in the language the app shows under cx.
+func ModalNoPinned(cx *core.Scope) string { return textFor(cx, textModalNoPinned) }
+
+// ModalNoPinned is the package's ModalNoPinned in the language of msgs.
+func (msgs Messages) ModalNoPinned() string { return msgs.text(textModalNoPinned) }
+
+// ModalUnpinMessage says "Unpin message"
+// in the language the app shows under cx.
+func ModalUnpinMessage(cx *core.Scope) string { return textFor(cx, textModalUnpinMessage) }
+
+// ModalUnpinMessage is the package's ModalUnpinMessage in the language of msgs.
+func (msgs Messages) ModalUnpinMessage() string { return msgs.text(textModalUnpinMessage) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

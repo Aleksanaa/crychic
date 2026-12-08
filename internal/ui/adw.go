@@ -381,18 +381,6 @@ func (a *App) adwBoxedList(cx *core.Scope, rows ...core.Node) core.Node {
 	}
 }
 
-// adwPreferencesGroup renders a GNOME HIG AdwPreferencesGroup (heading + boxed list).
-func (a *App) adwPreferencesGroup(cx *core.Scope, title, description string, rows ...core.Node) core.Node {
-	var titleFn, descFn func() string
-	if title != "" {
-		titleFn = func() string { return title }
-	}
-	if description != "" {
-		descFn = func() string { return description }
-	}
-	return a.adwPreferencesGroupFunc(cx, titleFn, descFn, rows...)
-}
-
 // adwPreferencesGroupFunc renders an AdwPreferencesGroup whose heading and
 // description update reactively (e.g. on language changes).
 func (a *App) adwPreferencesGroupFunc(cx *core.Scope, title, description func() string, rows ...core.Node) core.Node {
@@ -427,11 +415,6 @@ func (a *App) adwPreferencesGroupFunc(cx *core.Scope, title, description func() 
 		Style:    core.Style{Gap: 6},
 		Children: children,
 	}
-}
-
-// adwEntryRow renders a GNOME HIG AdwEntryRow inside a boxed list.
-func (a *App) adwEntryRow(cx *core.Scope, title, placeholder string, sig *core.Signal[string], password bool, onSubmit func()) core.Node {
-	return a.adwEntryRowWithSuffixFunc(cx, func() string { return title }, func() string { return placeholder }, sig, password, onSubmit, nil)
 }
 
 // adwEntryRowFunc renders an AdwEntryRow with reactive title and placeholder.
@@ -951,11 +934,6 @@ func (a *App) adwToggleGroup(cx *core.Scope, options ...adwToggleOption) core.No
 	}
 }
 
-// adwStatusPage renders a GNOME HIG AdwStatusPage (placeholder / empty state).
-func (a *App) adwStatusPage(cx *core.Scope, icon func() *core.SVG, title, description string) core.Node {
-	return a.adwStatusPageFunc(cx, icon, func() string { return title }, func() string { return description })
-}
-
 // adwStatusPageFunc renders an AdwStatusPage with reactive title and description.
 func (a *App) adwStatusPageFunc(cx *core.Scope, icon func() *core.SVG, title, description func() string) core.Node {
 	return core.View{
@@ -1049,52 +1027,6 @@ func (a *App) adwContextMenu(style core.Style, onOpenChange func(bool, base.Reas
 	}
 }
 
-// adwContextMenuItem renders a Libadwaita popover menu item.
-func (a *App) adwContextMenuItem(icon func() *core.SVG, text string, onSelect func()) core.Node {
-	var children []core.Node
-	if icon != nil {
-		children = append(children, core.Icon{
-			SVG: icon(),
-			StyleFunc: func() core.Style {
-				return core.Style{
-					FontSize: 14,
-					Color:    a.palette().Subtext1,
-				}
-			},
-		})
-	}
-	children = append(children, core.Text{
-		Content:  text,
-		MaxLines: 1,
-		StyleFunc: func() core.Style {
-			return core.Style{
-				FlexGrow:   1,
-				FlexShrink: core.Shrink(1),
-				FontSize:   13.5,
-				Color:      a.palette().Text,
-			}
-		},
-	})
-	return base.MenuItem{
-		Label:    text,
-		OnSelect: onSelect,
-		StyleFunc: func() core.Style {
-			p := a.palette()
-			return core.Style{
-				Direction:    core.Row,
-				AlignItems:   core.AlignCenter,
-				MinHeight:    core.Pt(32),
-				Padding:      edgesXY(10, 4),
-				Gap:          9,
-				CornerRadius: 7,
-				Hover:        &core.Style{Background: p.HoverBG},
-				Active:       &core.Style{Background: p.ActiveBG},
-			}
-		},
-		Children: children,
-	}
-}
-
 // adwContextMenuRadioItemFunc renders a radio menu item with a reactive label.
 // icon may be nil when items do not need a leading glyph.
 func (a *App) adwContextMenuRadioItemFunc(icon func() *core.SVG, textFunc func() string, checked func() bool, onSelect func()) core.Node {
@@ -1151,11 +1083,6 @@ func (a *App) adwContextMenuRadioItemFunc(icon func() *core.SVG, textFunc func()
 		},
 		Children: children,
 	}
-}
-
-// adwContextMenuDestructiveItem renders a destructive Libadwaita popover menu item.
-func (a *App) adwContextMenuDestructiveItem(icon func() *core.SVG, text string, onSelect func()) core.Node {
-	return a.adwContextMenuDestructiveItemFunc(icon, func() string { return text }, onSelect)
 }
 
 // adwContextMenuDestructiveItemFunc renders a destructive popover menu item with a reactive label.
@@ -1393,7 +1320,7 @@ type adwUserPillOptions struct {
 	FallbackAbbr  func() string
 	FallbackMXC   func() id.ContentURIString
 	FallbackColor func() int
-	LabelPrefix   string
+	LabelFormat   func(name string) string
 	TestID        string
 }
 
@@ -1518,8 +1445,8 @@ func (a *App) adwUserPill(cx *core.Scope, opts adwUserPillOptions) core.Node {
 		TestID: opts.TestID,
 		LabelFunc: func() string {
 			_, name, _, _, _ := resolveUser()
-			if opts.LabelPrefix != "" {
-				return opts.LabelPrefix + name
+			if opts.LabelFormat != nil {
+				return opts.LabelFormat(name)
 			}
 			return name
 		},
@@ -1598,7 +1525,7 @@ func (a *App) adwUserPill(cx *core.Scope, opts adwUserPillOptions) core.Node {
 type adwRoomPillOptions struct {
 	Target        func() string // Matrix room/space alias (#alias:server) or room ID (!id:server)
 	FallbackLabel func() string
-	LabelPrefix   string
+	LabelFormat   func(name string) string
 	TestID        string
 }
 
@@ -1707,8 +1634,8 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 		TestID: opts.TestID,
 		LabelFunc: func() string {
 			r := resolveRoom()
-			if opts.LabelPrefix != "" {
-				return opts.LabelPrefix + r.name
+			if opts.LabelFormat != nil {
+				return opts.LabelFormat(r.name)
 			}
 			if r.isSpace {
 				return locales.SpaceLabel(cx, r.name)

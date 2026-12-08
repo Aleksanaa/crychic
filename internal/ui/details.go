@@ -5,9 +5,9 @@ package ui
 
 import (
 	"context"
-	"fmt"
 	"image"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -79,12 +79,12 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 		}
 	}
 
-	copyValue := func(label, val string) {
+	copyValue := func(toast, val string) {
 		if val == "" {
 			return
 		}
 		cx.SetClipboard(val)
-		a.showToast("Copied " + label)
+		a.showToast(toast)
 	}
 
 	closePopup := func() {
@@ -113,14 +113,14 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 				leaving.Set(false)
 				confirmLeave.Set(false)
 				if err != nil {
-					a.showToast("Could not leave: " + err.Error())
+					a.showToast(locales.DetailsLeaveFailed(cx, err.Error()))
 					return
 				}
 				a.detailsRoom.Set("")
 				if isSpace {
-					a.showToast("Left space " + name)
+					a.showToast(locales.DetailsLeftSpace(cx, name))
 				} else {
-					a.showToast("Left room " + name)
+					a.showToast(locales.DetailsLeftRoom(cx, name))
 				}
 			})
 		}()
@@ -133,7 +133,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 				closePopup()
 			}
 		},
-		Label:     "Details",
+		LabelFunc: func() string { return locales.DetailsTitle(cx) },
 		Width:     460,
 		Height:    500,
 		Immersive: true,
@@ -265,7 +265,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 								Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
 								Children: []core.Node{
 									core.Text{
-										Content: "No details available.",
+										ContentFunc: func() string { return locales.DetailsUnavailable(cx) },
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 13.5, Color: a.palette().Subtext0}
 										},
@@ -274,7 +274,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							}
 						}
 
-						rs := a.buildRoomSettingsSections(cx, d, refreshDetails, copyValue, func(ctrl roomGeneralController) {
+						rs := a.buildRoomSettingsSections(cx, d, refreshDetails, func(ctrl roomGeneralController) {
 							c := ctrl
 							generalCtrl.Set(&c)
 						})
@@ -313,9 +313,9 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							primarySub = string(d.DMUserID)
 							primarySubMono = true
 						case d.IsSpace:
-							primarySub = "Space"
+							primarySub = locales.DetailsKindSpace(cx)
 						default:
-							primarySub = "Room"
+							primarySub = locales.DetailsKindRoom(cx)
 						}
 
 						roomIDForMembers := d.ID
@@ -342,29 +342,17 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						var stats []string
 						if d.IsSpace {
 							if d.ChildRooms > 0 {
-								if d.ChildRooms == 1 {
-									stats = append(stats, "1 room")
-								} else {
-									stats = append(stats, fmt.Sprintf("%d rooms", d.ChildRooms))
-								}
+								stats = append(stats, locales.DetailsCountRooms(cx, d.ChildRooms))
 							}
 							if d.ChildSpaces > 0 {
-								if d.ChildSpaces == 1 {
-									stats = append(stats, "1 sub-space")
-								} else {
-									stats = append(stats, fmt.Sprintf("%d sub-spaces", d.ChildSpaces))
-								}
+								stats = append(stats, locales.DetailsCountSubSpaces(cx, d.ChildSpaces))
 							}
 						}
 						if len(memberItems) == 0 && d.JoinedMembers > 0 {
-							if d.JoinedMembers == 1 {
-								stats = append(stats, "1 member")
-							} else {
-								stats = append(stats, fmt.Sprintf("%d members", d.JoinedMembers))
-							}
+							stats = append(stats, locales.MembersCount(cx, d.JoinedMembers))
 						}
 						if !d.IsSpace && d.IsEncrypted {
-							stats = append(stats, "Encrypted")
+							stats = append(stats, locales.DetailsEncrypted(cx))
 						}
 
 						heroMeta := []core.Node{
@@ -401,11 +389,11 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							var metaRowChildren []core.Node
 							if len(memberItems) > 0 {
 								metaRowChildren = append(metaRowChildren, core.View{
-									TestID:  "details-hero-members",
-									Label:   "View members",
-									Tooltip: a.tooltip("View members"),
-									Role:    core.RoleButton,
-									OnPress: func(core.PressEvent) { openMembers() },
+									TestID:    "details-hero-members",
+									LabelFunc: func() string { return locales.DetailsViewMembers(cx) },
+									Tooltip:   a.tooltipFunc(func() string { return locales.DetailsViewMembers(cx) }),
+									Role:      core.RoleButton,
+									OnPress:   func(core.PressEvent) { openMembers() },
 									StyleFunc: func() core.Style {
 										return core.Style{
 											Direction:    core.Row,
@@ -492,13 +480,15 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 
 						// 2. Tombstone banner (if this room/space was upgraded)
 						if d.TombstoneReplacement != "" || d.TombstoneBody != "" {
-							msg := d.TombstoneBody
-							if msg == "" {
-								msg = "This room has been upgraded."
-							}
+							customMsg := d.TombstoneBody
 							tombChildren := []core.Node{
 								core.Text{
-									Content: msg,
+									ContentFunc: func() string {
+										if customMsg != "" {
+											return customMsg
+										}
+										return locales.DetailsRoomUpgraded(cx)
+									},
 									StyleFunc: func() core.Style {
 										return core.Style{FontSize: 13, Color: a.palette().Text}
 									},
@@ -506,7 +496,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							}
 							if d.TombstoneReplacement != "" {
 								rep := d.TombstoneReplacement
-								tombChildren = append(tombChildren, a.adwCompactButton(cx, func() string { return "Open New Room" }, adwButtonRegular, func() {
+								tombChildren = append(tombChildren, a.adwCompactButton(cx, func() string { return locales.DetailsOpenNewRoom(cx) }, adwButtonRegular, func() {
 									closePopup()
 									a.selectRoom(rep)
 								}))
@@ -536,7 +526,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							if topic := strings.TrimSpace(d.Topic); topic != "" {
 								doc := rewriteDocumentLinks(textview.ParseWith(topic, textview.Options{NoHTML: true}))
 								highlighter := highlight.New(cx)
-								sections = append(sections, a.adwPreferencesGroup(cx, "About", "",
+								sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsAbout(cx) }, nil,
 									core.View{
 										Style: core.Style{Padding: edgesXY(14, 12)},
 										Children: []core.Node{
@@ -559,7 +549,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						}
 
 						if !d.IsSpace {
-							sections = append(sections, a.adwPreferencesGroup(cx, "Notifications", "", a.adwRoomNotifyRows(cx, d.ID)...))
+							sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsTabNotifications(cx) }, nil, a.adwRoomNotifyRows(cx, d.ID)...))
 						}
 
 						// 5. Addresses & Identity (expressive unified list: Primary badge + all addresses copyable + Room/Space ID)
@@ -626,7 +616,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 										},
 										Children: []core.Node{
 											core.Text{
-												Content: "Primary",
+												ContentFunc: func() string { return locales.DetailsPrimaryBadge(cx) },
 												StyleFunc: func() core.Style {
 													return core.Style{
 														FontSize:   10.5,
@@ -642,16 +632,16 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 								actions := make([]core.Node, 0, 3)
 								if !item.isPrimary && rs.setPrimaryAlias != nil {
 									al := item.alias
-									actions = append(actions, a.adwIconButton(cx, lucide.Star, "Set as primary address", nil, func() {
+									actions = append(actions, a.adwIconButtonFunc(cx, lucide.Star, func() string { return locales.DetailsSetPrimaryAddress(cx) }, nil, func() {
 										rs.setPrimaryAlias(al)
 									}))
 								}
-								actions = append(actions, a.adwIconButton(cx, lucide.Copy, "Copy address", nil, func() {
-									copyValue("address", alStr)
+								actions = append(actions, a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.DetailsCopyAddress(cx) }, nil, func() {
+									copyValue(locales.RoomCopiedAddress(cx), alStr)
 								}))
 								if rs.removeAlias != nil {
 									al := item.alias
-									actions = append(actions, a.adwIconButton(cx, lucide.Trash, "Remove address", nil, func() {
+									actions = append(actions, a.adwIconButtonFunc(cx, lucide.Trash, func() string { return locales.DetailsRemoveAddress(cx) }, nil, func() {
 										rs.removeAlias(al)
 									}))
 								}
@@ -687,14 +677,15 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							}
 							if len(allAddrs) > maxVisibleAddrs {
 								moreCount := len(allAddrs) - maxVisibleAddrs
-								toggleTitle := fmt.Sprintf("Show %d more addresses", moreCount)
 								chevron := lucide.ChevronDown()
-								if moreCount == 1 {
-									toggleTitle = "Show 1 more address"
-								}
 								if expanded {
-									toggleTitle = "Show fewer addresses"
 									chevron = lucide.ChevronUp()
+								}
+								toggleTitle := func() string {
+									if expanded {
+										return locales.DetailsShowFewerAddresses(cx)
+									}
+									return locales.DetailsShowMoreAddresses(cx, moreCount)
 								}
 								idRows = append(idRows, core.View{
 									OnPress: func(core.PressEvent) {
@@ -712,7 +703,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 									},
 									Children: []core.Node{
 										core.Text{
-											Content: toggleTitle,
+											ContentFunc: toggleTitle,
 											StyleFunc: func() core.Style {
 												return core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, Color: a.palette().Subtext0}
 											},
@@ -730,17 +721,19 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						if rs.aliasAddRow != nil {
 							idRows = append(idRows, rs.aliasAddRow)
 						}
-						idLabel := "Room ID"
-						if d.IsSpace {
-							idLabel = "Space ID"
-						}
+						isSpace := d.IsSpace
 						idStr := string(d.ID)
-						idRows = append(idRows, a.adwMonoActionRow(
+						idRows = append(idRows, a.adwMonoActionRowFunc(
 							cx,
-							idLabel,
+							func() string {
+								if isSpace {
+									return locales.DetailsSpaceID(cx)
+								}
+								return locales.DetailsRoomID(cx)
+							},
 							func() string { return idStr },
-							a.adwIconButton(cx, lucide.Copy, "Copy ID", nil, func() {
-								copyValue("ID", idStr)
+							a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.DetailsCopyID(cx) }, nil, func() {
+								copyValue(locales.DetailsCopiedID(cx), idStr)
 							}),
 							nil,
 						))
@@ -753,9 +746,9 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 										Target: func() string { return string(spaceID) },
 									}))
 								}
-								idRows = append(idRows, a.adwActionRow(
+								idRows = append(idRows, a.adwActionRowFunc(
 									cx,
-									"Spaces",
+									func() string { return locales.DetailsSpaces(cx) },
 									nil,
 									core.View{
 										Style: core.Style{
@@ -772,16 +765,16 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 								))
 							} else {
 								parentText := strings.Join(d.ParentSpaces, ", ")
-								idRows = append(idRows, a.adwActionRow(
+								idRows = append(idRows, a.adwActionRowFunc(
 									cx,
-									"Spaces",
+									func() string { return locales.DetailsSpaces(cx) },
 									func() string { return parentText },
 									nil,
 									nil,
 								))
 							}
 						}
-						sections = append(sections, a.adwPreferencesGroup(cx, "Addresses", "", idRows...))
+						sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsAddresses(cx) }, nil, idRows...))
 
 						// 6. Access & Privacy (interactive controls first, deduplicated with read-only fields)
 						var accessRows []core.Node
@@ -789,7 +782,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							accessRows = append(accessRows, rs.joinRuleRow)
 						} else if d.JoinRule != "" {
 							jr := d.JoinRule
-							accessRows = append(accessRows, a.adwActionRow(cx, "Who Can Join", func() string { return formatJoinRuleLabel(locales.For(cx), jr) }, nil, nil))
+							accessRows = append(accessRows, a.adwActionRowFunc(cx, func() string { return locales.RoomSettingsWhoCanJoin(cx) }, func() string { return formatJoinRuleLabel(locales.For(cx), jr) }, nil, nil))
 						}
 						if rs.directoryRow != nil {
 							accessRows = append(accessRows, rs.directoryRow)
@@ -797,29 +790,31 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						if !d.IsSpace {
 							isEnc := d.IsEncrypted
 							alg := d.EncryptionAlg
-							accessRows = append(accessRows, a.adwActionRow(cx, "Encryption", func() string {
+							accessRows = append(accessRows, a.adwActionRowFunc(cx, func() string { return locales.DetailsEncryption(cx) }, func() string {
 								if !isEnc {
-									return "Not encrypted"
+									return locales.DetailsNotEncrypted(cx)
 								}
 								return formatEncryptionLabel(locales.For(cx), alg)
 							}, nil, nil))
 						}
 						if d.HistoryVisibility != "" {
 							hv := d.HistoryVisibility
-							accessRows = append(accessRows, a.adwActionRow(cx, "History Visibility", func() string { return formatHistoryVisibilityLabel(locales.For(cx), hv) }, nil, nil))
+							accessRows = append(accessRows, a.adwActionRowFunc(cx, func() string { return locales.DetailsHistoryVisibility(cx) }, func() string { return formatHistoryVisibilityLabel(locales.For(cx), hv) }, nil, nil))
 						}
 						if ga := d.GuestAccess; ga != "" && formatGuestAccessLabel(locales.For(cx), ga) != "" {
-							accessRows = append(accessRows, a.adwActionRow(cx, "Guest Access", func() string { return formatGuestAccessLabel(locales.For(cx), ga) }, nil, nil))
+							accessRows = append(accessRows, a.adwActionRowFunc(cx, func() string { return locales.DetailsGuestAccess(cx) }, func() string { return formatGuestAccessLabel(locales.For(cx), ga) }, nil, nil))
 						}
 						if d.HasFederateFlag {
-							fedText := "Enabled"
-							if !d.Federated {
-								fedText = "Disabled (local server only)"
-							}
-							accessRows = append(accessRows, a.adwActionRow(cx, "Federation", func() string { return fedText }, nil, nil))
+							federated := d.Federated
+							accessRows = append(accessRows, a.adwActionRowFunc(cx, func() string { return locales.DetailsFederation(cx) }, func() string {
+								if !federated {
+									return locales.DetailsFederationDisabled(cx)
+								}
+								return locales.DetailsFederationEnabled(cx)
+							}, nil, nil))
 						}
 						if len(accessRows) > 0 {
-							sections = append(sections, a.adwPreferencesGroup(cx, "Access & Privacy", "", accessRows...))
+							sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsAccessPrivacy(cx) }, nil, accessRows...))
 						}
 
 						// 7. Custom emoji & sticker packs published in this room
@@ -831,10 +826,6 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 									pack := pk
 									watched := core.NewSignal(cx, pack.Watched)
 									toggling := core.NewSignal(cx, false)
-									sub := fmt.Sprintf("%d items", pack.Count)
-									if pack.Count == 1 {
-										sub = "1 item"
-									}
 									avatarMXC := pack.AvatarMXC
 									previewRes := core.NewResource(
 										cx,
@@ -932,14 +923,14 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 											cx.Post(func() {
 												toggling.Set(false)
 												if err != nil {
-													a.showToast("Could not update pack: " + err.Error())
+													a.showToast(locales.DetailsPackUpdateFailed(cx, err.Error()))
 													return
 												}
 												watched.Set(next)
 												if next {
-													a.showToast("Loaded " + pack.Name)
+													a.showToast(locales.DetailsPackLoadedToast(cx, pack.Name))
 												} else {
-													a.showToast("Unloaded " + pack.Name)
+													a.showToast(locales.DetailsPackUnloadedToast(cx, pack.Name))
 												}
 											})
 										}()
@@ -949,8 +940,9 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 										packPreview,
 										pack.Name,
 										func() string {
+											sub := locales.DetailsPackItems(cx, pack.Count)
 											if watched.Get() {
-												return sub + " · Loaded"
+												return locales.DetailsPackItemsLoaded(cx, sub)
 											}
 											return sub
 										},
@@ -959,24 +951,24 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 											Then: func(c *core.Scope) core.Node {
 												return a.adwCompactButton(c, func() string {
 													if toggling.Get() {
-														return "Unloading..."
+														return locales.DetailsPackUnloading(c)
 													}
-													return "Unload"
+													return locales.DetailsPackUnload(c)
 												}, adwButtonDestructive, togglePack)
 											},
 											Else: func(c *core.Scope) core.Node {
 												return a.adwCompactButton(c, func() string {
 													if toggling.Get() {
-														return "Loading..."
+														return locales.ModalLoading(c)
 													}
-													return "Load"
+													return locales.DetailsPackLoad(c)
 												}, adwButtonRegular, togglePack)
 											},
 										},
 										nil,
 									))
 								}
-								sections = append(sections, a.adwPreferencesGroup(cx, "Custom Emoji Packs", "", packRows...))
+								sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsCustomEmojiPacks(cx) }, nil, packRows...))
 							}
 						}
 
@@ -984,18 +976,21 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						var metaRows []core.Node
 						if d.HasYourRole {
 							pl := d.YourPowerLevel
-							metaRows = append(metaRows, a.adwActionRow(cx, "Your Role", func() string { return formatPowerLevelRole(locales.For(cx), pl) }, nil, nil))
+							metaRows = append(metaRows, a.adwActionRowFunc(cx, func() string { return locales.DetailsYourRole(cx) }, func() string { return formatPowerLevelRole(locales.For(cx), pl) }, nil, nil))
 						}
 						if d.JoinedMembers > 0 || d.InvitedMembers > 0 {
-							memText := fmt.Sprintf("%d joined", d.JoinedMembers)
-							if d.InvitedMembers > 0 {
-								memText = fmt.Sprintf("%d joined, %d invited", d.JoinedMembers, d.InvitedMembers)
-							}
-							metaRows = append(metaRows, a.adwActionRow(
+							joined := d.JoinedMembers
+							invited := d.InvitedMembers
+							metaRows = append(metaRows, a.adwActionRowFunc(
 								cx,
-								"Members",
-								func() string { return memText },
-								a.adwIconButton(cx, lucide.Users, "View members", nil, openMembers),
+								func() string { return locales.MembersTitle(cx) },
+								func() string {
+									if invited > 0 {
+										return locales.DetailsMembersJoinedInvited(cx, strconv.Itoa(joined), strconv.Itoa(invited))
+									}
+									return locales.DetailsMembersJoined(cx, strconv.Itoa(joined))
+								},
+								a.adwIconButtonFunc(cx, lucide.Users, func() string { return locales.DetailsViewMembers(cx) }, nil, openMembers),
 								openMembers,
 							))
 						}
@@ -1004,35 +999,37 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							creatorName := d.CreatorName
 							creatorMXC := d.CreatorAvatarMXC
 							roomID := d.ID
-							metaRows = append(metaRows, a.adwActionRow(
+							metaRows = append(metaRows, a.adwActionRowFunc(
 								cx,
-								"Creator",
+								func() string { return locales.DetailsCreator(cx) },
 								nil,
 								a.adwUserPill(cx, adwUserPillOptions{
 									UserID:       func() id.UserID { return creatorID },
 									RoomID:       func() id.RoomID { return roomID },
 									FallbackName: func() string { return creatorName },
 									FallbackMXC:  func() id.ContentURIString { return creatorMXC },
-									LabelPrefix:  "Creator ",
+									LabelFormat:  func(name string) string { return locales.DetailsCreatorLabel(cx, name) },
 									TestID:       "details-creator-pill",
 								}),
 								nil,
 							))
 						}
 						if !d.CreatedAt.IsZero() {
-							created := d.CreatedAt.Local().Format("Jan 2, 2006")
-							metaRows = append(metaRows, a.adwActionRow(cx, "Created", func() string { return created }, nil, nil))
+							createdAt := d.CreatedAt.Local()
+							metaRows = append(metaRows, a.adwActionRowFunc(cx, func() string { return locales.DetailsCreated(cx) }, func() string { return locales.DateYearMonthDay(cx, createdAt) }, nil, nil))
 						}
 						if d.RoomVersion != "" || rs.upgradeButton != nil {
 							curVer := d.RoomVersion
-							if curVer == "" {
-								curVer = "Unknown"
-							}
-							ver := "Version " + curVer
-							metaRows = append(metaRows, a.adwActionRow(cx, "Room Version", func() string { return ver }, rs.upgradeButton, nil))
+							metaRows = append(metaRows, a.adwActionRowFunc(cx, func() string { return locales.DetailsRoomVersion(cx) }, func() string {
+								v := curVer
+								if v == "" {
+									v = locales.DetailsVersionUnknown(cx)
+								}
+								return locales.DetailsVersionValue(cx, v)
+							}, rs.upgradeButton, nil))
 						}
 						if len(metaRows) > 0 {
-							sections = append(sections, a.adwPreferencesGroup(cx, "Details", "", metaRows...))
+							sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsTitle(cx) }, nil, metaRows...))
 						}
 
 						return core.View{
@@ -1046,20 +1043,20 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 		Footer: []core.Node{
 			a.adwCompactButton(cx, func() string {
 				if leaving.Get() {
-					return "Leaving..."
+					return locales.DetailsLeaving(cx)
 				}
 				if confirmLeave.Get() {
-					return "Confirm Leave"
+					return locales.DetailsConfirmLeave(cx)
 				}
 				if d := getDetails(); d != nil && d.IsSpace {
-					return "Leave Space"
+					return locales.DetailsLeaveSpace(cx)
 				}
-				return "Leave Room"
+				return locales.RoomLeave(cx)
 			}, adwButtonDestructive, doLeave),
 			core.Show{
 				When: confirmLeave.Get,
 				Then: func(cx *core.Scope) core.Node {
-					return a.adwCompactButton(cx, func() string { return "Cancel" }, adwButtonRegular, func() {
+					return a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, func() {
 						confirmLeave.Set(false)
 					})
 				},
@@ -1100,9 +1097,9 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							core.Text{
 								ContentFunc: func() string {
 									if ctrl := generalCtrl.Get(); ctrl != nil && ctrl.saving != nil && ctrl.saving() {
-										return "Saving..."
+										return locales.DetailsSaving(cx)
 									}
-									return "Save Changes"
+									return locales.DetailsSaveChanges(cx)
 								},
 								StyleFunc: func() core.Style {
 									p := a.palette()
@@ -1171,12 +1168,12 @@ func (a *App) startDirectChat(cx *core.Scope, uid id.UserID) {
 		a.selectRoom(existing)
 		return
 	}
-	a.showToast("Starting direct chat...")
+	a.showToast(locales.DetailsStartingDM(cx))
 	go func() {
 		rid, err := a.matrix.OpenOrCreateDM(context.Background(), uid)
 		cx.Post(func() {
 			if err != nil {
-				a.showToast("Could not start chat: " + err.Error())
+				a.showToast(locales.DetailsStartDMFailed(cx, err.Error()))
 				return
 			}
 			a.selectRoom(rid)
@@ -1284,7 +1281,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				startingDM.Set(false)
 				if err != nil {
-					a.showToast("Could not start chat: " + err.Error())
+					a.showToast(locales.DetailsStartDMFailed(cx, err.Error()))
 					return
 				}
 				closePopup()
@@ -1300,7 +1297,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 				closePopup()
 			}
 		},
-		Label:     "User Details",
+		LabelFunc: func() string { return locales.UserDetails(cx) },
 		Width:     420,
 		Height:    480,
 		Immersive: true,
@@ -1427,7 +1424,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
 								Children: []core.Node{
 									core.Text{
-										Content: "No user details available.",
+										ContentFunc: func() string { return locales.DetailsUserUnavailable(cx) },
 										StyleFunc: func() core.Style {
 											return core.Style{FontSize: 13.5, Color: a.palette().Subtext0}
 										},
@@ -1463,26 +1460,22 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 							},
 						}
 
-						presenceLabel := ""
+						hasPresence := false
 						switch a.userPresence(d.UserID) {
-						case state.PresenceOnline:
-							presenceLabel = "Online"
-						case state.PresenceUnavailable:
-							presenceLabel = "Idle"
-						case state.PresenceOffline:
-							presenceLabel = "Offline"
+						case state.PresenceOnline, state.PresenceUnavailable, state.PresenceOffline:
+							hasPresence = true
 						}
-						if presenceLabel != "" {
+						if hasPresence {
 							uid := d.UserID
 							heroMeta = append(heroMeta, core.Text{
 								ContentFunc: func() string {
 									switch a.userPresence(uid) {
 									case state.PresenceOnline:
-										return "Online"
+										return locales.DetailsPresenceOnline(cx)
 									case state.PresenceUnavailable:
-										return "Idle"
+										return locales.DetailsPresenceIdle(cx)
 									case state.PresenceOffline:
-										return "Offline"
+										return locales.DetailsPresenceOffline(cx)
 									default:
 										return ""
 									}
@@ -1507,27 +1500,24 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 
 						uidStr := string(d.UserID)
 						rows := []core.Node{
-							a.adwMonoActionRow(
+							a.adwMonoActionRowFunc(
 								cx,
-								"User ID",
+								func() string { return locales.DetailsUserID(cx) },
 								func() string { return uidStr },
-								a.adwIconButton(cx, lucide.Copy, "Copy user ID", nil, func() {
+								a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.DetailsCopyUserID(cx) }, nil, func() {
 									cx.SetClipboard(uidStr)
-									a.showToast("Copied user ID")
+									a.showToast(locales.UserCopiedID(cx))
 								}),
 								nil,
 							),
 						}
 						if d.HasRoomRole {
 							pl := d.PowerLevel
-							rows = append(rows, a.adwActionRow(cx, "Role in Room", func() string { return formatPowerLevelRole(locales.For(cx), pl) }, nil, nil))
+							rows = append(rows, a.adwActionRowFunc(cx, func() string { return locales.DetailsRoleInRoom(cx) }, func() string { return formatPowerLevelRole(locales.For(cx), pl) }, nil, nil))
 						}
 						if d.SharedRooms > 0 {
-							sharedText := fmt.Sprintf("%d rooms", d.SharedRooms)
-							if d.SharedRooms == 1 {
-								sharedText = "1 room"
-							}
-							rows = append(rows, a.adwActionRow(cx, "Shared Rooms", func() string { return sharedText }, nil, nil))
+							sharedCount := d.SharedRooms
+							rows = append(rows, a.adwActionRowFunc(cx, func() string { return locales.DetailsSharedRooms(cx) }, func() string { return locales.DetailsCountRooms(cx, sharedCount) }, nil, nil))
 						}
 
 						groups := []core.Node{
@@ -1579,7 +1569,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 									},
 								},
 							},
-							a.adwPreferencesGroup(cx, "Profile", "", rows...),
+							a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsTabProfile(cx) }, nil, rows...),
 						}
 
 						// Power-level gated moderation controls when viewing another member in a room.
@@ -1588,13 +1578,13 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 							var modRows []core.Node
 							if caps.CanChangeUserLevel(d.PowerLevel) {
 								type roleChoice struct {
-									label string
+									label func(*core.Scope) string
 									level int
 								}
 								choices := []roleChoice{
-									{label: "Member", level: 0},
-									{label: "Moderator", level: 50},
-									{label: "Admin", level: 100},
+									{label: locales.DetailsRoleMember, level: 0},
+									{label: locales.DetailsRoleModerator, level: 50},
+									{label: locales.DetailsRoleAdmin, level: 100},
 								}
 								roleBtns := make([]core.Node, 0, len(choices))
 								for _, ch := range choices {
@@ -1615,10 +1605,10 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 												err := a.matrix.SetMemberPowerLevel(context.Background(), rid, uid, choice.level)
 												cx.Post(func() {
 													if err != nil {
-														a.showToast("Could not update role: " + err.Error())
+														a.showToast(locales.DetailsRoleUpdateFailed(cx, err.Error()))
 														return
 													}
-													a.showToast(fmt.Sprintf("Set %s to %s", d.DisplayName, choice.label))
+													a.showToast(locales.DetailsRoleUpdated(cx, d.DisplayName, choice.label(cx)))
 													a.userDetailsData.Set(a.matrix.GetUserDetails(context.Background(), uid, rid))
 												})
 											}()
@@ -1641,7 +1631,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 										},
 										Children: []core.Node{
 											core.Text{
-												Content: choice.label,
+												ContentFunc: func() string { return choice.label(cx) },
 												StyleFunc: func() core.Style {
 													p := a.palette()
 													c := p.Subtext1
@@ -1666,7 +1656,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 									},
 									Children: []core.Node{
 										core.Text{
-											Content: "Role",
+											ContentFunc: func() string { return locales.DetailsRoleLabel(cx) },
 											StyleFunc: func() core.Style {
 												return core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, Color: a.palette().Text}
 											},
@@ -1679,10 +1669,10 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								})
 							}
 							if caps.CanKickUser(d.PowerLevel) {
-								modRows = append(modRows, a.adwActionRow(
+								modRows = append(modRows, a.adwActionRowFunc(
 									cx,
-									"Kick from Room",
-									func() string { return "Remove this member from the room" },
+									func() string { return locales.UserKickFromRoom(cx) },
+									func() string { return locales.DetailsKickDesc(cx) },
 									adwRowTrailingIcon(core.Icon{
 										SVG: lucide.UserMinus(),
 										StyleFunc: func() core.Style {
@@ -1693,10 +1683,10 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								))
 							}
 							if caps.CanBanUser(d.PowerLevel) {
-								modRows = append(modRows, a.adwActionRow(
+								modRows = append(modRows, a.adwActionRowFunc(
 									cx,
-									"Ban from Room",
-									func() string { return "Remove and prevent from rejoining" },
+									func() string { return locales.UserBanFromRoom(cx) },
+									func() string { return locales.DetailsBanDesc(cx) },
 									adwRowTrailingIcon(core.Icon{
 										SVG: lucide.Ban(),
 										StyleFunc: func() core.Style {
@@ -1707,7 +1697,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								))
 							}
 							if len(modRows) > 0 {
-								groups = append(groups, a.adwPreferencesGroup(cx, "Moderation", "", modRows...))
+								groups = append(groups, a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsModeration(cx) }, nil, modRows...))
 							}
 						}
 
@@ -1715,28 +1705,30 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 						if a.matrix != nil {
 							groups = append(groups, core.Dynamic(func(cx *core.Scope) core.Node {
 								if encLoading.Get() {
-									return a.adwPreferencesGroup(cx, "Encryption & Security", "",
-										a.adwActionRow(cx, "Verification Status", func() string { return "Checking devices..." }, nil, nil),
+									return a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsEncryptionSecurity(cx) }, nil,
+										a.adwActionRowFunc(cx, func() string { return locales.DetailsVerificationStatus(cx) }, func() string { return locales.DetailsCheckingDevices(cx) }, nil, nil),
 									)
 								}
 								enc := encInfo.Get()
 								if enc == nil {
 									return core.View{}
 								}
-								statusLabel := "Unverified"
-								switch {
-								case enc.KeyChanged:
-									statusLabel = "Identity key changed"
-								case enc.UserTrusted:
-									statusLabel = "Verified"
-								case enc.MasterKey != "":
-									statusLabel = "Trusted (TOFU)"
-								}
 								var secRows []core.Node
-								secRows = append(secRows, a.adwActionRow(
+								secRows = append(secRows, a.adwActionRowFunc(
 									cx,
-									"Identity Status",
-									func() string { return statusLabel },
+									func() string { return locales.DetailsIdentityStatus(cx) },
+									func() string {
+										switch {
+										case enc.KeyChanged:
+											return locales.DetailsIdentityKeyChanged(cx)
+										case enc.UserTrusted:
+											return locales.TrustVerified(cx)
+										case enc.MasterKey != "":
+											return locales.TrustTOFU(cx)
+										default:
+											return locales.TrustUnverified(cx)
+										}
+									},
 									adwRowTrailingIcon(core.Icon{
 										SVG: func() *core.SVG {
 											if enc.KeyChanged {
@@ -1762,13 +1754,13 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								))
 								if enc.MasterKey != "" {
 									mk := enc.MasterKey
-									secRows = append(secRows, a.adwMonoActionRow(
+									secRows = append(secRows, a.adwMonoActionRowFunc(
 										cx,
-										"Master Key",
+										func() string { return locales.DetailsMasterKey(cx) },
 										func() string { return mk },
-										a.adwIconButton(cx, lucide.Copy, "Copy master key", nil, func() {
+										a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.DetailsCopyMasterKey(cx) }, nil, func() {
 											cx.SetClipboard(mk)
-											a.showToast("Copied master key")
+											a.showToast(locales.DetailsCopiedMasterKey(cx))
 										}),
 										nil,
 									))
@@ -1776,15 +1768,15 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								if enc.KeyChanged {
 									uid := d.UserID
 									mk := enc.MasterKey
-									secRows = append(secRows, a.adwActionRow(
+									secRows = append(secRows, a.adwActionRowFunc(
 										cx,
-										"Identity Key Changed",
-										func() string { return "Reset trust if you verified this user's new key" },
+										func() string { return locales.DetailsIdentityKeyChangedTitle(cx) },
+										func() string { return locales.DetailsIdentityKeyChangedDesc(cx) },
 										a.adwCompactButton(cx, func() string {
 											if resettingTOFU.Get() {
-												return "Resetting..."
+												return locales.DetailsResetting(cx)
 											}
-											return "Trust New Key"
+											return locales.DetailsTrustNewKey(cx)
 										}, adwButtonDestructive, func() {
 											if resettingTOFU.Get() || a.matrix == nil {
 												return
@@ -1795,11 +1787,11 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 												cx.Post(func() {
 													resettingTOFU.Set(false)
 													if err != nil {
-														a.showToast("Could not reset key trust: " + err.Error())
+														a.showToast(locales.DetailsResetTrustFailed(cx, err.Error()))
 														return
 													}
 													encInfo.Set(updated)
-													a.showToast("Trusted updated identity key")
+													a.showToast(locales.DetailsTrustedUpdatedKey(cx))
 												})
 											}()
 										}),
@@ -1813,16 +1805,18 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 											verifiedCount++
 										}
 									}
-									devSummary := fmt.Sprintf("%d of %d devices verified", verifiedCount, len(enc.Devices))
+									totalDevices := len(enc.Devices)
 									expanded := devicesExpanded.Get()
 									chevronSVG := lucide.ChevronDown()
 									if expanded {
 										chevronSVG = lucide.ChevronUp()
 									}
-									secRows = append(secRows, a.adwActionRow(
+									secRows = append(secRows, a.adwActionRowFunc(
 										cx,
-										"Devices",
-										func() string { return devSummary },
+										func() string { return locales.SettingsTabDevices(cx) },
+										func() string {
+											return locales.DetailsDevicesVerifiedSummary(cx, totalDevices, strconv.Itoa(verifiedCount))
+										},
 										adwRowTrailingIcon(core.Icon{
 											SVG: chevronSVG,
 											StyleFunc: func() core.Style {
@@ -1835,11 +1829,13 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 									))
 									if expanded {
 										for _, dev := range enc.Devices {
-											devSub := fmt.Sprintf("%s · %s", dev.DeviceID, dev.TrustLabel)
+											d := dev
 											secRows = append(secRows, a.adwMonoActionRow(
 												cx,
-												dev.Name,
-												func() string { return devSub },
+												d.Name,
+												func() string {
+													return locales.DetailsDeviceSub(cx, string(d.DeviceID), formatTrustStateLabel(locales.For(cx), d.TrustState))
+												},
 												adwRowTrailingIcon(core.Icon{
 													SVG: func() *core.SVG {
 														if dev.Verified {
@@ -1861,7 +1857,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 										}
 									}
 								}
-								return a.adwPreferencesGroup(cx, "Encryption & Security", "", secRows...)
+								return a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsEncryptionSecurity(cx) }, nil, secRows...)
 							}))
 						}
 
@@ -1877,7 +1873,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 			core.Show{
 				When: func() bool { return a.selectedRoom.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return a.adwCompactButton(cx, func() string { return "Mention" }, adwButtonRegular, mentionUser)
+					return a.adwCompactButton(cx, func() string { return locales.UserMention(cx) }, adwButtonRegular, mentionUser)
 				},
 			},
 			core.Show{
@@ -1888,12 +1884,12 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 				Then: func(cx *core.Scope) core.Node {
 					return a.adwCompactButton(cx, func() string {
 						if startingDM.Get() {
-							return "Starting..."
+							return locales.DetailsStarting(cx)
 						}
 						if d := getUser(); d != nil && d.ExistingDM != "" {
-							return "Direct Message"
+							return locales.DetailsDirectMessage(cx)
 						}
-						return "Start Direct Chat"
+						return locales.DetailsStartDirectChat(cx)
 					}, adwButtonSuggested, openDM)
 				},
 			},

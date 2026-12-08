@@ -5,8 +5,8 @@ package ui
 
 import (
 	"context"
-	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -74,11 +74,8 @@ func recentUnreadSenders(msgs []*state.Message, lastReadIdx int, selfID id.UserI
 	return out
 }
 
-func formatNewMessagesLabel(count int) string {
-	if count == 1 {
-		return "1 new message"
-	}
-	return fmt.Sprintf("%d new messages", count)
+func formatNewMessagesLabel(msgs locales.Messages, count int) string {
+	return msgs.ChatNewMessages(count)
 }
 
 // formatRoomSubtitle collapses multi-line room topics into a single line
@@ -182,11 +179,11 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		case 0:
 			return ""
 		case 1:
-			return names[0] + " is typing..."
+			return locales.ChatTypingOne(cx, names[0])
 		case 2:
-			return names[0] + " and " + names[1] + " are typing..."
+			return locales.ChatTypingTwo(cx, names[0], names[1])
 		default:
-			return "Several people are typing..."
+			return locales.ChatTypingMany(cx)
 		}
 	}
 
@@ -227,18 +224,19 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 			}
 			go func() {
 				if err := a.matrix.EditMessage(context.Background(), editRoom, targetID, text, formatted); err != nil {
-					a.showToast("Failed to edit message: " + err.Error())
+					errCopy := err
+					cx.Post(func() { a.showToast(locales.ChatEditFailed(cx, errCopy.Error())) })
 				}
 			}()
 			return
 		}
 		total, active, failed := a.roomUploadReadiness(rid)
 		if failed > 0 {
-			a.showToast("Remove or retry failed uploads first")
+			a.showToast(locales.ChatUploadFailedFirst(cx))
 			return
 		}
 		if active > 0 {
-			a.showToast("Wait for upload to finish")
+			a.showToast(locales.ChatUploadWait(cx))
 			return
 		}
 		if text == "" && total == 0 {
@@ -278,11 +276,13 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 					return
 				}
 				if err := a.matrix.SendText(ctx, rid, text, reply, formatted); err != nil {
-					a.showToast("Failed to send: " + err.Error())
+					errCopy := err
+					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, errCopy.Error())) })
 				}
 			case 1:
 				if err := a.matrix.SendMedia(ctx, rid, uploads[0].Content, text, reply); err != nil {
-					a.showToast("Failed to send: " + err.Error())
+					errCopy := err
+					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, errCopy.Error())) })
 				}
 			default:
 				for i, u := range uploads {
@@ -291,13 +291,15 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 						r = reply
 					}
 					if err := a.matrix.SendMedia(ctx, rid, u.Content, "", r); err != nil {
-						a.showToast("Failed to send: " + err.Error())
+						errCopy := err
+						cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, errCopy.Error())) })
 						return
 					}
 				}
 				if text != "" {
 					if err := a.matrix.SendText(ctx, rid, text, nil, formatted); err != nil {
-						a.showToast("Failed to send: " + err.Error())
+						errCopy := err
+						cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, errCopy.Error())) })
 					}
 				}
 			}
@@ -440,13 +442,13 @@ func (a *App) togglePinMessage(cx *core.Scope, roomID id.RoomID, eventID id.Even
 		}
 		cx.Post(func() {
 			if err != nil {
-				a.showToast("Could not update pinned message: " + err.Error())
+				a.showToast(locales.ChatPinUpdateFailed(cx, err.Error()))
 				return
 			}
 			if pinned {
-				a.showToast("Message unpinned")
+				a.showToast(locales.ChatMessageUnpinned(cx))
 			} else {
-				a.showToast("Message pinned")
+				a.showToast(locales.ChatMessagePinned(cx))
 			}
 		})
 	}()
@@ -557,8 +559,8 @@ func (a *App) pinnedMessageBar(cx *core.Scope) core.Node {
 					}),
 					// Clickable title + snippet area
 					core.View{
-						Label:   "Jump to pinned message",
-						Tooltip: a.tooltip("Jump to pinned message"),
+						LabelFunc: func() string { return locales.ChatJumpToPinned(cx) },
+						Tooltip:   a.tooltipFunc(func() string { return locales.ChatJumpToPinned(cx) }),
 						OnPress: func(core.PressEvent) {
 							pm, idx, total := currentPin()
 							if pm.EventID == "" {
@@ -586,9 +588,9 @@ func (a *App) pinnedMessageBar(cx *core.Scope) core.Node {
 								ContentFunc: func() string {
 									_, idx, total := currentPin()
 									if total > 1 {
-										return fmt.Sprintf("Pinned message · %d of %d", idx+1, total)
+										return locales.ChatPinnedTitleOf(cx, strconv.Itoa(idx+1), strconv.Itoa(total))
 									}
-									return "Pinned message"
+									return locales.ChatPinnedTitle(cx)
 								},
 								MaxLines: 1,
 								StyleFunc: func() core.Style {
@@ -626,15 +628,15 @@ func (a *App) pinnedMessageBar(cx *core.Scope) core.Node {
 							return total > 1
 						},
 						Then: func(cx *core.Scope) core.Node {
-							return a.adwIconButton(cx, lucide.Pin, "All pinned messages", nil, func() {
+							return a.adwIconButtonFunc(cx, lucide.Pin, func() string { return locales.ChatAllPinned(cx) }, nil, func() {
 								a.pinnedOpen.Set(true)
 							})
 						},
 					},
 					// Dismiss pinned bar locally
 					core.View{
-						Label:   "Hide pinned message",
-						Tooltip: a.tooltip("Hide pinned message"),
+						LabelFunc: func() string { return locales.ChatHidePinned(cx) },
+						Tooltip:   a.tooltipFunc(func() string { return locales.ChatHidePinned(cx) }),
 						OnPress: func(core.PressEvent) {
 							rid := a.selectedRoom.Get()
 							pins := a.roomPinnedMessages(rid)
@@ -702,14 +704,14 @@ func (a *App) chatHeaderBar(cx *core.Scope, currentRoom func() state.Room) core.
 					core.Show{
 						When: a.isCompact,
 						Then: func(cx *core.Scope) core.Node {
-							return a.adwIconButton(cx, lucide.ArrowLeft, "Back to rooms", nil, func() {
+							return a.adwIconButtonFunc(cx, lucide.ArrowLeft, func() string { return locales.ChatBackToRooms(cx) }, nil, func() {
 								a.mobilePane.Set("rooms")
 							})
 						},
 					},
 					// Clickable room title area (avatar + title + lock + subtitle) -> Room Details
 					core.View{
-						Label: "Room details",
+						LabelFunc: func() string { return locales.ChatRoomDetails(cx) },
 						OnPress: func(core.PressEvent) {
 							if rid := a.selectedRoom.Get(); rid != "" {
 								a.openDetails(cx, rid)
@@ -754,7 +756,7 @@ func (a *App) chatHeaderBar(cx *core.Scope, currentRoom func() state.Room) core.
 													if r := currentRoom(); r.Name != "" {
 														return r.Name
 													}
-													return "Select a room"
+													return locales.ChatSelectRoom(cx)
 												},
 												MaxLines: 1,
 												StyleFunc: func() core.Style {
@@ -804,17 +806,17 @@ func (a *App) chatHeaderBar(cx *core.Scope, currentRoom func() state.Room) core.
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 				Children: []core.Node{
-					a.adwIconButton(cx, lucide.Search, "Search messages", func() bool {
+					a.adwIconButtonFunc(cx, lucide.Search, func() string { return locales.ChatSearchMessages(cx) }, func() bool {
 						return a.isRightPaneActive("search")
 					}, func() {
 						a.toggleRightPane("search")
 					}),
-					a.adwIconButton(cx, lucide.Users, "Members", func() bool {
+					a.adwIconButtonFunc(cx, lucide.Users, func() string { return locales.MembersTitle(cx) }, func() bool {
 						return a.isRightPaneActive("members")
 					}, func() {
 						a.toggleRightPane("members")
 					}),
-					a.adwIconButton(cx, lucide.Paperclip, "Attachments", func() bool {
+					a.adwIconButtonFunc(cx, lucide.Paperclip, func() string { return locales.AttachTitle(cx) }, func() bool {
 						return a.isRightPaneActive("attachments")
 					}, func() {
 						a.toggleRightPane("attachments")
@@ -873,7 +875,7 @@ func (a *App) chatTimeline(
 					core.Show{
 						When: func() bool { return len(messagesFn()) == 0 },
 						Then: func(emptyCx *core.Scope) core.Node {
-							return a.adwStatusPage(emptyCx, lucide.MessageCircle, "No Messages", "Messages in this room will appear here.")
+							return a.adwStatusPageFunc(emptyCx, lucide.MessageCircle, func() string { return locales.ChatNoMessagesTitle(emptyCx) }, func() string { return locales.ChatNoMessagesDesc(emptyCx) })
 						},
 					},
 					// Content wrapper with MinHeight = totalH (no bottomSpacer!)
@@ -923,9 +925,9 @@ func (a *App) chatTimeline(
 											core.Text{
 												ContentFunc: func() string {
 													if hasMore() {
-														return "Loading earlier messages…"
+														return locales.ChatLoadingEarlier(cx)
 													}
-													return "No earlier messages"
+													return locales.ChatNoEarlier(cx)
 												},
 												StyleFunc: func() core.Style {
 													return core.Style{
@@ -1053,15 +1055,15 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 					core.View{
 						LabelFunc: func() string {
 							if hasUnread() {
-								return "Jump to new messages"
+								return locales.ChatJumpToNew(cx)
 							}
-							return "Go to bottom"
+							return locales.ChatGoToBottom(cx)
 						},
 						Tooltip: a.tooltipFunc(func() string {
 							if hasUnread() {
-								return "Jump to latest messages"
+								return locales.ChatJumpToLatest(cx)
 							}
-							return "Go to bottom"
+							return locales.ChatGoToBottom(cx)
 						}),
 						OnPress: func(core.PressEvent) {
 							if rid := a.selectedRoom.Get(); rid != "" {
@@ -1166,9 +1168,9 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 							core.Text{
 								ContentFunc: func() string {
 									if hasUnread() {
-										return formatNewMessagesLabel(newMessagesCount())
+										return formatNewMessagesLabel(locales.For(cx), newMessagesCount())
 									}
-									return "Go to bottom"
+									return locales.ChatGoToBottom(cx)
 								},
 								MaxLines: 1,
 								StyleFunc: func() core.Style {
@@ -1366,7 +1368,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										},
 									},
 									core.Text{
-										Content: "Drop files to upload",
+										ContentFunc: func() string { return locales.ChatDropTitle(cx) },
 										StyleFunc: func() core.Style {
 											return core.Style{
 												FontSize:   14,
@@ -1376,7 +1378,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										},
 									},
 									core.Text{
-										Content: "Release to attach to this message",
+										ContentFunc: func() string { return locales.ChatDropDesc(cx) },
 										StyleFunc: func() core.Style {
 											return core.Style{
 												FontSize: 12,
@@ -1416,7 +1418,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										},
 										Children: []core.Node{
 											core.Text{
-												Content: "Replying to",
+												ContentFunc: func() string { return locales.ChatReplyingTo(cx) },
 												StyleFunc: func() core.Style {
 													return core.Style{
 														FlexShrink: core.NoShrink,
@@ -1462,7 +1464,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 															}
 															return 0
 														},
-														LabelPrefix: "Replying to ",
+														LabelFormat: func(name string) string { return locales.ChatReplyingToLabel(cx, name) },
 													})
 												},
 											},
@@ -1470,8 +1472,8 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 												cx,
 												core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 												core.View{
-													Label:   "Jump to replied message",
-													Tooltip: a.tooltip("Jump to message"),
+													LabelFunc: func() string { return locales.ChatJumpToReplied(cx) },
+													Tooltip:   a.tooltipFunc(func() string { return locales.ChatJumpToMessage(cx) }),
 													OnPress: func(core.PressEvent) {
 														if r := a.replyTo.Get(); r != nil && r.EventID != "" {
 															a.jumpToMessage(a.selectedRoom.Get(), r.EventID)
@@ -1514,9 +1516,9 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										},
 									},
 									core.View{
-										Label:   "Cancel reply",
-										Tooltip: a.tooltip("Cancel reply"),
-										OnPress: func(core.PressEvent) { a.replyTo.Set(nil) },
+										LabelFunc: func() string { return locales.ChatCancelReply(cx) },
+										Tooltip:   a.tooltipFunc(func() string { return locales.ChatCancelReply(cx) }),
+										OnPress:   func(core.PressEvent) { a.replyTo.Set(nil) },
 										StyleFunc: func() core.Style {
 											return core.Style{
 												Width:          core.Pt(24),
@@ -1561,8 +1563,8 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								},
 								Children: []core.Node{
 									core.View{
-										Label:   "Jump to edited message",
-										Tooltip: a.tooltip("Jump to message"),
+										LabelFunc: func() string { return locales.ChatJumpToEdited(cx) },
+										Tooltip:   a.tooltipFunc(func() string { return locales.ChatJumpToMessage(cx) }),
 										OnPress: func(core.PressEvent) {
 											if e := a.editingMsg.Get(); e != nil && e.EventID != "" {
 												a.jumpToMessage(a.selectedRoom.Get(), e.EventID)
@@ -1594,7 +1596,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 													if e == nil {
 														return ""
 													}
-													return "Editing message: " + strings.ReplaceAll(strings.TrimSpace(e.OrigBody), "\n", " ")
+													return locales.ChatEditingMessage(cx, strings.ReplaceAll(strings.TrimSpace(e.OrigBody), "\n", " "))
 												},
 												MaxLines: 1,
 												StyleFunc: func() core.Style {
@@ -1608,8 +1610,8 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										},
 									},
 									core.View{
-										Label:   "Cancel edit",
-										Tooltip: a.tooltip("Cancel edit (Esc)"),
+										LabelFunc: func() string { return locales.ChatCancelEdit(cx) },
+										Tooltip:   a.tooltipFunc(func() string { return locales.ChatCancelEditTooltip(cx) }),
 										OnPress: func(core.PressEvent) {
 											a.editingMsg.Set(nil)
 											a.composerText.Set("")
@@ -1654,9 +1656,9 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 						Children: []core.Node{
 							// Attach file or image (.flat circular)
 							core.View{
-								Label:   "Upload",
-								Tooltip: a.tooltip("Attach file or image"),
-								OnPress: func(core.PressEvent) { a.pickAndUploadFiles(cx) },
+								LabelFunc: func() string { return locales.UploadPickerButton(cx) },
+								Tooltip:   a.tooltipFunc(func() string { return locales.ChatAttachTooltip(cx) }),
+								OnPress:   func(core.PressEvent) { a.pickAndUploadFiles(cx) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
 									return core.Style{
@@ -1689,9 +1691,9 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								ReturnKeyType:  core.ReturnKeySend,
 								PlaceholderFunc: func() string {
 									if r := currentRoom(); r.Name != "" {
-										return "Message " + r.Name
+										return locales.ChatMessagePlaceholder(cx, r.Name)
 									}
-									return "Write a message"
+									return locales.ChatWriteMessage(cx)
 								},
 								OnChange: func(s string) {
 									a.composerText.Set(s)
@@ -1744,9 +1746,9 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								Align:         core.AlignEnd,
 								Offset:        8,
 								Margin:        8,
-								Label:         "Emojis & stickers",
+								LabelFunc:     func() string { return locales.ChatEmojisStickers(cx) },
 								TestID:        "composer-emoji-button",
-								Tooltip:       a.tooltip("Emojis & stickers"),
+								Tooltip:       a.tooltipFunc(func() string { return locales.ChatEmojisStickers(cx) }),
 								StartingStyle: core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.96, TranslateY: 6}},
 								EndingStyle:   core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.97}},
 								StyleFunc: func() core.Style {
@@ -1834,7 +1836,8 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 													}
 													go func() {
 														if err := a.matrix.SendSticker(context.Background(), rid, em, srcRef, replyEvtID); err != nil {
-															a.showToast("Failed to send sticker: " + err.Error())
+															errCopy := err
+															cx.Post(func() { a.showToast(locales.ChatSendStickerFailed(cx, errCopy.Error())) })
 														}
 													}()
 												},
@@ -1847,11 +1850,11 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 							core.View{
 								LabelFunc: func() string {
 									if a.editingMsg.Get() != nil {
-										return "Save edit"
+										return locales.ChatSaveEdit(cx)
 									}
-									return "Send message"
+									return locales.ChatSendMessage(cx)
 								},
-								Tooltip: a.tooltip("Send message (Ctrl+Enter without format)"),
+								Tooltip: a.tooltipFunc(func() string { return locales.ChatSendTooltip(cx) }),
 								OnPress: func(core.PressEvent) { sendCurrent(true) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
@@ -1925,7 +1928,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 				case "@":
 					return a.mentionSuggestItems(a.selectedRoom.Get(), query)
 				case "#":
-					return a.roomSuggestItems(query)
+					return a.roomSuggestItems(cx, query)
 				default:
 					return nil
 				}

@@ -907,10 +907,6 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 	}
 }
 
-func (a *App) adwIconButton(cx *core.Scope, svg func() *core.SVG, tip string, active func() bool, onPress func()) core.Node {
-	return a.adwIconButtonFunc(cx, svg, func() string { return tip }, active, onPress)
-}
-
 func (a *App) adwIconButtonFunc(cx *core.Scope, svg func() *core.SVG, tip func() string, active func() bool, onPress func()) core.Node {
 	return core.View{
 		LabelFunc: tip,

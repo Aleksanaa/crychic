@@ -5,7 +5,7 @@ package ui
 
 import (
 	"context"
-	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -34,10 +34,10 @@ func (a *App) membersDialog(cx *core.Scope) core.Node {
 				a.rightPopup.Set("")
 			}
 		},
-		Title:  "Members",
-		Width:  340,
-		Height: 520,
-		Body:   a.memberListChildren(cx, true),
+		TitleFunc: func() string { return locales.MembersTitle(cx) },
+		Width:     340,
+		Height:    520,
+		Body:      a.memberListChildren(cx, true),
 	})
 }
 
@@ -97,7 +97,7 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 				count = len(st.Members[rid])
 			}
 		})
-		return fmt.Sprintf("%d members", count)
+		return locales.MembersCount(cx, count)
 	}
 
 	memberSearchRef := new(core.Ref)
@@ -127,10 +127,10 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 				},
 			},
 			core.Input{
-				Ref:         memberSearchRef,
-				Value:       a.memberQuery.Get,
-				Placeholder: "Search members",
-				OnChange:    func(s string) { a.memberQuery.Set(s) },
+				Ref:             memberSearchRef,
+				Value:           a.memberQuery.Get,
+				PlaceholderFunc: func() string { return locales.MembersSearchPlaceholder(cx) },
+				OnChange:        func(s string) { a.memberQuery.Set(s) },
 				StyleFunc: func() core.Style {
 					return core.Style{
 						FlexGrow: 1,
@@ -148,7 +148,7 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 			return rid != "" && a.roomModerationCaps(rid).CanInvite
 		},
 		Then: func(cx *core.Scope) core.Node {
-			return a.adwIconButton(cx, lucide.UserPlus, "Invite user", nil, func() {
+			return a.adwIconButtonFunc(cx, lucide.UserPlus, func() string { return locales.MembersInviteUser(cx) }, nil, func() {
 				a.openInviteDialog(a.selectedRoom.Get())
 			})
 		},
@@ -369,7 +369,7 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 									if rid == "" || a.matrix == nil {
 										return ""
 									}
-									return fmt.Sprintf("%d banned", len(a.matrix.GetBannedMembers(context.Background(), rid)))
+									return locales.MembersBannedCount(cx, strconv.Itoa(len(a.matrix.GetBannedMembers(context.Background(), rid))))
 								},
 								StyleFunc: func() core.Style {
 									return core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, Color: a.palette().Subtext0}

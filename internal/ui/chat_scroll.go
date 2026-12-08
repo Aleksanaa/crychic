@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/state"
 	"crychic/internal/uiprof"
 )
@@ -659,12 +660,16 @@ func (c *chatScrollController) JumpToMessage(roomID id.RoomID, eventID id.EventI
 	if scrollIfPresent() {
 		return
 	}
+	postCx := c.rootScope(nil)
 	if c.app.matrix == nil {
-		c.app.showToast("Original message not loaded")
+		msgs := locales.In("")
+		if postCx != nil {
+			msgs = locales.For(postCx)
+		}
+		c.app.showToast(msgs.ChatOrigMsgNotLoaded())
 		return
 	}
 
-	postCx := c.rootScope(nil)
 	go func() {
 		found := c.app.matrix.LoadMessageContext(context.Background(), roomID, eventID)
 		if postCx == nil {
@@ -680,7 +685,7 @@ func (c *chatScrollController) JumpToMessage(roomID id.RoomID, eventID id.EventI
 			if found && scrollIfPresent() {
 				return
 			}
-			c.app.showToast("Original message not found in history")
+			c.app.showToast(locales.ChatOrigMsgNotFound(postCx))
 		})
 	}()
 }
