@@ -189,3 +189,28 @@ func (a *App) displayNotifyLevel(roomID id.RoomID, shared state.RoomNotifyLevel)
 	}
 	return shared
 }
+
+// showBadge keeps the app's icon showing how many unread messages mention
+// the user, while this device announces notifications, leaving out rooms
+// it keeps off.
+func (a *App) showBadge(cx *core.Scope) {
+	shown := -1
+	cx.Effect(func() {
+		_ = a.rev.Get()
+		prefs := a.notifyPrefs.Get()
+		count := 0
+		if prefs.Enabled {
+			a.store.WithRLock(func(st *state.Store) {
+				for roomID, r := range st.Rooms {
+					if !r.IsSpace && prefs.Rooms[string(roomID)] != config.RoomNotifyOff {
+						count += r.UnreadHighlights
+					}
+				}
+			})
+		}
+		if count != shown {
+			shown = count
+			cx.SetBadge(count)
+		}
+	})
+}
