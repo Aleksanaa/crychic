@@ -323,6 +323,26 @@ func (s *Store) InvitesForSelectedSpace() []Invite {
 	return out
 }
 
+// SpaceInvites returns pending space invites, newest first.
+func (s *Store) SpaceInvites() []Invite {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var out []Invite
+	for _, inv := range s.Invites {
+		if inv.IsSpace {
+			out = append(out, inv)
+		}
+	}
+	slices.SortFunc(out, func(a, b Invite) int {
+		if c := b.ReceivedAt.Compare(a.ReceivedAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.RoomID, b.RoomID)
+	})
+	return out
+}
+
 // UpsertMessageLocked inserts or updates a message in a room's timeline, keeping chronological order
 // and preserving already-resolved sender profiles, receipts, and reactions so refreshes never flash uncached state.
 func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {

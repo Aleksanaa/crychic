@@ -21,6 +21,24 @@ func (a *App) spaceRail(cx *core.Scope) core.Node {
 		})
 		return out
 	}
+	spaceInvitesFn := func() []state.Invite {
+		_ = a.rev.Get()
+		return a.store.SpaceInvites()
+	}
+	virtualSpacesFn := func() []state.Space {
+		sp := spacesFn()
+		if len(sp) > 2 {
+			return sp[:2]
+		}
+		return sp
+	}
+	matrixSpacesFn := func() []state.Space {
+		sp := spacesFn()
+		if len(sp) > 2 {
+			return sp[2:]
+		}
+		return nil
+	}
 
 	return core.Scroll{
 		StyleFunc: func() core.Style {
@@ -40,32 +58,30 @@ func (a *App) spaceRail(cx *core.Scope) core.Node {
 					AlignItems: core.AlignCenter,
 				},
 				Children: []core.Node{
-					core.Each(spacesFn, func(sp state.Space) id.RoomID { return sp.ID }, func(cx *core.Scope, item func() state.Space, index func() int) core.Node {
-						return core.View{
-							Style: core.Style{
-								AlignItems: core.AlignCenter,
-								Gap:        8,
-							},
-							Children: []core.Node{
-								// Subtle divider after Home + DMs
-								core.Show{
-									When: func() bool { return index() == 2 },
-									Then: func(cx *core.Scope) core.Node {
-										return core.View{
-											StyleFunc: func() core.Style {
-												return core.Style{
-													Width:      core.Pt(24),
-													Height:     core.Pt(1),
-													Background: a.palette().CardBorder,
-													Margin:     edgesXY(0, 2),
-												}
-											},
-										}
-									},
+					core.Each(virtualSpacesFn, func(sp state.Space) id.RoomID { return sp.ID }, func(cx *core.Scope, item func() state.Space, _ func() int) core.Node {
+						return a.spaceRailButton(cx, item)
+					}),
+					// Subtle divider after Home + DMs when spaces or space invites follow
+					core.Show{
+						When: func() bool { return len(spaceInvitesFn()) > 0 || len(matrixSpacesFn()) > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Width:      core.Pt(24),
+										Height:     core.Pt(1),
+										Background: a.palette().CardBorder,
+										Margin:     edgesXY(0, 2),
+									}
 								},
-								a.spaceRailButton(cx, item),
-							},
-						}
+							}
+						},
+					},
+					core.Each(spaceInvitesFn, func(inv state.Invite) id.RoomID { return inv.RoomID }, func(cx *core.Scope, item func() state.Invite, _ func() int) core.Node {
+						return a.spaceInviteRailButton(cx, item)
+					}),
+					core.Each(matrixSpacesFn, func(sp state.Space) id.RoomID { return sp.ID }, func(cx *core.Scope, item func() state.Space, _ func() int) core.Node {
+						return a.spaceRailButton(cx, item)
 					}),
 					// Add / Join space button
 					core.View{
@@ -256,4 +272,88 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 			}
 		}),
 	)
+}
+
+func (a *App) spaceInviteRailButton(cx *core.Scope, item func() state.Invite) core.Node {
+	isSelected := func() bool { return a.selectedInvite.Get() == item().RoomID }
+
+	return core.View{
+		Style: core.Style{
+			Width:          core.Pt(60),
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			Position:       core.Relative,
+		},
+		Children: []core.Node{
+			core.Show{
+				When: isSelected,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Position:     core.Absolute,
+								Left:         core.Pt(0),
+								Width:        core.Pt(3),
+								Height:       core.Pt(22),
+								CornerRadius: 3,
+								Background:   a.palette().Blue,
+							}
+						},
+					}
+				},
+			},
+			core.View{
+				LabelFunc: func() string { return "Space invite: " + item().Name },
+				Tooltip:   a.tooltipFunc(func() string { return item().Name + " (Invite)" }),
+				OnPress:   func(core.PressEvent) { a.selectInvite(item().RoomID) },
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					inv := item()
+					st := core.Style{
+						Width:          core.Pt(40),
+						Height:         core.Pt(40),
+						CornerRadius:   10,
+						Background:     p.UserColor(inv.ColorIndex),
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+						Position:       core.Relative,
+					}
+					if !isSelected() {
+						st.Hover = &core.Style{Opacity: core.Alpha(0.9)}
+					}
+					return st
+				},
+				Children: []core.Node{
+					a.adwAvatar(
+						cx,
+						func() id.ContentURIString { return item().AvatarMXC },
+						func() string { return item().Abbr },
+						func() int { return item().ColorIndex },
+						40, 10, 14,
+					),
+					core.Show{
+						When: func() bool { return !isSelected() },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Position:     core.Absolute,
+										Right:        core.Pt(-2),
+										Bottom:       core.Pt(-2),
+										Width:        core.Pt(10),
+										Height:       core.Pt(10),
+										CornerRadius: 999,
+										Background:   p.Blue,
+										BorderWidth:  2,
+										BorderColor:  p.RailBG,
+									}
+								},
+							}
+						},
+					},
+				},
+			},
+		},
+	}
 }
