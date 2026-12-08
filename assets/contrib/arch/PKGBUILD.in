@@ -1,0 +1,29 @@
+pkgname=crychic-bin
+pkgver=@version@
+pkgrel=1
+pkgdesc='@description@'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Aleksanaa/crychic'
+license=('AGPL-3.0-or-later')
+depends=('gtk4' 'hicolor-icon-theme')
+provides=('crychic')
+conflicts=('crychic')
+options=('!strip' '!debug')
+source_x86_64=("crychic-$pkgver-linux-x86_64.tar.gz::$url/releases/download/v$pkgver/crychic-$pkgver-linux-x86_64.tar.gz")
+source_aarch64=("crychic-$pkgver-linux-aarch64.tar.gz::$url/releases/download/v$pkgver/crychic-$pkgver-linux-aarch64.tar.gz")
+sha256sums_x86_64=('@sha256_x86_64@')
+sha256sums_aarch64=('@sha256_aarch64@')
+
+package() {
+  cd "$srcdir/crychic-$pkgver-linux-$CARCH"
+
+  install -Dm755 bin/crychic "$pkgdir/usr/bin/crychic"
+  install -Dm644 share/applications/@appID@.desktop \
+    "$pkgdir/usr/share/applications/@appID@.desktop"
+  install -Dm644 share/icons/hicolor/scalable/apps/@appID@.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/@appID@.svg"
+  install -Dm644 share/icons/hicolor/symbolic/apps/@appID@-symbolic.svg \
+    "$pkgdir/usr/share/icons/hicolor/symbolic/apps/@appID@-symbolic.svg"
+  install -Dm644 share/licenses/crychic/LICENSE \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

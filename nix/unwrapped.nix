@@ -137,27 +137,38 @@
       app = callPackage ./macos-app.nix { crychic-unwrapped = finalAttrs.finalPackage; };
       dmg = callPackage ./macos-dmg.nix { crychic-app = finalAttrs.passthru.app; };
       deb = callPackage ./debian-package.nix { crychic-unwrapped = finalAttrs.finalPackage; };
+      tarball = callPackage ./linux-tarball.nix { crychic-unwrapped = finalAttrs.finalPackage; };
 
-      # This platform's release file, as a linkFarm entry.
-      release =
+      # This platform's release files, as linkFarm entries.
+      releases =
+        let
+          prefix = "crychic-${finalAttrs.version}-${stdenvNoCC.hostPlatform.parsed.kernel.name}-${stdenvNoCC.hostPlatform.parsed.cpu.name}";
+        in
         {
-          linux = {
-            extension = "deb";
-            path = "${finalAttrs.passthru.deb}/crychic.deb";
-          };
-          windows = {
-            extension = "exe";
-            path = "${finalAttrs.finalPackage}/bin/crychic.exe";
-          };
-          darwin = {
-            extension = "dmg";
-            path = "${finalAttrs.passthru.dmg}/Crychic.dmg";
-          };
+          linux = [
+            {
+              name = "${prefix}.deb";
+              path = "${finalAttrs.passthru.deb}/crychic.deb";
+            }
+            {
+              name = "${prefix}.tar.gz";
+              path = "${finalAttrs.passthru.tarball}/crychic.tar.gz";
+            }
+          ];
+          windows = [
+            {
+              name = "${prefix}.exe";
+              path = "${finalAttrs.finalPackage}/bin/crychic.exe";
+            }
+          ];
+          darwin = [
+            {
+              name = "${prefix}.dmg";
+              path = "${finalAttrs.passthru.dmg}/Crychic.dmg";
+            }
+          ];
         }
-        .${stdenvNoCC.hostPlatform.parsed.kernel.name}
-        // {
-          name = "crychic-${finalAttrs.version}-${stdenvNoCC.hostPlatform.parsed.kernel.name}-${stdenvNoCC.hostPlatform.parsed.cpu.name}.${finalAttrs.passthru.release.extension}";
-        };
+        .${stdenvNoCC.hostPlatform.parsed.kernel.name};
     };
 
     meta = {

@@ -31,9 +31,20 @@
       packages = {
         crychic-unwrapped = pkgs.callPackage ./unwrapped.nix { };
         crychic = pkgs.callPackage ./package.nix { inherit (config.packages) crychic-unwrapped; };
+        crychic-pkgbuild = pkgs.callPackage ./arch-pkgbuild.nix {
+          inherit (config.packages) crychic-unwrapped;
+          tarballX86_64 = distribution.x86_64-linux.tarball;
+          tarballAarch64 = distribution.aarch64-linux.tarball;
+        };
         default = config.packages.crychic;
         dist = pkgs.linkFarm "crychic-${config.packages.crychic-unwrapped.version}-dist" (
-          lib.mapAttrsToList (_: unwrapped: unwrapped.release) distribution
+          lib.concatMap (unwrapped: unwrapped.releases) (lib.attrValues distribution)
+          ++ [
+            {
+              name = "PKGBUILD";
+              path = "${config.packages.crychic-pkgbuild}/PKGBUILD";
+            }
+          ]
         );
       }
       // lib.mapAttrs' (crossSystem: lib.nameValuePair "crychic-unwrapped-${crossSystem}") distribution
@@ -45,6 +56,7 @@
         }
         // lib.optionalAttrs unwrapped.stdenv.hostPlatform.isLinux {
           "crychic-deb-${crossSystem}" = unwrapped.deb;
+          "crychic-tarball-${crossSystem}" = unwrapped.tarball;
         }
       ) distribution;
 
