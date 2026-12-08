@@ -1635,7 +1635,7 @@ func TestStickyAvatarSkipsStatusRows(t *testing.T) {
 	alice, bob := id.UserID("@alice:example.org"), id.UserID("@bob:example.org")
 	msgs := []*state.Message{
 		{EventID: "$m0", RoomID: rid, Sender: alice, Timestamp: t0, Body: "a0"},
-		{EventID: "$s0", RoomID: rid, Sender: bob, Timestamp: t0.Add(time.Second), Body: "Bob joined the room", IsStatus: true, StatusAction: "joined the room"},
+		{EventID: "$s0", RoomID: rid, Sender: bob, SenderName: "Bob", Timestamp: t0.Add(time.Second), IsStatus: true, StatusKind: state.StatusMemberJoined},
 		{EventID: "$m1", RoomID: rid, Sender: bob, Timestamp: t0.Add(2 * time.Second), Body: "b0"},
 	}
 	v := newChatVirtualList(nil)
@@ -3269,8 +3269,7 @@ func TestSidebarRoomRowShowsPreviewSenderAndText(t *testing.T) {
 			ID:               rid1,
 			Name:             "General",
 			Abbr:             "GE",
-			PreviewSender:    "Alice",
-			PreviewText:      "See you at 5pm",
+			Preview:          state.MessagePreview{Kind: state.PreviewText, SenderName: "Alice", Text: "See you at 5pm"},
 			SortingTimestamp: time.Now(),
 		}
 		s.Rooms[rid2] = &state.Room{
@@ -3278,7 +3277,7 @@ func TestSidebarRoomRowShowsPreviewSenderAndText(t *testing.T) {
 			Name:             "Direct",
 			Abbr:             "DI",
 			DMUserID:         "@bob:example.org",
-			PreviewText:      "Hey there",
+			Preview:          state.MessagePreview{Kind: state.PreviewText, Text: "Hey there"},
 			UnreadNotifs:     3,
 			SortingTimestamp: time.Now(),
 		}
@@ -3624,21 +3623,20 @@ func TestInlineStatusMessageRendersPillsAndWraps(t *testing.T) {
 				Sender:           "@alice:example.org",
 				SenderName:       "Alice",
 				Timestamp:        now.Add(5 * time.Second),
-				Body:             "Alice invited Bob",
 				IsStatus:         true,
-				StatusAction:     "invited",
+				StatusKind:       state.StatusMemberInvited,
 				StatusTarget:     "@bob:example.org",
 				StatusTargetName: "Bob",
 			},
 			{
-				EventID:      "$st2",
-				RoomID:       rid,
-				Sender:       "@alice:example.org",
-				SenderName:   "Alice",
-				Timestamp:    now.Add(10 * time.Second),
-				Body:         `Alice changed the topic to "A deliberately very long room topic that must wrap onto multiple lines inside a narrow chat viewport without overflowing"`,
-				IsStatus:     true,
-				StatusAction: `changed the topic to "A deliberately very long room topic that must wrap onto multiple lines inside a narrow chat viewport without overflowing"`,
+				EventID:     "$st2",
+				RoomID:      rid,
+				Sender:      "@alice:example.org",
+				SenderName:  "Alice",
+				Timestamp:   now.Add(10 * time.Second),
+				IsStatus:    true,
+				StatusKind:  state.StatusTopicChanged,
+				StatusValue: "A deliberately very long room topic that must wrap onto multiple lines inside a narrow chat viewport without overflowing",
 			},
 			{
 				EventID:    "$m2",
@@ -3688,11 +3686,11 @@ func TestStatusGroupCollapsesMoreThanThreeAndToggles(t *testing.T) {
 			{UserID: "@bob:example.org", DisplayName: "Bob", Abbr: "B", ColorIndex: 2},
 		}
 		s.Timelines[rid] = []*state.Message{
-			{EventID: "$s1", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now, Body: "Alice created the room", IsStatus: true, StatusAction: "created the room"},
-			{EventID: "$s2", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now.Add(time.Second), Body: "Alice joined the room", IsStatus: true, StatusAction: "joined the room"},
-			{EventID: "$s3", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now.Add(2 * time.Second), Body: "Alice enabled end-to-end encryption", IsStatus: true, StatusAction: "enabled end-to-end encryption"},
-			{EventID: "$s4", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now.Add(3 * time.Second), Body: "Alice invited Bob", IsStatus: true, StatusAction: "invited", StatusTarget: "@bob:example.org", StatusTargetName: "Bob"},
-			{EventID: "$s5", RoomID: rid, Sender: "@bob:example.org", SenderName: "Bob", Timestamp: now.Add(4 * time.Second), Body: "Bob joined the room", IsStatus: true, StatusAction: "joined the room"},
+			{EventID: "$s1", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now, IsStatus: true, StatusKind: state.StatusRoomCreated},
+			{EventID: "$s2", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now.Add(time.Second), IsStatus: true, StatusKind: state.StatusMemberJoined},
+			{EventID: "$s3", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now.Add(2 * time.Second), IsStatus: true, StatusKind: state.StatusEncryptionEnabled},
+			{EventID: "$s4", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: now.Add(3 * time.Second), IsStatus: true, StatusKind: state.StatusMemberInvited, StatusTarget: "@bob:example.org", StatusTargetName: "Bob"},
+			{EventID: "$s5", RoomID: rid, Sender: "@bob:example.org", SenderName: "Bob", Timestamp: now.Add(4 * time.Second), IsStatus: true, StatusKind: state.StatusMemberJoined},
 			{EventID: "$m1", RoomID: rid, Sender: "@bob:example.org", SenderName: "Bob", Timestamp: now.Add(5 * time.Second), Body: "Hi!"},
 		}
 		s.TimelineRev[rid] = 1

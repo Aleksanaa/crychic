@@ -164,7 +164,12 @@ func estimateMessageHeight(m *state.Message, width core.Points, compact bool) co
 			return 36
 		}
 		charsPerLine := max(20, int(max(core.Points(180), width-64)/7.0))
-		lines := max(1, (len([]rune(m.Body))+charsPerLine-1)/charsPerLine)
+		estRunes := len([]rune(m.Body))
+		if estRunes == 0 {
+			estRunes = 32 + len([]rune(m.SenderName)) + len([]rune(m.StatusTargetName)) +
+				len([]rune(m.StatusValue)) + len([]rune(m.StatusPrevValue)) + len([]rune(m.StatusReason))
+		}
+		lines := max(1, (estRunes+charsPerLine-1)/charsPerLine)
 		return 14 + core.Points(lines)*20
 	}
 	h := baseH
@@ -539,6 +544,58 @@ func (v *chatVirtualList) resetRoomStateLocked(nextRoomID id.RoomID) {
 	v.hasExpectedY, v.hasPlatformScroll, v.needsSync, v.userMoved = false, false, false, false
 	v.pin, v.lastLoadStartKey = nil, ""
 	v.winFirst, v.winLast = -1, -1
+}
+
+// InvalidateHeights clears measured row heights (e.g. after a live locale
+// switch) and rebuilds layout while preserving the current scroll anchor or
+// bottom-follow state.
+func (v *chatVirtualList) InvalidateHeights(keepBottom bool) {
+	var scrollTo *core.Points
+	v.mu.Lock()
+	if len(v.msgs) == 0 {
+		v.mu.Unlock()
+		return
+	}
+	var anchorKey string
+	var anchorScreenY core.Points
+	hasAnchor := false
+	if !keepBottom && v.pin == nil {
+		anchorKey, anchorScreenY, hasAnchor = v.topAnchorLocked()
+	}
+	clear(v.heights)
+	clear(v.avatarTop)
+	v.rebuildLayoutLocked()
+	if v.pin != nil {
+		if target, ok := v.targetForPinLocked(v.pin); ok {
+			if y, hasRef := v.issueScrollToLocked(target, false); hasRef {
+				scrollTo = &y
+			}
+		}
+	} else if keepBottom {
+		target := v.maxScrollYLocked()
+		if math.Abs(float64(target-v.scrollY)) >= float64(vlistHeightEpsilon) {
+			if y, hasRef := v.issueScrollToLocked(target, false); hasRef {
+				scrollTo = &y
+			}
+		}
+	} else if hasAnchor {
+		if newIdx, ok := v.keyIndex[anchorKey]; ok {
+			newY := v.clampYLocked(v.offsets[newIdx] - anchorScreenY)
+			if shift := newY - v.scrollY; math.Abs(float64(shift)) >= float64(vlistHeightEpsilon) {
+				v.scrollY = newY
+				v.setExpectedYLocked(newY)
+			}
+		}
+	} else {
+		v.scrollY = v.clampYLocked(v.scrollY)
+	}
+	prof, roomID := v.prof, v.roomID
+	v.mu.Unlock()
+
+	v.publishWindow()
+	if scrollTo != nil {
+		v.applyScrollTo(prof, "vlist.invalidate_heights", roomID, *scrollTo, false, true, nil)
+	}
 }
 
 // ResetForRoom clears per-room state when switching rooms.

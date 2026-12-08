@@ -17,6 +17,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 	"crychic/internal/uiprof"
@@ -262,11 +263,13 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 				} else if _, _, isCmd := matrix.ParseSlashCommand(text); isCmd {
 					res, err := a.matrix.ExecuteSlashCommand(ctx, rid, text, reply)
 					if err != nil {
-						a.showToast(err.Error())
+						errCopy := err
+						cx.Post(func() { a.showToast(formatMatrixError(locales.For(cx), errCopy)) })
 						return
 					}
-					if res.Feedback != "" {
-						a.showToast(res.Feedback)
+					if res.FeedbackKind != matrix.CmdFeedbackNone {
+						resCopy := res
+						cx.Post(func() { a.showToast(formatCommandFeedback(locales.For(cx), resCopy)) })
 					}
 					if res.JoinedRoom != "" {
 						joined := res.JoinedRoom
@@ -335,6 +338,16 @@ func (a *App) bindChatAutoFollowEffects(cx *core.Scope, timelineMemo *core.Memo[
 			a.chatScroll.OnFocusRegained(cx, rid)
 		}
 	})
+
+	firstLang := true
+	cx.Effect(func() {
+		_ = a.language.Get()
+		if firstLang {
+			firstLang = false
+			return
+		}
+		a.chatScroll.OnLanguageChanged()
+	})
 }
 
 func (a *App) roomPinnedMessages(roomID id.RoomID) []state.PinnedMessage {
@@ -397,12 +410,18 @@ func (a *App) togglePinMessage(cx *core.Scope, roomID id.RoomID, eventID id.Even
 				}
 				return
 			}
-			pm := state.PinnedMessage{EventID: eventID, Snippet: "Message", Resolved: true}
+			pm := state.PinnedMessage{
+				EventID:  eventID,
+				Preview:  state.MessagePreview{Kind: state.PreviewMessage},
+				Resolved: true,
+			}
 			for _, m := range st.Timelines[roomID] {
 				if m != nil && m.EventID == eventID {
 					pm.Sender = m.Sender
 					pm.SenderName = m.SenderName
-					pm.Snippet = formatRoomSubtitle(m.Body)
+					if prev := matrix.BuildMessagePreview(m, "", true); prev.HasContent() {
+						pm.Preview = prev
+					}
 					pm.Timestamp = m.Timestamp
 					break
 				}
@@ -583,10 +602,12 @@ func (a *App) pinnedMessageBar(cx *core.Scope) core.Node {
 							core.Text{
 								ContentFunc: func() string {
 									pm, _, _ := currentPin()
-									if pm.SenderName != "" && pm.Snippet != "" {
-										return pm.SenderName + ": " + pm.Snippet
+									msgs := locales.For(cx)
+									snippet := formatPinnedSnippet(msgs, pm)
+									if pm.SenderName != "" && snippet != "" {
+										return msgs.PreviewSenderColon(pm.SenderName) + snippet
 									}
-									return pm.Snippet
+									return snippet
 								},
 								MaxLines: 1,
 								StyleFunc: func() core.Style {
@@ -1419,7 +1440,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 														},
 														FallbackName: func() string {
 															if r := a.replyTo.Get(); r != nil {
-																return r.SenderName
+																return formatReplySenderName(locales.For(cx), r)
 															}
 															return ""
 														},
@@ -1472,7 +1493,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 																if r == nil {
 																	return ""
 																}
-																return r.Snippet
+																return formatReplyRefSnippet(locales.For(cx), r)
 															},
 															MaxLines: 1,
 															StyleFunc: func() core.Style {
@@ -1900,7 +1921,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 			a.composerSuggestPopup(cx, suggest, func(trigger, query string) []composerSuggestItem {
 				switch trigger {
 				case "/":
-					return slashCommandSuggestItems(query)
+					return slashCommandSuggestItems(cx, query)
 				case "@":
 					return a.mentionSuggestItems(a.selectedRoom.Get(), query)
 				case "#":

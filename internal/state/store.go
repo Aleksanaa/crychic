@@ -182,8 +182,8 @@ func (s *Store) RebuildSpacesLocked() {
 	}
 
 	spaces = append(spaces,
-		Space{ID: SpaceIDHome, Kind: SpaceHome, Name: "Outer Space", HasUnread: homeUnread},
-		Space{ID: SpaceIDDMs, Kind: SpaceDMs, Name: "Direct Messages", HasUnread: dmUnread},
+		Space{ID: SpaceIDHome, Kind: SpaceHome, HasUnread: homeUnread},
+		Space{ID: SpaceIDDMs, Kind: SpaceDMs, HasUnread: dmUnread},
 	)
 
 	var matrixSpaces []*Room

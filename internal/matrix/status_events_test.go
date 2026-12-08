@@ -10,6 +10,8 @@ import (
 	"go.mau.fi/util/ptr"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/state"
 )
 
 func TestConvertStateEventAndPreview(t *testing.T) {
@@ -32,7 +34,7 @@ func TestConvertStateEventAndPreview(t *testing.T) {
 		StateKey: ptr.Ptr(""),
 		Content:  []byte(`{"room_version":"11"}`),
 	})
-	if createMsg == nil || !createMsg.IsStatus || createMsg.StatusAction != "created the room" || createMsg.Body != "Alice created the room" {
+	if createMsg == nil || !createMsg.IsStatus || createMsg.StatusKind != state.StatusRoomCreated || createMsg.SenderName != "Alice" {
 		t.Fatalf("unexpected create status: %+v", createMsg)
 	}
 
@@ -45,13 +47,13 @@ func TestConvertStateEventAndPreview(t *testing.T) {
 		StateKey: ptr.Ptr("@bob:example.org"),
 		Content:  []byte(`{"membership":"invite","displayname":"Bob"}`),
 	})
-	if invMsg == nil || !invMsg.IsStatus || invMsg.StatusAction != "invited" || invMsg.StatusTarget != "@bob:example.org" || invMsg.Body != "Alice invited Bob" {
+	if invMsg == nil || !invMsg.IsStatus || invMsg.StatusKind != state.StatusMemberInvited || invMsg.StatusTarget != "@bob:example.org" || invMsg.StatusTargetName != "Bob" {
 		t.Fatalf("unexpected invite status: %+v", invMsg)
 	}
-	// Sidebar preview shows status line without redundant sender prefix.
-	sender, preview := formatRoomPreview(invMsg, "@alice:example.org", true)
-	if sender != "" || preview != "Alice invited Bob" {
-		t.Fatalf("unexpected status preview: sender=%q preview=%q", sender, preview)
+	// Sidebar preview carries the structured status event without a redundant sender prefix.
+	preview := BuildMessagePreview(invMsg, "@alice:example.org", true)
+	if preview.Kind != state.PreviewStatus || preview.SenderSelf || preview.SenderName != "" || preview.Status != invMsg {
+		t.Fatalf("unexpected status preview: %+v", preview)
 	}
 
 	// 3. m.room.member avatar-only change is skipped.
@@ -78,7 +80,7 @@ func TestConvertStateEventAndPreview(t *testing.T) {
 		Content:  []byte(`{"membership":"join","displayname":"Alicia"}`),
 		Unsigned: []byte(`{"prev_content":{"membership":"join","displayname":"Alice"}}`),
 	})
-	if renameMsg == nil || !renameMsg.IsStatus || renameMsg.StatusAction != `changed their display name from "Alice" to "Alicia"` {
+	if renameMsg == nil || !renameMsg.IsStatus || renameMsg.StatusKind != state.StatusDisplayNameChanged || renameMsg.StatusPrevValue != "Alice" || renameMsg.StatusValue != "Alicia" {
 		t.Fatalf("unexpected rename status: %+v", renameMsg)
 	}
 
@@ -91,7 +93,7 @@ func TestConvertStateEventAndPreview(t *testing.T) {
 		StateKey: ptr.Ptr(""),
 		Content:  []byte(`{"algorithm":"m.megolm.v1.aes-sha2"}`),
 	})
-	if encMsg == nil || !encMsg.IsStatus || encMsg.StatusAction != "enabled end-to-end encryption" {
+	if encMsg == nil || !encMsg.IsStatus || encMsg.StatusKind != state.StatusEncryptionEnabled {
 		t.Fatalf("unexpected encryption status: %+v", encMsg)
 	}
 }

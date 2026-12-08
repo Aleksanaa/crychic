@@ -38,11 +38,11 @@ type RoomDetails struct {
 	InvitedMembers int
 
 	IsEncrypted   bool
-	EncryptionAlg string
+	EncryptionAlg id.Algorithm
 
-	JoinRule          string
-	HistoryVisibility string
-	GuestAccess       string
+	JoinRule          event.JoinRule
+	HistoryVisibility event.HistoryVisibility
+	GuestAccess       event.GuestAccess
 	RoomVersion       string
 	Federated         bool
 	HasFederateFlag   bool
@@ -50,7 +50,8 @@ type RoomDetails struct {
 	CreatorName       string
 	CreatorAvatarMXC  id.ContentURIString
 	CreatedAt         time.Time
-	YourRole          string
+	YourPowerLevel    int
+	HasYourRole       bool
 
 	TombstoneBody        string
 	TombstoneReplacement id.RoomID
@@ -144,7 +145,7 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 		}
 		if dbRoom.EncryptionEvent != nil {
 			d.IsEncrypted = true
-			d.EncryptionAlg = formatEncryptionAlg(dbRoom.EncryptionEvent.Algorithm)
+			d.EncryptionAlg = dbRoom.EncryptionEvent.Algorithm
 		}
 		if dbRoom.CreationContent != nil {
 			if dbRoom.CreationContent.RoomVersion != "" {
@@ -216,23 +217,23 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 			case event.StateJoinRules.Type:
 				var c event.JoinRulesEventContent
 				if json.Unmarshal(evt.Content, &c) == nil {
-					d.JoinRule = formatJoinRule(c.JoinRule)
+					d.JoinRule = c.JoinRule
 				}
 			case event.StateHistoryVisibility.Type:
 				var c event.HistoryVisibilityEventContent
 				if json.Unmarshal(evt.Content, &c) == nil {
-					d.HistoryVisibility = formatHistoryVisibility(c.HistoryVisibility)
+					d.HistoryVisibility = c.HistoryVisibility
 				}
 			case event.StateGuestAccess.Type:
 				var c event.GuestAccessEventContent
 				if json.Unmarshal(evt.Content, &c) == nil {
-					d.GuestAccess = formatGuestAccess(c.GuestAccess)
+					d.GuestAccess = c.GuestAccess
 				}
 			case event.StateEncryption.Type:
 				var c event.EncryptionEventContent
 				if json.Unmarshal(evt.Content, &c) == nil && c.Algorithm != "" {
 					d.IsEncrypted = true
-					d.EncryptionAlg = formatEncryptionAlg(c.Algorithm)
+					d.EncryptionAlg = c.Algorithm
 				}
 			case event.StateTombstone.Type:
 				var c event.TombstoneEventContent
@@ -255,7 +256,8 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 
 	if ownUser != "" {
 		if pl := s.roomPowerLevels(ctx, roomID); pl != nil {
-			d.YourRole = formatPowerRole(pl.GetUserLevel(ownUser))
+			d.YourPowerLevel = pl.GetUserLevel(ownUser)
+			d.HasYourRole = true
 		}
 	}
 
@@ -413,7 +415,7 @@ type UserDetails struct {
 	AvatarMXC   id.ContentURIString
 	ColorIndex  int
 	Presence    state.PresenceState
-	RoomRole    string
+	HasRoomRole bool
 	PowerLevel  int
 	ExistingDM  id.RoomID
 	IsSelf      bool
@@ -454,7 +456,7 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 						d.AvatarMXC = m.AvatarMXC
 					}
 					d.PowerLevel = m.PowerLevel
-					d.RoomRole = formatPowerRole(m.PowerLevel)
+					d.HasRoomRole = true
 					break
 				}
 			}
@@ -514,9 +516,10 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 				}
 			}
 		}
-		if d.RoomRole == "" && roomID != "" {
+		if !d.HasRoomRole && roomID != "" {
 			if pl := s.powerLevels[roomID]; pl != nil {
-				d.RoomRole = formatPowerRole(pl.GetUserLevel(userID))
+				d.PowerLevel = pl.GetUserLevel(userID)
+				d.HasRoomRole = true
 			}
 		}
 		s.mu.Unlock()
@@ -581,78 +584,6 @@ func (s *Service) OpenOrCreateDM(ctx context.Context, userID id.UserID) (id.Room
 		return "", err
 	}
 	return resp.RoomID, nil
-}
-
-func formatJoinRule(r event.JoinRule) string {
-	switch r {
-	case event.JoinRulePublic:
-		return "Public (anyone can join)"
-	case event.JoinRuleInvite:
-		return "Invite only"
-	case event.JoinRuleKnock:
-		return "Knock to request access"
-	case event.JoinRuleRestricted:
-		return "Space members or invite"
-	case event.JoinRuleKnockRestricted:
-		return "Space members, knock, or invite"
-	case event.JoinRulePrivate:
-		return "Private"
-	default:
-		if r == "" {
-			return ""
-		}
-		return string(r)
-	}
-}
-
-func formatHistoryVisibility(v event.HistoryVisibility) string {
-	switch v {
-	case event.HistoryVisibilityWorldReadable:
-		return "Anyone (world readable)"
-	case event.HistoryVisibilityShared:
-		return "All members (shared)"
-	case event.HistoryVisibilityInvited:
-		return "Members since invited"
-	case event.HistoryVisibilityJoined:
-		return "Members since joining"
-	default:
-		if v == "" {
-			return ""
-		}
-		return string(v)
-	}
-}
-
-func formatGuestAccess(g event.GuestAccess) string {
-	switch g {
-	case event.GuestAccessCanJoin:
-		return "Allowed"
-	case event.GuestAccessForbidden:
-		return "Not allowed"
-	default:
-		return ""
-	}
-}
-
-func formatEncryptionAlg(alg id.Algorithm) string {
-	if alg == id.AlgorithmMegolmV1 {
-		return "End-to-end encrypted"
-	}
-	if alg == "" {
-		return "End-to-end encrypted"
-	}
-	return "End-to-end encrypted (" + string(alg) + ")"
-}
-
-func formatPowerRole(level int) string {
-	switch {
-	case level >= 100:
-		return fmt.Sprintf("Admin (%d)", level)
-	case level >= 50:
-		return fmt.Sprintf("Moderator (%d)", level)
-	default:
-		return fmt.Sprintf("Member (%d)", level)
-	}
 }
 
 // FormatMessageLink returns a standard matrix.to permalink for an event in a room.

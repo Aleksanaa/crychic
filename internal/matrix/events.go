@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -113,30 +112,6 @@ func (s *Service) selfUserID() id.UserID {
 type redactionInfo struct {
 	sender id.UserID
 	reason string
-}
-
-// FormatRedactedBody returns a verbose human-readable summary for a deleted
-// message, e.g. "Alice deleted a message" or "Bob deleted Alice's message (spam)".
-func FormatRedactedBody(msgSender id.UserID, msgSenderName string, redactor id.UserID, redactorName, reason string) string {
-	var text string
-	switch {
-	case redactor != "" && redactorName != "":
-		if msgSender == "" || redactor == msgSender {
-			text = redactorName + " deleted a message"
-		} else if msgSenderName != "" {
-			text = redactorName + " deleted " + msgSenderName + "'s message"
-		} else {
-			text = redactorName + " deleted a message"
-		}
-	case msgSenderName != "":
-		text = msgSenderName + " deleted a message"
-	default:
-		text = "Message deleted"
-	}
-	if r := strings.TrimSpace(reason); r != "" {
-		text += " (" + r + ")"
-	}
-	return text
 }
 
 func extractEditNewContent(ev *database.Event) (body, formattedBody, msgType string, ok bool) {
@@ -374,7 +349,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 					}
 					if ev != nil {
 						if msg := s.convertEvent(ev); msg != nil {
-							r.PreviewSender, r.PreviewText = formatRoomPreview(msg, st.Account.UserID, r.DMUserID != "")
+							r.Preview = BuildMessagePreview(msg, st.Account.UserID, r.DMUserID != "")
 						}
 					} else {
 						missingPreviewRows[sr.Meta.PreviewEventRowID] = roomID
@@ -527,7 +502,7 @@ func (s *Service) resolveMissingRoomPreviews(missingPreviewRows map[database.Eve
 					continue
 				}
 			}
-			r.PreviewSender, r.PreviewText = formatRoomPreview(u.msg, st.Account.UserID, r.DMUserID != "")
+			r.Preview = BuildMessagePreview(u.msg, st.Account.UserID, r.DMUserID != "")
 		}
 	})
 }
@@ -591,7 +566,7 @@ func (s *Service) applySyncReactionAndRedactionUpdates(
 						msg.RedactedBySender = info.sender
 						msg.RedactedByName = redactorName
 						msg.RedactedReason = info.reason
-						msg.Body = FormatRedactedBody(msg.Sender, msg.SenderName, info.sender, redactorName, info.reason)
+						msg.Body = ""
 						msg.FormattedBody = ""
 						msg.MediaMXC = ""
 						msg.MediaFile = nil
@@ -792,7 +767,6 @@ func (s *Service) buildMembersLocked(roomID id.RoomID) []state.Member {
 			Abbr:        state.AbbrFor(name),
 			AvatarMXC:   meta.AvatarMXC,
 			PowerLevel:  level,
-			RoleLabel:   roleForPowerLevel(level),
 			ColorIndex:  state.ColorIndexFor(string(uid)),
 		})
 	}
@@ -898,17 +872,6 @@ func (s *Service) backfillTimelineProfilesLocked(st *state.Store, roomID id.Room
 	}
 	if receiptChanged {
 		st.SyncTimelineReceiptsLocked(roomID)
-	}
-}
-
-func roleForPowerLevel(level int) string {
-	switch {
-	case level >= 100:
-		return "Admins"
-	case level >= 50:
-		return "Moderators"
-	default:
-		return "Members"
 	}
 }
 
@@ -1043,8 +1006,7 @@ func (s *Service) convertRoom(r *database.Room, prev *state.Room) *state.Room {
 		out.IsFavourite = prev.IsFavourite
 		out.IsLowPriority = prev.IsLowPriority
 		out.NotifyLevel = prev.NotifyLevel
-		out.PreviewSender = prev.PreviewSender
-		out.PreviewText = prev.PreviewText
+		out.Preview = prev.Preview
 		out.MemberCount = prev.MemberCount
 	}
 	if r.CanonicalAlias != nil {
@@ -1081,12 +1043,17 @@ func collapsePreviewSpaces(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-func formatRoomPreview(msg *state.Message, selfUser id.UserID, isDM bool) (sender, text string) {
+// BuildMessagePreview builds a locale-independent structured preview for a
+// message. The UI formats it in the active locale.
+func BuildMessagePreview(msg *state.Message, selfUser id.UserID, isDM bool) state.MessagePreview {
 	if msg == nil {
-		return "", ""
+		return state.MessagePreview{}
 	}
 	if msg.IsStatus {
-		return "", collapsePreviewSpaces(msg.Body)
+		return state.MessagePreview{
+			Kind:   state.PreviewStatus,
+			Status: msg,
+		}
 	}
 	senderName := strings.TrimSpace(msg.SenderName)
 	if senderName == "" && msg.Sender != "" {
@@ -1095,50 +1062,45 @@ func formatRoomPreview(msg *state.Message, selfUser id.UserID, isDM bool) (sende
 			senderName = senderName[:colon]
 		}
 	}
+	var p state.MessagePreview
 	switch {
 	case selfUser != "" && msg.Sender == selfUser:
-		sender = "You"
-	case isDM:
-		sender = ""
-	default:
-		sender = senderName
+		p.SenderSelf = true
+	case !isDM:
+		p.SenderName = senderName
 	}
 
 	switch {
 	case msg.IsRedacted:
-		text = "Message deleted"
+		p.Kind = state.PreviewRedacted
 	case msg.DecryptionError != "":
-		text = "Unable to decrypt"
+		p.Kind = state.PreviewDecryptionError
 	case msg.IsSticker:
-		text = "Sticker"
+		p.Kind = state.PreviewSticker
 	case msg.MsgType == string(event.MsgImage):
-		text = "Photo"
+		p.Kind = state.PreviewImage
 	case msg.MsgType == string(event.MsgVideo):
-		text = "Video"
+		p.Kind = state.PreviewVideo
 	case msg.MsgType == string(event.MsgAudio):
-		text = "Audio"
+		p.Kind = state.PreviewAudio
 	case msg.MsgType == string(event.MsgFile):
-		if fn := collapsePreviewSpaces(msg.MediaFilename); fn != "" {
-			text = fn
-		} else {
-			text = "File"
-		}
+		p.Kind = state.PreviewFile
+		p.Text = collapsePreviewSpaces(msg.MediaFilename)
 	case msg.MsgType == string(event.MsgEmote):
-		body := collapsePreviewSpaces(msg.Body)
-		who := sender
-		if who == "" {
-			who = senderName
+		p.Kind = state.PreviewEmote
+		p.Text = collapsePreviewSpaces(msg.Body)
+		if !p.SenderSelf {
+			p.EmoteActorName = senderName
 		}
-		sender = ""
-		if who != "" && body != "" {
-			text = "* " + who + " " + body
-		} else {
-			text = body
-		}
+		p.SenderName = ""
 	default:
-		text = collapsePreviewSpaces(msg.Body)
+		body := collapsePreviewSpaces(msg.Body)
+		if body != "" {
+			p.Kind = state.PreviewText
+			p.Text = body
+		}
 	}
-	return sender, text
+	return p
 }
 
 func updateRoomPreviewFromTimelineLocked(st *state.Store, roomID id.RoomID) bool {
@@ -1154,8 +1116,8 @@ func updateRoomPreviewFromTimelineLocked(st *state.Store, roomID id.RoomID) bool
 	if last == nil {
 		return false
 	}
-	r.PreviewSender, r.PreviewText = formatRoomPreview(last, st.Account.UserID, r.DMUserID != "")
-	return r.PreviewText != ""
+	r.Preview = BuildMessagePreview(last, st.Account.UserID, r.DMUserID != "")
+	return r.Preview.HasContent()
 }
 
 func (s *Service) convertStateEvent(ev *database.Event) *state.Message {
@@ -1167,10 +1129,12 @@ func (s *Service) convertStateEvent(ev *database.Event) *state.Message {
 		return nil
 	}
 
-	var action string
+	var kind state.StatusKind
 	var target id.UserID
 	var targetName string
-	var suffix string
+	var value string
+	var prevValue string
+	var reason string
 
 	switch ev.Type {
 	case event.StateMember.Type:
@@ -1179,10 +1143,7 @@ func (s *Service) convertStateEvent(ev *database.Event) *state.Message {
 		prevMembership := gjson.GetBytes(ev.Unsigned, "prev_content.membership").Str
 		displayName := strings.TrimSpace(gjson.GetBytes(raw, "displayname").Str)
 		prevDisplayName := strings.TrimSpace(gjson.GetBytes(ev.Unsigned, "prev_content.displayname").Str)
-		reason := strings.TrimSpace(gjson.GetBytes(raw, "reason").Str)
-		if reason != "" {
-			suffix = " (" + reason + ")"
-		}
+		reason = strings.TrimSpace(gjson.GetBytes(raw, "reason").Str)
 		switch membership {
 		case "join":
 			if prevMembership == "join" {
@@ -1191,46 +1152,50 @@ func (s *Service) convertStateEvent(ev *database.Event) *state.Message {
 					return nil
 				}
 				target = ""
+				reason = ""
 				switch {
 				case displayName == "":
-					action = "removed their display name"
+					kind = state.StatusDisplayNameRemoved
 				case prevDisplayName == "":
-					action = fmt.Sprintf("set their display name to %q", displayName)
+					kind = state.StatusDisplayNameSet
+					value = displayName
 				default:
-					action = fmt.Sprintf("changed their display name from %q to %q", prevDisplayName, displayName)
+					kind = state.StatusDisplayNameChanged
+					prevValue = prevDisplayName
+					value = displayName
 				}
 			} else {
 				target = ""
-				action = "joined the room"
+				kind = state.StatusMemberJoined
 			}
 		case "invite":
-			action = "invited"
+			kind = state.StatusMemberInvited
 		case "leave":
 			if ev.Sender == target {
 				target = ""
 				switch prevMembership {
 				case "invite":
-					action = "rejected the invitation"
+					kind = state.StatusMemberInviteRejected
 				case "knock":
-					action = "retracted their request to join"
+					kind = state.StatusMemberKnockRetracted
 				default:
-					action = "left the room"
+					kind = state.StatusMemberLeft
 				}
 			} else {
 				switch prevMembership {
 				case "ban":
-					action = "unbanned"
+					kind = state.StatusMemberUnbanned
 				case "invite":
-					action = "withdrew the invitation for"
+					kind = state.StatusMemberInviteWithdrawn
 				default:
-					action = "kicked"
+					kind = state.StatusMemberKicked
 				}
 			}
 		case "ban":
-			action = "banned"
+			kind = state.StatusMemberBanned
 		case "knock":
 			target = ""
-			action = "requested to join the room"
+			kind = state.StatusMemberKnocked
 		default:
 			return nil
 		}
@@ -1242,102 +1207,87 @@ func (s *Service) convertStateEvent(ev *database.Event) *state.Message {
 		}
 	case event.StateCreate.Type:
 		if gjson.GetBytes(raw, "type").Str == string(event.RoomTypeSpace) {
-			action = "created the space"
+			kind = state.StatusSpaceCreated
 		} else {
-			action = "created the room"
+			kind = state.StatusRoomCreated
 		}
 	case event.StateRoomName.Type:
 		name := strings.TrimSpace(gjson.GetBytes(raw, "name").Str)
 		if name == "" {
-			action = "removed the room name"
+			kind = state.StatusRoomNameRemoved
 		} else {
-			action = fmt.Sprintf("changed the room name to %q", name)
+			kind = state.StatusRoomNameChanged
+			value = name
 		}
 	case event.StateTopic.Type:
 		topic := strings.TrimSpace(gjson.GetBytes(raw, "topic").Str)
 		if topic == "" {
-			action = "removed the room topic"
+			kind = state.StatusTopicRemoved
 		} else {
-			action = fmt.Sprintf("changed the topic to %q", topic)
+			kind = state.StatusTopicChanged
+			value = topic
 		}
 	case event.StateRoomAvatar.Type:
 		if strings.TrimSpace(gjson.GetBytes(raw, "url").Str) == "" {
-			action = "removed the room avatar"
+			kind = state.StatusAvatarRemoved
 		} else {
-			action = "changed the room avatar"
+			kind = state.StatusAvatarChanged
 		}
 	case event.StateEncryption.Type:
-		action = "enabled end-to-end encryption"
+		kind = state.StatusEncryptionEnabled
 	case event.StateJoinRules.Type:
-		rule := formatJoinRule(event.JoinRule(gjson.GetBytes(raw, "join_rule").Str))
+		rule := strings.TrimSpace(gjson.GetBytes(raw, "join_rule").Str)
 		if rule == "" {
-			action = "updated who can join"
+			kind = state.StatusJoinRuleUpdated
 		} else {
-			action = "changed who can join to " + strings.ToLower(rule)
+			kind = state.StatusJoinRuleChanged
+			value = rule
 		}
 	case event.StateHistoryVisibility.Type:
-		vis := formatHistoryVisibility(event.HistoryVisibility(gjson.GetBytes(raw, "history_visibility").Str))
+		vis := strings.TrimSpace(gjson.GetBytes(raw, "history_visibility").Str)
 		if vis == "" {
-			action = "updated history visibility"
+			kind = state.StatusHistoryVisUpdated
 		} else {
-			action = "changed history visibility to " + strings.ToLower(vis)
+			kind = state.StatusHistoryVisChanged
+			value = vis
 		}
 	case event.StateGuestAccess.Type:
 		if gjson.GetBytes(raw, "guest_access").Str == string(event.GuestAccessCanJoin) {
-			action = "allowed guests to join"
+			kind = state.StatusGuestAccessAllowed
 		} else {
-			action = "disallowed guests from joining"
+			kind = state.StatusGuestAccessDisallowed
 		}
 	case event.StateCanonicalAlias.Type:
 		alias := strings.TrimSpace(gjson.GetBytes(raw, "alias").Str)
 		if alias == "" {
-			action = "removed the primary room address"
+			kind = state.StatusCanonicalAliasRemoved
 		} else {
-			action = "set the primary address to " + alias
+			kind = state.StatusCanonicalAliasSet
+			value = alias
 		}
 	case event.StatePowerLevels.Type:
-		action = "updated room permissions"
+		kind = state.StatusPowerLevelsUpdated
 	case event.StatePinnedEvents.Type:
-		action = "updated pinned messages"
+		kind = state.StatusPinnedEventsUpdated
 	case event.StateTombstone.Type:
-		if body := strings.TrimSpace(gjson.GetBytes(raw, "body").Str); body != "" {
-			action = "upgraded the room: " + body
-		} else {
-			action = "upgraded the room"
-		}
+		kind = state.StatusRoomUpgraded
+		value = strings.TrimSpace(gjson.GetBytes(raw, "body").Str)
 	case event.StateServerACL.Type:
-		action = "updated server access rules"
+		kind = state.StatusServerACLUpdated
 	case event.StateSpaceChild.Type:
 		if gjson.GetBytes(raw, "via").IsArray() && len(gjson.GetBytes(raw, "via").Array()) > 0 {
-			action = "added a room to this space"
+			kind = state.StatusSpaceChildAdded
 		} else {
-			action = "removed a room from this space"
+			kind = state.StatusSpaceChildRemoved
 		}
 	case event.StateSpaceParent.Type:
 		return nil
 	default:
-		action = "updated " + ev.Type
+		kind = state.StatusGenericUpdated
+		value = ev.Type
 	}
 
 	senderName := s.resolveMemberName(ev.RoomID, ev.Sender)
-	var body strings.Builder
-	if senderName != "" {
-		body.WriteString(senderName)
-		body.WriteByte(' ')
-	}
-	body.WriteString(action)
-	if target != "" {
-		body.WriteByte(' ')
-		if targetName != "" {
-			body.WriteString(targetName)
-		} else {
-			body.WriteString(string(target))
-		}
-	}
-	if suffix != "" {
-		body.WriteString(suffix)
-	}
-
 	return &state.Message{
 		EventID:          ev.ID,
 		RowID:            ev.RowID,
@@ -1349,12 +1299,13 @@ func (s *Service) convertStateEvent(ev *database.Event) *state.Message {
 		SenderAvatarMXC:  s.resolveMemberAvatar(ev.RoomID, ev.Sender),
 		SenderColorIdx:   state.ColorIndexFor(string(ev.Sender)),
 		Timestamp:        ev.Timestamp.Time,
-		Body:             body.String(),
 		IsStatus:         true,
-		StatusAction:     action,
+		StatusKind:       kind,
 		StatusTarget:     target,
 		StatusTargetName: targetName,
-		StatusSuffix:     suffix,
+		StatusValue:      value,
+		StatusPrevValue:  prevValue,
+		StatusReason:     reason,
 	}
 }
 
@@ -1432,11 +1383,9 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		msg.RedactedBySender = redactor
 		msg.RedactedByName = redactorName
 		msg.RedactedReason = reason
-		msg.Body = FormatRedactedBody(msg.Sender, msg.SenderName, redactor, redactorName, reason)
 		return msg
 	}
 	if ev.DecryptionError != "" && len(ev.Decrypted) == 0 {
-		msg.Body = "Unable to decrypt message (" + ev.DecryptionError + ")"
 		return msg
 	}
 
@@ -1483,7 +1432,6 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 			ref := &state.ReplyRef{
 				EventID:    replyID,
 				Sender:     fbSender,
-				SenderName: "Reply",
 				SenderAbbr: "?",
 				Snippet:    fbSnippet,
 				ColorIndex: state.ColorIndexFor(string(replyID)),
@@ -1495,9 +1443,6 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 				ref.SenderAbbr = state.AbbrFor(name)
 				ref.SenderAvatarMXC = s.resolveMemberAvatar(ev.RoomID, fbSender)
 				ref.ColorIndex = state.ColorIndexFor(string(fbSender))
-			}
-			if ref.Snippet == "" {
-				ref.Snippet = "Original message"
 			}
 			msg.ReplyTo = ref
 		}
@@ -1584,24 +1529,26 @@ func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {
 	senderName := s.resolveMemberName(ev.RoomID, ev.Sender)
 	msgType := gjson.GetBytes(raw, "msgtype").Str
 	body := gjson.GetBytes(raw, "body").Str
-	if evtType == event.EventSticker.Type && msgType == "" {
-		msgType = "m.sticker"
-	}
+	isSticker := evtType == event.EventSticker.Type
+	isRedacted := ev.RedactedBy != ""
 	return &state.ReplyRef{
 		EventID:         ev.ID,
 		Sender:          ev.Sender,
 		SenderName:      senderName,
 		SenderAbbr:      state.AbbrFor(senderName),
 		SenderAvatarMXC: s.resolveMemberAvatar(ev.RoomID, ev.Sender),
-		Snippet:         formatReplySnippet(body, msgType, ev.RedactedBy != ""),
+		Snippet:         cleanReplySnippet(body, isRedacted),
+		MsgType:         msgType,
+		IsSticker:       isSticker,
+		IsRedacted:      isRedacted,
 		ColorIndex:      state.ColorIndexFor(string(ev.Sender)),
 		Resolved:        true,
 	}
 }
 
-func formatReplySnippet(body, msgType string, isRedacted bool) string {
+func cleanReplySnippet(body string, isRedacted bool) string {
 	if isRedacted {
-		return "Message deleted"
+		return ""
 	}
 	clean := event.TrimReplyFallbackText(body)
 	clean = strings.ReplaceAll(clean, "\r\n", "\n")
@@ -1614,22 +1561,6 @@ func formatReplySnippet(body, msgType string, isRedacted bool) string {
 		}
 	}
 	snippet := strings.Join(nonEmpty, " ")
-	if snippet == "" {
-		switch msgType {
-		case string(event.MsgImage):
-			return "Image"
-		case string(event.MsgVideo):
-			return "Video"
-		case string(event.MsgAudio):
-			return "Audio"
-		case string(event.MsgFile):
-			return "File"
-		case "m.sticker":
-			return "Sticker"
-		default:
-			return "Message"
-		}
-	}
 	runes := []rune(snippet)
 	if len(runes) > 140 {
 		return string(runes[:140]) + "…"
@@ -1671,7 +1602,7 @@ func parseReplyFallback(rawBody string) (id.UserID, string) {
 			parts = append(parts, q)
 		}
 	}
-	return sender, formatReplySnippet(strings.Join(parts, " "), "", false)
+	return sender, cleanReplySnippet(strings.Join(parts, " "), false)
 }
 
 // resolveTimelineRepliesLocked resolves any unresolved ReplyRef entries against
@@ -1705,7 +1636,10 @@ func (s *Service) resolveTimelineRepliesLocked(st *state.Store, roomID id.RoomID
 				SenderName:      target.SenderName,
 				SenderAbbr:      target.SenderAbbr,
 				SenderAvatarMXC: target.SenderAvatarMXC,
-				Snippet:         formatReplySnippet(target.Body, target.MsgType, target.IsRedacted),
+				Snippet:         cleanReplySnippet(target.Body, target.IsRedacted),
+				MsgType:         target.MsgType,
+				IsSticker:       target.IsSticker,
+				IsRedacted:      target.IsRedacted,
 				ColorIndex:      target.SenderColorIdx,
 				Resolved:        true,
 			}

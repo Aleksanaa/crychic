@@ -200,10 +200,10 @@ func (s *Service) processPolledSync(ctx context.Context, resp *mautrix.RespSync)
 // StartSelfVerification asks the user's other devices to verify this device.
 func (s *Service) StartSelfVerification(ctx context.Context) error {
 	if s.client.Account == nil {
-		return errors.New("not logged in")
+		return ErrNotLoggedIn
 	}
 	if s.currentVerification().Active() {
-		return errors.New("a verification is already in progress")
+		return ErrVerifyInProgress
 	}
 	txnID, err := s.verifier.helper.StartVerification(ctx, s.client.Account.UserID)
 	if err != nil {
@@ -217,7 +217,7 @@ func (s *Service) StartSelfVerification(ctx context.Context) error {
 func (s *Service) AcceptVerification(ctx context.Context) error {
 	v := s.currentVerification()
 	if v.Phase != state.VerificationIncoming {
-		return errors.New("no verification request to accept")
+		return ErrVerifyNoRequest
 	}
 	s.updateVerification(v.TxnID, func(v *state.Verification) { v.Phase = state.VerificationWaiting })
 	if err := s.verifier.helper.AcceptVerification(ctx, v.TxnID); err != nil {
@@ -231,7 +231,7 @@ func (s *Service) AcceptVerification(ctx context.Context) error {
 func (s *Service) ConfirmVerification(ctx context.Context) error {
 	v := s.currentVerification()
 	if v.Phase != state.VerificationCompare {
-		return errors.New("nothing to confirm")
+		return ErrVerifyNothingConfirm
 	}
 	if err := s.verifier.helper.ConfirmSAS(ctx, v.TxnID); err != nil {
 		return err
@@ -249,7 +249,7 @@ func (s *Service) ConfirmVerification(ctx context.Context) error {
 func (s *Service) StartEmojiVerification(ctx context.Context) error {
 	v := s.currentVerification()
 	if v.Phase != state.VerificationShowQR || !v.EmojiAvailable {
-		return errors.New("emoji comparison is not available")
+		return ErrVerifyEmojiUnavailable
 	}
 	if err := s.verifier.helper.StartSAS(ctx, v.TxnID); err != nil {
 		return err
@@ -266,7 +266,7 @@ func (s *Service) StartEmojiVerification(ctx context.Context) error {
 func (s *Service) ConfirmQRScan(ctx context.Context) error {
 	v := s.currentVerification()
 	if v.Phase != state.VerificationConfirmScan {
-		return errors.New("nothing to confirm")
+		return ErrVerifyNothingConfirm
 	}
 	if err := s.verifier.helper.ConfirmQRCodeScanned(ctx, v.TxnID); err != nil {
 		return err
@@ -382,7 +382,7 @@ func (c *verificationCallbacks) VerificationReady(ctx context.Context, txnID id.
 			_ = s.verifier.helper.CancelVerification(context.WithoutCancel(ctx), txnID, event.VerificationCancelCodeUnknownMethod, "No common verification method.")
 			s.updateVerification(txnID, func(v *state.Verification) {
 				v.Phase = state.VerificationCancelled
-				v.CancelReason = "The other device does not support emoji verification."
+				v.CancelKind = state.VerifyCancelUnsupported
 			})
 		}()
 		return
@@ -424,7 +424,7 @@ func (c *verificationCallbacks) VerificationCancelled(_ context.Context, txnID i
 	}
 	s.updateVerification(txnID, func(v *state.Verification) {
 		v.Phase = state.VerificationCancelled
-		v.CancelReason = cancelReasonText(code)
+		v.CancelKind = cancelKindForCode(code)
 	})
 }
 
@@ -454,15 +454,15 @@ func (s *Service) resolveVerificationDeviceName(ctx context.Context, txnID id.Ve
 	})
 }
 
-func cancelReasonText(code event.VerificationCancelCode) string {
+func cancelKindForCode(code event.VerificationCancelCode) state.VerificationCancelKind {
 	switch code {
 	case event.VerificationCancelCodeTimeout:
-		return "The verification timed out."
+		return state.VerifyCancelTimeout
 	case event.VerificationCancelCodeSASMismatch, event.VerificationCancelCodeKeyMismatch, event.VerificationCancelCodeCommitmentMismatch:
-		return "The devices did not match. Nothing was verified."
+		return state.VerifyCancelMismatch
 	case event.VerificationCancelCodeUser:
-		return "The verification was cancelled."
+		return state.VerifyCancelUser
 	default:
-		return "The verification could not be completed."
+		return state.VerifyCancelOther
 	}
 }

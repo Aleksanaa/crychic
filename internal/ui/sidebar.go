@@ -470,19 +470,21 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 									if hasUnread {
 										bodyColor = p.Subtext1
 									}
-									if r.PreviewText == "" {
+									msgs := locales.For(cx)
+									previewSender, previewText := formatMessagePreview(msgs, r.Preview)
+									if previewText == "" {
 										return []core.Span{{
-											Content: locales.SidebarNoMessagesYet(cx),
+											Content: msgs.SidebarNoMessagesYet(),
 											Style: core.Style{
 												FontSize: 12.5,
 												Color:    p.Overlay1,
 											},
 										}}
 									}
-									if r.PreviewSender != "" {
+									if previewSender != "" {
 										return []core.Span{
 											{
-												Content: r.PreviewSender + ": ",
+												Content: msgs.PreviewSenderColon(previewSender),
 												Style: core.Style{
 													FontSize:   12.5,
 													FontWeight: core.FontWeightMedium,
@@ -490,7 +492,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 												},
 											},
 											{
-												Content: r.PreviewText,
+												Content: previewText,
 												Style: core.Style{
 													FontSize: 12.5,
 													Color:    bodyColor,
@@ -499,7 +501,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 										}
 									}
 									return []core.Span{{
-										Content: r.PreviewText,
+										Content: previewText,
 										Style: core.Style{
 											FontSize: 12.5,
 											Color:    bodyColor,

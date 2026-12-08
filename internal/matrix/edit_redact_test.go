@@ -10,21 +10,6 @@ import (
 	"maunium.net/go/mautrix/id"
 )
 
-func TestFormatRedactedBody(t *testing.T) {
-	if got := FormatRedactedBody("@alice:ex", "Alice", "@alice:ex", "Alice", ""); got != "Alice deleted a message" {
-		t.Fatalf("own delete = %q", got)
-	}
-	if got := FormatRedactedBody("@alice:ex", "Alice", "@bob:ex", "Bob", ""); got != "Bob deleted Alice's message" {
-		t.Fatalf("mod delete = %q", got)
-	}
-	if got := FormatRedactedBody("@alice:ex", "Alice", "@bob:ex", "Bob", "off-topic"); got != "Bob deleted Alice's message (off-topic)" {
-		t.Fatalf("mod delete with reason = %q", got)
-	}
-	if got := FormatRedactedBody("@alice:ex", "Alice", "", "", "mistake"); got != "Alice deleted a message (mistake)" {
-		t.Fatalf("fallback sender delete = %q", got)
-	}
-}
-
 func TestExtractEditNewContent(t *testing.T) {
 	ev := &database.Event{
 		RoomID: id.RoomID("!r:ex"),

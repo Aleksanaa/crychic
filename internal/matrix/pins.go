@@ -105,7 +105,7 @@ func (s *Service) applyPinnedEventIDs(ctx context.Context, roomID id.RoomID, raw
 		}
 		pins = append(pins, state.PinnedMessage{
 			EventID: eid,
-			Snippet: "Loading pinned message...",
+			Preview: state.MessagePreview{Kind: state.PreviewLoadingPinned},
 		})
 		missing = append(missing, eid)
 	}
@@ -121,15 +121,15 @@ func (s *Service) applyPinnedEventIDs(ctx context.Context, roomID id.RoomID, raw
 }
 
 func pinnedFromMessage(m *state.Message) state.PinnedMessage {
-	_, snippet := formatRoomPreview(m, "", true)
-	if snippet == "" {
-		snippet = "Message"
+	preview := BuildMessagePreview(m, "", true)
+	if !preview.HasContent() {
+		preview = state.MessagePreview{Kind: state.PreviewMessage}
 	}
 	return state.PinnedMessage{
 		EventID:    m.EventID,
 		Sender:     m.Sender,
 		SenderName: m.SenderName,
-		Snippet:    snippet,
+		Preview:    preview,
 		Timestamp:  m.Timestamp,
 		Resolved:   true,
 	}

@@ -44,7 +44,7 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					errMsg.Set(err.Error())
+					errMsg.Set(formatMatrixError(locales.For(cx), err))
 				}
 			})
 		}()
@@ -126,7 +126,7 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 					}
 					return locales.VerifyCompareEmojiDesc(cx, otherDevice())
 				},
-				a.sasView(verification),
+				a.sasView(cx, verification),
 				a.adwPillButton(cx, func() string { return locales.VerifyTheyMatch(cx) }, adwButtonSuggested, func() {
 					run(a.matrix.ConfirmVerification)
 				}),
@@ -150,7 +150,7 @@ func (a *App) verificationPanel(cx *core.Scope, verification *core.Memo[state.Ve
 			)
 		case state.VerificationCancelled:
 			return a.verificationStep(cx, func() string { return locales.VerifyCancelledTitle(cx) }, headingSize,
-				func() string { return verification.Get().CancelReason },
+				func() string { return formatVerificationCancelReason(locales.For(cx), verification.Get().CancelKind) },
 				nil,
 				a.adwPillButton(cx, dismissLabel, adwButtonRegular, dismiss),
 			)
@@ -206,16 +206,19 @@ func (a *App) verificationSpinner() core.Node {
 
 // sasView shows the short authentication string: emoji with their names, or
 // three numbers when the other device does not support emoji.
-func (a *App) sasView(verification *core.Memo[state.Verification]) core.Node {
+func (a *App) sasView(cx *core.Scope, verification *core.Memo[state.Verification]) core.Node {
 	v := verification.GetUntracked()
 	cells := make([]core.Node, 0, max(len(v.Emojis), len(v.Decimals)))
 	for _, e := range v.Emojis {
+		specName := e.Description
 		cells = append(cells, core.View{
 			Style: core.Style{Width: core.Pt(76), AlignItems: core.AlignCenter, Gap: 4},
 			Children: []core.Node{
 				core.Text{Content: e.Emoji, Style: core.Style{FontSize: 36}},
 				core.Text{
-					Content:  e.Description,
+					ContentFunc: func() string {
+						return formatSASEmojiName(locales.For(cx), specName)
+					},
 					MaxLines: 2,
 					StyleFunc: func() core.Style {
 						return core.Style{FontSize: 12, Color: a.palette().Subtext0, TextAlign: core.TextAlignCenter}
@@ -275,7 +278,7 @@ func (a *App) verifyDeviceStep(
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					errMsg.Set(err.Error())
+					errMsg.Set(formatMatrixError(locales.For(cx), err))
 				}
 			})
 		}()

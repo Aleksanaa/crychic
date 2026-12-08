@@ -80,8 +80,7 @@ type Room struct {
 	UnreadHighlights int
 	MarkedUnread     bool
 	SortingTimestamp time.Time
-	PreviewSender    string
-	PreviewText      string
+	Preview          MessagePreview
 	MemberCount      int
 	ColorIndex       int
 	PrevBatch        string
@@ -140,6 +139,52 @@ type CustomEmojiPack struct {
 	Emojis    []CustomEmoji
 }
 
+// PreviewKind classifies a message preview so the UI can localize media,
+// redaction, decryption, emote, and status placeholders without pre-composed
+// English text in the data layer.
+type PreviewKind uint8
+
+const (
+	PreviewNone PreviewKind = iota
+	PreviewText
+	PreviewStatus
+	PreviewRedacted
+	PreviewDecryptionError
+	PreviewSticker
+	PreviewImage
+	PreviewVideo
+	PreviewAudio
+	PreviewFile
+	PreviewEmote
+	PreviewMessage
+	PreviewLoadingPinned
+)
+
+// MessagePreview holds the structured summary of a message for sidebar room
+// rows, pinned message bars, and system notifications.
+type MessagePreview struct {
+	Kind           PreviewKind
+	SenderSelf     bool
+	SenderName     string // empty for DM or status previews; raw display name otherwise
+	EmoteActorName string // actor name for m.emote previews (when SenderSelf is false)
+	Text           string // plain text body, filename, or emote body
+	Status         *Message
+}
+
+// HasContent reports whether the preview represents a non-empty summary.
+func (p MessagePreview) HasContent() bool {
+	switch p.Kind {
+	case PreviewNone:
+		return false
+	case PreviewText, PreviewEmote:
+		return p.Text != ""
+	case PreviewStatus:
+		return p.Status != nil
+	default:
+		return true
+	}
+}
+
 // ReplyRef summarizes the message being replied to.
 type ReplyRef struct {
 	EventID         id.EventID
@@ -148,6 +193,9 @@ type ReplyRef struct {
 	SenderAbbr      string
 	SenderAvatarMXC id.ContentURIString
 	Snippet         string
+	MsgType         string
+	IsSticker       bool
+	IsRedacted      bool
 	ColorIndex      int
 	Resolved        bool
 }
@@ -165,6 +213,7 @@ type PinnedMessage struct {
 	Sender     id.UserID
 	SenderName string
 	Snippet    string
+	Preview    MessagePreview
 	Timestamp  time.Time
 	Resolved   bool
 }
@@ -226,12 +275,58 @@ type Message struct {
 	SendError        string
 	DecryptionError  string
 	IsStatus         bool
-	StatusAction     string
+	StatusKind       StatusKind
 	StatusTarget     id.UserID
 	StatusTargetName string
-	StatusSuffix     string
+	StatusValue      string
+	StatusPrevValue  string
+	StatusReason     string
 	StatusGroup      []*Message
 }
+
+// StatusKind classifies a Matrix room state event shown inline in the timeline.
+type StatusKind uint8
+
+const (
+	StatusNone StatusKind = iota
+	StatusMemberJoined
+	StatusMemberLeft
+	StatusMemberInvited
+	StatusMemberKicked
+	StatusMemberBanned
+	StatusMemberUnbanned
+	StatusMemberInviteWithdrawn
+	StatusMemberInviteRejected
+	StatusMemberKnocked
+	StatusMemberKnockRetracted
+	StatusDisplayNameSet
+	StatusDisplayNameChanged
+	StatusDisplayNameRemoved
+	StatusRoomCreated
+	StatusSpaceCreated
+	StatusRoomNameChanged
+	StatusRoomNameRemoved
+	StatusTopicChanged
+	StatusTopicRemoved
+	StatusAvatarChanged
+	StatusAvatarRemoved
+	StatusEncryptionEnabled
+	StatusJoinRuleUpdated
+	StatusJoinRuleChanged
+	StatusHistoryVisUpdated
+	StatusHistoryVisChanged
+	StatusGuestAccessAllowed
+	StatusGuestAccessDisallowed
+	StatusCanonicalAliasSet
+	StatusCanonicalAliasRemoved
+	StatusPowerLevelsUpdated
+	StatusPinnedEventsUpdated
+	StatusRoomUpgraded
+	StatusServerACLUpdated
+	StatusSpaceChildAdded
+	StatusSpaceChildRemoved
+	StatusGenericUpdated
+)
 
 // Member represents a room participant in the right sidebar.
 type Member struct {
@@ -240,7 +335,6 @@ type Member struct {
 	Abbr        string
 	AvatarMXC   id.ContentURIString
 	PowerLevel  int
-	RoleLabel   string
 	ColorIndex  int
 }
 
@@ -306,15 +400,28 @@ type Verification struct {
 	// Emojis is empty when the other device only supports decimals.
 	Emojis   []SASEmoji
 	Decimals []int
-	// CancelReason is a user-facing sentence, set in VerificationCancelled.
-	CancelReason string
+	// CancelKind identifies why verification ended in VerificationCancelled.
+	CancelKind VerificationCancelKind
 }
+
+// VerificationCancelKind classifies why a device verification was cancelled.
+type VerificationCancelKind uint8
+
+const (
+	VerifyCancelNone VerificationCancelKind = iota
+	VerifyCancelTimeout
+	VerifyCancelMismatch
+	VerifyCancelUser
+	VerifyCancelUnsupported
+	VerifyCancelKeyTransfer
+	VerifyCancelOther
+)
 
 // Equal reports whether v and o render the same.
 func (v Verification) Equal(o Verification) bool {
 	return v.TxnID == o.TxnID && v.Phase == o.Phase && v.Incoming == o.Incoming &&
 		v.DeviceID == o.DeviceID &&
-		v.DeviceName == o.DeviceName && v.CancelReason == o.CancelReason &&
+		v.DeviceName == o.DeviceName && v.CancelKind == o.CancelKind &&
 		bytes.Equal(v.QRCode, o.QRCode) && v.EmojiAvailable == o.EmojiAvailable &&
 		slices.Equal(v.Emojis, o.Emojis) && slices.Equal(v.Decimals, o.Decimals)
 }

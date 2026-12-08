@@ -86,7 +86,7 @@ func (s *Service) finishLogin() {
 func (s *Service) DiscoverAndGetFlows(ctx context.Context, raw string) (*LoginInfo, error) {
 	input := strings.TrimSpace(raw)
 	if input == "" {
-		return nil, errors.New("enter a homeserver address")
+		return nil, ErrAuthEnterHomeserver
 	}
 
 	var prefillUser string
@@ -128,7 +128,7 @@ func (s *Service) DiscoverAndGetFlows(ctx context.Context, raw string) (*LoginIn
 		HomeserverURL: baseURL,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("could not reach %s: %w", serverName, err)
+		return nil, &AuthServerError{Kind: AuthServerUnreachable, Server: serverName, Err: err}
 	}
 
 	info := &LoginInfo{
@@ -151,7 +151,7 @@ func (s *Service) DiscoverAndGetFlows(ctx context.Context, raw string) (*LoginIn
 		}
 	}
 	if !info.SupportsOAuth && !info.SupportsSSO && !info.SupportsPassword {
-		return nil, fmt.Errorf("%s does not advertise any supported login method", serverName)
+		return nil, &AuthServerError{Kind: AuthServerNoLoginMethod, Server: serverName}
 	}
 	return info, nil
 }
@@ -167,7 +167,7 @@ func (s *Service) LoginBrowser(ctx context.Context, info *LoginInfo, openURL fun
 	if info.SupportsSSO {
 		return s.loginSSOBrowser(ctx, info, openURL)
 	}
-	return errors.New("homeserver does not support browser login")
+	return ErrAuthBrowserUnsupported
 }
 
 func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, openURL func(string)) error {

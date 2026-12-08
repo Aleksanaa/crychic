@@ -265,18 +265,24 @@ func notificationText(msgs locales.Messages, n matrix.Notification, showContent 
 			return title, msgs.NotifInviteRoom()
 		}
 	}
-	switch {
-	case !showContent:
+	if !showContent {
 		return title, msgs.NotifNewMessage()
+	}
+	sender := n.Sender
+	text := n.Text
+	if n.Preview.Kind != state.PreviewNone {
+		sender, text = formatMessagePreview(msgs, n.Preview)
+	}
+	switch {
 	case n.Encrypted:
 		body = msgs.NotifEncryptedMessage()
-	case n.Text == "":
+	case text == "":
 		body = msgs.NotifNewMessage()
 	default:
-		body = n.Text
+		body = text
 	}
-	if n.Sender != "" {
-		body = msgs.NotifSenderMessage(n.Sender, body)
+	if sender != "" {
+		body = msgs.NotifSenderMessage(sender, body)
 	}
 	return title, body
 }

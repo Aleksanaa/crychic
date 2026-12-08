@@ -42,7 +42,7 @@ type DeviceCode struct {
 // declined, or the code expired.
 func (s *Service) LoginDeviceCode(ctx context.Context, info *LoginInfo, onCode func(DeviceCode)) error {
 	if info == nil || !info.SupportsDeviceCode {
-		return errors.New("this homeserver does not support logging in with another device")
+		return ErrAuthDeviceUnsupported
 	}
 	clientMetadata := crychicClientMetadata()
 	clientMetadata.GrantTypes = []oauth.GrantType{oauth.GrantTypeDeviceCode, oauth.GrantTypeRefreshToken}

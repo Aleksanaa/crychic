@@ -18,6 +18,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -788,29 +789,27 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							accessRows = append(accessRows, rs.joinRuleRow)
 						} else if d.JoinRule != "" {
 							jr := d.JoinRule
-							accessRows = append(accessRows, a.adwActionRow(cx, "Who Can Join", func() string { return jr }, nil, nil))
+							accessRows = append(accessRows, a.adwActionRow(cx, "Who Can Join", func() string { return formatJoinRuleLabel(locales.For(cx), jr) }, nil, nil))
 						}
 						if rs.directoryRow != nil {
 							accessRows = append(accessRows, rs.directoryRow)
 						}
 						if !d.IsSpace {
-							encText := "Not encrypted"
-							if d.IsEncrypted {
-								if d.EncryptionAlg != "" {
-									encText = d.EncryptionAlg
-								} else {
-									encText = "End-to-end encrypted"
+							isEnc := d.IsEncrypted
+							alg := d.EncryptionAlg
+							accessRows = append(accessRows, a.adwActionRow(cx, "Encryption", func() string {
+								if !isEnc {
+									return "Not encrypted"
 								}
-							}
-							accessRows = append(accessRows, a.adwActionRow(cx, "Encryption", func() string { return encText }, nil, nil))
+								return formatEncryptionLabel(locales.For(cx), alg)
+							}, nil, nil))
 						}
 						if d.HistoryVisibility != "" {
 							hv := d.HistoryVisibility
-							accessRows = append(accessRows, a.adwActionRow(cx, "History Visibility", func() string { return hv }, nil, nil))
+							accessRows = append(accessRows, a.adwActionRow(cx, "History Visibility", func() string { return formatHistoryVisibilityLabel(locales.For(cx), hv) }, nil, nil))
 						}
-						if d.GuestAccess != "" {
-							ga := d.GuestAccess
-							accessRows = append(accessRows, a.adwActionRow(cx, "Guest Access", func() string { return ga }, nil, nil))
+						if ga := d.GuestAccess; ga != "" && formatGuestAccessLabel(locales.For(cx), ga) != "" {
+							accessRows = append(accessRows, a.adwActionRow(cx, "Guest Access", func() string { return formatGuestAccessLabel(locales.For(cx), ga) }, nil, nil))
 						}
 						if d.HasFederateFlag {
 							fedText := "Enabled"
@@ -983,9 +982,9 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 
 						// 8. Technical & Membership Details (with inline Room Version upgrade when permitted)
 						var metaRows []core.Node
-						if d.YourRole != "" {
-							role := d.YourRole
-							metaRows = append(metaRows, a.adwActionRow(cx, "Your Role", func() string { return role }, nil, nil))
+						if d.HasYourRole {
+							pl := d.YourPowerLevel
+							metaRows = append(metaRows, a.adwActionRow(cx, "Your Role", func() string { return formatPowerLevelRole(locales.For(cx), pl) }, nil, nil))
 						}
 						if d.JoinedMembers > 0 || d.InvitedMembers > 0 {
 							memText := fmt.Sprintf("%d joined", d.JoinedMembers)
@@ -1519,9 +1518,9 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								nil,
 							),
 						}
-						if d.RoomRole != "" {
-							role := d.RoomRole
-							rows = append(rows, a.adwActionRow(cx, "Role in Room", func() string { return role }, nil, nil))
+						if d.HasRoomRole {
+							pl := d.PowerLevel
+							rows = append(rows, a.adwActionRow(cx, "Role in Room", func() string { return formatPowerLevelRole(locales.For(cx), pl) }, nil, nil))
 						}
 						if d.SharedRooms > 0 {
 							sharedText := fmt.Sprintf("%d rooms", d.SharedRooms)

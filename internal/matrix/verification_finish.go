@@ -50,7 +50,7 @@ func (s *Service) finishSelfVerificationInto(txnID id.VerificationTransactionID)
 		if err != nil {
 			s.log.Err(err).Msg("Failed to finish self-verification")
 			v.Phase = state.VerificationCancelled
-			v.CancelReason = "Could not get the encryption keys from your other devices. Try again, or use your recovery key."
+			v.CancelKind = state.VerifyCancelKeyTransfer
 			return
 		}
 		*v = state.Verification{}

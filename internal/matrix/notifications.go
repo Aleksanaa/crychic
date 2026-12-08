@@ -31,6 +31,7 @@ type Notification struct {
 	IsInvite  bool
 	Sender    string
 	Text      string
+	Preview   state.MessagePreview
 	Encrypted bool
 	Sound     bool
 }
@@ -122,7 +123,7 @@ func (s *Service) releaseDecryptedNotifications(roomID id.RoomID, evts []*databa
 		}
 		s.notifications.release(roomID, ev.RowID, func(n *Notification) bool {
 			built := s.buildNotification(roomID, ev)
-			if built.Encrypted || built.Text == "" {
+			if built.Encrypted || (!built.Preview.HasContent() && built.Text == "") {
 				return false
 			}
 			built.Sound = n.Sound
@@ -177,7 +178,7 @@ func (s *Service) buildNotification(roomID id.RoomID, ev *database.Event) Notifi
 		}
 		return n
 	}
-	n.Sender, n.Text = formatRoomPreview(msg, self, n.IsDM)
+	n.Preview = BuildMessagePreview(msg, self, n.IsDM)
 	return n
 }
 

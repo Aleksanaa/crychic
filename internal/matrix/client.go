@@ -1363,7 +1363,7 @@ func (s *Service) RedactMessage(ctx context.Context, roomID id.RoomID, eventID i
 				msg.RedactedBySender = self
 				msg.RedactedByName = selfName
 				msg.RedactedReason = reason
-				msg.Body = FormatRedactedBody(msg.Sender, msg.SenderName, self, selfName, reason)
+				msg.Body = ""
 				msg.FormattedBody = ""
 				msg.MediaMXC = ""
 				msg.MediaFile = nil

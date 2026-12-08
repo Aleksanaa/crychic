@@ -213,6 +213,15 @@ func (c *chatScrollController) OnLayout(cx *core.Scope, b core.Bounds) {
 	}
 }
 
+// OnLanguageChanged invalidates cached row heights after a live locale switch
+// while preserving the current scroll anchor or bottom-follow state.
+func (c *chatScrollController) OnLanguageChanged() {
+	c.mu.Lock()
+	keepBottom := c.restored && c.followBottom && !c.userDragging
+	c.mu.Unlock()
+	c.vlist.InvalidateHeights(keepBottom)
+}
+
 // OnRowMeasured records a row's laid-out originY and height in chatVirtualList.
 func (c *chatScrollController) OnRowMeasured(key string, originY, h core.Points) {
 	c.mu.Lock()

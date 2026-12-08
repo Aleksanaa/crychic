@@ -170,11 +170,11 @@ func TestReplyFallbackAndSnippet(t *testing.T) {
 	if snippet != "First line Second line" {
 		t.Fatalf("snippet = %q, want %q", snippet, "First line Second line")
 	}
-	if got := formatReplySnippet("", "m.image", false); got != "Image" {
-		t.Fatalf("image snippet = %q, want Image", got)
+	if got := cleanReplySnippet("", false); got != "" {
+		t.Fatalf("empty snippet = %q, want empty", got)
 	}
-	if got := formatReplySnippet("secret", "m.text", true); got != "Message deleted" {
-		t.Fatalf("redacted snippet = %q, want Message deleted", got)
+	if got := cleanReplySnippet("secret", true); got != "" {
+		t.Fatalf("redacted snippet = %q, want empty", got)
 	}
 }
 

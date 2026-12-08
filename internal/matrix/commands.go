@@ -6,8 +6,6 @@ package matrix
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 
 	"maunium.net/go/mautrix"
@@ -19,39 +17,37 @@ import (
 )
 
 // SlashCommand describes a supported composer slash command for autocomplete
-// and execution.
+// and execution. Usage and descriptions are localized in the UI layer by Name.
 type SlashCommand struct {
-	Name        string // without leading slash, e.g. "me"
-	Usage       string // optional argument hint, e.g. "<action>"
-	Description string
-	TakesArgs   bool
+	Name      string // without leading slash, e.g. "me"
+	TakesArgs bool
 }
 
 // SlashCommands is the ordered catalog of supported slash commands.
 var SlashCommands = []SlashCommand{
-	{Name: "me", Usage: "<action>", Description: "Send an action message", TakesArgs: true},
-	{Name: "notice", Usage: "<message>", Description: "Send a notice message", TakesArgs: true},
-	{Name: "plain", Usage: "<message>", Description: "Send an unformatted plain-text message", TakesArgs: true},
-	{Name: "html", Usage: "<html>", Description: "Send a message written in HTML", TakesArgs: true},
-	{Name: "rawmsg", Usage: "<json>", Description: "Send a message from raw JSON content", TakesArgs: true},
-	{Name: "shrug", Usage: "[message]", Description: `Send a message ending with ¯\_(ツ)_/¯`, TakesArgs: true},
-	{Name: "tableflip", Usage: "[message]", Description: "Send a message ending with (╯°□°)╯︵ ┻━┻", TakesArgs: true},
-	{Name: "unflip", Usage: "[message]", Description: "Send a message ending with ┬─┬ノ( º _ ºノ)", TakesArgs: true},
-	{Name: "join", Usage: "<room>", Description: "Join a room by #alias:server or !room_id", TakesArgs: true},
-	{Name: "leave", Usage: "", Description: "Leave the current room", TakesArgs: false},
-	{Name: "invite", Usage: "<@user:server>", Description: "Invite a user to this room", TakesArgs: true},
-	{Name: "kick", Usage: "<@user:server> [reason]", Description: "Kick a user from this room", TakesArgs: true},
-	{Name: "ban", Usage: "<@user:server> [reason]", Description: "Ban a user from this room", TakesArgs: true},
-	{Name: "unban", Usage: "<@user:server>", Description: "Unban a user from this room", TakesArgs: true},
-	{Name: "topic", Usage: "<text>", Description: "Set this room's topic", TakesArgs: true},
-	{Name: "roomname", Usage: "<name>", Description: "Set this room's name", TakesArgs: true},
-	{Name: "nick", Usage: "<name>", Description: "Change your global display name", TakesArgs: true},
-	{Name: "myroomnick", Usage: "<name>", Description: "Change your display name in this room", TakesArgs: true},
-	{Name: "discardsession", Usage: "", Description: "Reset outbound encryption session for this room", TakesArgs: false},
+	{Name: "me", TakesArgs: true},
+	{Name: "notice", TakesArgs: true},
+	{Name: "plain", TakesArgs: true},
+	{Name: "html", TakesArgs: true},
+	{Name: "rawmsg", TakesArgs: true},
+	{Name: "shrug", TakesArgs: true},
+	{Name: "tableflip", TakesArgs: true},
+	{Name: "unflip", TakesArgs: true},
+	{Name: "join", TakesArgs: true},
+	{Name: "leave", TakesArgs: false},
+	{Name: "invite", TakesArgs: true},
+	{Name: "kick", TakesArgs: true},
+	{Name: "ban", TakesArgs: true},
+	{Name: "unban", TakesArgs: true},
+	{Name: "topic", TakesArgs: true},
+	{Name: "roomname", TakesArgs: true},
+	{Name: "nick", TakesArgs: true},
+	{Name: "myroomnick", TakesArgs: true},
+	{Name: "discardsession", TakesArgs: false},
 }
 
-// FilterSlashCommands returns slash commands matching query (prefix matches first,
-// then substring matches on name or description).
+// FilterSlashCommands returns slash commands matching query (prefix matches on
+// Name first, then substring matches on Name).
 func FilterSlashCommands(query string) []SlashCommand {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
@@ -64,7 +60,7 @@ func FilterSlashCommands(query string) []SlashCommand {
 		name := strings.ToLower(cmd.Name)
 		if strings.HasPrefix(name, q) {
 			prefix = append(prefix, cmd)
-		} else if strings.Contains(name, q) || strings.Contains(strings.ToLower(cmd.Description), q) {
+		} else if strings.Contains(name, q) {
 			other = append(other, cmd)
 		}
 	}
@@ -88,12 +84,31 @@ func ParseSlashCommand(text string) (name, args string, isCommand bool) {
 	return strings.ToLower(rest), "", true
 }
 
+// CommandFeedbackKind identifies the localized toast shown after a slash command succeeds.
+type CommandFeedbackKind uint8
+
+const (
+	CmdFeedbackNone CommandFeedbackKind = iota
+	CmdFeedbackJoined
+	CmdFeedbackLeft
+	CmdFeedbackInvited
+	CmdFeedbackKicked
+	CmdFeedbackBanned
+	CmdFeedbackUnbanned
+	CmdFeedbackTopicUpdated
+	CmdFeedbackRoomNameUpdated
+	CmdFeedbackDisplayNameUpdated
+	CmdFeedbackRoomDisplayNameUpdated
+	CmdFeedbackOutboundSessionReset
+)
+
 // CommandResult describes the outcome of executing a slash command.
 type CommandResult struct {
-	Handled    bool
-	Feedback   string
-	JoinedRoom id.RoomID
-	LeftRoom   bool
+	Handled        bool
+	FeedbackKind   CommandFeedbackKind
+	FeedbackTarget string
+	JoinedRoom     id.RoomID
+	LeftRoom       bool
 }
 
 // BuildHTMLContent builds a text message whose formatted body is html as
@@ -116,14 +131,14 @@ func BuildHTMLContent(html string) *event.MessageEventContent {
 // unchanged for use as m.room.message content.
 func ParseRawMessageContent(args string) (json.RawMessage, error) {
 	if strings.TrimSpace(args) == "" {
-		return nil, errors.New("usage: /rawmsg <json>")
+		return nil, &CommandError{Kind: CmdErrUsage, Cmd: "rawmsg"}
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(args), &obj); err != nil {
-		return nil, fmt.Errorf("/rawmsg expects a JSON object: %w", err)
+		return nil, &CommandError{Kind: CmdErrRawMsgJSON, Cmd: "rawmsg", Err: err}
 	}
 	if obj == nil {
-		return nil, errors.New("/rawmsg expects a JSON object")
+		return nil, &CommandError{Kind: CmdErrRawMsgJSON, Cmd: "rawmsg"}
 	}
 	return json.RawMessage(args), nil
 }
@@ -147,7 +162,7 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		return CommandResult{Handled: false}, nil
 	}
 	if s == nil || s.client == nil || s.client.Client == nil {
-		return CommandResult{Handled: true}, errors.New("client unavailable")
+		return CommandResult{Handled: true}, ErrClientUnavailable
 	}
 
 	var relatesTo *event.RelatesTo
@@ -168,7 +183,7 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 	sendCustomMsg := func(msgType event.MessageType, body string, formatted bool) (CommandResult, error) {
 		body = strings.TrimSpace(body)
 		if body == "" {
-			return CommandResult{Handled: true}, fmt.Errorf("usage: /%s <message>", name)
+			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: name}
 		}
 		var packs []state.CustomEmojiPack
 		if formatted && strings.Contains(body, ":") {
@@ -192,7 +207,7 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		return sendCustomMsg(event.MsgText, args, false)
 	case "html":
 		if args == "" {
-			return CommandResult{Handled: true}, errors.New("usage: /html <html>")
+			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: "html"}
 		}
 		return sendContent(BuildHTMLContent(args))
 	case "rawmsg":
@@ -230,81 +245,81 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 	case "join":
 		target, _ := splitFirstArg(args)
 		if target == "" {
-			return CommandResult{Handled: true}, errors.New("usage: /join <room>")
+			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: "join"}
 		}
 		rid, err := s.JoinRoom(ctx, target)
 		if err != nil {
 			return CommandResult{Handled: true}, err
 		}
-		return CommandResult{Handled: true, Feedback: "Joined " + target, JoinedRoom: rid}, nil
+		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackJoined, FeedbackTarget: target, JoinedRoom: rid}, nil
 	case "leave":
 		if roomID == "" {
-			return CommandResult{Handled: true}, errors.New("no room selected")
+			return CommandResult{Handled: true}, ErrNoRoomSelected
 		}
 		if err := s.LeaveRoom(ctx, roomID); err != nil {
 			return CommandResult{Handled: true}, err
 		}
-		return CommandResult{Handled: true, Feedback: "Left room", LeftRoom: true}, nil
+		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackLeft, LeftRoom: true}, nil
 	case "invite":
 		target, _ := splitFirstArg(args)
 		if target == "" {
-			return CommandResult{Handled: true}, errors.New("usage: /invite <@user:server>")
+			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: "invite"}
 		}
 		if _, err := s.client.Client.InviteUser(ctx, roomID, &mautrix.ReqInviteUser{UserID: id.UserID(target)}); err != nil {
 			return CommandResult{Handled: true}, err
 		}
-		return CommandResult{Handled: true, Feedback: "Invited " + target}, nil
+		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackInvited, FeedbackTarget: target}, nil
 	case "kick":
 		target, reason := splitFirstArg(args)
 		if target == "" {
-			return CommandResult{Handled: true}, errors.New("usage: /kick <@user:server> [reason]")
+			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: "kick"}
 		}
 		if _, err := s.client.Client.KickUser(ctx, roomID, &mautrix.ReqKickUser{UserID: id.UserID(target), Reason: reason}); err != nil {
 			return CommandResult{Handled: true}, err
 		}
-		return CommandResult{Handled: true, Feedback: "Kicked " + target}, nil
+		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackKicked, FeedbackTarget: target}, nil
 	case "ban":
 		target, reason := splitFirstArg(args)
 		if target == "" {
-			return CommandResult{Handled: true}, errors.New("usage: /ban <@user:server> [reason]")
+			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: "ban"}
 		}
 		if _, err := s.client.Client.BanUser(ctx, roomID, &mautrix.ReqBanUser{UserID: id.UserID(target), Reason: reason}); err != nil {
 			return CommandResult{Handled: true}, err
 		}
-		return CommandResult{Handled: true, Feedback: "Banned " + target}, nil
+		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackBanned, FeedbackTarget: target}, nil
 	case "unban":
 		target, _ := splitFirstArg(args)
 		if target == "" {
-			return CommandResult{Handled: true}, errors.New("usage: /unban <@user:server>")
+			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: "unban"}
 		}
 		if _, err := s.client.Client.UnbanUser(ctx, roomID, &mautrix.ReqUnbanUser{UserID: id.UserID(target)}); err != nil {
 			return CommandResult{Handled: true}, err
 		}
-		return CommandResult{Handled: true, Feedback: "Unbanned " + target}, nil
+		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackUnbanned, FeedbackTarget: target}, nil
 	case "topic":
 		if _, err := s.client.SetState(ctx, roomID, event.StateTopic, "", &event.TopicEventContent{Topic: args}); err != nil {
 			return CommandResult{Handled: true}, err
 		}
-		return CommandResult{Handled: true, Feedback: "Room topic updated"}, nil
+		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackTopicUpdated}, nil
 	case "roomname":
 		if args == "" {
-			return CommandResult{Handled: true}, errors.New("usage: /roomname <name>")
+			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: "roomname"}
 		}
 		if _, err := s.client.SetState(ctx, roomID, event.StateRoomName, "", &event.RoomNameEventContent{Name: args}); err != nil {
 			return CommandResult{Handled: true}, err
 		}
-		return CommandResult{Handled: true, Feedback: "Room name updated"}, nil
+		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackRoomNameUpdated}, nil
 	case "nick":
 		if args == "" {
-			return CommandResult{Handled: true}, errors.New("usage: /nick <name>")
+			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: "nick"}
 		}
 		if err := s.client.Client.SetDisplayName(ctx, args); err != nil {
 			return CommandResult{Handled: true}, err
 		}
-		return CommandResult{Handled: true, Feedback: "Display name updated"}, nil
+		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackDisplayNameUpdated}, nil
 	case "myroomnick":
 		if args == "" {
-			return CommandResult{Handled: true}, errors.New("usage: /myroomnick <name>")
+			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: "myroomnick"}
 		}
 		self := s.selfUserID()
 		var member event.MemberEventContent
@@ -320,16 +335,16 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		if _, err := s.client.SetState(ctx, roomID, event.StateMember, string(self), &member); err != nil {
 			return CommandResult{Handled: true}, err
 		}
-		return CommandResult{Handled: true, Feedback: "Room display name updated"}, nil
+		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackRoomDisplayNameUpdated}, nil
 	case "discardsession":
 		if s.client.CryptoStore == nil {
-			return CommandResult{Handled: true}, errors.New("encryption store unavailable")
+			return CommandResult{Handled: true}, ErrCryptoStoreUnavailable
 		}
 		if err := s.client.CryptoStore.RemoveOutboundGroupSession(ctx, roomID); err != nil {
 			return CommandResult{Handled: true}, err
 		}
-		return CommandResult{Handled: true, Feedback: "Outbound encryption session reset"}, nil
+		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackOutboundSessionReset}, nil
 	default:
-		return CommandResult{Handled: true}, fmt.Errorf("unknown command /%s (use // to send a literal slash)", name)
+		return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUnknown, Cmd: name}
 	}
 }

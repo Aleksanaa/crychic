@@ -322,3 +322,234 @@ settingsDevicesRefresh: Refresh devices
 settingsDevicesEmpty: No devices found.
 settingsDevicesThisDevice: This device
 settingsDevicesGroup: Signed-in Devices
+
+# Room status events ({actor} and {target} may be replaced with interactive user pills)
+statusMemberJoined: "{actor} joined the room"
+statusMemberJoinedReason: "{actor} joined the room ({reason})"
+statusMemberLeft: "{actor} left the room"
+statusMemberLeftReason: "{actor} left the room ({reason})"
+statusMemberInvited: "{actor} invited {target}"
+statusMemberInvitedReason: "{actor} invited {target} ({reason})"
+statusMemberKicked: "{actor} kicked {target}"
+statusMemberKickedReason: "{actor} kicked {target} ({reason})"
+statusMemberBanned: "{actor} banned {target}"
+statusMemberBannedReason: "{actor} banned {target} ({reason})"
+statusMemberUnbanned: "{actor} unbanned {target}"
+statusMemberUnbannedReason: "{actor} unbanned {target} ({reason})"
+statusMemberInviteWithdrawn: "{actor} withdrew the invitation for {target}"
+statusMemberInviteWithdrawnReason: "{actor} withdrew the invitation for {target} ({reason})"
+statusMemberInviteRejected: "{actor} rejected the invitation"
+statusMemberInviteRejectedReason: "{actor} rejected the invitation ({reason})"
+statusMemberKnocked: "{actor} requested to join the room"
+statusMemberKnockedReason: "{actor} requested to join the room ({reason})"
+statusMemberKnockRetracted: "{actor} retracted their request to join"
+statusMemberKnockRetractedReason: "{actor} retracted their request to join ({reason})"
+statusDisplayNameSet: "{actor} set their display name to \"{value}\""
+statusDisplayNameChanged: "{actor} changed their display name from \"{prev}\" to \"{value}\""
+statusDisplayNameRemoved: "{actor} removed their display name"
+statusRoomCreated: "{actor} created the room"
+statusSpaceCreated: "{actor} created the space"
+statusRoomNameChanged: "{actor} changed the room name to \"{value}\""
+statusRoomNameRemoved: "{actor} removed the room name"
+statusTopicChanged: "{actor} changed the topic to \"{value}\""
+statusTopicRemoved: "{actor} removed the room topic"
+statusAvatarChanged: "{actor} changed the room avatar"
+statusAvatarRemoved: "{actor} removed the room avatar"
+statusEncryptionEnabled: "{actor} enabled end-to-end encryption"
+statusJoinRuleUpdated: "{actor} updated who can join"
+statusJoinRuleChanged: "{actor} changed who can join to {value}"
+statusHistoryVisUpdated: "{actor} updated history visibility"
+statusHistoryVisChanged: "{actor} changed history visibility to {value}"
+statusGuestAccessAllowed: "{actor} allowed guests to join"
+statusGuestAccessDisallowed: "{actor} disallowed guests from joining"
+statusCanonicalAliasSet: "{actor} set the primary address to {value}"
+statusCanonicalAliasRemoved: "{actor} removed the primary room address"
+statusPowerLevelsUpdated: "{actor} updated room permissions"
+statusPinnedEventsUpdated: "{actor} updated pinned messages"
+statusRoomUpgraded: "{actor} upgraded the room"
+statusRoomUpgradedBody: "{actor} upgraded the room: {value}"
+statusServerACLUpdated: "{actor} updated server access rules"
+statusSpaceChildAdded: "{actor} added a room to this space"
+statusSpaceChildRemoved: "{actor} removed a room from this space"
+statusGenericUpdated: "{actor} updated {value}"
+
+# Message redaction & decryption
+msgDeletedSelf: "{actor} deleted a message"
+msgDeletedSelfReason: "{actor} deleted a message ({reason})"
+msgDeletedOther: "{actor} deleted {sender}'s message"
+msgDeletedOtherReason: "{actor} deleted {sender}'s message ({reason})"
+msgDeletedGeneric: Message deleted
+msgDeletedGenericReason: "Message deleted ({reason})"
+msgUnableToDecrypt: Unable to decrypt
+msgUnableToDecryptDetail: "Unable to decrypt message ({err})"
+
+# Message previews (sidebar, replies, pins, notifications)
+previewYou: You
+previewSticker: Sticker
+previewPhoto: Photo
+previewImage: Image
+previewVideo: Video
+previewAudio: Audio
+previewFile: File
+previewMessage: Message
+previewLoadingPinned: Loading pinned message...
+previewReply: Reply
+previewOriginalMessage: Original message
+previewSenderColon: "{sender}: "
+previewEmote: "* {who} {body}"
+
+# Member roles & room metadata
+memberRoleAdmins: Admins
+memberRoleModerators: Moderators
+memberRoleMembers: Members
+roleAdminLevel: "Admin ({level})"
+roleModeratorLevel: "Moderator ({level})"
+roleMemberLevel: "Member ({level})"
+joinRulePublic: Public (anyone can join)
+joinRuleInvite: Invite only
+joinRuleKnock: Knock to request access
+joinRuleRestricted: Space members or invite
+joinRuleKnockRestricted: Space members, knock, or invite
+joinRulePrivate: Private
+historyVisWorldReadable: Anyone (world readable)
+historyVisShared: All members (shared)
+historyVisInvited: Members since invited
+historyVisJoined: Members since joining
+guestAccessAllowed: Allowed
+guestAccessForbidden: Not allowed
+encryptionE2EE: End-to-end encrypted
+encryptionE2EEAlg: "End-to-end encrypted ({alg})"
+
+# Verification cancel reasons
+verifyCancelTimeout: The verification timed out.
+verifyCancelMismatch: The devices did not match. Nothing was verified.
+verifyCancelUser: The verification was cancelled.
+verifyCancelUnsupported: The other device does not support emoji verification.
+verifyCancelKeyTransfer: Could not get the encryption keys from your other devices. Try again, or use your recovery key.
+verifyCancelOther: The verification could not be completed.
+
+# 64 Matrix SAS emoji names (Matrix spec order)
+sasEmojiDog: Dog
+sasEmojiCat: Cat
+sasEmojiLion: Lion
+sasEmojiHorse: Horse
+sasEmojiUnicorn: Unicorn
+sasEmojiPig: Pig
+sasEmojiElephant: Elephant
+sasEmojiRabbit: Rabbit
+sasEmojiPanda: Panda
+sasEmojiRooster: Rooster
+sasEmojiPenguin: Penguin
+sasEmojiTurtle: Turtle
+sasEmojiFish: Fish
+sasEmojiOctopus: Octopus
+sasEmojiButterfly: Butterfly
+sasEmojiFlower: Flower
+sasEmojiTree: Tree
+sasEmojiCactus: Cactus
+sasEmojiMushroom: Mushroom
+sasEmojiGlobe: Globe
+sasEmojiMoon: Moon
+sasEmojiCloud: Cloud
+sasEmojiFire: Fire
+sasEmojiBanana: Banana
+sasEmojiApple: Apple
+sasEmojiStrawberry: Strawberry
+sasEmojiCorn: Corn
+sasEmojiPizza: Pizza
+sasEmojiCake: Cake
+sasEmojiHeart: Heart
+sasEmojiSmiley: Smiley
+sasEmojiRobot: Robot
+sasEmojiHat: Hat
+sasEmojiGlasses: Glasses
+sasEmojiSpanner: Spanner
+sasEmojiSanta: Santa
+sasEmojiThumbsUp: Thumbs Up
+sasEmojiUmbrella: Umbrella
+sasEmojiHourglass: Hourglass
+sasEmojiClock: Clock
+sasEmojiGift: Gift
+sasEmojiLightBulb: Light Bulb
+sasEmojiBook: Book
+sasEmojiPencil: Pencil
+sasEmojiPaperclip: Paperclip
+sasEmojiScissors: Scissors
+sasEmojiLock: Lock
+sasEmojiKey: Key
+sasEmojiHammer: Hammer
+sasEmojiTelephone: Telephone
+sasEmojiFlag: Flag
+sasEmojiTrain: Train
+sasEmojiBicycle: Bicycle
+sasEmojiAeroplane: Aeroplane
+sasEmojiRocket: Rocket
+sasEmojiTrophy: Trophy
+sasEmojiBall: Ball
+sasEmojiGuitar: Guitar
+sasEmojiTrumpet: Trumpet
+sasEmojiBell: Bell
+sasEmojiAnchor: Anchor
+sasEmojiHeadphones: Headphones
+sasEmojiFolder: Folder
+sasEmojiPin: Pin
+
+# Slash commands (names stay in English; usage, descriptions, feedback, errors are localized)
+cmdUsageMe: "<action>"
+cmdUsageMessage: "<message>"
+cmdUsageHTML: "<html>"
+cmdUsageJSON: "<json>"
+cmdUsageOptMessage: "[message]"
+cmdUsageRoom: "<room>"
+cmdUsageUser: "<@user:server>"
+cmdUsageUserReason: "<@user:server> [reason]"
+cmdUsageText: "<text>"
+cmdUsageName: "<name>"
+cmdDescMe: Send an action message
+cmdDescNotice: Send a notice message
+cmdDescPlain: Send an unformatted plain-text message
+cmdDescHTML: Send a message written in HTML
+cmdDescRawMsg: Send a message from raw JSON content
+cmdDescShrug: "Send a message ending with ¯\\_(ツ)_/¯"
+cmdDescTableflip: "Send a message ending with (╯°□°)╯︵ ┻━┻"
+cmdDescUnflip: "Send a message ending with ┬─┬ノ( º _ ºノ)"
+cmdDescJoin: "Join a room by #alias:server or !room_id"
+cmdDescLeave: Leave the current room
+cmdDescInvite: Invite a user to this room
+cmdDescKick: Kick a user from this room
+cmdDescBan: Ban a user from this room
+cmdDescUnban: Unban a user from this room
+cmdDescTopic: Set this room's topic
+cmdDescRoomName: Set this room's name
+cmdDescNick: Change your global display name
+cmdDescMyRoomNick: Change your display name in this room
+cmdDescDiscardSession: Reset outbound encryption session for this room
+cmdFeedbackJoined: "Joined {target}"
+cmdFeedbackLeft: Left room
+cmdFeedbackInvited: "Invited {target}"
+cmdFeedbackKicked: "Kicked {target}"
+cmdFeedbackBanned: "Banned {target}"
+cmdFeedbackUnbanned: "Unbanned {target}"
+cmdFeedbackTopicUpdated: Room topic updated
+cmdFeedbackRoomNameUpdated: Room name updated
+cmdFeedbackDisplayNameUpdated: Display name updated
+cmdFeedbackRoomDisplayNameUpdated: Room display name updated
+cmdFeedbackOutboundSessionReset: Outbound encryption session reset
+
+# Common client-side errors
+errCmdUsage: "Usage: /{cmd} {usage}"
+errCmdUnknown: "Unknown command /{cmd} (use // to send a literal slash)"
+errCmdRawMsgJSON: "/rawmsg expects a JSON object"
+errCmdRawMsgJSONDetail: "/rawmsg expects a JSON object: {err}"
+errClientUnavailable: Client unavailable
+errNoRoomSelected: No room selected
+errCryptoStoreUnavailable: Encryption store unavailable
+errAuthUnreachable: "Could not reach {server}: {err}"
+errAuthNoLoginMethod: "{server} does not advertise any supported login method"
+errAuthBrowserUnsupported: Homeserver does not support browser login
+errAuthDeviceUnsupported: This homeserver does not support logging in with another device
+errNotLoggedIn: Not logged in
+errVerifyInProgress: A verification is already in progress
+errVerifyNoRequest: No verification request to accept
+errVerifyNothingConfirm: Nothing to confirm
+errVerifyEmojiUnavailable: Emoji comparison is not available

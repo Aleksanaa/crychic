@@ -140,6 +140,37 @@ func TestNotificationText(t *testing.T) {
 			t.Fatalf("notificationText = %q, %q; want %q, %q", title, body, "Band", "Saki：加密消息")
 		}
 	})
+	t.Run("structured photo preview en and zh-Hans", func(t *testing.T) {
+		n := matrix.Notification{
+			RoomName: "Band",
+			Preview:  state.MessagePreview{Kind: state.PreviewImage, SenderName: "Saki"},
+		}
+		if _, body := notificationText(en, n, true); body != "Saki: Photo" {
+			t.Fatalf("en photo notification = %q, want %q", body, "Saki: Photo")
+		}
+		if _, body := notificationText(zh, n, true); body != "Saki：图片" {
+			t.Fatalf("zh photo notification = %q, want %q", body, "Saki：图片")
+		}
+	})
+	t.Run("structured status preview zh-Hans", func(t *testing.T) {
+		n := matrix.Notification{
+			RoomName: "Band",
+			Preview: state.MessagePreview{
+				Kind: state.PreviewStatus,
+				Status: &state.Message{
+					Sender:           "@alice:example.org",
+					SenderName:       "Alice",
+					IsStatus:         true,
+					StatusKind:       state.StatusMemberInvited,
+					StatusTarget:     "@bob:example.org",
+					StatusTargetName: "Bob",
+				},
+			},
+		}
+		if _, body := notificationText(zh, n, true); body != "Alice 邀请了 Bob" {
+			t.Fatalf("zh status notification = %q, want %q", body, "Alice 邀请了 Bob")
+		}
+	})
 	t.Run("zh-Hans space invite", func(t *testing.T) {
 		title, body := notificationText(zh, spaceInvite, true)
 		if title != "Guild" || body != "Carol 邀请你加入此空间" {

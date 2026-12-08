@@ -19,6 +19,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -2951,8 +2952,8 @@ func (a *App) pinnedMessagesDialog(cx *core.Scope) core.Node {
 												},
 											},
 											core.Text{
-												Content:  item.Snippet,
-												MaxLines: 2,
+												ContentFunc: func() string { return formatPinnedSnippet(locales.For(cx), item) },
+												MaxLines:    2,
 												StyleFunc: func() core.Style {
 													return core.Style{FontSize: 13, Color: a.palette().Text}
 												},

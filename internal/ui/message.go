@@ -19,6 +19,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -990,9 +991,12 @@ func (a *App) startReplyToMessage(m *state.Message) {
 	if m == nil {
 		return
 	}
-	snippet := formatRoomSubtitle(m.Body)
-	if runes := []rune(snippet); len(runes) > 80 {
-		snippet = string(runes[:80]) + "…"
+	snippet := ""
+	if !m.IsRedacted {
+		snippet = formatRoomSubtitle(m.Body)
+		if runes := []rune(snippet); len(runes) > 80 {
+			snippet = string(runes[:80]) + "…"
+		}
 	}
 	a.editingMsg.Set(nil)
 	a.replyTo.Set(&state.ReplyRef{
@@ -1002,6 +1006,9 @@ func (a *App) startReplyToMessage(m *state.Message) {
 		SenderAbbr:      m.SenderAbbr,
 		SenderAvatarMXC: m.SenderAvatarMXC,
 		Snippet:         snippet,
+		MsgType:         m.MsgType,
+		IsSticker:       m.IsSticker,
+		IsRedacted:      m.IsRedacted,
 		ColorIndex:      m.SenderColorIdx,
 		Resolved:        true,
 	})
@@ -1327,50 +1334,24 @@ func (a *App) statusLineNode(cx *core.Scope, m *state.Message, roomIDFn func() i
 	if m == nil {
 		return core.View{}
 	}
-	var spans []core.Span
+	var actorPill, targetPill core.Node
 	if m.Sender != "" {
 		senderID := m.Sender
-		senderFallback := m.SenderName
-		if senderFallback == "" {
-			senderFallback = string(senderID)
-		}
-		spans = append(spans,
-			core.Span{
-				Content: senderFallback,
-				Style:   core.Style{VerticalAlign: core.VerticalAlignMiddle},
-				Attachment: a.adwUserPill(cx, adwUserPillOptions{
-					UserID:       func() id.UserID { return senderID },
-					RoomID:       roomIDFn,
-					FallbackName: func() string { return senderFallback },
-				}),
-			},
-			core.Span{Content: " "},
-		)
-	}
-	if m.StatusAction != "" {
-		spans = append(spans, core.Span{Content: m.StatusAction})
+		senderFallback := statusActorFallback(m)
+		actorPill = a.adwUserPill(cx, adwUserPillOptions{
+			UserID:       func() id.UserID { return senderID },
+			RoomID:       roomIDFn,
+			FallbackName: func() string { return senderFallback },
+		})
 	}
 	if m.StatusTarget != "" {
 		targetID := m.StatusTarget
-		targetFallback := m.StatusTargetName
-		if targetFallback == "" {
-			targetFallback = string(targetID)
-		}
-		spans = append(spans,
-			core.Span{Content: " "},
-			core.Span{
-				Content: targetFallback,
-				Style:   core.Style{VerticalAlign: core.VerticalAlignMiddle},
-				Attachment: a.adwUserPill(cx, adwUserPillOptions{
-					UserID:       func() id.UserID { return targetID },
-					RoomID:       roomIDFn,
-					FallbackName: func() string { return targetFallback },
-				}),
-			},
-		)
-	}
-	if m.StatusSuffix != "" {
-		spans = append(spans, core.Span{Content: m.StatusSuffix})
+		targetFallback := statusTargetFallback(m)
+		targetPill = a.adwUserPill(cx, adwUserPillOptions{
+			UserID:       func() id.UserID { return targetID },
+			RoomID:       roomIDFn,
+			FallbackName: func() string { return targetFallback },
+		})
 	}
 
 	var tip core.Node
@@ -1389,7 +1370,9 @@ func (a *App) statusLineNode(cx *core.Scope, m *state.Message, roomIDFn func() i
 		},
 		Children: []core.Node{
 			core.Text{
-				Spans: spans,
+				SpansFunc: func() []core.Span {
+					return buildStatusSpans(locales.For(cx), m, actorPill, targetPill)
+				},
 				StyleFunc: func() core.Style {
 					return core.Style{
 						MaxWidth:   core.Pct(100),
@@ -2106,7 +2089,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 								},
 								FallbackName: func() string {
 									if m := msgAt(); m != nil && m.ReplyTo != nil {
-										return m.ReplyTo.SenderName
+										return formatReplySenderName(locales.For(cx), m.ReplyTo)
 									}
 									return ""
 								},
@@ -2161,7 +2144,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 								core.Text{
 									ContentFunc: func() string {
 										if m := msgAt(); m != nil && m.ReplyTo != nil {
-											return m.ReplyTo.Snippet
+											return formatReplyRefSnippet(locales.For(cx), m.ReplyTo)
 										}
 										return ""
 									},
@@ -3117,7 +3100,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 															m := msgAt()
 															return m != nil && m.IsRedacted
 														},
-														Then: func(*core.Scope) core.Node {
+														Then: func(redCx *core.Scope) core.Node {
 															return core.View{
 																Style: core.Style{
 																	FlexGrow:   1,
@@ -3140,7 +3123,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 																	core.Text{
 																		ContentFunc: func() string {
 																			if m := msgAt(); m != nil {
-																				return m.Body
+																				return formatRedactedMessage(locales.For(redCx), m)
 																			}
 																			return ""
 																		},
@@ -3158,7 +3141,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 																},
 															}
 														},
-														Else: func(*core.Scope) core.Node {
+														Else: func(bodyCx *core.Scope) core.Node {
 															return core.View{
 																Selectable: true,
 																OnTextSelection: func(sel core.TextSelection) {
@@ -3173,7 +3156,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 																	core.Text{
 																		ContentFunc: func() string {
 																			if m := msgAt(); m != nil {
-																				return m.Body
+																				return formatMessageBodyText(locales.For(bodyCx), m)
 																			}
 																			return ""
 																		},

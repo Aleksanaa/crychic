@@ -51,7 +51,7 @@ func TestVerificationCallbacksOnlyTouchShownTransaction(t *testing.T) {
 	}
 
 	cb.VerificationCancelled(ctx, shown, event.VerificationCancelCodeTimeout, "")
-	if v := s.currentVerification(); v.Phase != state.VerificationCancelled || v.CancelReason == "" {
+	if v := s.currentVerification(); v.Phase != state.VerificationCancelled || v.CancelKind != state.VerifyCancelTimeout {
 		t.Fatalf("after timeout: %+v", v)
 	}
 }

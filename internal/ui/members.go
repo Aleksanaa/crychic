@@ -13,13 +13,14 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/state"
 )
 
 type memberListItem struct {
 	isHeader bool
 	accent   bool
-	label    string
+	roleTier int
 	member   state.Member
 }
 
@@ -60,17 +61,18 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 			raw = append(raw, st.Members[rid]...)
 		})
 
-		lastRole := ""
+		lastTier := -1
 		for _, m := range raw {
 			if q != "" && !strings.Contains(strings.ToLower(m.DisplayName), q) && !strings.Contains(strings.ToLower(string(m.UserID)), q) {
 				continue
 			}
-			if m.RoleLabel != lastRole {
-				lastRole = m.RoleLabel
+			tier := memberRoleTier(m.PowerLevel)
+			if tier != lastTier {
+				lastTier = tier
 				snap.items = append(snap.items, memberListItem{
 					isHeader: true,
 					accent:   m.PowerLevel >= 50,
-					label:    m.RoleLabel,
+					roleTier: tier,
 				})
 			}
 			snap.items = append(snap.items, memberListItem{member: m})
@@ -199,7 +201,7 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 			}
 			it := list[i]
 			if it.isHeader {
-				return "hdr:" + it.label
+				return memberRoleKey(it.roleTier)
 			}
 			return string(it.member.UserID)
 		},
@@ -224,7 +226,7 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 							core.Text{
 								ContentFunc: func() string {
 									it, _ := itemAt()
-									return it.label
+									return formatMemberRoleHeader(locales.For(cx), it.roleTier)
 								},
 								StyleFunc: func() core.Style {
 									p := a.palette()

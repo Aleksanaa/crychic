@@ -258,13 +258,12 @@ func (s *Service) SetMemberPowerLevel(ctx context.Context, roomID id.RoomID, use
 	s.powerLevels[roomID] = plCopy
 	s.mu.Unlock()
 
-	// Optimistically update the member list power level and role label.
+	// Optimistically update the member list power level.
 	s.store.WithLock(func(st *state.Store) {
 		members := st.Members[roomID]
 		for i := range members {
 			if members[i].UserID == userID {
 				members[i].PowerLevel = level
-				members[i].RoleLabel = formatPowerRole(level)
 				break
 			}
 		}

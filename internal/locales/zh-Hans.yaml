@@ -277,3 +277,234 @@ settingsDevicesRefresh: 刷新设备列表
 settingsDevicesEmpty: 未找到设备。
 settingsDevicesThisDevice: 当前设备
 settingsDevicesGroup: 已登录设备
+
+# Room status events
+statusMemberJoined: "{actor} 加入了房间"
+statusMemberJoinedReason: "{actor} 加入了房间（{reason}）"
+statusMemberLeft: "{actor} 离开了房间"
+statusMemberLeftReason: "{actor} 离开了房间（{reason}）"
+statusMemberInvited: "{actor} 邀请了 {target}"
+statusMemberInvitedReason: "{actor} 邀请了 {target}（{reason}）"
+statusMemberKicked: "{actor} 将 {target} 移出了房间"
+statusMemberKickedReason: "{actor} 将 {target} 移出了房间（{reason}）"
+statusMemberBanned: "{actor} 封禁了 {target}"
+statusMemberBannedReason: "{actor} 封禁了 {target}（{reason}）"
+statusMemberUnbanned: "{actor} 解除了对 {target} 的封禁"
+statusMemberUnbannedReason: "{actor} 解除了对 {target} 的封禁（{reason}）"
+statusMemberInviteWithdrawn: "{actor} 撤回了对 {target} 的邀请"
+statusMemberInviteWithdrawnReason: "{actor} 撤回了对 {target} 的邀请（{reason}）"
+statusMemberInviteRejected: "{actor} 拒绝了邀请"
+statusMemberInviteRejectedReason: "{actor} 拒绝了邀请（{reason}）"
+statusMemberKnocked: "{actor} 请求加入房间"
+statusMemberKnockedReason: "{actor} 请求加入房间（{reason}）"
+statusMemberKnockRetracted: "{actor} 撤回了加入请求"
+statusMemberKnockRetractedReason: "{actor} 撤回了加入请求（{reason}）"
+statusDisplayNameSet: "{actor} 将显示名称设为“{value}”"
+statusDisplayNameChanged: "{actor} 将显示名称从“{prev}”更改为“{value}”"
+statusDisplayNameRemoved: "{actor} 移除了显示名称"
+statusRoomCreated: "{actor} 创建了房间"
+statusSpaceCreated: "{actor} 创建了空间"
+statusRoomNameChanged: "{actor} 将房间名称更改为“{value}”"
+statusRoomNameRemoved: "{actor} 移除了房间名称"
+statusTopicChanged: "{actor} 将房间主题更改为“{value}”"
+statusTopicRemoved: "{actor} 移除了房间主题"
+statusAvatarChanged: "{actor} 更改了房间头像"
+statusAvatarRemoved: "{actor} 移除了房间头像"
+statusEncryptionEnabled: "{actor} 启用了端到端加密"
+statusJoinRuleUpdated: "{actor} 更新了加入权限"
+statusJoinRuleChanged: "{actor} 将加入权限更改为{value}"
+statusHistoryVisUpdated: "{actor} 更新了历史消息可见性"
+statusHistoryVisChanged: "{actor} 将历史消息可见性更改为{value}"
+statusGuestAccessAllowed: "{actor} 允许访客加入"
+statusGuestAccessDisallowed: "{actor} 禁止访客加入"
+statusCanonicalAliasSet: "{actor} 将主地址设为 {value}"
+statusCanonicalAliasRemoved: "{actor} 移除了主房间地址"
+statusPowerLevelsUpdated: "{actor} 更新了房间权限"
+statusPinnedEventsUpdated: "{actor} 更新了置顶消息"
+statusRoomUpgraded: "{actor} 升级了房间"
+statusRoomUpgradedBody: "{actor} 升级了房间：{value}"
+statusServerACLUpdated: "{actor} 更新了服务器访问规则"
+statusSpaceChildAdded: "{actor} 向此空间添加了房间"
+statusSpaceChildRemoved: "{actor} 从此空间移除了房间"
+statusGenericUpdated: "{actor} 更新了 {value}"
+
+# Message redaction & decryption
+msgDeletedSelf: "{actor} 删除了一条消息"
+msgDeletedSelfReason: "{actor} 删除了一条消息（{reason}）"
+msgDeletedOther: "{actor} 删除了 {sender} 的消息"
+msgDeletedOtherReason: "{actor} 删除了 {sender} 的消息（{reason}）"
+msgDeletedGeneric: 消息已删除
+msgDeletedGenericReason: "消息已删除（{reason}）"
+msgUnableToDecrypt: 无法解密
+msgUnableToDecryptDetail: "无法解密消息（{err}）"
+
+# Message previews
+previewYou: 你
+previewSticker: 贴纸
+previewPhoto: 图片
+previewImage: 图片
+previewVideo: 视频
+previewAudio: 音频
+previewFile: 文件
+previewMessage: 消息
+previewLoadingPinned: 正在加载置顶消息…
+previewReply: 回复
+previewOriginalMessage: 原消息
+previewSenderColon: "{sender}："
+previewEmote: "* {who} {body}"
+
+# Member roles & room metadata
+memberRoleAdmins: 管理员
+memberRoleModerators: 版主
+memberRoleMembers: 成员
+roleAdminLevel: "管理员（{level}）"
+roleModeratorLevel: "版主（{level}）"
+roleMemberLevel: "成员（{level}）"
+joinRulePublic: 公开（任何人可加入）
+joinRuleInvite: 仅限受邀
+joinRuleKnock: 需申请加入
+joinRuleRestricted: 空间成员或受邀
+joinRuleKnockRestricted: 空间成员、申请或受邀
+joinRulePrivate: 私密
+historyVisWorldReadable: 任何人（公开可读）
+historyVisShared: 所有成员（共享）
+historyVisInvited: 受邀后的成员
+historyVisJoined: 加入后的成员
+guestAccessAllowed: 允许
+guestAccessForbidden: 不允许
+encryptionE2EE: 端到端加密
+encryptionE2EEAlg: "端到端加密（{alg}）"
+
+# Verification cancel reasons
+verifyCancelTimeout: 验证已超时。
+verifyCancelMismatch: 设备信息不一致，未完成验证。
+verifyCancelUser: 验证已取消。
+verifyCancelUnsupported: 另一台设备不支持表情符号验证。
+verifyCancelKeyTransfer: 无法从其他设备获取加密密钥。请重试，或使用恢复密钥。
+verifyCancelOther: 无法完成验证。
+
+# 64 Matrix SAS emoji names
+sasEmojiDog: 狗
+sasEmojiCat: 猫
+sasEmojiLion: 狮子
+sasEmojiHorse: 马
+sasEmojiUnicorn: 独角兽
+sasEmojiPig: 猪
+sasEmojiElephant: 大象
+sasEmojiRabbit: 兔子
+sasEmojiPanda: 熊猫
+sasEmojiRooster: 公鸡
+sasEmojiPenguin: 企鹅
+sasEmojiTurtle: 乌龟
+sasEmojiFish: 鱼
+sasEmojiOctopus: 章鱼
+sasEmojiButterfly: 蝴蝶
+sasEmojiFlower: 花
+sasEmojiTree: 树
+sasEmojiCactus: 仙人掌
+sasEmojiMushroom: 蘑菇
+sasEmojiGlobe: 地球
+sasEmojiMoon: 月亮
+sasEmojiCloud: 云
+sasEmojiFire: 火
+sasEmojiBanana: 香蕉
+sasEmojiApple: 苹果
+sasEmojiStrawberry: 草莓
+sasEmojiCorn: 玉米
+sasEmojiPizza: 披萨
+sasEmojiCake: 蛋糕
+sasEmojiHeart: 爱心
+sasEmojiSmiley: 笑脸
+sasEmojiRobot: 机器人
+sasEmojiHat: 帽子
+sasEmojiGlasses: 眼镜
+sasEmojiSpanner: 扳手
+sasEmojiSanta: 圣诞老人
+sasEmojiThumbsUp: 点赞
+sasEmojiUmbrella: 雨伞
+sasEmojiHourglass: 沙漏
+sasEmojiClock: 时钟
+sasEmojiGift: 礼物
+sasEmojiLightBulb: 灯泡
+sasEmojiBook: 书
+sasEmojiPencil: 铅笔
+sasEmojiPaperclip: 回形针
+sasEmojiScissors: 剪刀
+sasEmojiLock: 锁
+sasEmojiKey: 钥匙
+sasEmojiHammer: 锤子
+sasEmojiTelephone: 电话
+sasEmojiFlag: 旗帜
+sasEmojiTrain: 火车
+sasEmojiBicycle: 自行车
+sasEmojiAeroplane: 飞机
+sasEmojiRocket: 火箭
+sasEmojiTrophy: 奖杯
+sasEmojiBall: 球
+sasEmojiGuitar: 吉他
+sasEmojiTrumpet: 小号
+sasEmojiBell: 铃铛
+sasEmojiAnchor: 船锚
+sasEmojiHeadphones: 耳机
+sasEmojiFolder: 文件夹
+sasEmojiPin: 图钉
+
+# Slash commands
+cmdUsageMe: "<动作>"
+cmdUsageMessage: "<消息>"
+cmdUsageHTML: "<html>"
+cmdUsageJSON: "<json>"
+cmdUsageOptMessage: "[消息]"
+cmdUsageRoom: "<房间>"
+cmdUsageUser: "<@用户:服务器>"
+cmdUsageUserReason: "<@用户:服务器> [原因]"
+cmdUsageText: "<文本>"
+cmdUsageName: "<名称>"
+cmdDescMe: 发送动作消息
+cmdDescNotice: 发送通知消息
+cmdDescPlain: 发送无格式纯文本消息
+cmdDescHTML: 发送 HTML 格式消息
+cmdDescRawMsg: 通过原始 JSON 内容发送消息
+cmdDescShrug: "发送以 ¯\\_(ツ)_/¯ 结尾的消息"
+cmdDescTableflip: "发送以 (╯°□°)╯︵ ┻━┻ 结尾的消息"
+cmdDescUnflip: "发送以 ┬─┬ノ( º _ ºノ) 结尾的消息"
+cmdDescJoin: "通过 #地址:服务器 或 !房间ID 加入房间"
+cmdDescLeave: 离开当前房间
+cmdDescInvite: 邀请用户加入此房间
+cmdDescKick: 将用户移出此房间
+cmdDescBan: 在此房间封禁用户
+cmdDescUnban: 在此房间解除封禁
+cmdDescTopic: 设置此房间的主题
+cmdDescRoomName: 设置此房间的名称
+cmdDescNick: 更改全局显示名称
+cmdDescMyRoomNick: 更改在此房间中的显示名称
+cmdDescDiscardSession: 重置此房间的发送加密会话
+cmdFeedbackJoined: "已加入 {target}"
+cmdFeedbackLeft: 已离开房间
+cmdFeedbackInvited: "已邀请 {target}"
+cmdFeedbackKicked: "已移出 {target}"
+cmdFeedbackBanned: "已封禁 {target}"
+cmdFeedbackUnbanned: "已解除封禁 {target}"
+cmdFeedbackTopicUpdated: 房间主题已更新
+cmdFeedbackRoomNameUpdated: 房间名称已更新
+cmdFeedbackDisplayNameUpdated: 显示名称已更新
+cmdFeedbackRoomDisplayNameUpdated: 房间显示名称已更新
+cmdFeedbackOutboundSessionReset: 已重置发送加密会话
+
+# Common client-side errors
+errCmdUsage: "用法：/{cmd} {usage}"
+errCmdUnknown: "未知命令 /{cmd}（使用 // 发送普通斜杠）"
+errCmdRawMsgJSON: "/rawmsg 需要一个 JSON 对象"
+errCmdRawMsgJSONDetail: "/rawmsg 需要一个 JSON 对象：{err}"
+errClientUnavailable: 客户端不可用
+errNoRoomSelected: 未选择房间
+errCryptoStoreUnavailable: 加密存储不可用
+errAuthUnreachable: "无法连接到 {server}：{err}"
+errAuthNoLoginMethod: "{server} 未提供支持的登录方式"
+errAuthBrowserUnsupported: 主服务器不支持浏览器登录
+errAuthDeviceUnsupported: 此主服务器不支持通过其他设备登录
+errNotLoggedIn: 尚未登录
+errVerifyInProgress: 已有验证正在进行中
+errVerifyNoRequest: 没有可接受的验证请求
+errVerifyNothingConfirm: 没有可确认的内容
+errVerifyEmojiUnavailable: 当前无法使用表情符号核对

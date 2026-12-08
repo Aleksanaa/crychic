@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -33,27 +34,36 @@ type composerSuggestItem struct {
 	IsSpace     bool
 }
 
-func slashCommandSuggestItems(query string) []composerSuggestItem {
-	cmds := matrix.FilterSlashCommands(query)
-	if len(cmds) == 0 {
-		return nil
-	}
-	out := make([]composerSuggestItem, 0, len(cmds))
-	for _, cmd := range cmds {
+func slashCommandSuggestItems(cx *core.Scope, query string) []composerSuggestItem {
+	msgs := locales.For(cx)
+	q := strings.ToLower(strings.TrimSpace(query))
+	var prefix, other []composerSuggestItem
+	for _, cmd := range matrix.SlashCommands {
+		usage, desc := formatSlashCommandMeta(msgs, cmd.Name)
 		ins := "/" + cmd.Name
 		if cmd.TakesArgs {
 			ins += " "
 		}
-		out = append(out, composerSuggestItem{
+		item := composerSuggestItem{
 			ID:          "cmd:" + cmd.Name,
 			Label:       "/" + cmd.Name,
-			Usage:       cmd.Usage,
-			Description: cmd.Description,
+			Usage:       usage,
+			Description: desc,
 			Insert:      ins,
 			Icon:        lucide.Terminal,
-		})
+		}
+		if q == "" {
+			prefix = append(prefix, item)
+			continue
+		}
+		name := strings.ToLower(cmd.Name)
+		if strings.HasPrefix(name, q) {
+			prefix = append(prefix, item)
+		} else if strings.Contains(name, q) || strings.Contains(strings.ToLower(desc), q) {
+			other = append(other, item)
+		}
 	}
-	return out
+	return append(prefix, other...)
 }
 
 func (a *App) mentionSuggestItems(roomID id.RoomID, query string) []composerSuggestItem {
