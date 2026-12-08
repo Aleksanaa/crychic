@@ -106,6 +106,7 @@ type App struct {
 	// Reactive signals driving fine-grained UI updates
 	themeMode         *core.Signal[config.ThemeMode]
 	mediaCacheMB      *core.Signal[int]
+	notifyPrefs       *core.Signal[config.NotificationPrefs]
 	rev               *core.Signal[uint64]
 	rawWidth          *core.Signal[float32]
 	mobilePane        *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
@@ -201,6 +202,9 @@ func (a *App) SetProfiler(p *uiprof.Recorder) {
 // BindMatrix attaches the Matrix service and optional startup callback once initialized.
 func (a *App) BindMatrix(svc *matrix.Service, onMount func()) {
 	a.matrix = svc
+	if svc != nil {
+		svc.SetNotificationHandler(a)
+	}
 	a.onMount = onMount
 }
 
@@ -454,6 +458,7 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	if roomID == "" {
 		return
 	}
+	a.closeRoomNotification(roomID)
 	prev := a.selectedRoom.Get()
 	a.prof.Record(uiprof.ActorUser, "user.select_room", string(roomID), map[string]any{
 		"from_room": string(prev),
@@ -571,6 +576,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 
 	a.themeMode = core.NewSignal(cx, a.prefs.Theme)
 	a.mediaCacheMB = core.NewSignal(cx, a.prefs.MediaCacheMB)
+	a.notifyPrefs = core.NewSignal(cx, a.prefs.Notifications)
 	a.rev = core.NewSignal(cx, uint64(1))
 	a.rawWidth = core.NewSignal(cx, float32(a.prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")
@@ -632,6 +638,8 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		desktop.SetTitle(cx, windowTitle.Get())
 	})
 	a.trackWindowFrame(cx)
+	a.handleNotificationPresses(cx)
+	a.askNotificationPermission(cx)
 
 	a.prof.Record(uiprof.ActorUI, "startup.root_mounted", string(initialRoom), map[string]any{
 		"initial_space": string(initialSpace),

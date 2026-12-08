@@ -62,6 +62,7 @@ func (s *Service) handleEvent(raw any) {
 	case *jsoncmd.SyncComplete:
 		s.applySyncComplete(evt)
 		s.notify()
+		s.dispatchNotifications(evt)
 		ctx := s.log.WithContext(context.Background())
 		for _, td := range evt.ToDevice {
 			s.routeToDevice(ctx, td.Sender, td.Type, td.Content)
@@ -72,6 +73,7 @@ func (s *Service) handleEvent(raw any) {
 			s.ingestSingleEvent(evt.RoomID, dbEvt)
 		}
 		s.notify()
+		s.releaseDecryptedNotifications(evt.RoomID, evt.Events)
 
 	case *jsoncmd.Typing:
 		var names []string

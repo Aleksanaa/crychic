@@ -46,7 +46,8 @@ type Service struct {
 	media    *MediaManager
 	verifier *verifier
 
-	onChange func()
+	onChange      func()
+	notifications *notificationQueue
 
 	// pushRulesMu serializes multi-request push rule writes so that two quick
 	// changes to one room cannot interleave into a mixed rule set.
@@ -84,6 +85,7 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		store:            store,
 		cache:            cacheStore,
 		onChange:         onChange,
+		notifications:    newNotificationQueue(),
 		loadedRooms:      make(map[id.RoomID]bool),
 		paginating:       make(map[id.RoomID]bool),
 		roomLRU:          newRoomLRU(maxLoadedRoomsInMemory),

@@ -31,6 +31,15 @@ type Dirs struct {
 	Logs   string
 }
 
+// NotificationPrefs are how this device announces messages. Which messages
+// notify is the account's push rules, shared by every device. Enabled is
+// false only once the user turns them off here.
+type NotificationPrefs struct {
+	Enabled     bool `json:"enabled"`
+	ShowContent bool `json:"show_content"`
+	Sound       bool `json:"sound"`
+}
+
 // Preferences holds user-configurable UI and client settings.
 type Preferences struct {
 	Theme             ThemeMode         `json:"theme"`
@@ -48,6 +57,7 @@ type Preferences struct {
 	LastSpace         string            `json:"last_space,omitempty"`
 	LastRoom          string            `json:"last_room,omitempty"`
 	LastSpaceRooms    map[string]string `json:"last_space_rooms,omitempty"`
+	Notifications     NotificationPrefs `json:"notifications"`
 }
 
 // Clone returns a deep copy of p safe to pass to background goroutines.
@@ -69,6 +79,7 @@ func DefaultPreferences() Preferences {
 		LeftSidebarWidth:  256,
 		RightSidebarWidth: 318,
 		LastHomeserver:    "https://matrix.org",
+		Notifications:     NotificationPrefs{Enabled: true, ShowContent: true, Sound: true},
 	}
 }
 

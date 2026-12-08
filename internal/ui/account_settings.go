@@ -60,7 +60,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	activeSection := func() string {
 		sec := a.settingsTab.Get()
 		switch sec {
-		case "profile", "appearance", "storage", "devices":
+		case "profile", "appearance", "notifications", "storage", "devices":
 			return sec
 		case "general":
 			return "appearance"
@@ -249,6 +249,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	navItems := []navItem{
 		{key: "profile", label: "Profile", icon: lucide.User},
 		{key: "appearance", label: "Appearance", icon: lucide.Palette},
+		{key: "notifications", label: "Notifications", icon: lucide.Bell},
 		{key: "storage", label: "Storage", icon: lucide.HardDrive},
 		{key: "devices", label: "Devices", icon: lucide.Laptop},
 	}
@@ -884,6 +885,105 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		}
 	}
 
+	buildNotificationsPage := func(cx *core.Scope) core.Node {
+		permission := core.NewSignal(cx, core.NotificationsNotAsked)
+		// Checked again whenever the window comes back, as the user may have
+		// changed it in the system's settings meanwhile.
+		cx.Effect(func() {
+			if cx.Env().Lifecycle() != core.LifecycleActive {
+				return
+			}
+			cx.NotificationPermission(func(p core.NotificationPermission) {
+				cx.Post(func() { permission.Set(p) })
+			})
+		})
+		prefs := a.notifyPrefs.Get
+		blocked := func() bool {
+			p := permission.Get()
+			return p == core.NotificationsDenied || p == core.NotificationsUnavailable
+		}
+		enabled := func() bool { return prefs().Enabled && !blocked() }
+		disabled := func() bool { return !enabled() }
+		update := func(edit func(*config.NotificationPrefs)) {
+			next := prefs()
+			edit(&next)
+			a.setNotificationPrefs(next)
+		}
+		notificationSwitch := func(title string, checked func() bool, isDisabled func() bool, onChange func(bool)) core.Node {
+			return nsui.Switch{
+				Label:    title,
+				Checked:  checked,
+				Disabled: isDisabled,
+				OnChange: onChange,
+			}
+		}
+		switchRow := func(title string, subtitle func() string, checked func() bool, isDisabled func() bool, onChange func(bool)) core.Node {
+			return a.adwActionRow(cx, title, subtitle, notificationSwitch(title, checked, isDisabled, onChange), nil)
+		}
+		openSystemSettings := func() {
+			cx.OpenPermissionSettings(core.PermissionNotifications, func(opened bool) {
+				if !opened {
+					cx.Post(func() { a.showToast("Could not open system settings") })
+				}
+			})
+		}
+		return core.View{
+			Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
+			Children: []core.Node{
+				a.adwPreferencesGroup(cx, "This Device", "",
+					a.adwActionRow(cx, "Show Notifications",
+						func() string {
+							switch permission.Get() {
+							case core.NotificationsDenied:
+								return "Blocked in system settings"
+							case core.NotificationsUnavailable:
+								return "Not available on this system"
+							default:
+								return ""
+							}
+						},
+						core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexShrink: core.NoShrink},
+							Children: []core.Node{
+								core.Show{
+									When: func() bool { return permission.Get() == core.NotificationsDenied },
+									Then: func(cx *core.Scope) core.Node {
+										return a.adwCompactButton(cx, func() string { return "Open Settings" }, adwButtonRegular, openSystemSettings)
+									},
+								},
+								notificationSwitch("Show Notifications", enabled, blocked, func(on bool) {
+									if !on {
+										update(func(p *config.NotificationPrefs) { p.Enabled = false })
+										return
+									}
+									cx.RequestNotificationPermission(func(p core.NotificationPermission) {
+										cx.Post(func() {
+											permission.Set(p)
+											if p == core.NotificationsGranted {
+												update(func(p *config.NotificationPrefs) { p.Enabled = true })
+											}
+										})
+									})
+								}),
+							},
+						},
+						nil,
+					),
+					switchRow("Show Message Content", nil,
+						func() bool { return prefs().ShowContent },
+						disabled,
+						func(on bool) { update(func(p *config.NotificationPrefs) { p.ShowContent = on }) },
+					),
+					switchRow("Play Sound", nil,
+						func() bool { return prefs().Sound },
+						disabled,
+						func(on bool) { update(func(p *config.NotificationPrefs) { p.Sound = on }) },
+					),
+				),
+			},
+		}
+	}
+
 	buildStoragePage := func(cx *core.Scope) core.Node {
 		cacheOpts := make([]adwToggleOption, 0, len(cachePresets))
 		for _, preset := range cachePresets {
@@ -1083,6 +1183,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		switch sec {
 		case "appearance":
 			return "Appearance"
+		case "notifications":
+			return "Notifications"
 		case "storage":
 			return "Storage"
 		case "devices":
@@ -1168,6 +1270,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							switch sec {
 							case "appearance":
 								return buildAppearancePage(cx)
+							case "notifications":
+								return buildNotificationsPage(cx)
 							case "storage":
 								return buildStoragePage(cx)
 							case "devices":
