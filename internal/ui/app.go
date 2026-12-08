@@ -222,7 +222,7 @@ func (a *App) NotifyStateChanged() {
 
 const appTitle = "Crychic"
 
-// windowTitle names the room the window shows, or the app where it shows none.
+// windowTitle names the app, followed by the room the window shows if any.
 func (a *App) windowTitle() string {
 	_ = a.rev.Get()
 	roomID := a.selectedRoom.Get()
@@ -235,7 +235,7 @@ func (a *App) windowTitle() string {
 			return
 		}
 		if r, ok := st.Rooms[roomID]; ok && r.Name != "" {
-			title = r.Name
+			title = appTitle + " - " + r.Name
 		}
 	})
 	return title
