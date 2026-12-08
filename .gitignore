@@ -1,11 +1,22 @@
-/.direnv
+# worktree
+/.worktree
 /refs
-/result
-/result-*
+
+# project
+.nsgo/
 /crychic
 *.db
 *.db-wal
 *.db-shm
-/AGENTS.md
-.nsgo/
-/.pre-commit-config.yaml
+
+# LLM
+AGENTS.md
+
+# nix
+result
+result-*
+.direnv
+.pre-commit-config.yaml
+
+# macOS
+.DS_Store
