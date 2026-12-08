@@ -302,7 +302,7 @@ func (a *App) invitePane(cx *core.Scope) core.Node {
 					busy.Set(inviteIdle)
 				}
 				if err != nil {
-					errText.Set(err.Error())
+					errText.Set(formatMatrixError(locales.For(cx), err))
 				}
 			})
 		}()
@@ -569,7 +569,7 @@ func (a *App) blockInviterDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					errText.Set(err.Error())
+					errText.Set(formatMatrixError(locales.For(cx), err))
 					return
 				}
 				a.blockInviteRoom.Set("")

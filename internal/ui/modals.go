@@ -336,7 +336,7 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					a.showToast(locales.ModalMentionsLoadFailed(cx, err.Error()))
+					a.showToast(locales.ModalMentionsLoadFailed(cx, formatMatrixError(locales.For(cx), err)))
 					return
 				}
 				hits.Set(&res)
@@ -367,7 +367,7 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					a.showToast(locales.ModalSearchFailed(cx, err.Error()))
+					a.showToast(locales.ModalSearchFailed(cx, formatMatrixError(locales.For(cx), err)))
 					return
 				}
 				hits.Set(&res)
@@ -887,7 +887,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		if t.UploadID > 0 {
 			newPath, err := a.replaceUploadWithEditedImage(cx, t.UploadID, editImg)
 			if err != nil {
-				a.showToast(locales.ModalEditSaveFailed(cx, err.Error()))
+				a.showToast(locales.ModalEditSaveFailed(cx, formatMatrixError(locales.For(cx), err)))
 				return
 			}
 			next := *t
@@ -2133,7 +2133,7 @@ func (a *App) deleteMessageDialog(cx *core.Scope) core.Node {
 		go func() {
 			if err := a.matrix.RedactMessage(context.Background(), roomID, evtID, r); err != nil {
 				errCopy := err
-				cx.Post(func() { a.showToast(locales.ModalDeleteFailed(cx, errCopy.Error())) })
+				cx.Post(func() { a.showToast(locales.ModalDeleteFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 			}
 		}()
 	}

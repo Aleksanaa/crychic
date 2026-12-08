@@ -113,7 +113,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 				leaving.Set(false)
 				confirmLeave.Set(false)
 				if err != nil {
-					a.showToast(locales.DetailsLeaveFailed(cx, err.Error()))
+					a.showToast(locales.DetailsLeaveFailed(cx, formatMatrixError(locales.For(cx), err)))
 					return
 				}
 				a.detailsRoom.Set("")
@@ -923,7 +923,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 											cx.Post(func() {
 												toggling.Set(false)
 												if err != nil {
-													a.showToast(locales.DetailsPackUpdateFailed(cx, err.Error()))
+													a.showToast(locales.DetailsPackUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
 													return
 												}
 												watched.Set(next)
@@ -1173,7 +1173,7 @@ func (a *App) startDirectChat(cx *core.Scope, uid id.UserID) {
 		rid, err := a.matrix.OpenOrCreateDM(context.Background(), uid)
 		cx.Post(func() {
 			if err != nil {
-				a.showToast(locales.DetailsStartDMFailed(cx, err.Error()))
+				a.showToast(locales.DetailsStartDMFailed(cx, formatMatrixError(locales.For(cx), err)))
 				return
 			}
 			a.selectRoom(rid)
@@ -1281,7 +1281,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				startingDM.Set(false)
 				if err != nil {
-					a.showToast(locales.DetailsStartDMFailed(cx, err.Error()))
+					a.showToast(locales.DetailsStartDMFailed(cx, formatMatrixError(locales.For(cx), err)))
 					return
 				}
 				closePopup()
@@ -1605,7 +1605,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 												err := a.matrix.SetMemberPowerLevel(context.Background(), rid, uid, choice.level)
 												cx.Post(func() {
 													if err != nil {
-														a.showToast(locales.DetailsRoleUpdateFailed(cx, err.Error()))
+														a.showToast(locales.DetailsRoleUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
 														return
 													}
 													a.showToast(locales.DetailsRoleUpdated(cx, d.DisplayName, choice.label(cx)))
@@ -1787,7 +1787,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 												cx.Post(func() {
 													resettingTOFU.Set(false)
 													if err != nil {
-														a.showToast(locales.DetailsResetTrustFailed(cx, err.Error()))
+														a.showToast(locales.DetailsResetTrustFailed(cx, formatMatrixError(locales.For(cx), err)))
 														return
 													}
 													encInfo.Set(updated)

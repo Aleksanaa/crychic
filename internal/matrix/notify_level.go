@@ -59,7 +59,7 @@ func isRoomMuteRule(rule *pushrules.PushRule, roomID id.RoomID) bool {
 // failure in between leaves the room muted instead of notifying.
 func (s *Service) SetRoomNotifyLevel(ctx context.Context, roomID id.RoomID, level state.RoomNotifyLevel) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	s.pushRulesMu.Lock()
 	defer s.pushRulesMu.Unlock()

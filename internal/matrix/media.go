@@ -295,7 +295,7 @@ func (m *MediaManager) runMediaImageFetch(memKey string, mxc id.ContentURIString
 
 	// 2. Download original media (not /thumbnail/, which strips animation).
 	if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
-		call.err = errors.New("client not logged in")
+		call.err = ErrNotLoggedIn
 		return
 	}
 	parsed, err := mxc.Parse()
@@ -424,7 +424,7 @@ func (m *MediaManager) runOriginalImageFetch(memKey string, mxc id.ContentURIStr
 	}
 
 	if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
-		call.err = errors.New("client not logged in")
+		call.err = ErrNotLoggedIn
 		return
 	}
 	parsed, err := mxc.Parse()
@@ -548,7 +548,7 @@ func (m *MediaManager) runImageFetch(memKey string, mxc id.ContentURIString, enc
 
 	// 2. Download from Matrix homeserver with bounded concurrency.
 	if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
-		call.err = errors.New("client not logged in")
+		call.err = ErrNotLoggedIn
 		return
 	}
 	parsed, err := mxc.Parse()
@@ -680,7 +680,7 @@ func (m *MediaManager) DownloadAttachment(
 
 	if len(data) == 0 {
 		if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
-			return "", errors.New("not logged in")
+			return "", ErrNotLoggedIn
 		}
 		parsed, err := mxc.Parse()
 		if err != nil || parsed.IsEmpty() {
@@ -998,7 +998,7 @@ func (m *MediaManager) runFetch(key string, mxc id.ContentURIString, size int, c
 
 	// 2. Download from Matrix homeserver with bounded concurrency.
 	if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
-		call.err = errors.New("client not logged in")
+		call.err = ErrNotLoggedIn
 		return
 	}
 	parsed, err := mxc.Parse()
@@ -1382,7 +1382,7 @@ func (m *MediaManager) UploadMedia(
 	onProgress func(sent, total int64),
 ) (*UploadedMedia, error) {
 	if m == nil || m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
-		return nil, errors.New("client not logged in")
+		return nil, ErrNotLoggedIn
 	}
 	if filePath == "" {
 		return nil, errors.New("missing file path")

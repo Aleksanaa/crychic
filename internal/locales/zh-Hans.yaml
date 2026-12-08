@@ -48,7 +48,7 @@ appResizeRoomSidebar: 调整房间侧栏宽度
 appResizeRightSidebar: 调整右侧栏宽度
 
 spaceHome: 主页
-spaceDMs: 私信
+spaceDMs: 私聊
 spaceJoinTooltip: 加入房间或空间
 spaceDetails: 空间详情
 spaceDetailsTooltip: 空间详情
@@ -508,6 +508,7 @@ errNotLoggedIn: 尚未登录
 errVerifyInProgress: 已有验证正在进行中
 errVerifyNoRequest: 没有可接受的验证请求
 errVerifyNothingConfirm: 没有可确认的内容
+errNotifyRulesNotLoaded: 通知设置尚未加载
 errVerifyEmojiUnavailable: 当前无法使用表情符号核对
 
 # Attachments & downloads
@@ -784,7 +785,7 @@ detailsDevicesVerifiedSummary:
   message: "{total, plural, other {已验证 {verified} / # 台设备}}"
 detailsDeviceSub: "{deviceID} · {trust}"
 detailsStarting: 正在发起…
-detailsDirectMessage: 发送私信
+detailsDirectMessage: 私聊
 detailsStartDirectChat: 发起私聊
 
 # Additional date/time formats
@@ -975,3 +976,12 @@ modalLeaveRoomConfirm: "确定要退出 {name} 吗？"
 modalPinnedTitle: 置顶消息
 modalNoPinned: 此房间暂无置顶消息。
 modalUnpinMessage: 取消置顶消息
+
+# Browser login callback page
+authCallbackSignedInTitle: 已登录
+authCallbackFailedTitle: 登录失败
+authCallbackSuccess: 你已登录 Crychic，可以关闭此标签页。
+authCallbackCancelled: "已取消认证：{reason}"
+authCallbackStateMismatch: 状态校验不匹配，请重试。
+authCallbackMissingCode: 缺少授权码。
+authCallbackMissingToken: 缺少登录令牌。

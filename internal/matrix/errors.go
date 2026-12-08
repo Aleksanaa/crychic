@@ -21,6 +21,8 @@ var (
 	ErrVerifyNoRequest        = errors.New("no verification request to accept")
 	ErrVerifyNothingConfirm   = errors.New("nothing to confirm")
 	ErrVerifyEmojiUnavailable = errors.New("emoji comparison is not available")
+	ErrNotifyRulesNotLoaded   = errors.New("notification rules not loaded yet")
+	ErrNotifyKeywordSlash     = errors.New("keywords cannot contain slashes")
 )
 
 // AuthServerErrorKind classifies structured homeserver discovery errors.

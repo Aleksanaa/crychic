@@ -21,6 +21,8 @@ import (
 	"maunium.net/go/mautrix/oauth"
 
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
+
+	"crychic/internal/locales"
 )
 
 // LoginInfo describes the resolved homeserver and its supported authentication methods.
@@ -157,20 +159,20 @@ func (s *Service) DiscoverAndGetFlows(ctx context.Context, raw string) (*LoginIn
 }
 
 // LoginBrowser performs browser-based authentication (preferring OAuth 2.0, falling back to SSO).
-func (s *Service) LoginBrowser(ctx context.Context, info *LoginInfo, openURL func(string)) error {
+func (s *Service) LoginBrowser(ctx context.Context, info *LoginInfo, lang string, openURL func(string)) error {
 	if info == nil {
 		return errors.New("missing homeserver info")
 	}
 	if info.SupportsOAuth {
-		return s.loginOAuthBrowser(ctx, info, openURL)
+		return s.loginOAuthBrowser(ctx, info, lang, openURL)
 	}
 	if info.SupportsSSO {
-		return s.loginSSOBrowser(ctx, info, openURL)
+		return s.loginSSOBrowser(ctx, info, lang, openURL)
 	}
 	return ErrAuthBrowserUnsupported
 }
 
-func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, openURL func(string)) error {
+func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, lang string, openURL func(string)) error {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return fmt.Errorf("start local callback server: %w", err)
@@ -217,13 +219,14 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, openUR
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
+		msgs, htmlLang := callbackLocale(lang, r)
 		q := r.URL.Query()
 		if errStr := q.Get("error"); errStr != "" {
 			desc := q.Get("error_description")
 			if desc == "" {
 				desc = errStr
 			}
-			writeCallbackHTML(w, false, "Authentication cancelled: "+desc)
+			writeCallbackHTML(w, htmlLang, msgs, false, msgs.AuthCallbackCancelled(desc))
 			select {
 			case resCh <- callbackResult{err: errors.New(desc)}:
 			default:
@@ -231,7 +234,7 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, openUR
 			return
 		}
 		if q.Get("state") != authResp.State {
-			writeCallbackHTML(w, false, "State mismatch. Please try again.")
+			writeCallbackHTML(w, htmlLang, msgs, false, msgs.AuthCallbackStateMismatch())
 			select {
 			case resCh <- callbackResult{err: errors.New("state mismatch")}:
 			default:
@@ -240,14 +243,14 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, openUR
 		}
 		code := q.Get("code")
 		if code == "" {
-			writeCallbackHTML(w, false, "Missing authorization code.")
+			writeCallbackHTML(w, htmlLang, msgs, false, msgs.AuthCallbackMissingCode())
 			select {
 			case resCh <- callbackResult{err: errors.New("missing authorization code")}:
 			default:
 			}
 			return
 		}
-		writeCallbackHTML(w, true, "You are signed in to Crychic. You can close this tab.")
+		writeCallbackHTML(w, htmlLang, msgs, true, msgs.AuthCallbackSuccess())
 		select {
 		case resCh <- callbackResult{code: code}:
 		default:
@@ -297,7 +300,7 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, openUR
 	}
 }
 
-func (s *Service) loginSSOBrowser(ctx context.Context, info *LoginInfo, openURL func(string)) error {
+func (s *Service) loginSSOBrowser(ctx context.Context, info *LoginInfo, lang string, openURL func(string)) error {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return fmt.Errorf("start local callback server: %w", err)
@@ -319,16 +322,17 @@ func (s *Service) loginSSOBrowser(ctx context.Context, info *LoginInfo, openURL 
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
+		msgs, htmlLang := callbackLocale(lang, r)
 		token := r.URL.Query().Get("loginToken")
 		if token == "" {
-			writeCallbackHTML(w, false, "Missing login token.")
+			writeCallbackHTML(w, htmlLang, msgs, false, msgs.AuthCallbackMissingToken())
 			select {
 			case resCh <- callbackResult{err: errors.New("missing login token")}:
 			default:
 			}
 			return
 		}
-		writeCallbackHTML(w, true, "You are signed in to Crychic. You can close this tab.")
+		writeCallbackHTML(w, htmlLang, msgs, true, msgs.AuthCallbackSuccess())
 		select {
 		case resCh <- callbackResult{token: token}:
 		default:
@@ -369,21 +373,41 @@ func (s *Service) loginSSOBrowser(ctx context.Context, info *LoginInfo, openURL 
 	}
 }
 
-func writeCallbackHTML(w http.ResponseWriter, ok bool, message string) {
+func callbackLocale(lang string, r *http.Request) (locales.Messages, string) {
+	candidate := strings.TrimSpace(lang)
+	if candidate == "" && r != nil {
+		if raw := strings.TrimSpace(r.Header.Get("Accept-Language")); raw != "" {
+			first, _, _ := strings.Cut(raw, ",")
+			tag, _, _ := strings.Cut(first, ";")
+			candidate = strings.TrimSpace(tag)
+		}
+	}
+	matched := locales.Catalog.Match(candidate)
+	if matched == "" {
+		matched = locales.Source
+	}
+	return locales.In(matched), matched
+}
+
+func writeCallbackHTML(w http.ResponseWriter, htmlLang string, msgs locales.Messages, ok bool, message string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Connection", "close")
-	title := "Sign In Failed"
+	title := msgs.AuthCallbackFailedTitle()
 	statusIcon := `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><line x1="12" y1="8" x2="12" y2="12.5"/><circle cx="12" cy="16" r="0.6" fill="currentColor"/></svg>`
 	if ok {
-		title = "Signed In"
+		title = msgs.AuthCallbackSignedInTitle()
 		statusIcon = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`
+	}
+	if htmlLang == "" {
+		htmlLang = locales.Source
 	}
 
 	backdrop := callbackBackdropHTML()
 	escapedMsg := html.EscapeString(message)
+	escapedTitle := html.EscapeString(title)
 
 	_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>%s - Crychic</title>
 <style>
 :root{
@@ -451,7 +475,7 @@ p{font-size:14px;margin:0;color:var(--subtext);line-height:1.5;}
   <h1>%s</h1>
   <p>%s</p>
 </main>
-</body></html>`, title, backdrop, statusIcon, title, escapedMsg)
+</body></html>`, html.EscapeString(htmlLang), escapedTitle, backdrop, statusIcon, escapedTitle, escapedMsg)
 }
 
 func callbackBackdropHTML() string {

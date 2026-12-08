@@ -185,7 +185,7 @@ func (s *Service) GetMemberPowerLevel(ctx context.Context, roomID id.RoomID, use
 // InviteUser invites userID into roomID.
 func (s *Service) InviteUser(ctx context.Context, roomID id.RoomID, userID id.UserID) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	uid := id.UserID(strings.TrimSpace(string(userID)))
 	if !strings.HasPrefix(string(uid), "@") || !strings.Contains(string(uid), ":") {
@@ -198,7 +198,7 @@ func (s *Service) InviteUser(ctx context.Context, roomID id.RoomID, userID id.Us
 // KickUser removes userID from roomID with an optional reason.
 func (s *Service) KickUser(ctx context.Context, roomID id.RoomID, userID id.UserID, reason string) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" || userID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	_, err := s.client.Client.KickUser(ctx, roomID, &mautrix.ReqKickUser{
 		UserID: userID,
@@ -210,7 +210,7 @@ func (s *Service) KickUser(ctx context.Context, roomID id.RoomID, userID id.User
 // BanUser bans userID from roomID with an optional reason.
 func (s *Service) BanUser(ctx context.Context, roomID id.RoomID, userID id.UserID, reason string) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" || userID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	_, err := s.client.Client.BanUser(ctx, roomID, &mautrix.ReqBanUser{
 		UserID: userID,
@@ -222,7 +222,7 @@ func (s *Service) BanUser(ctx context.Context, roomID id.RoomID, userID id.UserI
 // UnbanUser unbans userID from roomID.
 func (s *Service) UnbanUser(ctx context.Context, roomID id.RoomID, userID id.UserID) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" || userID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	_, err := s.client.Client.UnbanUser(ctx, roomID, &mautrix.ReqUnbanUser{
 		UserID: userID,
@@ -233,7 +233,7 @@ func (s *Service) UnbanUser(ctx context.Context, roomID id.RoomID, userID id.Use
 // SetMemberPowerLevel updates userID's power level in roomID's m.room.power_levels state event.
 func (s *Service) SetMemberPowerLevel(ctx context.Context, roomID id.RoomID, userID id.UserID, level int) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" || userID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	pl := &event.PowerLevelsEventContent{}
 	if err := s.client.Client.StateEvent(ctx, roomID, event.StatePowerLevels, "", pl); err != nil {

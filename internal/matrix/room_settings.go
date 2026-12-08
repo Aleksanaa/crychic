@@ -81,7 +81,7 @@ func (s *Service) GetRoomJoinRuleRaw(ctx context.Context, roomID id.RoomID) even
 // SetRoomName updates a room's m.room.name state event.
 func (s *Service) SetRoomName(ctx context.Context, roomID id.RoomID, name string) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	trimmed := strings.TrimSpace(name)
 	if _, err := s.client.Client.SendStateEvent(ctx, roomID, event.StateRoomName, "", &event.RoomNameEventContent{
@@ -102,7 +102,7 @@ func (s *Service) SetRoomName(ctx context.Context, roomID id.RoomID, name string
 // SetRoomTopic updates a room's m.room.topic state event.
 func (s *Service) SetRoomTopic(ctx context.Context, roomID id.RoomID, topic string) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	trimmed := strings.TrimSpace(topic)
 	if _, err := s.client.Client.SendStateEvent(ctx, roomID, event.StateTopic, "", &event.TopicEventContent{
@@ -122,7 +122,7 @@ func (s *Service) SetRoomTopic(ctx context.Context, roomID id.RoomID, topic stri
 // SetRoomAvatar uploads an image file and sets it as the room's m.room.avatar.
 func (s *Service) SetRoomAvatar(ctx context.Context, roomID id.RoomID, filePath, filename, mimeHint string) error {
 	if s.client == nil || s.client.Client == nil || s.media == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	uploaded, err := s.media.UploadMedia(ctx, filePath, filename, mimeHint, false, nil)
 	if err != nil {
@@ -145,7 +145,7 @@ func (s *Service) SetRoomAvatar(ctx context.Context, roomID id.RoomID, filePath,
 // ClearRoomAvatar clears a room's m.room.avatar state event.
 func (s *Service) ClearRoomAvatar(ctx context.Context, roomID id.RoomID) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	if _, err := s.client.Client.SendStateEvent(ctx, roomID, event.StateRoomAvatar, "", &event.RoomAvatarEventContent{}); err != nil {
 		return err
@@ -162,7 +162,7 @@ func (s *Service) ClearRoomAvatar(ctx context.Context, roomID id.RoomID) error {
 // SetRoomJoinRule updates a room's m.room.join_rules state event.
 func (s *Service) SetRoomJoinRule(ctx context.Context, roomID id.RoomID, rule event.JoinRule) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	content := event.JoinRulesEventContent{JoinRule: rule}
 	// Preserve existing allow rules when switching to restricted / knock_restricted.
@@ -181,7 +181,7 @@ func (s *Service) SetRoomJoinRule(ctx context.Context, roomID id.RoomID, rule ev
 // GetRoomDirectoryVisibility queries whether roomID is listed in the homeserver's public room directory.
 func (s *Service) GetRoomDirectoryVisibility(ctx context.Context, roomID id.RoomID) (bool, error) {
 	if s.client == nil || s.client.API == nil || roomID == "" {
-		return false, fmt.Errorf("client unavailable")
+		return false, ErrClientUnavailable
 	}
 	resp, err := s.client.API.GetRoomVisibility(ctx, &jsoncmd.GetRoomVisibilityInDirectoryParams{
 		RoomID: roomID,
@@ -195,7 +195,7 @@ func (s *Service) GetRoomDirectoryVisibility(ctx context.Context, roomID id.Room
 // SetRoomDirectoryVisibility publishes or unpublishes roomID in the homeserver's public room directory.
 func (s *Service) SetRoomDirectoryVisibility(ctx context.Context, roomID id.RoomID, public bool) error {
 	if s.client == nil || s.client.API == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	vis := mautrix.RoomDirectoryVisibilityPrivate
 	if public {
@@ -210,7 +210,7 @@ func (s *Service) SetRoomDirectoryVisibility(ctx context.Context, roomID id.Room
 // AddRoomAlias creates a room alias on the homeserver and adds it to m.room.canonical_alias.
 func (s *Service) AddRoomAlias(ctx context.Context, roomID id.RoomID, alias id.RoomAlias, setCanonical bool) error {
 	if s.client == nil || s.client.API == nil || s.client.Client == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	a := id.RoomAlias(strings.TrimSpace(string(alias)))
 	if !strings.HasPrefix(string(a), "#") || !strings.Contains(string(a), ":") {
@@ -240,7 +240,7 @@ func (s *Service) AddRoomAlias(ctx context.Context, roomID id.RoomID, alias id.R
 // RemoveRoomAlias removes an alias from m.room.canonical_alias and deletes it from the homeserver.
 func (s *Service) RemoveRoomAlias(ctx context.Context, roomID id.RoomID, alias id.RoomAlias) error {
 	if s.client == nil || s.client.API == nil || s.client.Client == nil || roomID == "" || alias == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	var cur event.CanonicalAliasEventContent
 	_ = s.client.Client.StateEvent(ctx, roomID, event.StateCanonicalAlias, "", &cur)
@@ -264,7 +264,7 @@ func (s *Service) RemoveRoomAlias(ctx context.Context, roomID id.RoomID, alias i
 // SetRoomCanonicalAlias promotes alias to the room's primary canonical alias.
 func (s *Service) SetRoomCanonicalAlias(ctx context.Context, roomID id.RoomID, alias id.RoomAlias) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" || alias == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	var cur event.CanonicalAliasEventContent
 	_ = s.client.Client.StateEvent(ctx, roomID, event.StateCanonicalAlias, "", &cur)
@@ -280,7 +280,7 @@ func (s *Service) SetRoomCanonicalAlias(ctx context.Context, roomID id.RoomID, a
 // UpgradeRoomVersion upgrades roomID to newVersion and returns the replacement room ID.
 func (s *Service) UpgradeRoomVersion(ctx context.Context, roomID id.RoomID, newVersion id.RoomVersion) (id.RoomID, error) {
 	if s.client == nil || s.client.API == nil || roomID == "" {
-		return "", fmt.Errorf("client unavailable")
+		return "", ErrClientUnavailable
 	}
 	resp, err := s.client.API.UpgradeRoom(ctx, &jsoncmd.UpgradeRoomParams{
 		RoomID: roomID,

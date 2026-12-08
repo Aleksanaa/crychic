@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 
@@ -140,8 +141,9 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 		if info == nil || busy.Get() || isWaiting() || a.matrix == nil {
 			return
 		}
+		lang := i18n.Language(cx)
 		startLoginWait(waitingBrowser, func(ctx context.Context, _ int) error {
-			return a.matrix.LoginBrowser(ctx, info, func(authURL string) {
+			return a.matrix.LoginBrowser(ctx, info, lang, func(authURL string) {
 				cx.Post(func() {
 					cx.OpenURL(authURL, nil)
 				})

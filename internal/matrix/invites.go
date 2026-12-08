@@ -54,7 +54,7 @@ func applyInvitesLocked(st *state.Store, syncEvt *jsoncmd.SyncComplete) (added [
 // joined room arrives in sync.
 func (s *Service) AcceptInvite(ctx context.Context, roomID id.RoomID) error {
 	if s.client == nil || s.client.API == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	// FromInvite makes hicli record a direct invite in m.direct before joining.
 	_, err := s.client.API.JoinRoom(ctx, &jsoncmd.JoinRoomParams{
@@ -68,7 +68,7 @@ func (s *Service) AcceptInvite(ctx context.Context, roomID id.RoomID) error {
 // invite, which the server may never echo back as a left room.
 func (s *Service) RejectInvite(ctx context.Context, roomID id.RoomID) error {
 	if s.client == nil || s.client.API == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	_, err := s.client.API.LeaveRoom(ctx, &jsoncmd.LeaveRoomParams{RoomID: roomID})
 	if err != nil && !inviteAlreadyGone(err) {
@@ -107,7 +107,7 @@ func (s *Service) RejectInviteAndIgnoreInviter(ctx context.Context, roomID id.Ro
 // the meantime is not overwritten.
 func (s *Service) ignoreUser(ctx context.Context, userID id.UserID) error {
 	if s.client == nil || s.client.Client == nil || userID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	var content event.IgnoredUserListEventContent
 	err := s.client.Client.GetAccountData(ctx, event.AccountDataIgnoredUserList.Type, &content)

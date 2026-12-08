@@ -554,6 +554,7 @@ errVerifyInProgress: A verification is already in progress
 errVerifyNoRequest: No verification request to accept
 errVerifyNothingConfirm: Nothing to confirm
 errVerifyEmojiUnavailable: Emoji comparison is not available
+errNotifyRulesNotLoaded: Notification settings have not loaded yet
 
 # Attachments & downloads
 attachTitle: Attachments
@@ -1020,3 +1021,12 @@ modalLeaveRoomConfirm: "Are you sure you want to leave {name}?"
 modalPinnedTitle: Pinned Messages
 modalNoPinned: No pinned messages in this room.
 modalUnpinMessage: Unpin message
+
+# Browser login callback page
+authCallbackSignedInTitle: Signed In
+authCallbackFailedTitle: Sign In Failed
+authCallbackSuccess: You are signed in to Crychic. You can close this tab.
+authCallbackCancelled: "Authentication cancelled: {reason}"
+authCallbackStateMismatch: State mismatch. Please try again.
+authCallbackMissingCode: Missing authorization code.
+authCallbackMissingToken: Missing login token.

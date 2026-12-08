@@ -4,20 +4,15 @@
 package ui
 
 import (
-	"testing"
-	"time"
-
-	"github.com/nsgo-dev/nsgo/core"
-
-	"github.com/nsgo-dev/nsgo/nsgotest"
-
-	"maunium.net/go/mautrix/id"
-
 	"crychic/internal/config"
-
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"maunium.net/go/mautrix/id"
+	"testing"
+	"time"
 )
 
 func TestRoomOfNotification(t *testing.T) {

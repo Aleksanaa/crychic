@@ -1043,7 +1043,7 @@ func (a *App) toggleMessageReaction(cx *core.Scope, m *state.Message, key string
 			if err := a.matrix.ToggleReaction(context.Background(), roomID, evtID, key); err != nil {
 				errCopy := err
 				cx.Post(func() {
-					a.showToast(locales.MsgReactionUpdateFailed(cx, errCopy.Error()))
+					a.showToast(locales.MsgReactionUpdateFailed(cx, formatMatrixError(locales.For(cx), errCopy)))
 				})
 			}
 		}()
@@ -1681,7 +1681,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		go func() {
 			if err := a.matrix.ResendMessage(context.Background(), roomID, txnID); err != nil {
 				errCopy := err
-				cx.Post(func() { a.showToast(locales.MsgRetryFailed(cx, errCopy.Error())) })
+				cx.Post(func() { a.showToast(locales.MsgRetryFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 			}
 		}()
 	}
@@ -1696,7 +1696,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 			go func() {
 				if err := a.matrix.CancelFailedMessage(context.Background(), roomID, evtID, txnID); err != nil {
 					errCopy := err
-					cx.Post(func() { a.showToast(locales.MsgCancelFailed(cx, errCopy.Error())) })
+					cx.Post(func() { a.showToast(locales.MsgCancelFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 				}
 			}()
 			return
@@ -2632,7 +2632,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 								err := a.matrix.SubscribeToRoomPack(context.Background(), ref)
 								cx.Post(func() {
 									if err != nil {
-										a.showToast(locales.ReactionAddPackFailed(cx, err.Error()))
+										a.showToast(locales.ReactionAddPackFailed(cx, formatMatrixError(locales.For(cx), err)))
 										return
 									}
 									a.showToast(locales.MsgAddedStickerPack(cx))

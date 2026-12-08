@@ -48,7 +48,7 @@ func (a *App) accountNotifyGroups(cx *core.Scope) []core.Node {
 					pending.Set(nil)
 				}
 				if err != nil {
-					a.showToast(locales.RoomNotifyUpdateFailed(cx, err.Error()))
+					a.showToast(locales.RoomNotifyUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
 				}
 			})
 		}()
@@ -131,7 +131,7 @@ func (a *App) accountNotifyGroups(cx *core.Scope) []core.Node {
 			err := a.matrix.AddNotifyKeyword(context.Background(), kw)
 			cx.Post(func() {
 				if err != nil {
-					a.showToast(locales.SettingsNotifKeywordAddFailed(cx, err.Error()))
+					a.showToast(locales.SettingsNotifKeywordAddFailed(cx, formatMatrixError(locales.For(cx), err)))
 					return
 				}
 				if strings.TrimSpace(newKeyword.Get()) == kw {
@@ -143,7 +143,9 @@ func (a *App) accountNotifyGroups(cx *core.Scope) []core.Node {
 	removeKeyword := func(kw string) {
 		go func() {
 			if err := a.matrix.RemoveNotifyKeyword(context.Background(), kw); err != nil {
-				cx.Post(func() { a.showToast(locales.SettingsNotifKeywordRemoveFailed(cx, err.Error())) })
+				cx.Post(func() {
+					a.showToast(locales.SettingsNotifKeywordRemoveFailed(cx, formatMatrixError(locales.For(cx), err)))
+				})
 			}
 		}()
 	}

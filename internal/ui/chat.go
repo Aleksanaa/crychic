@@ -225,7 +225,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 			go func() {
 				if err := a.matrix.EditMessage(context.Background(), editRoom, targetID, text, formatted); err != nil {
 					errCopy := err
-					cx.Post(func() { a.showToast(locales.ChatEditFailed(cx, errCopy.Error())) })
+					cx.Post(func() { a.showToast(locales.ChatEditFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 				}
 			}()
 			return
@@ -277,12 +277,12 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 				}
 				if err := a.matrix.SendText(ctx, rid, text, reply, formatted); err != nil {
 					errCopy := err
-					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, errCopy.Error())) })
+					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 				}
 			case 1:
 				if err := a.matrix.SendMedia(ctx, rid, uploads[0].Content, text, reply); err != nil {
 					errCopy := err
-					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, errCopy.Error())) })
+					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 				}
 			default:
 				for i, u := range uploads {
@@ -292,14 +292,14 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 					}
 					if err := a.matrix.SendMedia(ctx, rid, u.Content, "", r); err != nil {
 						errCopy := err
-						cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, errCopy.Error())) })
+						cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 						return
 					}
 				}
 				if text != "" {
 					if err := a.matrix.SendText(ctx, rid, text, nil, formatted); err != nil {
 						errCopy := err
-						cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, errCopy.Error())) })
+						cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 					}
 				}
 			}
@@ -442,7 +442,7 @@ func (a *App) togglePinMessage(cx *core.Scope, roomID id.RoomID, eventID id.Even
 		}
 		cx.Post(func() {
 			if err != nil {
-				a.showToast(locales.ChatPinUpdateFailed(cx, err.Error()))
+				a.showToast(locales.ChatPinUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
 				return
 			}
 			if pinned {
@@ -1837,7 +1837,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 													go func() {
 														if err := a.matrix.SendSticker(context.Background(), rid, em, srcRef, replyEvtID); err != nil {
 															errCopy := err
-															cx.Post(func() { a.showToast(locales.ChatSendStickerFailed(cx, errCopy.Error())) })
+															cx.Post(func() { a.showToast(locales.ChatSendStickerFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 														}
 													}()
 												},

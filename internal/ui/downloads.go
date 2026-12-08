@@ -169,7 +169,7 @@ func (a *App) clearFinishedDownloads() {
 func (a *App) openSavedFile(cx *core.Scope, path, mime string) {
 	cx.OpenFile(core.SharedFile{Path: path, MIME: mime}, func(opened bool, err error) {
 		if err != nil {
-			a.showToast(locales.DlOpenFailed(cx, err.Error()))
+			a.showToast(locales.DlOpenFailed(cx, formatMatrixError(locales.For(cx), err)))
 		} else if !opened {
 			a.showToast(locales.DlNoAppAvailable(cx))
 		}
@@ -254,7 +254,7 @@ func (a *App) startOrOpenAttachment(cx *core.Scope, m *state.Message) {
 				cur.Status = downloadFailed
 				cur.Error = err.Error()
 				a.upsertDownload(cur)
-				a.showToast(locales.DlFailedDetail(cx, err.Error()))
+				a.showToast(locales.DlFailedDetail(cx, formatMatrixError(locales.For(cx), err)))
 				return
 			}
 			finalSize := expected

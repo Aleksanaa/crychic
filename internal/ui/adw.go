@@ -56,7 +56,7 @@ func (a *App) toggleRoomFavourite(cx *core.Scope, roomID id.RoomID) {
 		err := a.matrix.SetRoomFavourite(context.Background(), roomID, next)
 		cx.Post(func() {
 			if err != nil {
-				a.showToast(locales.RoomFavUpdateFailed(cx, err.Error()))
+				a.showToast(locales.RoomFavUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
 				return
 			}
 			if next {
@@ -121,7 +121,7 @@ func (a *App) toggleRoomLowPriority(cx *core.Scope, roomID id.RoomID) {
 		err := a.matrix.SetRoomLowPriority(context.Background(), roomID, next)
 		cx.Post(func() {
 			if err != nil {
-				a.showToast(locales.RoomLowPrioUpdateFailed(cx, err.Error()))
+				a.showToast(locales.RoomLowPrioUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
 				return
 			}
 			if next {
@@ -196,7 +196,7 @@ func (a *App) setRoomNotifyLevel(cx *core.Scope, roomID id.RoomID, choice roomNo
 		err := a.matrix.SetRoomNotifyLevel(context.Background(), roomID, choice.level)
 		cx.Post(func() {
 			if err != nil {
-				a.showToast(locales.RoomNotifyUpdateFailed(cx, err.Error()))
+				a.showToast(locales.RoomNotifyUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
 				return
 			}
 			a.showToast(locales.RoomNotifyToast(cx, choice.menu(cx)))
@@ -307,7 +307,7 @@ func (a *App) toggleRoomUnread(cx *core.Scope, roomID id.RoomID) {
 		err := a.matrix.SetRoomMarkedUnread(context.Background(), roomID, next)
 		cx.Post(func() {
 			if err != nil {
-				a.showToast(locales.RoomReadUpdateFailed(cx, err.Error()))
+				a.showToast(locales.RoomReadUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
 				return
 			}
 			if next {

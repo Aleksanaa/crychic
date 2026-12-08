@@ -51,7 +51,7 @@ type UserEncryptionInfo struct {
 // SetOwnDisplayName updates the current account's global Matrix display name.
 func (s *Service) SetOwnDisplayName(ctx context.Context, name string) error {
 	if s.client == nil || s.client.Client == nil {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	trimmed := strings.TrimSpace(name)
 	if err := s.client.Client.SetDisplayName(ctx, trimmed); err != nil {
@@ -71,7 +71,7 @@ func (s *Service) SetOwnDisplayName(ctx context.Context, name string) error {
 // SetOwnAvatar uploads an image file and sets it as the current account's Matrix avatar.
 func (s *Service) SetOwnAvatar(ctx context.Context, filePath, filename, mimeHint string) error {
 	if s.client == nil || s.client.Client == nil || s.media == nil {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	uploaded, err := s.media.UploadMedia(ctx, filePath, filename, mimeHint, false, nil)
 	if err != nil {
@@ -94,7 +94,7 @@ func (s *Service) SetOwnAvatar(ctx context.Context, filePath, filename, mimeHint
 // ClearOwnAvatar removes the current account's Matrix avatar.
 func (s *Service) ClearOwnAvatar(ctx context.Context) error {
 	if s.client == nil || s.client.Client == nil {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	if err := s.client.Client.SetAvatarURL(ctx, id.ContentURI{}); err != nil {
 		return err
@@ -109,7 +109,7 @@ func (s *Service) ClearOwnAvatar(ctx context.Context) error {
 // GetOwnDevices lists the current account's devices merged with verification status.
 func (s *Service) GetOwnDevices(ctx context.Context) ([]OwnDeviceInfo, error) {
 	if s.client == nil || s.client.API == nil {
-		return nil, fmt.Errorf("client unavailable")
+		return nil, ErrClientUnavailable
 	}
 	resp, err := s.client.API.GetOwnDevices(ctx)
 	if err != nil {
@@ -185,7 +185,7 @@ func (s *Service) GetOwnDevices(ctx context.Context) ([]OwnDeviceInfo, error) {
 // GetUserEncryptionInfo returns a user's cross-signing trust, master key, and device list.
 func (s *Service) GetUserEncryptionInfo(ctx context.Context, userID id.UserID) (*UserEncryptionInfo, error) {
 	if s.client == nil || s.client.API == nil || userID == "" {
-		return nil, fmt.Errorf("client unavailable")
+		return nil, ErrClientUnavailable
 	}
 	resp, err := s.client.API.GetProfileEncryptionInfo(ctx, &jsoncmd.GetProfileParams{UserID: userID})
 	if err != nil {
@@ -197,7 +197,7 @@ func (s *Service) GetUserEncryptionInfo(ctx context.Context, userID id.UserID) (
 // ResetUserMasterKeyTOFU accepts a user's updated master cross-signing key.
 func (s *Service) ResetUserMasterKeyTOFU(ctx context.Context, userID id.UserID, masterKey string) (*UserEncryptionInfo, error) {
 	if s.client == nil || s.client.API == nil || userID == "" || masterKey == "" {
-		return nil, fmt.Errorf("client unavailable")
+		return nil, ErrClientUnavailable
 	}
 	resp, err := s.client.API.ResetMasterKeyTOFU(ctx, &jsoncmd.ResetMasterKeyTOFUParams{
 		UserID:    userID,

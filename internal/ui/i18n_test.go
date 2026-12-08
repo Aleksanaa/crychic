@@ -5,6 +5,7 @@ package ui
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -824,4 +825,216 @@ func TestStage4FormatHelpersLocalized(t *testing.T) {
 	if got := attachmentMeta(zh, audioMsg); got != "音频文件" {
 		t.Fatalf("zh audio meta = %q", got)
 	}
+}
+
+func TestStage5PickerRecentAndFilterLocalized(t *testing.T) {
+	rid := id.RoomID("!stage5-picker:example.org")
+	st := loggedInStoreForI18nTest()
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Picker"}
+		s.SelectedRoom = rid
+	})
+	prefs := config.DefaultPreferences()
+	prefs.RecentStickers = []config.RecentCustomItem{
+		{Shortcode: "wave", URL: "mxc://example.org/wave", PackName: "Cats"},
+	}
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+	a.stickerPacksFn = func(id.RoomID) []state.CustomEmojiPack {
+		return []state.CustomEmojiPack{
+			{
+				ID:   "cats",
+				Name: "Cats",
+				Emojis: []state.CustomEmoji{
+					{Shortcode: "wave", URL: "mxc://example.org/wave"},
+				},
+			},
+		}
+	}
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1100, 680), nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
+	app.Advance(0)
+
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	app.Press("id:emoji-picker-tab-sticker")
+	app.Advance(0)
+
+	// Only a single localized sticker search input should exist, plus localized Recent header.
+	if inputs := app.Query("label:搜索贴纸"); len(inputs) != 1 {
+		t.Fatalf("expected 1 localized sticker search input, got %d", len(inputs))
+	}
+	if !slices.Contains(app.Texts(), "最近使用") {
+		t.Fatalf("expected localized Recent section header in %v", app.Texts())
+	}
+	app.Type("label:搜索贴纸", "wave")
+	app.Advance(0)
+	if clears := app.Query("label:清除筛选"); len(clears) != 1 {
+		t.Fatalf("expected localized Clear filter button, got %d", len(clears))
+	}
+}
+
+func TestStage5PseudoLocaleAndNarrowLayout(t *testing.T) {
+	rid := id.RoomID("!stage5-pseudo:example.org")
+	ts := time.Date(2026, time.May, 15, 14, 30, 0, 0, time.Local)
+	st := loggedInStoreForI18nTest()
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "General", MemberCount: 2}
+		s.SelectedRoom = rid
+		s.Members[rid] = []state.Member{
+			{UserID: "@alice:example.org", DisplayName: "Alice", PowerLevel: 100},
+			{UserID: "@bob:example.org", DisplayName: "Bob", PowerLevel: 0},
+		}
+		s.Typing[rid] = []string{"Bob"}
+		s.Timelines[rid] = []*state.Message{
+			{
+				EventID:    "$m1",
+				RoomID:     rid,
+				Sender:     "@bob:example.org",
+				SenderName: "Bob",
+				Body:       "Hello from Bob",
+				Timestamp:  ts,
+			},
+		}
+		s.TimelineRev[rid] = 1
+	})
+
+	// 1. Wide en-XA pseudolocale check across main workspace and dialogs.
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "en-XA"}))
+	app.Advance(0)
+
+	pseudo := locales.In("en-XA")
+	requireText := func(want string) {
+		t.Helper()
+		if !slices.Contains(app.Texts(), want) {
+			t.Fatalf("expected en-XA text %q in %v", want, app.Texts())
+		}
+	}
+	requireText(pseudo.SpaceHome())
+	requireText(pseudo.ChatTypingOne("Bob"))
+	requireText(pseudo.MembersTitle())
+	requireText(pseudo.MembersCount(2))
+
+	// Settings dialog under en-XA.
+	a.openSettingsTab("appearance")
+	app.Advance(0)
+	requireText(pseudo.SettingsTabAppearance())
+	requireText(pseudo.Language())
+	app.Key("escape")
+	app.Advance(0)
+
+	// Join Room dialog under en-XA.
+	a.joinOpen.Set(true)
+	app.Advance(0)
+	requireText(pseudo.RoomJoin())
+	requireText(pseudo.ModalJoinDesc())
+	a.joinOpen.Set(false)
+	app.Advance(0)
+
+	// 2. Narrow compact widths (<720pt) in both zh-Hans and en-XA.
+	for _, tc := range []struct {
+		locale string
+		w, h   core.Points
+	}{
+		{"zh-Hans", 420, 720},
+		{"en-XA", 420, 720},
+		{"zh-Hans", 700, 600},
+		{"en-XA", 700, 600},
+	} {
+		t.Run(tc.locale, func(t *testing.T) {
+			na := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+			napp := nsgotest.Start(t, na.Root, nsgotest.Size(tc.w, tc.h), nsgotest.Environment(core.Environment{Locale: tc.locale}))
+			na.mobilePane.Set("chat")
+			napp.Advance(0)
+			composer := napp.Find("id:chat-composer").WindowFrame()
+			if composer.Size.Width <= 0 || composer.Origin.X+composer.Size.Width > tc.w+1 {
+				t.Fatalf("composer overflow at %.0fx%.0f (%s): %+v", tc.w, tc.h, tc.locale, composer)
+			}
+			na.openSettingsTab("appearance")
+			napp.Advance(0)
+			if len(napp.Query("id:settings-language-select")) == 0 {
+				napp.Press("text:" + locales.In(tc.locale).SettingsTabAppearance())
+				napp.Advance(0)
+			}
+			langBtn := napp.Find("id:settings-language-select").WindowFrame()
+			if langBtn.Size.Width <= 0 || langBtn.Origin.X+langBtn.Size.Width > tc.w+1 {
+				t.Fatalf("language picker overflow at %.0fx%.0f (%s): %+v", tc.w, tc.h, tc.locale, langBtn)
+			}
+		})
+	}
+}
+
+// TestPseudoLocaleCoversInvitesAndNotificationSettings renders the invite
+// and notification screens in en-XA and fails on any visible text that did
+// not come from the catalog or the fixture data.
+func TestPseudoLocaleCoversInvitesAndNotificationSettings(t *testing.T) {
+	now := time.Now()
+	const (
+		joined   = id.RoomID("!joined:example.org")
+		roomInv  = id.RoomID("!inv:example.org")
+		spaceInv = id.RoomID("!space:example.org")
+	)
+	st := loggedInStoreForI18nTest()
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[joined] = &state.Room{ID: joined, Name: "General", SortingTimestamp: now}
+		s.SelectedRoom = joined
+		s.Invites[roomInv] = state.Invite{
+			RoomID: roomInv, Name: "Book Club", Abbr: "B",
+			Inviter: "@bob:example.org", InviterName: "Bob", ReceivedAt: now,
+		}
+		s.Invites[spaceInv] = state.Invite{
+			RoomID: spaceInv, Name: "Guild", Abbr: "G", IsSpace: true,
+			Inviter: "@carol:example.org", InviterName: "Carol", ReceivedAt: now,
+		}
+		s.RebuildSpacesLocked()
+	})
+	fixture := map[string]bool{
+		"General": true, "Book Club": true, "Guild": true, "Bob": true, "Carol": true, "Alice": true,
+		"B": true, "G": true, "A": true, "#": true, "example.org": true,
+		// Theme names are product names and stay untranslated.
+		"Catppuccin Mocha": true, "Catppuccin Latte": true,
+	}
+	byteSize := regexp.MustCompile(`^\d+(\.\d+)? (B|KB|MB|GB)$`)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 760), nsgotest.Environment(core.Environment{Locale: "en-XA"}))
+	app.Advance(0)
+
+	audit := func(screen string) {
+		t.Helper()
+		for _, s := range app.Texts() {
+			s = strings.TrimSpace(s)
+			if s == "" || fixture[s] || byteSize.MatchString(s) || strings.HasPrefix(s, "[") || strings.HasPrefix(s, "@") || strings.HasPrefix(s, "!") {
+				continue
+			}
+			if strings.IndexFunc(s, func(r rune) bool { return r < 0x80 && (r|0x20) >= 'a' && (r|0x20) <= 'z' }) < 0 {
+				continue
+			}
+			t.Errorf("%s: text %q is not from the catalog", screen, s)
+		}
+	}
+
+	audit("sidebar with invites")
+
+	a.selectInvite(roomInv)
+	app.Advance(0)
+	audit("invite preview")
+
+	a.blockInviteRoom.Set(roomInv)
+	app.Advance(0)
+	audit("decline and block dialog")
+	a.blockInviteRoom.Set("")
+	a.selectedInvite.Set("")
+	app.Advance(0)
+
+	for _, tab := range []string{"profile", "appearance", "notifications", "storage", "devices"} {
+		a.openSettingsTab(tab)
+		app.Advance(0)
+		audit("settings " + tab)
+	}
+	a.settingsOpen.Set(false)
+	app.Advance(0)
+
+	a.detailsData.Set(&matrix.RoomDetails{ID: joined, Name: "General"})
+	a.detailsRoom.Set(joined)
+	app.Advance(0)
+	audit("room details")
 }

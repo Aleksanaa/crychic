@@ -123,7 +123,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				devicesLoading.Set(false)
 				if err != nil {
-					devicesErr.Set(err.Error())
+					devicesErr.Set(formatMatrixError(locales.For(cx), err))
 					return
 				}
 				devices.Set(&list)
@@ -181,7 +181,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				savingName.Set(false)
 				if err != nil {
-					a.showToast(locales.SettingsUpdateNameFailed(cx, err.Error()))
+					a.showToast(locales.SettingsUpdateNameFailed(cx, formatMatrixError(locales.For(cx), err)))
 					return
 				}
 				editingName.Set(false)
@@ -209,7 +209,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 				cx.Post(func() {
 					uploadingAvatar.Set(false)
 					if uErr != nil {
-						a.showToast(locales.SettingsUpdateAvatarFailed(cx, uErr.Error()))
+						a.showToast(locales.SettingsUpdateAvatarFailed(cx, formatMatrixError(locales.For(cx), uErr)))
 						return
 					}
 					a.showToast(locales.SettingsAvatarUpdated(cx))
@@ -228,7 +228,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			cx.Post(func() {
 				uploadingAvatar.Set(false)
 				if err != nil {
-					a.showToast(locales.SettingsRemoveAvatarFailed(cx, err.Error()))
+					a.showToast(locales.SettingsRemoveAvatarFailed(cx, formatMatrixError(locales.For(cx), err)))
 					return
 				}
 				a.showToast(locales.SettingsAvatarRemoved(cx))

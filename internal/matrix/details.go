@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -296,7 +295,7 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 // LeaveRoom leaves a Matrix room or space.
 func (s *Service) LeaveRoom(ctx context.Context, roomID id.RoomID) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	_, err := s.client.Client.LeaveRoom(ctx, roomID)
 	return err
@@ -305,7 +304,7 @@ func (s *Service) LeaveRoom(ctx context.Context, roomID id.RoomID) error {
 // SetRoomFavourite adds or removes the Matrix m.favourite tag on roomID.
 func (s *Service) SetRoomFavourite(ctx context.Context, roomID id.RoomID, fav bool) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	var wasLowPriority bool
 	s.store.WithRLock(func(st *state.Store) {
@@ -340,7 +339,7 @@ func (s *Service) SetRoomFavourite(ctx context.Context, roomID id.RoomID, fav bo
 // SetRoomLowPriority adds or removes the Matrix m.lowpriority tag on roomID.
 func (s *Service) SetRoomLowPriority(ctx context.Context, roomID id.RoomID, low bool) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	var wasFav bool
 	s.store.WithRLock(func(st *state.Store) {
@@ -376,7 +375,7 @@ func (s *Service) SetRoomLowPriority(ctx context.Context, roomID id.RoomID, low 
 // the latest message read when clearing).
 func (s *Service) SetRoomMarkedUnread(ctx context.Context, roomID id.RoomID, unread bool) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	if err := s.client.Client.SetRoomAccountData(ctx, roomID, event.AccountDataMarkedUnread.Type, &event.MarkedUnreadEventContent{
 		Unread: unread,
@@ -550,7 +549,7 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 // encrypted direct message room and records it in m.direct account data.
 func (s *Service) OpenOrCreateDM(ctx context.Context, userID id.UserID) (id.RoomID, error) {
 	if userID == "" || s.client == nil || s.client.API == nil {
-		return "", fmt.Errorf("client unavailable")
+		return "", ErrClientUnavailable
 	}
 	var existing id.RoomID
 	s.store.WithRLock(func(st *state.Store) {

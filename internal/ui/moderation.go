@@ -387,7 +387,7 @@ func (a *App) bannedMembersDialog(cx *core.Scope) core.Node {
 											cx.Post(func() {
 												unbanning.Set("")
 												if err != nil {
-													a.showToast(locales.ModUnbanFailed(cx, err.Error()))
+													a.showToast(locales.ModUnbanFailed(cx, formatMatrixError(locales.For(cx), err)))
 													return
 												}
 												a.showToast(locales.CmdFeedbackUnbanned(cx, member.DisplayName))

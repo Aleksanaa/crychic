@@ -1946,7 +1946,7 @@ func (a *App) adwReactionPillContextMenu(
 						err := a.matrix.SubscribeToRoomPack(context.Background(), ref)
 						cx.Post(func() {
 							if err != nil {
-								a.showToast(locales.ReactionAddPackFailed(cx, err.Error()))
+								a.showToast(locales.ReactionAddPackFailed(cx, formatMatrixError(locales.For(cx), err)))
 								return
 							}
 							a.showToast(locales.ReactionAddedPack(cx))

@@ -765,7 +765,7 @@ func (s *Service) SaveStickerToPersonalPack(ctx context.Context, shortcode strin
 
 func (s *Service) saveImageToPersonalPack(ctx context.Context, shortcode string, mxc id.ContentURIString, usage []string, info map[string]any) error {
 	if s == nil || s.client == nil || s.client.Client == nil || s.client.DB == nil {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	sc := SanitizeEmojiShortcode(shortcode)
 	if sc == "" {
@@ -825,7 +825,7 @@ func (s *Service) saveImageToPersonalPack(ctx context.Context, shortcode string,
 // to the user's globally enabled image pack rooms account data.
 func (s *Service) SubscribeToRoomPack(ctx context.Context, ref ImageSourcePackRef) error {
 	if s == nil || s.client == nil || s.client.Client == nil || s.client.DB == nil {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	if ref.RoomID == "" {
 		return fmt.Errorf("missing pack room ID")
@@ -959,7 +959,7 @@ func (s *Service) SetRoomPackWatched(ctx context.Context, roomID id.RoomID, stat
 		return s.SubscribeToRoomPack(ctx, ImageSourcePackRef{RoomID: roomID, StateKey: stateKey})
 	}
 	if s == nil || s.client == nil || s.client.Client == nil || s.client.DB == nil || s.client.Account == nil {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	uid := s.client.Account.UserID
 	removeFrom := func(evType event.Type, existing json.RawMessage) error {

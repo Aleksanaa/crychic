@@ -5,7 +5,6 @@ package matrix
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -196,13 +195,13 @@ func accountNotifyChanges(rs *pushrules.PushRuleset, next AccountNotifySettings)
 // are changed with AddNotifyKeyword and RemoveNotifyKeyword.
 func (s *Service) SetAccountNotifySettings(ctx context.Context, next AccountNotifySettings) error {
 	if s.client == nil || s.client.Client == nil {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	s.pushRulesMu.Lock()
 	defer s.pushRulesMu.Unlock()
 	rs := s.client.PushRules.Load()
 	if rs == nil {
-		return fmt.Errorf("notification rules not loaded yet")
+		return ErrNotifyRulesNotLoaded
 	}
 	cli := s.client.Client
 	for _, c := range accountNotifyChanges(rs, next) {
@@ -231,10 +230,10 @@ func ValidNotifyKeyword(keyword string) bool {
 func (s *Service) AddNotifyKeyword(ctx context.Context, keyword string) error {
 	keyword = strings.TrimSpace(keyword)
 	if !ValidNotifyKeyword(keyword) {
-		return fmt.Errorf("keywords cannot contain slashes")
+		return ErrNotifyKeywordSlash
 	}
 	if s.client == nil || s.client.Client == nil {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	s.pushRulesMu.Lock()
 	defer s.pushRulesMu.Unlock()
@@ -260,13 +259,13 @@ func (s *Service) AddNotifyKeyword(ctx context.Context, keyword string) error {
 // RemoveNotifyKeyword removes a keyword rule.
 func (s *Service) RemoveNotifyKeyword(ctx context.Context, keyword string) error {
 	if s.client == nil || s.client.Client == nil {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	s.pushRulesMu.Lock()
 	defer s.pushRulesMu.Unlock()
 	rs := s.client.PushRules.Load()
 	if rs == nil {
-		return fmt.Errorf("notification rules not loaded yet")
+		return ErrNotifyRulesNotLoaded
 	}
 	for _, r := range keywordRules(rs) {
 		if r.Pattern == keyword {

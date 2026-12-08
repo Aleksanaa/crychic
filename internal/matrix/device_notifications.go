@@ -6,7 +6,6 @@ package matrix
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"time"
 
@@ -67,7 +66,7 @@ func (s *Service) DeviceNotificationsSilenced(ctx context.Context) (silenced, kn
 func (s *Service) SetDeviceNotificationsSilenced(ctx context.Context, silenced bool) error {
 	_, deviceID := s.ownDevice()
 	if deviceID == "" || s.client.Client == nil {
-		return fmt.Errorf("client unavailable")
+		return ErrClientUnavailable
 	}
 	content := localNotificationSettings{IsSilenced: silenced}
 	for _, evtType := range localNotificationSettingsTypes(deviceID) {
