@@ -1,7 +1,7 @@
 filippo.io/edwards25519 v1.2.0 h1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=
 filippo.io/edwards25519 v1.2.0/go.mod h1:xzAOLCNug/yB62zG1bQ8uziwrIqIuxhctzJT18Q77mc=
-github.com/Aleksanaa/nsgo v0.0.0-20261207182428-e165bffc0eee h1:0+h+ZK1uijzUgZ9FM57JzfBpeMjnkUz7xJVFkVoM4gc=
-github.com/Aleksanaa/nsgo v0.0.0-20261207182428-e165bffc0eee/go.mod h1:UFbd8I9VCnbwPS/Wg1Fd6Iy6Xt9wEmMHeEIh8CbfLIY=
+github.com/Aleksanaa/nsgo v0.0.0-20261208051947-f1a2753e4842 h1:JUXzB0eH3xT67hd9ofP99IRKd3lq6Mcvc2JIPYdd6KE=
+github.com/Aleksanaa/nsgo v0.0.0-20261208051947-f1a2753e4842/go.mod h1:UFbd8I9VCnbwPS/Wg1Fd6Iy6Xt9wEmMHeEIh8CbfLIY=
 github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7OputlJIzU=
 github.com/DATA-DOG/go-sqlmock v1.5.2/go.mod h1:88MAG/4G7SMwSE3CeA0ZKzrT5CiOU3OJ+JlNzwDqpNU=
 github.com/alecthomas/assert/v2 v2.11.0 h1:2Q9r3ki8+JYXvGsDyBXwH3LcJ+WK5D0gc5E8vS6K3D0=
