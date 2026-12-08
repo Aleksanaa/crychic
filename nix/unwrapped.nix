@@ -29,6 +29,7 @@
         ../go.mod
         ../go.sum
         ../assets/assets.go
+        ../assets/icons
         ../assets/logo/tray
       ];
     };
