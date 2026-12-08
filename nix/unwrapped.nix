@@ -133,6 +133,7 @@
           '';
 
       app = callPackage ./macos-app.nix { crychic-unwrapped = finalAttrs.finalPackage; };
+      dmg = callPackage ./macos-dmg.nix { crychic-app = finalAttrs.passthru.app; };
     };
 
     meta = {

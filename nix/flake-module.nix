@@ -38,6 +38,7 @@
         crossSystem: unwrapped:
         lib.optionalAttrs unwrapped.stdenv.hostPlatform.isDarwin {
           "crychic-app-${crossSystem}" = unwrapped.app;
+          "crychic-dmg-${crossSystem}" = unwrapped.dmg;
         }
       ) distribution;
 
