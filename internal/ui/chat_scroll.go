@@ -587,6 +587,27 @@ func (c *chatScrollController) OnScrollEnd() {
 	c.FlushAsync()
 }
 
+// PageScroll scrolls the timeline one page up (dir < 0) or down (dir > 0)
+// for Page Up and Page Down. It is user input, so like a wheel it ends the
+// one-shot restore, cancels a pending jump and, upward, auto-follow.
+func (c *chatScrollController) PageScroll(cx *core.Scope, dir int) {
+	c.mu.Lock()
+	rid := c.roomID
+	c.restored = true
+	c.jumpSeq++
+	if dir < 0 {
+		c.followBottom = false
+	}
+	c.mu.Unlock()
+	c.prof.Record(uiprof.ActorUser, "user.page_scroll", string(rid), map[string]any{"dir": dir})
+
+	animated := true
+	if postCx := c.rootScope(cx); postCx != nil && postCx.Env().ReduceMotion() {
+		animated = false
+	}
+	c.vlist.ScrollByPage(dir, animated)
+}
+
 // ScrollToBottomAndMarkRead smoothly scrolls to the bottom (respecting ReduceMotion)
 // and marks the room read up to the latest message.
 func (c *chatScrollController) ScrollToBottomAndMarkRead(cx *core.Scope, roomID id.RoomID, animated bool) {

@@ -836,6 +836,8 @@ func (a *App) chatTimeline(
 	newMsgSenders func() []newMsgSender,
 ) core.Node {
 	highlighter := highlight.New(cx)
+	cx.OnKeyWith("pageup", core.KeyOptions{Repeat: true}, func() { a.chatScroll.PageScroll(cx, -1) })
+	cx.OnKeyWith("pagedown", core.KeyOptions{Repeat: true}, func() { a.chatScroll.PageScroll(cx, 1) })
 	return core.View{
 		Style: core.Style{
 			FlexGrow:   1,
@@ -1283,6 +1285,11 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 			sendCurrent(false)
 		}
 	})
+	// The composer keeps the focus while the user reads, so Page Up and Page
+	// Down page the timeline from it instead of moving its caret.
+	pageKey := core.KeyOptions{When: core.KeyAlways, FocusWithin: composerInputRef, Repeat: true}
+	cx.OnKeyWith("pageup", pageKey, func() { a.chatScroll.PageScroll(cx, -1) })
+	cx.OnKeyWith("pagedown", pageKey, func() { a.chatScroll.PageScroll(cx, 1) })
 	cx.OnKey("ctrl+v", func() {
 		if composerFocused.Get() || a.selectedRoom.Get() == "" {
 			return

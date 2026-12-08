@@ -4125,3 +4125,122 @@ func TestReplyFocusesComposerInput(t *testing.T) {
 		t.Fatalf("expected composer input to be focused after starting reply")
 	}
 }
+
+func TestPageKeysScrollTimeline(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!page:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "PageRoom"}
+		s.SelectedRoom = rid
+		for i := 0; i < 80; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID: id.EventID(fmt.Sprintf("$p%d", i)), RoomID: rid,
+				Sender: "@alice:example.org", SenderName: "Alice",
+				Body: fmt.Sprintf("Line %d", i), Timestamp: t0.Add(time.Duration(i) * time.Hour),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{EventID: "$p79", Timestamp: t0.Add(79 * time.Hour)}
+	})
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1200, 700))
+	settle := func() {
+		for i := 0; i < 4; i++ {
+			app.Advance(time.Second)
+		}
+	}
+	settle()
+	following := func() bool {
+		a.chatScroll.mu.Lock()
+		defer a.chatScroll.mu.Unlock()
+		return a.chatScroll.followBottom
+	}
+	y0, contentH, vpH := a.chatScroll.vlist.Metrics()
+	if maxY := contentH - vpH; maxY < 3*vpH || math.Abs(float64(y0-maxY)) > 2 || !following() {
+		t.Fatalf("want restore at bottom of a long timeline: y=%.1f max=%.1f vpH=%.1f follow=%v", y0, maxY, vpH, following())
+	}
+	page := vpH * vlistPageFraction
+	v := a.chatScroll.vlist
+	// pageUp presses Page Up and returns how far the content moved, measured
+	// at the row that was on top, since rows above it may measure meanwhile.
+	pageUp := func() core.Points {
+		idx, _, off, _ := v.TopPosition()
+		app.Key("pageup")
+		settle()
+		y, _, _ := v.Metrics()
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return v.offsets[idx] + off - y
+	}
+
+	// Page Up pages the timeline from the focused composer.
+	app.Focus("text:Message PageRoom")
+	if moved := pageUp(); math.Abs(float64(moved-page)) > 2 || following() {
+		t.Fatalf("Page Up from composer moved %.1f, want %.1f, follow=%v", moved, page, following())
+	}
+	if moved := pageUp(); math.Abs(float64(moved-page)) > 2 {
+		t.Fatalf("second Page Up moved %.1f, want %.1f", moved, page)
+	}
+	app.Key("pagedown")
+	settle()
+	app.Key("pagedown")
+	settle()
+	y3, contentH, vpH := a.chatScroll.vlist.Metrics()
+	if math.Abs(float64(contentH-vpH-y3)) > 2 || !following() {
+		t.Fatalf("Page Down back: y=%.1f, want bottom %.1f, follow=%v", y3, contentH-vpH, following())
+	}
+
+	// Another text field keeps its own Page Up.
+	a.openRightPane("members")
+	settle()
+	app.Focus("text:Search members")
+	app.Key("pageup")
+	settle()
+	if y4, _, _ := a.chatScroll.vlist.Metrics(); math.Abs(float64(y4-y3)) > 2 {
+		t.Fatalf("Page Up in member search scrolled the timeline: y=%.1f, want %.1f", y4, y3)
+	}
+}
+
+func TestRepeatedPageScrollStepsFromInFlightTarget(t *testing.T) {
+	rid := id.RoomID("!pagerepeat:example.org")
+	msgs := make([]*state.Message, 200)
+	for i := range msgs {
+		msgs[i] = &state.Message{EventID: id.EventID(fmt.Sprintf("$r%d", i)), RoomID: rid, Body: "x"}
+	}
+	v := newChatVirtualList(new(core.Ref))
+	v.OnViewportLayout(600, 400, false)
+	v.SetMessages(rid, msgs, false)
+	_, contentH, _ := v.Metrics()
+	at := func(y core.Points) {
+		v.OnPlatformScroll(core.ScrollEvent{
+			Offset: core.Point{Y: y}, ContentSize: core.Size{Width: 600, Height: contentH}, Size: core.Size{Width: 600, Height: 400},
+		})
+	}
+	target := func() core.Points {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return v.pageToY
+	}
+	page := 400 * vlistPageFraction
+
+	at(4000)
+	v.ScrollByPage(-1, true)
+	if got := target(); got != 4000-page {
+		t.Fatalf("first page target %.1f, want %.1f", got, 4000-page)
+	}
+	// Midway through the animation a second press steps on from the target.
+	at(3800)
+	v.ScrollByPage(-1, true)
+	if got := target(); got != 4000-2*page {
+		t.Fatalf("repeated page target %.1f, want %.1f", got, 4000-2*page)
+	}
+	// A wheel scroll that leaves the page's path starts the next page afresh.
+	at(3900)
+	v.ScrollByPage(-1, true)
+	if got := target(); got != 3900-page {
+		t.Fatalf("page after wheel target %.1f, want %.1f", got, 3900-page)
+	}
+}

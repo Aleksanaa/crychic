@@ -30,6 +30,9 @@ const (
 	vlistHeightEpsilon      = core.Points(0.5)
 	vlistMinEstimatedHeight = core.Points(44)
 	vlistMinCompactHeight   = core.Points(24)
+	// vlistPageFraction is GTK's page_increment: a page step keeps the
+	// previous screen's last tenth in view as context.
+	vlistPageFraction = core.Points(0.9)
 	// avatarStickyInset is how far a group's avatar pins below the viewport top.
 	avatarStickyInset = core.Points(8)
 )
@@ -92,6 +95,11 @@ type chatVirtualList struct {
 	hasExpectedY      bool
 	lastPlatformY     core.Points
 	hasPlatformScroll bool
+
+	// In-flight Page Up/Down scroll, so a repeated press during its animation
+	// steps on from its target instead of the offset it has reached midway.
+	pageFromY, pageToY core.Points
+	hasPageScroll      bool
 
 	userMoved        bool
 	lastLoadStartKey string
@@ -396,11 +404,13 @@ func (v *chatVirtualList) viewportMeasuredLocked() bool {
 func (v *chatVirtualList) setExpectedYLocked(y core.Points) {
 	v.expectedY = y
 	v.hasExpectedY = true
+	v.hasPageScroll = false
 }
 
 func (v *chatVirtualList) issueScrollToLocked(y core.Points, animated bool) (core.Points, bool) {
 	y = v.clampYLocked(y)
 	v.scrollY = y
+	v.hasPageScroll = false
 	if !animated {
 		v.setExpectedYLocked(y)
 	}
@@ -541,7 +551,7 @@ func (v *chatVirtualList) resetRoomStateLocked(nextRoomID id.RoomID) {
 	v.avatarTop = make(map[string]core.Points)
 	v.rowOrigins = make(map[string]core.Points)
 	v.scrollY, v.expectedY, v.lastPlatformY, v.targetTopSpacer = 0, 0, 0, 0
-	v.hasExpectedY, v.hasPlatformScroll, v.needsSync, v.userMoved = false, false, false, false
+	v.hasExpectedY, v.hasPlatformScroll, v.needsSync, v.userMoved, v.hasPageScroll = false, false, false, false, false
 	v.pin, v.lastLoadStartKey = nil, ""
 	v.winFirst, v.winLast = -1, -1
 }
@@ -973,6 +983,49 @@ func (v *chatVirtualList) ScrollToIndexAt(index int, viewPos float32, viewOffset
 			"index": index, "key": pin.key, "view_pos": viewPos, "view_offset": float32(viewOffset), "total_h": float32(totalH),
 		})
 	}
+}
+
+// ScrollByPage scrolls one page up (dir < 0) or down (dir > 0) as user input:
+// it cancels any pin or pending sync and expects no echo, so the platform
+// scroll events it causes update follow, read and anchor state as a wheel does.
+func (v *chatVirtualList) ScrollByPage(dir int, animated bool) {
+	v.mu.Lock()
+	roomID, prof := v.roomID, v.prof
+	if dir == 0 || len(v.msgs) == 0 || v.viewportH <= 0 {
+		v.mu.Unlock()
+		return
+	}
+	from := v.scrollY
+	if v.pageInFlightLocked(dir) {
+		from = v.pageToY
+	}
+	step := v.viewportH * vlistPageFraction
+	if dir < 0 {
+		step = -step
+	}
+	target := v.clampYLocked(from + step)
+	v.pin, v.needsSync, v.userMoved, v.hasExpectedY = nil, false, true, false
+	v.syncSeq++
+	moves := math.Abs(float64(target-v.scrollY)) > 1
+	v.pageFromY, v.pageToY, v.hasPageScroll = v.scrollY, target, moves
+	totalH := v.totalH
+	v.mu.Unlock()
+
+	if moves {
+		v.applyScrollTo(prof, "ScrollByPage", roomID, target, animated, false, map[string]any{
+			"dir": dir, "from_y": float32(from), "total_h": float32(totalH),
+		})
+	}
+}
+
+// pageInFlightLocked reports whether a page scroll in direction dir is still
+// on its way: the offset lies between where it started and its target.
+func (v *chatVirtualList) pageInFlightLocked(dir int) bool {
+	if !v.hasPageScroll || (dir < 0) != (v.pageToY < v.pageFromY) {
+		return false
+	}
+	lo, hi := min(v.pageFromY, v.pageToY), max(v.pageFromY, v.pageToY)
+	return v.scrollY >= lo-1 && v.scrollY <= hi+1 && math.Abs(float64(v.pageToY-v.scrollY)) > 1
 }
 
 // ScrollToEnd scrolls to the bottom of the timeline.
