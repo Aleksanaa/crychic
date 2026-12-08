@@ -447,44 +447,50 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 						Padding:    core.Edges{Left: 12, Top: 10, Right: 12, Bottom: 8},
 					},
 					Children: []core.Node{
-						core.View{
-							StyleFunc: func() core.Style {
-								p := a.palette()
-								return core.Style{
-									FlexGrow:     1,
-									Height:       core.Pt(34),
-									Direction:    core.Row,
-									AlignItems:   core.AlignCenter,
-									Gap:          7,
-									Padding:      edgesXY(10, 0),
-									CornerRadius: 8,
-									Background:   p.EntryBG,
-									BorderWidth:  1,
-									BorderColor:  p.Hairline,
-								}
-							},
-							Children: []core.Node{
-								core.Icon{
-									SVG: lucide.Search(),
-									StyleFunc: func() core.Style {
-										return core.Style{FontSize: 14, Color: a.palette().Overlay0}
+						core.Func(func(*core.Scope) core.Node {
+							searchInputRef := new(core.Ref)
+							return core.View{
+								NoFocus: true,
+								OnPress: func(core.PressEvent) { searchInputRef.Focus() },
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										FlexGrow:     1,
+										Height:       core.Pt(34),
+										Direction:    core.Row,
+										AlignItems:   core.AlignCenter,
+										Gap:          7,
+										Padding:      edgesXY(10, 0),
+										CornerRadius: 8,
+										Background:   p.EntryBG,
+										BorderWidth:  1,
+										BorderColor:  p.Hairline,
+									}
+								},
+								Children: []core.Node{
+									core.Icon{
+										SVG: lucide.Search(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 14, Color: a.palette().Overlay0}
+										},
+									},
+									core.Input{
+										Ref:         searchInputRef,
+										Value:       query.Get,
+										Placeholder: "Search messages...",
+										OnChange:    func(s string) { query.Set(s) },
+										OnSubmit:    func(string) { runSearch() },
+										StyleFunc: func() core.Style {
+											return core.Style{
+												FlexGrow: 1,
+												FontSize: 13.5,
+												Color:    a.palette().Text,
+											}
+										},
 									},
 								},
-								core.Input{
-									Value:       query.Get,
-									Placeholder: "Search messages...",
-									OnChange:    func(s string) { query.Set(s) },
-									OnSubmit:    func(string) { runSearch() },
-									StyleFunc: func() core.Style {
-										return core.Style{
-											FlexGrow: 1,
-											FontSize: 13.5,
-											Color:    a.palette().Text,
-										}
-									},
-								},
-							},
-						},
+							}
+						}),
 						a.adwCompactButton(cx, func() string {
 							if busy.Get() {
 								return "..."

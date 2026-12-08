@@ -383,9 +383,87 @@ func (a *App) adwPreferencesGroup(cx *core.Scope, title, description string, row
 
 // adwEntryRow renders a GNOME HIG AdwEntryRow inside a boxed list.
 func (a *App) adwEntryRow(cx *core.Scope, title, placeholder string, sig *core.Signal[string], password bool, onSubmit func()) core.Node {
+	return a.adwEntryRowWithSuffix(cx, title, placeholder, sig, password, onSubmit, nil)
+}
+
+// adwEntryRowWithSuffix renders a GNOME HIG AdwEntryRow with an optional
+// trailing widget (such as a submit button or in-place spinner). Clicking
+// anywhere on the row focuses the input.
+func (a *App) adwEntryRowWithSuffix(cx *core.Scope, title, placeholder string, sig *core.Signal[string], password bool, onSubmit func(), suffix core.Node) core.Node {
 	revealed := core.NewSignal(cx, false)
+	inputRef := new(core.Ref)
+
+	children := []core.Node{
+		core.View{
+			Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+			Children: []core.Node{
+				core.Text{
+					Content: title,
+					StyleFunc: func() core.Style {
+						return core.Style{
+							FontSize:   11.5,
+							FontWeight: core.FontWeightMedium,
+							Color:      a.palette().Subtext0,
+						}
+					},
+				},
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					masked := password && !revealed.Get()
+					return core.Input{
+						Ref:         inputRef,
+						Value:       sig.Get,
+						Placeholder: placeholder,
+						Masked:      masked,
+						OnChange:    func(s string) { sig.Set(s) },
+						OnSubmit:    func(string) { onSubmit() },
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Height:   core.Pt(24),
+								FontSize: 14,
+								Color:    a.palette().Text,
+							}
+						},
+					}
+				}),
+			},
+		},
+	}
+	if password {
+		children = append(children, core.View{
+			OnPress: func(core.PressEvent) { revealed.Set(!revealed.Get()) },
+			StyleFunc: func() core.Style {
+				return core.Style{
+					Width:          core.Pt(30),
+					Height:         core.Pt(30),
+					CornerRadius:   7,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					Hover:          &core.Style{Background: a.palette().ActiveBG},
+				}
+			},
+			Children: []core.Node{
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					ic := lucide.Eye()
+					if revealed.Get() {
+						ic = lucide.EyeOff()
+					}
+					return core.Icon{
+						SVG: ic,
+						StyleFunc: func() core.Style {
+							return core.Style{FontSize: 15, Color: a.palette().Subtext0}
+						},
+					}
+				}),
+			},
+		})
+	}
+	if suffix != nil {
+		children = append(children, suffix)
+	}
 
 	return core.View{
+		NoFocus: true,
+		OnPress: func(core.PressEvent) { inputRef.Focus() },
 		StyleFunc: func() core.Style {
 			return core.Style{
 				Direction:  core.Row,
@@ -396,72 +474,7 @@ func (a *App) adwEntryRow(cx *core.Scope, title, placeholder string, sig *core.S
 				Hover:      &core.Style{Background: a.palette().HoverBG},
 			}
 		},
-		Children: []core.Node{
-			core.View{
-				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
-				Children: []core.Node{
-					core.Text{
-						Content: title,
-						StyleFunc: func() core.Style {
-							return core.Style{
-								FontSize:   11.5,
-								FontWeight: core.FontWeightMedium,
-								Color:      a.palette().Subtext0,
-							}
-						},
-					},
-					core.Dynamic(func(cx *core.Scope) core.Node {
-						masked := password && !revealed.Get()
-						return core.Input{
-							Value:       sig.Get,
-							Placeholder: placeholder,
-							Masked:      masked,
-							OnChange:    func(s string) { sig.Set(s) },
-							OnSubmit:    func(string) { onSubmit() },
-							StyleFunc: func() core.Style {
-								return core.Style{
-									Height:   core.Pt(24),
-									FontSize: 14,
-									Color:    a.palette().Text,
-								}
-							},
-						}
-					}),
-				},
-			},
-			core.Show{
-				When: func() bool { return password },
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						OnPress: func(core.PressEvent) { revealed.Set(!revealed.Get()) },
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Width:          core.Pt(30),
-								Height:         core.Pt(30),
-								CornerRadius:   7,
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifyCenter,
-								Hover:          &core.Style{Background: a.palette().ActiveBG},
-							}
-						},
-						Children: []core.Node{
-							core.Dynamic(func(cx *core.Scope) core.Node {
-								ic := lucide.Eye()
-								if revealed.Get() {
-									ic = lucide.EyeOff()
-								}
-								return core.Icon{
-									SVG: ic,
-									StyleFunc: func() core.Style {
-										return core.Style{FontSize: 15, Color: a.palette().Subtext0}
-									},
-								}
-							}),
-						},
-					}
-				},
-			},
-		},
+		Children: children,
 	}
 }
 

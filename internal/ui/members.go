@@ -98,7 +98,10 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 		return fmt.Sprintf("%d members", count)
 	}
 
+	memberSearchRef := new(core.Ref)
 	searchBox := core.View{
+		NoFocus: true,
+		OnPress: func(core.PressEvent) { memberSearchRef.Focus() },
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
@@ -122,6 +125,7 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 				},
 			},
 			core.Input{
+				Ref:         memberSearchRef,
 				Value:       a.memberQuery.Get,
 				Placeholder: "Search members",
 				OnChange:    func(s string) { a.memberQuery.Set(s) },

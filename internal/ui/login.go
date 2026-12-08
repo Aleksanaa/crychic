@@ -352,73 +352,39 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 											}
 
 											// Last row: Custom homeserver entry with in-place spinner
-											rows = append(rows, core.View{
-												StyleFunc: func() core.Style {
-													return core.Style{
-														Direction:  core.Row,
-														AlignItems: core.AlignCenter,
-														MinHeight:  core.Pt(56),
-														Padding:    core.Edges{Left: 14, Right: 10, Top: 7, Bottom: 7},
-														Gap:        8,
-														Hover:      &core.Style{Background: a.palette().HoverBG},
-													}
-												},
-												Children: []core.Node{
-													core.View{
-														Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
-														Children: []core.Node{
-															core.Text{
-																Content: "Custom homeserver",
-																StyleFunc: func() core.Style {
-																	return core.Style{
-																		FontSize:   11.5,
-																		FontWeight: core.FontWeightMedium,
-																		Color:      a.palette().Subtext0,
-																	}
-																},
-															},
-															core.Input{
-																Value:       customServer.Get,
-																Placeholder: "example.org",
-																OnChange:    func(s string) { customServer.Set(s) },
-																OnSubmit:    func(s string) { checkServer("__custom__", s) },
-																StyleFunc: func() core.Style {
-																	return core.Style{
-																		Height:   core.Pt(24),
-																		FontSize: 14,
-																		Color:    a.palette().Text,
-																	}
-																},
-															},
-														},
+											rows = append(rows, a.adwEntryRowWithSuffix(
+												cx,
+												"Custom homeserver",
+												"example.org",
+												customServer,
+												false,
+												func() { checkServer("__custom__", customServer.Get()) },
+												core.View{
+													Style: core.Style{
+														Width:          core.Pt(32),
+														Height:         core.Pt(32),
+														AlignItems:     core.AlignCenter,
+														JustifyContent: core.JustifyCenter,
 													},
-													core.View{
-														Style: core.Style{
-															Width:          core.Pt(32),
-															Height:         core.Pt(32),
-															AlignItems:     core.AlignCenter,
-															JustifyContent: core.JustifyCenter,
-														},
-														Children: []core.Node{
-															core.Show{
-																When: func() bool { return checkingTarget.Get() == "__custom__" },
-																Then: func(cx *core.Scope) core.Node {
-																	return nsui.Spinner{
-																		Size:      16,
-																		LineWidth: 2,
-																		Tint:      func() core.Color { return a.palette().Blue },
-																	}
-																},
-																Else: func(cx *core.Scope) core.Node {
-																	return a.adwIconButton(cx, lucide.ArrowRight, "Continue", nil, func() {
-																		checkServer("__custom__", customServer.Get())
-																	})
-																},
+													Children: []core.Node{
+														core.Show{
+															When: func() bool { return checkingTarget.Get() == "__custom__" },
+															Then: func(cx *core.Scope) core.Node {
+																return nsui.Spinner{
+																	Size:      16,
+																	LineWidth: 2,
+																	Tint:      func() core.Color { return a.palette().Blue },
+																}
+															},
+															Else: func(cx *core.Scope) core.Node {
+																return a.adwIconButton(cx, lucide.ArrowRight, "Continue", nil, func() {
+																	checkServer("__custom__", customServer.Get())
+																})
 															},
 														},
 													},
 												},
-											})
+											))
 
 											return core.View{
 												Style: core.Style{Gap: 20},

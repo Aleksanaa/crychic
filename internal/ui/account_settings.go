@@ -625,35 +625,41 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 										return core.View{
 											Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
 											Children: []core.Node{
-												core.View{
-													StyleFunc: func() core.Style {
-														p := a.palette()
-														return core.Style{
-															FlexGrow:       1,
-															FlexShrink:     core.Shrink(1),
-															FlexBasis:      core.Pt(0),
-															MinWidth:       core.Pt(0),
-															Height:         core.Pt(32),
-															Padding:        edgesXY(10, 0),
-															CornerRadius:   7,
-															Background:     p.EntryBG,
-															BorderWidth:    1,
-															BorderColor:    p.FocusRing,
-															JustifyContent: core.JustifyCenter,
-														}
-													},
-													Children: []core.Node{
-														core.Input{
-															Value:       displayNameInput.Get,
-															Placeholder: "Display name",
-															OnChange:    func(s string) { displayNameInput.Set(s) },
-															OnSubmit:    func(string) { saveDisplayName() },
-															StyleFunc: func() core.Style {
-																return core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold, Color: a.palette().Text}
+												core.Func(func(*core.Scope) core.Node {
+													nameInputRef := new(core.Ref)
+													return core.View{
+														NoFocus: true,
+														OnPress: func(core.PressEvent) { nameInputRef.Focus() },
+														StyleFunc: func() core.Style {
+															p := a.palette()
+															return core.Style{
+																FlexGrow:       1,
+																FlexShrink:     core.Shrink(1),
+																FlexBasis:      core.Pt(0),
+																MinWidth:       core.Pt(0),
+																Height:         core.Pt(32),
+																Padding:        edgesXY(10, 0),
+																CornerRadius:   7,
+																Background:     p.EntryBG,
+																BorderWidth:    1,
+																BorderColor:    p.FocusRing,
+																JustifyContent: core.JustifyCenter,
+															}
+														},
+														Children: []core.Node{
+															core.Input{
+																Ref:         nameInputRef,
+																Value:       displayNameInput.Get,
+																Placeholder: "Display name",
+																OnChange:    func(s string) { displayNameInput.Set(s) },
+																OnSubmit:    func(string) { saveDisplayName() },
+																StyleFunc: func() core.Style {
+																	return core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold, Color: a.palette().Text}
+																},
 															},
 														},
-													},
-												},
+													}
+												}),
 												core.Show{
 													When: savingName.Get,
 													Then: func(cx *core.Scope) core.Node {

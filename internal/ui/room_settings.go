@@ -423,15 +423,22 @@ func (a *App) buildRoomSettingsSections(
 			}()
 		}
 
+		aliasInputRef := new(core.Ref)
 		res.aliasAddRow = core.View{
-			Style: core.Style{
-				Direction:  core.Row,
-				AlignItems: core.AlignCenter,
-				Gap:        8,
-				Padding:    core.Edges{Left: 14, Right: 10, Top: 6, Bottom: 6},
+			NoFocus: true,
+			OnPress: func(core.PressEvent) { aliasInputRef.Focus() },
+			StyleFunc: func() core.Style {
+				return core.Style{
+					Direction:  core.Row,
+					AlignItems: core.AlignCenter,
+					Gap:        8,
+					Padding:    core.Edges{Left: 14, Right: 10, Top: 6, Bottom: 6},
+					Hover:      &core.Style{Background: a.palette().HoverBG},
+				}
 			},
 			Children: []core.Node{
 				core.Input{
+					Ref:         aliasInputRef,
 					Value:       aliasInput.Get,
 					Placeholder: "#room:example.org",
 					OnChange:    func(s string) { aliasInput.Set(s) },
