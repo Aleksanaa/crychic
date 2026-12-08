@@ -537,6 +537,10 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		url id.ContentURIString
 		img *image.RGBA
 	}
+	type fetchedTileMedia struct {
+		url   id.ContentURIString
+		media *matrix.MediaImage
+	}
 
 	customEmojiTile := func(tileCx *core.Scope, itemAt func() (state.CustomEmoji, bool)) core.Node {
 		res := core.NewResource(
@@ -546,26 +550,26 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 				if !ok || a.matrix == nil || em.URL == "" {
 					return "", false
 				}
-				if a.matrix.Media().PeekImage(em.URL, customEmojiThumbMaxEdge) != nil {
+				if a.matrix.Media().PeekMediaImage(em.URL, customEmojiThumbMaxEdge) != nil {
 					return "", false
 				}
 				return em.URL, true
 			},
-			func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (fetchedTileImage, error) {
-				img, err := a.matrix.Media().FetchImage(ctx, mxc, nil, customEmojiThumbMaxEdge)
-				return fetchedTileImage{url: mxc, img: img}, err
+			func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (fetchedTileMedia, error) {
+				mi, err := a.matrix.Media().FetchMediaImage(ctx, mxc, nil, customEmojiThumbMaxEdge)
+				return fetchedTileMedia{url: mxc, media: mi}, err
 			},
 		)
-		currentPixels := func() *image.RGBA {
+		currentMedia := func() *matrix.MediaImage {
 			em, ok := itemAt()
 			if !ok || a.matrix == nil || em.URL == "" {
 				return nil
 			}
-			if rgba := a.matrix.Media().PeekImage(em.URL, customEmojiThumbMaxEdge); rgba != nil {
-				return rgba
+			if mi := a.matrix.Media().PeekMediaImage(em.URL, customEmojiThumbMaxEdge); mi != nil {
+				return mi
 			}
-			if got, ok := res.Get(); ok && got.url == em.URL && got.img != nil {
-				return got.img
+			if got, ok := res.Get(); ok && got.url == em.URL && got.media != nil {
+				return got.media
 			}
 			return nil
 		}
@@ -615,11 +619,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 			Children: []core.Node{
 				core.Image{
 					SourceFunc: func() core.ImageSource {
-						rgba := currentPixels()
-						if rgba == nil {
-							return core.ImageSource{}
-						}
-						return core.ImageSource{Pixels: rgba, Version: 1}
+						return mediaImageSource(currentMedia())
 					},
 					ResizeMode: core.Contain,
 					StyleFunc: func() core.Style {
@@ -627,7 +627,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 							Width:  core.Pt(28),
 							Height: core.Pt(28),
 						}
-						if currentPixels() == nil {
+						if currentMedia() == nil {
 							st.Display = core.DisplayNone
 						}
 						return st
@@ -637,7 +637,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 					SVG: lucide.Image(),
 					StyleFunc: func() core.Style {
 						st := core.Style{FontSize: 16, Color: a.palette().Subtext0}
-						if currentPixels() != nil {
+						if currentMedia() != nil {
 							st.Display = core.DisplayNone
 						}
 						return st
@@ -1169,26 +1169,26 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 				if !ok || a.matrix == nil || em.URL == "" {
 					return "", false
 				}
-				if a.matrix.Media().PeekImage(em.URL, stickerThumbMaxEdge) != nil {
+				if a.matrix.Media().PeekMediaImage(em.URL, stickerThumbMaxEdge) != nil {
 					return "", false
 				}
 				return em.URL, true
 			},
-			func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (fetchedTileImage, error) {
-				img, err := a.matrix.Media().FetchImage(ctx, mxc, nil, stickerThumbMaxEdge)
-				return fetchedTileImage{url: mxc, img: img}, err
+			func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (fetchedTileMedia, error) {
+				mi, err := a.matrix.Media().FetchMediaImage(ctx, mxc, nil, stickerThumbMaxEdge)
+				return fetchedTileMedia{url: mxc, media: mi}, err
 			},
 		)
-		currentPixels := func() *image.RGBA {
+		currentMedia := func() *matrix.MediaImage {
 			_, em, ok := itemAt()
 			if !ok || a.matrix == nil || em.URL == "" {
 				return nil
 			}
-			if rgba := a.matrix.Media().PeekImage(em.URL, stickerThumbMaxEdge); rgba != nil {
-				return rgba
+			if mi := a.matrix.Media().PeekMediaImage(em.URL, stickerThumbMaxEdge); mi != nil {
+				return mi
 			}
-			if got, ok := res.Get(); ok && got.url == em.URL && got.img != nil {
-				return got.img
+			if got, ok := res.Get(); ok && got.url == em.URL && got.media != nil {
+				return got.media
 			}
 			return nil
 		}
@@ -1241,11 +1241,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 			Children: []core.Node{
 				core.Image{
 					SourceFunc: func() core.ImageSource {
-						rgba := currentPixels()
-						if rgba == nil {
-							return core.ImageSource{}
-						}
-						return core.ImageSource{Pixels: rgba, Version: 1}
+						return mediaImageSource(currentMedia())
 					},
 					ResizeMode: core.Contain,
 					StyleFunc: func() core.Style {
@@ -1253,7 +1249,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 							Width:  core.Pt(62),
 							Height: core.Pt(62),
 						}
-						if currentPixels() == nil {
+						if currentMedia() == nil {
 							st.Display = core.DisplayNone
 						}
 						return st
@@ -1263,7 +1259,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 					SVG: lucide.Image(),
 					StyleFunc: func() core.Style {
 						st := core.Style{FontSize: 22, Color: a.palette().Overlay0}
-						if currentPixels() != nil {
+						if currentMedia() != nil {
 							st.Display = core.DisplayNone
 						}
 						return st

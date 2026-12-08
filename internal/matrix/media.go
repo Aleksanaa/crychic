@@ -7,11 +7,12 @@ import (
 	"bytes"
 	"container/list"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
 	"image/draw"
-	_ "image/gif"
+	"image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
@@ -41,6 +42,7 @@ import (
 const (
 	maxAvatarDownloadBytes     = 4 * 1024 * 1024  // 4 MiB safety cap per avatar download
 	maxImageDownloadBytes      = 16 * 1024 * 1024 // 16 MiB safety cap per inline image download
+	maxAnimatedImageBytes      = 4 * 1024 * 1024  // 4 MiB cap for in-memory animated GIF/WebP playback
 	maxAttachmentDownloadBytes = 64 * 1024 * 1024 // 64 MiB safety cap per file attachment download
 	maxAttachmentCacheBytes    = 16 * 1024 * 1024 // Only cache attachments <= 16 MiB in cache.db
 	maxMemoryAvatars           = 512              // L1 decoded image/avatar entry cap
@@ -52,15 +54,24 @@ const (
 	permanentBackoff = 15 * time.Minute
 )
 
+// MediaImage holds either raw animated image bytes (animated GIF or WebP) for
+// native playback, or a decoded static RGBA bitmap.
+type MediaImage struct {
+	Animated []byte
+	RGBA     *image.RGBA
+}
+
 type inflightFetch struct {
 	done chan struct{}
 	img  *image.RGBA
+	anim []byte
 	err  error
 }
 
 type memAvatarEntry struct {
 	key   string
 	img   *image.RGBA
+	anim  []byte
 	bytes int64
 }
 
@@ -135,6 +146,209 @@ func imageDiskKey(mxc id.ContentURIString, encrypted bool, maxEdge int) string {
 		maxEdge = 720
 	}
 	return fmt.Sprintf("img:%d:%s", maxEdge, mxc)
+}
+
+func mediaMemKey(mxc id.ContentURIString, maxEdge int) string {
+	if maxEdge <= 0 {
+		maxEdge = 720
+	}
+	return fmt.Sprintf("media:%d:%s", maxEdge, mxc)
+}
+
+func mediaOrigDiskKey(mxc id.ContentURIString, encrypted bool) string {
+	if encrypted {
+		return "img:enc:" + string(mxc)
+	}
+	return "img:orig:" + string(mxc)
+}
+
+// isAnimatedImage reports whether data is a multi-frame GIF, animated WebP, or APNG.
+func isAnimatedImage(data []byte) bool {
+	if len(data) >= 30 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WEBP" {
+		if string(data[12:16]) == "VP8X" && data[20]&0x02 != 0 {
+			return true
+		}
+		return false
+	}
+	if len(data) >= 14 && (string(data[0:6]) == "GIF87a" || string(data[0:6]) == "GIF89a") {
+		g, err := gif.DecodeAll(bytes.NewReader(data))
+		return err == nil && len(g.Image) > 1
+	}
+	if len(data) >= 8 && bytes.Equal(data[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}) {
+		b := data[8:]
+		for len(b) >= 12 {
+			n := binary.BigEndian.Uint32(b[:4])
+			if uint64(n)+12 > uint64(len(b)) {
+				break
+			}
+			typ := string(b[4:8])
+			if typ == "acTL" && n >= 8 {
+				return binary.BigEndian.Uint32(b[8:12]) > 1
+			}
+			if typ == "IDAT" || typ == "IEND" {
+				break
+			}
+			b = b[12+n:]
+		}
+	}
+	return false
+}
+
+// PeekMediaImage returns an already-cached animated or static MediaImage from
+// L1 memory without I/O.
+func (m *MediaManager) PeekMediaImage(mxc id.ContentURIString, maxEdge int) *MediaImage {
+	if m == nil || mxc == "" {
+		return nil
+	}
+	key := mediaMemKey(mxc, maxEdge)
+	m.mu.Lock()
+	el, ok := m.mem[key]
+	if !ok {
+		m.mu.Unlock()
+		return nil
+	}
+	m.lru.MoveToFront(el)
+	entry := el.Value.(*memAvatarEntry)
+	out := &MediaImage{Animated: entry.anim, RGBA: entry.img}
+	m.mu.Unlock()
+	if len(out.Animated) == 0 && out.RGBA == nil {
+		return nil
+	}
+	return out
+}
+
+// FetchMediaImage downloads original media (preserving GIF/WebP animation) and
+// returns either raw animated bytes for native playback or a bounded RGBA bitmap.
+func (m *MediaManager) FetchMediaImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) (*MediaImage, error) {
+	if m == nil || mxc == "" {
+		return nil, errors.New("empty media URI")
+	}
+	if maxEdge <= 0 {
+		maxEdge = 720
+	}
+	memKey := mediaMemKey(mxc, maxEdge)
+
+	m.mu.Lock()
+	if el, ok := m.mem[memKey]; ok {
+		m.lru.MoveToFront(el)
+		entry := el.Value.(*memAvatarEntry)
+		out := &MediaImage{Animated: entry.anim, RGBA: entry.img}
+		m.mu.Unlock()
+		return out, nil
+	}
+	if f, ok := m.failed[memKey]; ok && time.Now().Before(f.retryAfter) {
+		m.mu.Unlock()
+		return nil, errors.New("media fetch recently failed")
+	}
+	if call, ok := m.inFlight[memKey]; ok {
+		m.mu.Unlock()
+		return waitMediaImageFetch(ctx, call)
+	}
+	call := &inflightFetch{done: make(chan struct{})}
+	m.inFlight[memKey] = call
+	m.mu.Unlock()
+
+	go m.runMediaImageFetch(memKey, mxc, encFile, maxEdge, call)
+	return waitMediaImageFetch(ctx, call)
+}
+
+func waitMediaImageFetch(ctx context.Context, call *inflightFetch) (*MediaImage, error) {
+	select {
+	case <-call.done:
+		if call.err != nil {
+			return nil, call.err
+		}
+		return &MediaImage{Animated: call.anim, RGBA: call.img}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (m *MediaManager) runMediaImageFetch(memKey string, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int, call *inflightFetch) {
+	defer func() {
+		m.mu.Lock()
+		delete(m.inFlight, memKey)
+		m.mu.Unlock()
+		close(call.done)
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	diskKey := mediaOrigDiskKey(mxc, encFile != nil)
+
+	// 1. Check local disk cache for original bytes.
+	if m.cache != nil {
+		if data, _, ok, err := m.cache.GetMedia(ctx, diskKey); err == nil && ok && len(data) > 0 {
+			if len(data) <= maxAnimatedImageBytes && isAnimatedImage(data) {
+				m.storeMemAnim(memKey, data)
+				call.anim = data
+				return
+			}
+			if rgba, err := m.decodeImageBounded(ctx, data, maxEdge); err == nil {
+				m.storeMem(memKey, rgba)
+				call.img = rgba
+				return
+			}
+		}
+	}
+
+	// 2. Download original media (not /thumbnail/, which strips animation).
+	if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
+		call.err = errors.New("client not logged in")
+		return
+	}
+	parsed, err := mxc.Parse()
+	if err != nil || parsed.IsEmpty() {
+		m.markFailed(memKey, permanentBackoff)
+		call.err = err
+		return
+	}
+
+	select {
+	case m.sem <- struct{}{}:
+		defer func() { <-m.sem }()
+	case <-ctx.Done():
+		call.err = ctx.Err()
+		return
+	}
+
+	res := m.downloadFullMedia(ctx, parsed, maxImageDownloadBytes)
+	if len(res.data) == 0 {
+		m.markFailed(memKey, res.backoff)
+		call.err = errors.New("empty image response")
+		return
+	}
+
+	if encFile != nil {
+		if err := encFile.DecryptInPlace(res.data); err != nil {
+			m.markFailed(memKey, permanentBackoff)
+			call.err = fmt.Errorf("decrypt image: %w", err)
+			return
+		}
+	}
+
+	if len(res.data) <= maxAnimatedImageBytes && isAnimatedImage(res.data) {
+		if m.cache != nil && !res.noStore {
+			_ = m.cache.PutMedia(ctx, diskKey, res.mimeType, res.data)
+		}
+		m.storeMemAnim(memKey, res.data)
+		call.anim = res.data
+		return
+	}
+
+	rgba, err := m.decodeImageBounded(ctx, res.data, maxEdge)
+	if err != nil {
+		m.markFailed(memKey, permanentBackoff)
+		call.err = err
+		return
+	}
+
+	if m.cache != nil && !res.noStore {
+		_ = m.cache.PutMedia(ctx, diskKey, res.mimeType, res.data)
+	}
+	m.storeMem(memKey, rgba)
+	call.img = rgba
 }
 
 // PeekImage returns already-decoded inline image RGBA pixels from L1 memory without I/O.
@@ -970,6 +1184,7 @@ func (m *MediaManager) storeMem(key string, img *image.RGBA) {
 		entry := el.Value.(*memAvatarEntry)
 		m.memBytes -= entry.bytes
 		entry.img = img
+		entry.anim = nil
 		entry.bytes = sizeBytes
 		m.memBytes += sizeBytes
 		m.lru.MoveToFront(el)
@@ -980,6 +1195,39 @@ func (m *MediaManager) storeMem(key string, img *image.RGBA) {
 		m.memBytes += sizeBytes
 	}
 
+	m.evictMemLocked()
+}
+
+func (m *MediaManager) storeMemAnim(key string, data []byte) {
+	if len(data) == 0 {
+		return
+	}
+	sizeBytes := int64(len(data))
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.failed, key)
+
+	if el, ok := m.mem[key]; ok {
+		entry := el.Value.(*memAvatarEntry)
+		m.memBytes -= entry.bytes
+		entry.img = nil
+		entry.anim = data
+		entry.bytes = sizeBytes
+		m.memBytes += sizeBytes
+		m.lru.MoveToFront(el)
+	} else {
+		entry := &memAvatarEntry{key: key, anim: data, bytes: sizeBytes}
+		el := m.lru.PushFront(entry)
+		m.mem[key] = el
+		m.memBytes += sizeBytes
+	}
+
+	m.evictMemLocked()
+}
+
+func (m *MediaManager) evictMemLocked() {
 	for (m.lru.Len() > m.maxItems || m.memBytes > m.maxBytes) && m.lru.Len() > 1 {
 		tail := m.lru.Back()
 		if tail == nil {

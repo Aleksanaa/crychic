@@ -6,7 +6,6 @@ package ui
 import (
 	"context"
 	"fmt"
-	"image"
 	"net/url"
 	"regexp"
 	"strings"
@@ -24,9 +23,34 @@ import (
 	"crychic/internal/state"
 )
 
+func mediaImageSource(mi *matrix.MediaImage) core.ImageSource {
+	if mi == nil {
+		return core.ImageSource{}
+	}
+	if len(mi.Animated) > 0 {
+		return core.ImageSource{Data: mi.Animated}
+	}
+	if mi.RGBA != nil {
+		return core.ImageSource{Pixels: mi.RGBA, Version: 1}
+	}
+	return core.ImageSource{}
+}
+
+func wantsAnimatedMediaImage(m *state.Message) bool {
+	if m == nil {
+		return false
+	}
+	if m.IsSticker {
+		return true
+	}
+	mime := strings.ToLower(strings.TrimSpace(m.MediaMime))
+	return mime == "image/gif" || mime == "image/webp" || mime == "image/apng"
+}
+
 type imageResourceKey struct {
 	mxc     id.ContentURIString
 	encFile *event.EncryptedFileInfo
+	anim    bool
 }
 
 func isImageMessage(m *state.Message) bool {
@@ -777,24 +801,24 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 				if a.matrix == nil || mxc == "" {
 					return "", false
 				}
-				if a.matrix.Media().PeekImage(mxc, customEmojiThumbMaxEdge) != nil {
+				if a.matrix.Media().PeekMediaImage(mxc, customEmojiThumbMaxEdge) != nil {
 					return "", false
 				}
 				return mxc, true
 			},
-			func(ctx context.Context, uri id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
-				return a.matrix.Media().FetchImage(ctx, uri, nil, customEmojiThumbMaxEdge)
+			func(ctx context.Context, uri id.ContentURIString, _ core.ResourceInfo) (*matrix.MediaImage, error) {
+				return a.matrix.Media().FetchMediaImage(ctx, uri, nil, customEmojiThumbMaxEdge)
 			},
 		)
-		currentPixels := func() *image.RGBA {
+		currentMedia := func() *matrix.MediaImage {
 			if a.matrix == nil || mxc == "" {
 				return nil
 			}
-			if rgba := a.matrix.Media().PeekImage(mxc, customEmojiThumbMaxEdge); rgba != nil {
-				return rgba
+			if mi := a.matrix.Media().PeekMediaImage(mxc, customEmojiThumbMaxEdge); mi != nil {
+				return mi
 			}
-			if rgba, ok := res.Get(); ok && rgba != nil {
-				return rgba
+			if mi, ok := res.Get(); ok && mi != nil {
+				return mi
 			}
 			return nil
 		}
@@ -809,15 +833,11 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 			},
 			Children: []core.Node{
 				core.Show{
-					When: func() bool { return currentPixels() != nil },
+					When: func() bool { return currentMedia() != nil },
 					Then: func(*core.Scope) core.Node {
 						return core.Image{
 							SourceFunc: func() core.ImageSource {
-								rgba := currentPixels()
-								if rgba == nil {
-									return core.ImageSource{}
-								}
-								return core.ImageSource{Pixels: rgba, Version: 1}
+								return mediaImageSource(currentMedia())
 							},
 							ResizeMode: core.Contain,
 							Style: core.Style{
@@ -2270,26 +2290,26 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 									return "", false
 								}
 								mxc := id.ContentURIString(r.Key)
-								if a.matrix.Media().PeekImage(mxc, customReactionMaxEdge) != nil {
+								if a.matrix.Media().PeekMediaImage(mxc, customReactionMaxEdge) != nil {
 									return "", false
 								}
 								return mxc, true
 							},
-							func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
-								return a.matrix.Media().FetchImage(ctx, mxc, nil, customReactionMaxEdge)
+							func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (*matrix.MediaImage, error) {
+								return a.matrix.Media().FetchMediaImage(ctx, mxc, nil, customReactionMaxEdge)
 							},
 						)
-						currentPixels := func() *image.RGBA {
+						currentMedia := func() *matrix.MediaImage {
 							r := item()
 							if !isMXCReactionKey(r.Key) || a.matrix == nil {
 								return nil
 							}
 							mxc := id.ContentURIString(r.Key)
-							if rgba := a.matrix.Media().PeekImage(mxc, customReactionMaxEdge); rgba != nil {
-								return rgba
+							if mi := a.matrix.Media().PeekMediaImage(mxc, customReactionMaxEdge); mi != nil {
+								return mi
 							}
-							if rgba, ok := res.Get(); ok && rgba != nil {
-								return rgba
+							if mi, ok := res.Get(); ok && mi != nil {
+								return mi
 							}
 							return nil
 						}
@@ -2348,15 +2368,11 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 											},
 											Children: []core.Node{
 												core.Show{
-													When: func() bool { return currentPixels() != nil },
+													When: func() bool { return currentMedia() != nil },
 													Then: func(cx *core.Scope) core.Node {
 														return core.Image{
 															SourceFunc: func() core.ImageSource {
-																rgba := currentPixels()
-																if rgba == nil {
-																	return core.ImageSource{}
-																}
-																return core.ImageSource{Pixels: rgba, Version: 1}
+																return mediaImageSource(currentMedia())
 															},
 															ResizeMode: core.Contain,
 															Style: core.Style{
@@ -2432,26 +2448,42 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 					if !isImageMessage(m) || a.matrix == nil {
 						return imageResourceKey{}, false
 					}
-					if a.matrix.Media().PeekImage(m.MediaMXC, inlineImageMaxEdge) != nil {
+					anim := wantsAnimatedMediaImage(m)
+					if anim {
+						if a.matrix.Media().PeekMediaImage(m.MediaMXC, inlineImageMaxEdge) != nil {
+							return imageResourceKey{}, false
+						}
+					} else if a.matrix.Media().PeekImage(m.MediaMXC, inlineImageMaxEdge) != nil {
 						return imageResourceKey{}, false
 					}
-					return imageResourceKey{mxc: m.MediaMXC, encFile: m.MediaFile}, true
+					return imageResourceKey{mxc: m.MediaMXC, encFile: m.MediaFile, anim: anim}, true
 				},
-				func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (*image.RGBA, error) {
-					return a.matrix.Media().FetchImage(ctx, key.mxc, key.encFile, inlineImageMaxEdge)
+				func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (*matrix.MediaImage, error) {
+					if key.anim {
+						return a.matrix.Media().FetchMediaImage(ctx, key.mxc, key.encFile, inlineImageMaxEdge)
+					}
+					rgba, err := a.matrix.Media().FetchImage(ctx, key.mxc, key.encFile, inlineImageMaxEdge)
+					if err != nil {
+						return nil, err
+					}
+					return &matrix.MediaImage{RGBA: rgba}, nil
 				},
 			)
 
-			currentPixels := func() *image.RGBA {
+			currentMedia := func() *matrix.MediaImage {
 				m := msgAt()
 				if !isImageMessage(m) || a.matrix == nil {
 					return nil
 				}
-				if rgba := a.matrix.Media().PeekImage(m.MediaMXC, inlineImageMaxEdge); rgba != nil {
-					return rgba
+				if wantsAnimatedMediaImage(m) {
+					if mi := a.matrix.Media().PeekMediaImage(m.MediaMXC, inlineImageMaxEdge); mi != nil {
+						return mi
+					}
+				} else if rgba := a.matrix.Media().PeekImage(m.MediaMXC, inlineImageMaxEdge); rgba != nil {
+					return &matrix.MediaImage{RGBA: rgba}
 				}
-				if rgba, ok := res.Get(); ok && rgba != nil {
-					return rgba
+				if mi, ok := res.Get(); ok && mi != nil {
+					return mi
 				}
 				return nil
 			}
@@ -2537,15 +2569,11 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 					},
 					Children: []core.Node{
 						core.Show{
-							When: func() bool { return currentPixels() != nil },
+							When: func() bool { return currentMedia() != nil },
 							Then: func(cx *core.Scope) core.Node {
 								return core.Image{
 									SourceFunc: func() core.ImageSource {
-										rgba := currentPixels()
-										if rgba == nil {
-											return core.ImageSource{}
-										}
-										return core.ImageSource{Pixels: rgba, Version: 1}
+										return mediaImageSource(currentMedia())
 									},
 									ResizeMode: core.Contain,
 									Style: core.Style{
