@@ -82,12 +82,38 @@ func TestParseMatrixRoomLink(t *testing.T) {
 	}
 }
 
+func TestSplitBareMatrixRefsURIs(t *testing.T) {
+	segs := SplitBareMatrixRefs("See matrix:r/nixos-zhcn:nichi.co, (matrix:u/alice:example.org) and matrix:roomid/abc:example.org?via=example.org. Not matrix:roomid/abc:example.org/e/evt or xmatrix:r/x:y")
+	var got []string
+	var text strings.Builder
+	for _, s := range segs {
+		text.WriteString(s.Text)
+		switch {
+		case s.User != "":
+			got = append(got, "user "+string(s.User)+" "+s.Text)
+		case s.Room != "":
+			got = append(got, "room "+s.Room+" "+s.Text)
+		}
+	}
+	want := []string{
+		"room #nixos-zhcn:nichi.co matrix:r/nixos-zhcn:nichi.co",
+		"user @alice:example.org matrix:u/alice:example.org",
+		"room !abc:example.org matrix:roomid/abc:example.org?via=example.org",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("unexpected matrix refs:\n got %q\nwant %q", got, want)
+	}
+	if !strings.HasSuffix(text.String(), "Not matrix:roomid/abc:example.org/e/evt or xmatrix:r/x:y") {
+		t.Fatalf("unsupported URIs must stay plain text, got %q", text.String())
+	}
+}
+
 func TestSplitBareRoomAliasesAndMarkdown(t *testing.T) {
-	segs := SplitBareRoomAliases("Join #general_chat:foo.bar, or (#space:example.org)!")
+	segs := SplitBareMatrixRefs("Join #general_chat:foo.bar, or (#space:example.org)!")
 	var aliases []string
 	for _, s := range segs {
-		if s.Alias != "" {
-			aliases = append(aliases, s.Alias)
+		if s.Room != "" {
+			aliases = append(aliases, s.Room)
 		}
 	}
 	if len(aliases) != 2 || aliases[0] != "#general_chat:foo.bar" || aliases[1] != "#space:example.org" {

@@ -211,15 +211,19 @@ func isFormattedMessage(m *state.Message) bool {
 	return m != nil && !m.IsRedacted && m.DecryptionError == "" && m.FormattedBody != ""
 }
 
-func plainTextHasURL(body string) bool {
-	return strings.Contains(body, "http://") || strings.Contains(body, "https://")
+func plainTextHasLink(body string) bool {
+	if strings.Contains(body, "http://") || strings.Contains(body, "https://") {
+		return true
+	}
+	segs := matrix.SplitBareMatrixRefs(body)
+	return len(segs) > 1 || segs[0].Room != "" || segs[0].User != ""
 }
 
 func usesRichMessageBody(m *state.Message) bool {
 	if m == nil || m.IsRedacted || m.DecryptionError != "" {
 		return false
 	}
-	return m.FormattedBody != "" || plainTextHasURL(m.Body)
+	return m.FormattedBody != "" || plainTextHasLink(m.Body)
 }
 
 // plainTextLinksDocument turns a plain-text message containing http(s) URLs into
@@ -479,22 +483,32 @@ func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 	for _, in := range inlines {
 		switch v := in.(type) {
 		case textview.Text:
-			segs := matrix.SplitBareRoomAliases(v.Text)
-			if len(segs) == 1 && segs[0].Alias == "" {
+			segs := matrix.SplitBareMatrixRefs(v.Text)
+			if len(segs) == 1 && segs[0].Room == "" && segs[0].User == "" {
 				out = append(out, in)
 				continue
 			}
 			for _, seg := range segs {
-				if seg.Alias != "" {
+				switch {
+				case seg.User != "":
 					out = append(out, textview.Custom{
-						Name: "mx_room",
-						Text: seg.Alias,
+						Name: "mx_mention",
+						Text: seg.Text,
 						Attributes: map[string]string{
-							"target": seg.Alias,
-							"label":  seg.Alias,
+							"user_id": string(seg.User),
+							"label":   string(seg.User),
 						},
 					})
-				} else if seg.Text != "" {
+				case seg.Room != "":
+					out = append(out, textview.Custom{
+						Name: "mx_room",
+						Text: seg.Text,
+						Attributes: map[string]string{
+							"target": seg.Room,
+							"label":  seg.Room,
+						},
+					})
+				case seg.Text != "":
 					out = append(out, textview.Text{Text: seg.Text})
 				}
 			}

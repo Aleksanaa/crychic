@@ -3034,6 +3034,61 @@ func TestRoomAutocompleteInComposer(t *testing.T) {
 	}
 }
 
+func TestBareMatrixURIsRenderAsPills(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	curRoom := id.RoomID("!current:foo.bar")
+	genRoom := id.RoomID("!general:foo.bar")
+	spRoom := id.RoomID("!community:foo.bar")
+
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:foo.bar"
+		s.Rooms[curRoom] = &state.Room{ID: curRoom, Name: "Lobby"}
+		s.Rooms[genRoom] = &state.Room{ID: genRoom, CanonicalAlias: "#general:foo.bar", Name: "General"}
+		s.Rooms[spRoom] = &state.Room{ID: spRoom, CanonicalAlias: "#community:foo.bar", Name: "Community", IsSpace: true}
+		s.SelectedRoom = curRoom
+		s.UpsertMessageLocked(curRoom, &state.Message{
+			EventID:    "$uri1",
+			RoomID:     curRoom,
+			Sender:     "@alice:foo.bar",
+			SenderName: "Alice",
+			Body:       "Join matrix:r/general:foo.bar or ask matrix:u/bob:foo.bar",
+			Timestamp:  t0,
+		})
+		s.UpsertMessageLocked(curRoom, &state.Message{
+			EventID:       "$uri2",
+			RoomID:        curRoom,
+			Sender:        "@alice:foo.bar",
+			SenderName:    "Alice",
+			Body:          "Space matrix:roomid/community:foo.bar",
+			FormattedBody: "<p>Space <em>matrix:roomid/community:foo.bar</em></p>",
+			Timestamp:     t0.Add(time.Minute),
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
+	app.Advance(0)
+
+	if len(app.Query("label:Room General")) != 1 {
+		t.Fatalf("expected matrix:r/ URI in plain body to render as Room General pill")
+	}
+	if len(app.Query("label:Mention @bob:foo.bar")) != 1 {
+		t.Fatalf("expected matrix:u/ URI in plain body to render as a user pill")
+	}
+	if len(app.Query("label:Space Community")) != 1 {
+		t.Fatalf("expected matrix:roomid/ URI in HTML text to render as Space Community pill")
+	}
+
+	app.Press("label:Room General")
+	app.Advance(0)
+	if got := a.selectedRoom.Get(); got != genRoom {
+		t.Fatalf("expected clicking matrix:r/ pill to select %q, got %q", genRoom, got)
+	}
+}
+
 func TestReactionPillRightClickMenuAndUserProfile(t *testing.T) {
 	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	rid := id.RoomID("!reactmenu:example.org")

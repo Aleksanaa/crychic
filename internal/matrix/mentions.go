@@ -93,10 +93,14 @@ func ParseMatrixRoomLink(rawURL string) (string, bool) {
 	return "", false
 }
 
-// RoomTextSegment is either a plain text chunk or a bare #alias:server token.
-type RoomTextSegment struct {
-	Text  string
-	Alias string // non-empty when this segment is a Matrix room/space alias
+const matrixURIScheme = "matrix:"
+
+// MatrixTextSegment is either a plain text chunk or a bare Matrix reference:
+// a #alias:server token or a matrix:u/, matrix:r/ or matrix:roomid/ URI.
+type MatrixTextSegment struct {
+	Text string
+	Room string    // #alias:server or !id:server when the segment refers to a room/space
+	User id.UserID // non-empty when the segment refers to a user
 }
 
 func isRoomAliasBoundaryBefore(b byte) bool {
@@ -115,39 +119,63 @@ func trimRoomAliasTrailing(raw string) string {
 	return raw
 }
 
-// SplitBareRoomAliases splits plain text into alternating text chunks and bare
-// Matrix room/space aliases (#alias:server).
-func SplitBareRoomAliases(text string) []RoomTextSegment {
-	if !strings.Contains(text, "#") || !strings.Contains(text, ":") {
-		return []RoomTextSegment{{Text: text}}
+// SplitBareMatrixRefs splits plain text into alternating text chunks and bare
+// Matrix references (#alias:server, matrix:u/, matrix:r/, matrix:roomid/).
+// Unsupported matrix: URIs such as event links stay plain text.
+func SplitBareMatrixRefs(text string) []MatrixTextSegment {
+	if !strings.Contains(text, ":") || (!strings.Contains(text, "#") && !strings.Contains(text, matrixURIScheme)) {
+		return []MatrixTextSegment{{Text: text}}
 	}
-	var out []RoomTextSegment
+	var out []MatrixTextSegment
 	pos := 0
 	n := len(text)
 	for i := 0; i < n; {
-		if text[i] == '#' && (i == 0 || isRoomAliasBoundaryBefore(text[i-1])) {
-			if loc := mxRoomAliasRe.FindStringIndex(text[i:]); loc != nil && loc[0] == 0 {
-				raw := trimRoomAliasTrailing(text[i : i+loc[1]])
-				if strings.Contains(raw, ":") && len(raw) > 3 && mxRoomAliasRe.FindString(raw) == raw {
-					if i > pos {
-						out = append(out, RoomTextSegment{Text: text[pos:i]})
-					}
-					out = append(out, RoomTextSegment{Text: raw, Alias: raw})
-					i += len(raw)
-					pos = i
-					continue
+		if i == 0 || isRoomAliasBoundaryBefore(text[i-1]) {
+			if seg, ok := bareMatrixRefAt(text[i:]); ok {
+				if i > pos {
+					out = append(out, MatrixTextSegment{Text: text[pos:i]})
 				}
+				out = append(out, seg)
+				i += len(seg.Text)
+				pos = i
+				continue
 			}
 		}
 		i++
 	}
 	if len(out) == 0 {
-		return []RoomTextSegment{{Text: text}}
+		return []MatrixTextSegment{{Text: text}}
 	}
 	if pos < n {
-		out = append(out, RoomTextSegment{Text: text[pos:]})
+		out = append(out, MatrixTextSegment{Text: text[pos:]})
 	}
 	return out
+}
+
+// bareMatrixRefAt matches a bare Matrix reference at the start of s.
+func bareMatrixRefAt(s string) (MatrixTextSegment, bool) {
+	switch {
+	case s[0] == '#':
+		if loc := mxRoomAliasRe.FindStringIndex(s); loc != nil && loc[0] == 0 {
+			raw := trimRoomAliasTrailing(s[:loc[1]])
+			if strings.Contains(raw, ":") && len(raw) > 3 && mxRoomAliasRe.FindString(raw) == raw {
+				return MatrixTextSegment{Text: raw, Room: raw}, true
+			}
+		}
+	case strings.HasPrefix(s, matrixURIScheme):
+		end := strings.IndexAny(s, " \t\n\r<>\"")
+		if end < 0 {
+			end = len(s)
+		}
+		raw := trimRoomAliasTrailing(s[:end])
+		if uid, ok := ParseMatrixUserLink(raw); ok {
+			return MatrixTextSegment{Text: raw, User: uid}, true
+		}
+		if room, ok := ParseMatrixRoomLink(raw); ok {
+			return MatrixTextSegment{Text: raw, Room: room}, true
+		}
+	}
+	return MatrixTextSegment{}, false
 }
 
 func formatRoomMentionLink(alias string) string {
