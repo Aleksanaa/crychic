@@ -2135,7 +2135,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 	}
 
 	receiptsRow := core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, AutoMargin: core.SideLeft},
 		Children: []core.Node{
 			core.Each(visibleReceipts, func(r state.Receipt) id.UserID { return r.UserID }, func(cx *core.Scope, item func() state.Receipt, idxFn func() int) core.Node {
 				return core.View{
