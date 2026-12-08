@@ -25,10 +25,9 @@ func (a *App) adwAvatar(
 	radius core.Points,
 	fontSize core.Points,
 ) core.Node {
-	fetchSize := 96
-	if size <= 24 {
-		fetchSize = 64
-	}
+	// One size for every avatar, so each is fetched, decoded and kept once
+	// however many places show it.
+	const fetchSize = 96
 
 	res := core.NewResource(
 		cx,

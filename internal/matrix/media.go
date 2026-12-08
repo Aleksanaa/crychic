@@ -694,7 +694,7 @@ func (m *MediaManager) PrewarmFromDisk(ctx context.Context, mxcs []id.ContentURI
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			if data, _, ok, err := m.cache.GetMedia(ctx, key); err == nil && ok && len(data) > 0 {
-				if rgba, err := decodeToRGBA(data); err == nil {
+				if rgba, err := decodeAndScaleToRGBA(data, size); err == nil {
 					m.storeMem(key, rgba)
 				}
 			}
@@ -783,7 +783,7 @@ func (m *MediaManager) runFetch(key string, mxc id.ContentURIString, size int, c
 	// 1. Check local disk cache (fast, no network semaphore needed).
 	if m.cache != nil {
 		if data, _, ok, err := m.cache.GetMedia(ctx, key); err == nil && ok && len(data) > 0 {
-			if rgba, err := decodeToRGBA(data); err == nil {
+			if rgba, err := decodeAndScaleToRGBA(data, size); err == nil {
 				m.storeMem(key, rgba)
 				call.img = rgba
 				return
@@ -818,7 +818,9 @@ func (m *MediaManager) runFetch(key string, mxc id.ContentURIString, size int, c
 		return
 	}
 
-	rgba, err := decodeToRGBA(res.data)
+	// The server may answer with a larger thumbnail or, failing that, the
+	// original upload; keep only the requested size.
+	rgba, err := decodeAndScaleToRGBA(res.data, size)
 	if err != nil {
 		m.markFailed(key, permanentBackoff)
 		call.err = err
@@ -926,10 +928,6 @@ func backoffForHTTPStatus(status int, retryAfterHeader string) time.Duration {
 	default:
 		return transientBackoff
 	}
-}
-
-func decodeToRGBA(data []byte) (*image.RGBA, error) {
-	return decodeAndScaleToRGBA(data, 0)
 }
 
 func decodeAndScaleToRGBA(data []byte, maxEdge int) (*image.RGBA, error) {

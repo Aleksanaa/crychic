@@ -4,6 +4,8 @@
 package matrix
 
 import (
+	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/png"
@@ -16,6 +18,8 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
+
+	"crychic/internal/cache"
 )
 
 func TestMediaManagerLRUAndByteBound(t *testing.T) {
@@ -53,6 +57,32 @@ func TestMediaManagerLRUAndByteBound(t *testing.T) {
 	mm.Clear()
 	if mm.PeekAvatar(u1, 96) != nil || mm.PeekAvatar(u3, 96) != nil {
 		t.Fatal("expected Clear() to empty L1 memory cache")
+	}
+}
+
+func TestFetchAvatarKeepsRequestedSize(t *testing.T) {
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache.db"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 1200, 600))); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	uri := id.ContentURIString("mxc://example.org/big")
+	if err := store.PutMedia(ctx, avatarCacheKey(uri, 96), "image/png", buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+
+	img, err := NewMediaManager(nil, store).FetchAvatar(ctx, uri, 96)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 96 || b.Dy() != 48 {
+		t.Fatalf("avatar size = %dx%d, want 96x48", b.Dx(), b.Dy())
 	}
 }
 
