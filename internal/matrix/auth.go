@@ -54,12 +54,13 @@ func supportsDeviceCode(meta *oauth.ServerMetadata) bool {
 }
 
 // crychicClientMetadata describes Crychic as a public native client; each
-// login flow adds the grant types and redirects it uses.
+// login flow adds the grant types and redirects it uses. The server shows
+// ClientURI on its consent page as the app's home page.
 func crychicClientMetadata() oauth.ClientMetadata {
 	return oauth.ClientMetadata{
 		ApplicationType:         oauth.ApplicationTypeNative,
 		ClientName:              "Crychic",
-		ClientURI:               "https://matrix.org/",
+		ClientURI:               "https://github.com/Aleksanaa/crychic",
 		TokenEndpointAuthMethod: oauth.AuthMethodNone,
 	}
 }
