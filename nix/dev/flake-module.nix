@@ -44,6 +44,7 @@
             config.treefmt.build.wrapper
           ]
           ++ crychic.runtimeLibs
+          ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ (pkgs.callPackage ./debug.nix { }) ]
           ++ config.pre-commit.settings.enabledPackages;
 
         CGO_ENABLED = "0";
