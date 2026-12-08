@@ -682,6 +682,7 @@ func (s *Service) Logout(ctx context.Context) error {
 	s.stopToDevicePoll()
 	if s.client != nil {
 		s.client.Stop()
+		s.deleteDeviceNotificationSettings(ctx)
 		revokeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		if s.client.Account != nil && s.client.Account.RefreshToken != "" {
 			_ = s.client.Client.OAuthRevokeToken(revokeCtx)

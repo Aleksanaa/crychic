@@ -63,6 +63,7 @@ func (s *Service) handleEvent(raw any) {
 		s.applySyncComplete(evt)
 		s.notify()
 		s.dispatchNotifications(evt)
+		s.dispatchDeviceNotificationSettings(evt.AccountData)
 		ctx := s.log.WithContext(context.Background())
 		for _, td := range evt.ToDevice {
 			s.routeToDevice(ctx, td.Sender, td.Type, td.Content)

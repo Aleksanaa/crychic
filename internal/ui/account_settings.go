@@ -959,14 +959,14 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								},
 								notificationSwitch("Show Notifications", enabled, blocked, func(on bool) {
 									if !on {
-										update(func(p *config.NotificationPrefs) { p.Enabled = false })
+										a.setNotificationsEnabled(cx, false)
 										return
 									}
 									cx.RequestNotificationPermission(func(p core.NotificationPermission) {
 										cx.Post(func() {
 											permission.Set(p)
 											if p == core.NotificationsGranted {
-												update(func(p *config.NotificationPrefs) { p.Enabled = true })
+												a.setNotificationsEnabled(cx, true)
 											}
 										})
 									})
