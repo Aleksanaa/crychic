@@ -4,7 +4,13 @@
 package matrix
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
 	"github.com/tidwall/gjson"
+	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -29,6 +35,85 @@ func applyInvitesLocked(st *state.Store, syncEvt *jsoncmd.SyncComplete) {
 	for _, roomID := range syncEvt.LeftRooms {
 		delete(st.Invites, roomID)
 	}
+}
+
+// AcceptInvite joins an invited room. The invite leaves the store when the
+// joined room arrives in sync.
+func (s *Service) AcceptInvite(ctx context.Context, roomID id.RoomID) error {
+	if s.client == nil || s.client.API == nil || roomID == "" {
+		return fmt.Errorf("client unavailable")
+	}
+	// FromInvite makes hicli record a direct invite in m.direct before joining.
+	_, err := s.client.API.JoinRoom(ctx, &jsoncmd.JoinRoomParams{
+		RoomIDOrAlias: string(roomID),
+		FromInvite:    true,
+	})
+	return err
+}
+
+// RejectInvite declines an invite. hicli's LeaveRoom also deletes the stored
+// invite, which the server may never echo back as a left room.
+func (s *Service) RejectInvite(ctx context.Context, roomID id.RoomID) error {
+	if s.client == nil || s.client.API == nil || roomID == "" {
+		return fmt.Errorf("client unavailable")
+	}
+	_, err := s.client.API.LeaveRoom(ctx, &jsoncmd.LeaveRoomParams{RoomID: roomID})
+	if err != nil && !inviteAlreadyGone(err) {
+		return err
+	}
+	s.store.WithLock(func(st *state.Store) {
+		delete(st.Invites, roomID)
+	})
+	s.notify()
+	return nil
+}
+
+// RejectInviteAndIgnoreInviter ignores the inviter, then declines the invite.
+// Ignoring first keeps a failed attempt retryable: the invite stays visible
+// until both steps succeed, and ignoring twice is a no-op.
+func (s *Service) RejectInviteAndIgnoreInviter(ctx context.Context, roomID id.RoomID) error {
+	var inviter id.UserID
+	s.store.WithRLock(func(st *state.Store) {
+		inviter = st.Invites[roomID].Inviter
+	})
+	if inviter == "" {
+		return fmt.Errorf("inviter of %s is unknown", roomID)
+	}
+	if err := s.ignoreUser(ctx, inviter); err != nil {
+		return err
+	}
+	return s.RejectInvite(ctx, roomID)
+}
+
+// ignoreUser adds userID to m.ignored_user_list. It reads the list from the
+// server rather than the synced copy so a change made on another device in
+// the meantime is not overwritten.
+func (s *Service) ignoreUser(ctx context.Context, userID id.UserID) error {
+	if s.client == nil || s.client.Client == nil || userID == "" {
+		return fmt.Errorf("client unavailable")
+	}
+	var content event.IgnoredUserListEventContent
+	err := s.client.Client.GetAccountData(ctx, event.AccountDataIgnoredUserList.Type, &content)
+	if err != nil && !errors.Is(err, mautrix.MNotFound) {
+		return err
+	}
+	if _, ok := content.IgnoredUsers[userID]; ok {
+		return nil
+	}
+	if content.IgnoredUsers == nil {
+		content.IgnoredUsers = make(map[id.UserID]event.IgnoredUser)
+	}
+	content.IgnoredUsers[userID] = event.IgnoredUser{}
+	return s.client.Client.SetAccountData(ctx, event.AccountDataIgnoredUserList.Type, &content)
+}
+
+// inviteAlreadyGone matches the leave errors after which hicli deletes the
+// stored invite anyway: the invite was revoked or the room no longer exists.
+func inviteAlreadyGone(err error) bool {
+	return errors.Is(err, mautrix.MNotFound) ||
+		errors.Is(err, mautrix.MForbidden) ||
+		// Synapse answers M_UNKNOWN here instead of M_NOT_FOUND.
+		strings.Contains(err.Error(), "Not a known room")
 }
 
 func convertInvite(ir *database.InvitedRoom, self id.UserID) state.Invite {
