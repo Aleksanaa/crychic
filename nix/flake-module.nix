@@ -40,6 +40,9 @@
           "crychic-app-${crossSystem}" = unwrapped.app;
           "crychic-dmg-${crossSystem}" = unwrapped.dmg;
         }
+        // lib.optionalAttrs unwrapped.stdenv.hostPlatform.isLinux {
+          "crychic-deb-${crossSystem}" = unwrapped.deb;
+        }
       ) distribution;
 
       overlayAttrs = {

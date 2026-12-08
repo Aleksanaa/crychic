@@ -1,0 +1,9 @@
+Package: crychic
+Version: @version@
+Architecture: @architecture@
+Maintainer: Aleksana <me@aleksana.moe>
+Installed-Size: @installedSize@
+Depends: libgtk-4-1 (>= 4.14)
+Section: net
+Priority: optional
+Description: @description@
