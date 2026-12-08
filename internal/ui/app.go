@@ -497,6 +497,7 @@ func (a *App) selectRoom(roomID id.RoomID) {
 			if r, ok := st.Rooms[roomID]; ok {
 				r.UnreadMessages = 0
 				r.UnreadNotifs = 0
+				r.UnreadHighlights = 0
 				r.MarkedUnread = false
 			}
 			if tl := st.Timelines[roomID]; len(tl) > 0 {
@@ -654,6 +655,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.trackWindowFrame(cx)
 	a.handleNotificationPresses(cx)
 	a.askNotificationPermission(cx)
+	a.showBadge(cx)
 
 	a.prof.Record(uiprof.ActorUI, "startup.root_mounted", string(initialRoom), map[string]any{
 		"initial_space": string(initialSpace),
