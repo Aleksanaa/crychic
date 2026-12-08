@@ -255,13 +255,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	}
 
 	buildSidebar := func(cx *core.Scope, compact bool) core.Node {
-		acc := accountSnapshot()
-		localpart := string(acc.UserID)
-		if idx := strings.IndexByte(localpart, ':'); idx > 0 {
-			localpart = localpart[:idx]
-		}
 		syncDotColor := func(p Palette) core.Color {
-			switch acc.SyncStatus {
+			switch accountSnapshot().SyncStatus {
 			case "waiting":
 				return p.Yellow
 			case "erroring", "permanently-failed":
@@ -438,7 +433,13 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 											},
 										},
 										core.Text{
-											Content:  localpart,
+											ContentFunc: func() string {
+												localpart := string(accountSnapshot().UserID)
+												if idx := strings.IndexByte(localpart, ':'); idx > 0 {
+													localpart = localpart[:idx]
+												}
+												return localpart
+											},
 											MaxLines: 1,
 											StyleFunc: func() core.Style {
 												return core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontFamily: core.FontMonospace, FontSize: 11.5, Color: a.palette().Subtext0}
@@ -893,12 +894,15 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 
 	buildNotificationsPage := func(cx *core.Scope) core.Node {
 		permission := core.NewSignal(cx, core.NotificationsNotAsked)
-		// Checked again whenever the window comes back, as the user may have
-		// changed it in the system's settings meanwhile.
+		// Check once when opened, and again whenever the window comes back, as
+		// the user may have changed it in the system's settings meanwhile.
+		firstCheck := true
 		cx.Effect(func() {
-			if cx.Env().Lifecycle() != core.LifecycleActive {
+			active := cx.Env().Lifecycle() == core.LifecycleActive
+			if !firstCheck && !active {
 				return
 			}
+			firstCheck = false
 			cx.NotificationPermission(func(p core.NotificationPermission) {
 				cx.Post(func() { permission.Set(p) })
 			})
@@ -1202,7 +1206,6 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	}
 
 	buildContentPane := func(cx *core.Scope, compact bool) core.Node {
-		sec := activeSection()
 		return core.View{
 			StyleFunc: func() core.Style {
 				return core.Style{
@@ -1240,8 +1243,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 									},
 								},
 								core.Text{
-									Content:  sectionTitle(sec),
-									MaxLines: 1,
+									ContentFunc: func() string { return sectionTitle(activeSection()) },
+									MaxLines:    1,
 									StyleFunc: func() core.Style {
 										return core.Style{
 											FlexGrow:   1,
@@ -1255,7 +1258,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							},
 						},
 						core.Show{
-							When: func() bool { return sec == "devices" },
+							When: func() bool { return activeSection() == "devices" },
 							Then: func(cx *core.Scope) core.Node {
 								return core.Show{
 									When: devicesLoading.Get,
@@ -1273,8 +1276,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 				core.Scroll{
 					Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 					Children: []core.Node{
-						func() core.Node {
-							switch sec {
+						core.Dynamic(func(cx *core.Scope) core.Node {
+							switch activeSection() {
 							case "appearance":
 								return buildAppearancePage(cx)
 							case "notifications":
@@ -1286,12 +1289,14 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							default:
 								return buildProfilePage(cx)
 							}
-						}(),
+						}),
 					},
 				},
 			},
 		}
 	}
+
+	isCompact := core.NewMemo(cx, func() bool { return cx.Env().Window().Width < 600 })
 
 	return a.adwPopup(cx, adwPopupSpec{
 		Open: a.settingsOpen.Get,
@@ -1310,8 +1315,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		Immersive: true,
 		Body: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				compact := cx.Env().Window().Width < 600
-				if compact {
+				if isCompact.Get() {
 					if compactShowPage.Get() {
 						return buildContentPane(cx, true)
 					}

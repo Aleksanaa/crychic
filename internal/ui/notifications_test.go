@@ -6,8 +6,12 @@ package ui
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+
 	"crychic/internal/config"
 	"crychic/internal/matrix"
+	"crychic/internal/state"
 )
 
 func TestRoomOfNotification(t *testing.T) {
@@ -38,6 +42,47 @@ func TestAcceptsNotification(t *testing.T) {
 		if got := acceptsNotification(tt.override, tt.highlight); got != tt.want {
 			t.Errorf("acceptsNotification(%q, %v) = %v, want %v", tt.override, tt.highlight, got, tt.want)
 		}
+	}
+}
+
+func TestNotificationsSettingsSurviveSync(t *testing.T) {
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@alice:example.org"
+		s.Account.DisplayName = "Alice"
+		s.Account.SyncStatus = "ok"
+	})
+	prefs := config.DefaultPreferences()
+	a := NewApp(config.Dirs{}, prefs, st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 700))
+	app.NotificationPermission = core.NotificationsUnavailable
+
+	app.Press("label:Account & Settings")
+	app.Press("text:Notifications")
+	app.Settle()
+
+	if len(app.Query("text:Not available on this system")) != 1 {
+		t.Fatalf("expected unavailable subtitle on open")
+	}
+	if sw := app.Find("role:switch Show Notifications"); !sw.Props.Disabled {
+		t.Fatalf("expected Show Notifications switch to be disabled when unavailable")
+	}
+
+	app.Type("role:dialog Account & Settings >> role:textbox", "draft-kw")
+	// A background sync increments rev; it must not tear down the settings page.
+	a.NotifyStateChanged()
+	app.Settle()
+
+	if len(app.Query("text:Not available on this system")) != 1 {
+		t.Fatalf("unavailable subtitle lost after sync")
+	}
+	if sw := app.Find("role:switch Show Notifications"); !sw.Props.Disabled {
+		t.Fatalf("Show Notifications switch lost disabled state after sync")
+	}
+	if kw := app.Find("role:dialog Account & Settings >> role:textbox"); kw.Text != "draft-kw" {
+		t.Fatalf("keyword draft = %q after sync, want %q", kw.Text, "draft-kw")
 	}
 }
 
