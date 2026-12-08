@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <defs>
+    <clipPath id="strip">
+      <rect x="-160" y="-50" width="320" height="100" rx="24"/>
+    </clipPath>
+    <clipPath id="chinHead">
+      <path d="M-47 52 L-47 -4 C-47 -24 -28 -44.7 0 -44.7 C28 -44.7 47 -24 47 -4 L47 52 Z"/>
+    </clipPath>
+    <clipPath id="yellowArea">
+      <rect x="-160" y="-50" width="320" height="100" rx="24" transform="rotate(-45)"/>
+    </clipPath>
+  </defs>
+  <g transform="translate(16 16) scale(0.11)">
+    <g transform="rotate(-45)">
+      <g clip-path="url(#strip)">
+        <rect x="-160" y="-50" width="320" height="100" rx="24" fill="#f6e373"/>
+      </g>
+      <rect x="-160" y="-50" width="320" height="100" rx="24" fill="none" stroke="#b8973a" stroke-width="7"/>
+    </g>
+    <g clip-path="url(#yellowArea)">
+      <rect x="-160" y="-50" width="320" height="100" rx="24" transform="translate(0 9) rotate(45)" fill="#7a5c0c" opacity="0.2"/>
+    </g>
+    <g transform="rotate(45)">
+      <g clip-path="url(#strip)">
+        <rect x="-160" y="-50" width="320" height="100" rx="24" fill="#98d3e5"/>
+        <path d="M-47 52 L-47 -4 C-47 -24 -28 -44.7 0 -44.7 C28 -44.7 47 -24 47 -4 L47 52 Z" fill="#f4f6f8"/>
+        <path clip-path="url(#chinHead)" d="M-60 -60 L60 -60 L60 -10 C40 -10 30 -8 22 -2 C16 3 10 8 6.5 12 L0 7.5 L-6.5 12 C-10 8 -16 3 -22 -2 C-30 -8 -40 -10 -60 -10 Z" fill="#2a3046"/>
+        <ellipse cx="-29" cy="9" rx="6" ry="7.5" fill="#3a2b25"/>
+        <ellipse cx="29" cy="9" rx="6" ry="7.5" fill="#3a2b25"/>
+        <path d="M-16 16 L16 16 L0 46 Z" fill="#3c4148" stroke="#3c4148" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M-47 52 L-47 -4 C-47 -24 -28 -44.7 0 -44.7 C28 -44.7 47 -24 47 -4 L47 52" fill="none" stroke="#343a46" stroke-width="2.2"/>
+      </g>
+      <rect x="-160" y="-50" width="320" height="100" rx="24" fill="none" stroke="#5592b0" stroke-width="7"/>
+    </g>
+  </g>
+</svg>
