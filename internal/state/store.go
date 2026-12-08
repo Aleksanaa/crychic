@@ -170,6 +170,17 @@ func (s *Store) RebuildSpacesLocked() {
 		}
 	}
 
+	for _, inv := range s.Invites {
+		if inv.IsSpace {
+			continue
+		}
+		if inv.IsDirect {
+			dmUnread = true
+		} else {
+			homeUnread = true
+		}
+	}
+
 	spaces = append(spaces,
 		Space{ID: SpaceIDHome, Kind: SpaceHome, Name: "Outer Space", HasUnread: homeUnread},
 		Space{ID: SpaceIDDMs, Kind: SpaceDMs, Name: "Direct Messages", HasUnread: dmUnread},
@@ -274,6 +285,42 @@ func (s *Store) RoomsForSelectedSpace(onlyUnread bool) (favourites []*Room, room
 	sortRooms(favourites)
 	sortRooms(rooms)
 	return favourites, rooms
+}
+
+// InvitesForSelectedSpace returns the pending room invites listed under the
+// selected rail entry, newest first. An invite does not say which space the
+// room belongs to, so direct chat invites go to Direct Messages and the rest
+// to Home. Space invites are left out.
+func (s *Store) InvitesForSelectedSpace() []Invite {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var out []Invite
+	for _, inv := range s.Invites {
+		if inv.IsSpace {
+			continue
+		}
+		switch s.SelectedSpace {
+		case SpaceIDHome:
+			if inv.IsDirect {
+				continue
+			}
+		case SpaceIDDMs:
+			if !inv.IsDirect {
+				continue
+			}
+		default:
+			continue
+		}
+		out = append(out, inv)
+	}
+	slices.SortFunc(out, func(a, b Invite) int {
+		if c := b.ReceivedAt.Compare(a.ReceivedAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.RoomID, b.RoomID)
+	})
+	return out
 }
 
 // UpsertMessageLocked inserts or updates a message in a room's timeline, keeping chronological order

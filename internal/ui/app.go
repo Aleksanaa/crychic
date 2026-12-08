@@ -116,8 +116,9 @@ type App struct {
 	mobilePane        *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
 	selectedSpace     *core.Signal[id.RoomID]
 	selectedRoom      *core.Signal[id.RoomID]
-	rightPane         *core.Signal[string] // inline right sidebar: "", "search", "members", "attachments"
-	rightPopup        *core.Signal[string] // explicit narrow-window popup: "", "search", "members", "attachments"
+	selectedInvite    *core.Signal[id.RoomID] // invite shown in place of the selected room
+	rightPane         *core.Signal[string]    // inline right sidebar: "", "search", "members", "attachments"
+	rightPopup        *core.Signal[string]    // explicit narrow-window popup: "", "search", "members", "attachments"
 	leftRoomWidth     *core.Signal[core.Points]
 	rightSidebarWidth *core.Signal[core.Points]
 	onlyUnread        *core.Signal[bool]
@@ -125,6 +126,7 @@ type App struct {
 	favCollapsed      *core.Signal[bool]
 	roomCollapsed     *core.Signal[bool]
 	lowPrioCollapsed  *core.Signal[bool]
+	inviteCollapsed   *core.Signal[bool]
 	memberQuery       *core.Signal[string]
 	composerText      *core.Signal[string]
 	replyTo           *core.Signal[*state.ReplyRef]
@@ -139,6 +141,7 @@ type App struct {
 	downloadsOpen    *core.Signal[bool]
 	deleteTarget     *core.Signal[*state.Message]
 	leaveRoomTarget  *core.Signal[id.RoomID]
+	blockInviteRoom  *core.Signal[id.RoomID]
 	msgPropsData     *core.Signal[*matrix.MessageSource]
 	lightbox         *core.Signal[*lightboxTarget]
 	detailsRoom      *core.Signal[id.RoomID]
@@ -155,8 +158,11 @@ type App struct {
 	dismissedPin    map[id.RoomID]id.EventID
 	dismissedPinRev *core.Signal[uint64]
 
-	// Optional hook used in UI tests when a.matrix is nil.
-	reactionDetailsFn func(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails
+	// Optional hooks used in UI tests when a.matrix is nil.
+	reactionDetailsFn      func(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails
+	acceptInviteFn         func(ctx context.Context, roomID id.RoomID) error
+	rejectInviteFn         func(ctx context.Context, roomID id.RoomID) error
+	rejectInviteAndBlockFn func(ctx context.Context, roomID id.RoomID) error
 
 	toastMu    sync.Mutex
 	toastTimer *time.Timer
@@ -247,6 +253,10 @@ func (a *App) windowTitle() string {
 	title := appTitle
 	a.store.WithRLock(func(st *state.Store) {
 		if !st.Account.LoggedIn || !st.Account.Verified {
+			return
+		}
+		if inv, ok := st.Invites[a.selectedInvite.Get()]; ok {
+			title = appTitle + " - " + inv.Name
 			return
 		}
 		if r, ok := st.Rooms[roomID]; ok && r.Name != "" {
@@ -410,11 +420,12 @@ func (a *App) selectSpace(spaceID id.RoomID) {
 		"from_space": string(prevSpace),
 		"to_space":   string(spaceID),
 	})
-	a.selectedSpace.Set(spaceID)
-	a.prefs.LastSpace = string(spaceID)
 	a.store.WithLock(func(st *state.Store) {
 		st.SelectedSpace = spaceID
 	})
+	a.selectedInvite.Set("")
+	a.selectedSpace.Set(spaceID)
+	a.prefs.LastSpace = string(spaceID)
 
 	// In compact/mobile view, switching spaces shows that space's room list
 	// instead of pushing straight into the chat view.
@@ -464,6 +475,7 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	if roomID == "" {
 		return
 	}
+	a.selectedInvite.Set("")
 	a.closeRoomNotification(roomID)
 	prev := a.selectedRoom.Get()
 	a.prof.Record(uiprof.ActorUser, "user.select_room", string(roomID), map[string]any{
@@ -601,6 +613,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	}
 	a.selectedSpace = core.NewSignal(cx, initialSpace)
 	a.selectedRoom = core.NewSignal(cx, initialRoom)
+	a.selectedInvite = core.NewSignal[id.RoomID](cx, "")
 	a.rightPane = core.NewSignal(cx, initialRightPane)
 	a.rightPopup = core.NewSignal(cx, "")
 	a.leftRoomWidth = core.NewSignal(cx, core.Points(a.prefs.LeftSidebarWidth))
@@ -610,6 +623,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.favCollapsed = core.NewSignal(cx, false)
 	a.roomCollapsed = core.NewSignal(cx, false)
 	a.lowPrioCollapsed = core.NewSignal(cx, false)
+	a.inviteCollapsed = core.NewSignal(cx, false)
 	a.memberQuery = core.NewSignal(cx, "")
 	a.composerText = core.NewSignal(cx, "")
 	a.replyTo = core.NewSignal[*state.ReplyRef](cx, nil)
@@ -626,6 +640,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.downloadsOpen = core.NewSignal(cx, false)
 	a.deleteTarget = core.NewSignal[*state.Message](cx, nil)
 	a.leaveRoomTarget = core.NewSignal[id.RoomID](cx, "")
+	a.blockInviteRoom = core.NewSignal[id.RoomID](cx, "")
 	a.msgPropsData = core.NewSignal[*matrix.MessageSource](cx, nil)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
 	a.detailsRoom = core.NewSignal[id.RoomID](cx, "")
@@ -731,6 +746,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.detailsDialog(cx),
 					a.pinnedMessagesDialog(cx),
 					a.leaveRoomDialog(cx),
+					a.blockInviterDialog(cx),
 					a.inviteUserDialog(cx),
 					a.moderationConfirmDialog(cx),
 					a.bannedMembersDialog(cx),
@@ -1015,14 +1031,14 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 								Transition:    navTransition,
 							}
 						},
-						Children: []core.Node{a.chatPane(cx)},
+						Children: []core.Node{a.mainPane(cx)},
 					},
 				},
 			}
 		},
 		// Medium & Wide desktop: adaptive resizable split panes
 		Else: func(cx *core.Scope) core.Node {
-			rightOpen := func() bool { return a.rightPane.Get() != "" && a.isWide() }
+			rightOpen := func() bool { return a.rightPane.Get() != "" && a.isWide() && a.selectedInvite.Get() == "" }
 			return core.View{
 				Style: core.Style{
 					FlexGrow:  1,
@@ -1033,7 +1049,7 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 				Children: []core.Node{
 					leftShell(cx, false),
 					leftHandle,
-					a.chatPane(cx),
+					a.mainPane(cx),
 					core.Show{
 						When: rightOpen,
 						Then: func(cx *core.Scope) core.Node {

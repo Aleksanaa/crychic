@@ -156,6 +156,8 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 							a.quickNavRow(cx, lucide.Plus, "Join room", func() { a.joinOpen.Set(true) }),
 							a.quickNavRow(cx, lucide.Search, "Search messages", func() { a.openRightPane("search") }),
 
+							a.inviteSidebarSection(cx),
+
 							// Favourites section
 							core.Show{
 								When: func() bool { return len(favsFn()) > 0 },
