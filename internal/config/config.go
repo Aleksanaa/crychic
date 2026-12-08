@@ -60,8 +60,8 @@ func DefaultPreferences() Preferences {
 		Theme:             ThemeMocha,
 		MediaCacheMB:      1024, // 1 GB global media cache limit
 		ShowMembers:       true,
-		WindowWidth:       1340,
-		WindowHeight:      840,
+		WindowWidth:       1180,
+		WindowHeight:      760,
 		LeftSidebarWidth:  256,
 		RightSidebarWidth: 318,
 		LastHomeserver:    "https://matrix.org",
@@ -148,11 +148,12 @@ func LoadPreferences(configDir string) Preferences {
 	if prefs.MediaCacheMB < 128 || prefs.MediaCacheMB > 8192 {
 		prefs.MediaCacheMB = 1024
 	}
+	defaults := DefaultPreferences()
 	if prefs.WindowWidth < 640 {
-		prefs.WindowWidth = 1340
+		prefs.WindowWidth = defaults.WindowWidth
 	}
 	if prefs.WindowHeight < 480 {
-		prefs.WindowHeight = 840
+		prefs.WindowHeight = defaults.WindowHeight
 	}
 	if prefs.LeftSidebarWidth < 180 || prefs.LeftSidebarWidth > 420 {
 		prefs.LeftSidebarWidth = 256

@@ -106,5 +106,5 @@ func main() {
 
 	nsgo.Run(func(cx *core.Scope) core.Node {
 		return app.Root(cx)
-	})
+	}, nsgo.WindowSize(core.Points(prefs.WindowWidth), core.Points(prefs.WindowHeight)))
 }
