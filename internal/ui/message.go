@@ -2952,10 +2952,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{
-											Direction:      core.Row,
-											AlignItems:     core.AlignBaseline,
-											JustifyContent: core.JustifySpaceBetween,
-											Gap:            8,
+											Direction:  core.Row,
+											AlignItems: core.AlignBaseline,
+											Gap:        8,
 										},
 										Children: []core.Node{
 											a.adwUserContextMenu(
@@ -3015,6 +3014,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 												StyleFunc: func() core.Style {
 													return core.Style{
 														FlexShrink: core.NoShrink,
+														AutoMargin: core.SideLeft,
 														FontSize:   11.5,
 														Color:      a.palette().Overlay1,
 													}

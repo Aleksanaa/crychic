@@ -2551,6 +2551,60 @@ func TestDeleteAndEditMessageUI(t *testing.T) {
 	}
 }
 
+func TestHeaderTimestampStaysBesideStatusBadges(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!headerbadges:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "HeaderBadges"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$edited",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Body:       "edited body",
+			IsEdited:   true,
+			EditedAt:   t0.Add(20 * time.Minute),
+			Timestamp:  t0,
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:       "~hicli-1",
+			TransactionID: "hicli-1",
+			RoomID:        rid,
+			Sender:        "@me:example.org",
+			SenderName:    "Pending Sender",
+			Body:          "pending body",
+			IsPending:     true,
+			Timestamp:     t0.Add(10 * time.Minute),
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	en := locales.In("en")
+	cases := []struct{ sender, ts, badge string }{
+		{"Alice", en.TimeShort(t0.Local()), "label:Edited"},
+		{"Pending Sender", en.TimeShort(t0.Add(10 * time.Minute).Local()), "label:Sending"},
+	}
+	for _, c := range cases {
+		name := app.Find("text:" + c.sender).WindowFrame()
+		ts := app.Find("text:" + c.ts).WindowFrame()
+		badge := app.Find(c.badge).WindowFrame()
+		if gap := badge.Origin.X - (ts.Origin.X + ts.Size.Width); gap < 0 || gap > 8.5 {
+			t.Fatalf("%s: badge should sit right after the timestamp, gap=%.1f ts=%+v badge=%+v", c.badge, gap, ts, badge)
+		}
+		if ts.Origin.X-(name.Origin.X+name.Size.Width) < 200 {
+			t.Fatalf("%s: timestamp should stay right-aligned, name=%+v ts=%+v", c.badge, name, ts)
+		}
+	}
+}
+
 func TestSendingAndFailedMessageStates(t *testing.T) {
 	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	rid := id.RoomID("!sendstate:example.org")
