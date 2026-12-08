@@ -30,6 +30,7 @@ type Store struct {
 	Spaces      []Space
 	SpaceEdges  map[id.RoomID][]id.RoomID
 	Rooms       map[id.RoomID]*Room
+	Invites     map[id.RoomID]Invite
 	Timelines   map[id.RoomID][]*Message
 	TimelineRev map[id.RoomID]uint64
 	Members     map[id.RoomID][]Member
@@ -60,6 +61,7 @@ func NewStore() *Store {
 	s := &Store{
 		SpaceEdges:     make(map[id.RoomID][]id.RoomID),
 		Rooms:          make(map[id.RoomID]*Room),
+		Invites:        make(map[id.RoomID]Invite),
 		Timelines:      make(map[id.RoomID][]*Message),
 		TimelineRev:    make(map[id.RoomID]uint64),
 		Members:        make(map[id.RoomID][]Member),
@@ -116,6 +118,7 @@ func (s *Store) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Rooms = make(map[id.RoomID]*Room)
+	s.Invites = make(map[id.RoomID]Invite)
 	s.Timelines = make(map[id.RoomID][]*Message)
 	s.TimelineRev = make(map[id.RoomID]uint64)
 	s.Members = make(map[id.RoomID][]Member)

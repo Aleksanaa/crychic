@@ -89,6 +89,26 @@ type Room struct {
 	LoadingOlder     bool
 }
 
+// Invite is a pending room invitation. Room fields come from the invite's
+// stripped state, which the inviting server supplies and nobody verifies.
+type Invite struct {
+	RoomID           id.RoomID
+	Name             string
+	Abbr             string
+	CanonicalAlias   id.RoomAlias
+	Topic            string
+	AvatarMXC        id.ContentURIString
+	ColorIndex       int
+	IsSpace          bool
+	IsDirect         bool
+	IsEncrypted      bool
+	Inviter          id.UserID
+	InviterName      string
+	InviterAvatarMXC id.ContentURIString
+	Reason           string
+	ReceivedAt       time.Time
+}
+
 // Reaction aggregates an emoji reaction on a message.
 type Reaction struct {
 	Key        string

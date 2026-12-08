@@ -457,6 +457,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			}
 		}
 
+		applyInvitesLocked(st, syncEvt)
 		st.RebuildSpacesLocked()
 	})
 
