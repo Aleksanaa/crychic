@@ -3,6 +3,7 @@
   stdenvNoCC,
   buildGoModule,
   pkgsBuildBuild,
+  callPackage,
   # Release build: no store references, runs outside Nix.
   forDistribution ? false,
 }:
@@ -130,6 +131,8 @@
             llvm-windres --no-preprocess --target=${stdenvNoCC.hostPlatform.config} \
               -O coff "$rc" $out
           '';
+
+      app = callPackage ./macos-app.nix { crychic-unwrapped = finalAttrs.finalPackage; };
     };
 
     meta = {

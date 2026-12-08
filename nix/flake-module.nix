@@ -33,7 +33,13 @@
         crychic = pkgs.callPackage ./package.nix { inherit (config.packages) crychic-unwrapped; };
         default = config.packages.crychic;
       }
-      // lib.mapAttrs' (crossSystem: lib.nameValuePair "crychic-unwrapped-${crossSystem}") distribution;
+      // lib.mapAttrs' (crossSystem: lib.nameValuePair "crychic-unwrapped-${crossSystem}") distribution
+      // lib.concatMapAttrs (
+        crossSystem: unwrapped:
+        lib.optionalAttrs unwrapped.stdenv.hostPlatform.isDarwin {
+          "crychic-app-${crossSystem}" = unwrapped.app;
+        }
+      ) distribution;
 
       overlayAttrs = {
         inherit (config.packages) crychic;
