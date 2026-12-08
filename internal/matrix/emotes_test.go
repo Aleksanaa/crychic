@@ -207,4 +207,21 @@ func TestParseStickerPack(t *testing.T) {
 	if ep := ParseImagePack(raw, "pack:cats", "Fallback"); ep == nil || len(ep.Emojis) != 1 || ep.Emojis[0].Shortcode != "emote_only" {
 		t.Fatalf("expected ParseImagePack to only include emoticon-usage entries, got %+v", ep)
 	}
+	if all := ParseImagePackForUsage(raw, "pack:cats", "Fallback", ""); all == nil || len(all.Emojis) != 2 {
+		t.Fatalf("expected ParseImagePackForUsage with empty usage to include all entries, got %+v", all)
+	}
+
+	rawWithAvatar := json.RawMessage(`{
+		"pack": {
+			"display_name": "Featured Pack",
+			"avatar_url": "mxc://example.org/featured",
+			"usage": ["sticker"]
+		},
+		"images": {
+			"wave": {"url": "mxc://example.org/wave"}
+		}
+	}`)
+	if ap := ParseImagePackForUsage(rawWithAvatar, "pack:featured", "Fallback", ""); ap == nil || ap.AvatarMXC != "mxc://example.org/featured" {
+		t.Fatalf("expected pack.avatar_url to take precedence, got %+v", ap)
+	}
 }

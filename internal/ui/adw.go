@@ -467,6 +467,49 @@ func (a *App) adwEntryRow(cx *core.Scope, title, placeholder string, sig *core.S
 
 // adwActionRow renders a GNOME HIG AdwActionRow inside a boxed list.
 func (a *App) adwActionRow(cx *core.Scope, title string, subtitle func() string, suffix core.Node, onPress func()) core.Node {
+	return a.adwActionRowWithPrefix(cx, nil, title, subtitle, suffix, onPress)
+}
+
+// adwActionRowWithPrefix renders a GNOME HIG AdwActionRow with an optional
+// leading prefix widget (e.g. an icon or thumbnail preview) before the title
+// and subtitle column.
+func (a *App) adwActionRowWithPrefix(cx *core.Scope, prefix core.Node, title string, subtitle func() string, suffix core.Node, onPress func()) core.Node {
+	children := make([]core.Node, 0, 3)
+	if prefix != nil {
+		children = append(children, prefix)
+	}
+	children = append(children,
+		core.View{
+			Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+			Children: []core.Node{
+				core.Text{
+					Content: title,
+					StyleFunc: func() core.Style {
+						return core.Style{
+							FontSize:   14,
+							FontWeight: core.FontWeightMedium,
+							Color:      a.palette().Text,
+						}
+					},
+				},
+				core.Show{
+					When: func() bool { return subtitle != nil && subtitle() != "" },
+					Then: func(cx *core.Scope) core.Node {
+						return core.Text{
+							ContentFunc: subtitle,
+							StyleFunc: func() core.Style {
+								return core.Style{
+									FontSize: 12,
+									Color:    a.palette().Subtext0,
+								}
+							},
+						}
+					},
+				},
+			},
+		},
+		suffix,
+	)
 	v := core.View{
 		StyleFunc: func() core.Style {
 			st := core.Style{
@@ -482,38 +525,7 @@ func (a *App) adwActionRow(cx *core.Scope, title string, subtitle func() string,
 			}
 			return st
 		},
-		Children: []core.Node{
-			core.View{
-				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
-				Children: []core.Node{
-					core.Text{
-						Content: title,
-						StyleFunc: func() core.Style {
-							return core.Style{
-								FontSize:   14,
-								FontWeight: core.FontWeightMedium,
-								Color:      a.palette().Text,
-							}
-						},
-					},
-					core.Show{
-						When: func() bool { return subtitle != nil && subtitle() != "" },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Text{
-								ContentFunc: subtitle,
-								StyleFunc: func() core.Style {
-									return core.Style{
-										FontSize: 12,
-										Color:    a.palette().Subtext0,
-									}
-								},
-							}
-						},
-					},
-				},
-			},
-			suffix,
-		},
+		Children: children,
 	}
 	if onPress != nil {
 		v.OnPress = func(core.PressEvent) { onPress() }

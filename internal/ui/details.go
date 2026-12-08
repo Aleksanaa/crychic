@@ -6,6 +6,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"image"
 	"math"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base/textview/highlight"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/matrix"
@@ -824,6 +826,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						// 7. Custom emoji & sticker packs published in this room
 						if a.matrix != nil && !d.IsSpace {
 							if packs := a.matrix.GetRoomEmotePacks(context.Background(), d.ID); len(packs) > 0 {
+								roomID := d.ID
 								packRows := make([]core.Node, 0, len(packs))
 								for _, pk := range packs {
 									pack := pk
@@ -833,46 +836,144 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 									if pack.Count == 1 {
 										sub = "1 item"
 									}
-									packRows = append(packRows, a.adwActionRow(
+									avatarMXC := pack.AvatarMXC
+									previewRes := core.NewResource(
 										cx,
+										func() (id.ContentURIString, bool) {
+											if a.matrix == nil || avatarMXC == "" {
+												return "", false
+											}
+											if a.matrix.Media().PeekImage(avatarMXC, stickerThumbMaxEdge) != nil {
+												return "", false
+											}
+											return avatarMXC, true
+										},
+										func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
+											return a.matrix.Media().FetchImage(ctx, mxc, nil, stickerThumbMaxEdge)
+										},
+									)
+									previewPixels := func() *image.RGBA {
+										if a.matrix == nil || avatarMXC == "" {
+											return nil
+										}
+										if rgba := a.matrix.Media().PeekImage(avatarMXC, stickerThumbMaxEdge); rgba != nil {
+											return rgba
+										}
+										if got, ok := previewRes.Get(); ok && got != nil {
+											return got
+										}
+										return nil
+									}
+									packPreview := core.View{
+										StyleFunc: func() core.Style {
+											bg := core.Transparent
+											if previewPixels() == nil {
+												bg = a.palette().HoverBG
+											}
+											return core.Style{
+												Width:          core.Pt(36),
+												Height:         core.Pt(36),
+												CornerRadius:   8,
+												Background:     bg,
+												FlexShrink:     core.NoShrink,
+												AlignItems:     core.AlignCenter,
+												JustifyContent: core.JustifyCenter,
+											}
+										},
+										Children: []core.Node{
+											core.Show{
+												When: func() bool { return previewPixels() != nil },
+												Then: func(*core.Scope) core.Node {
+													return core.Image{
+														SourceFunc: func() core.ImageSource {
+															rgba := previewPixels()
+															if rgba == nil {
+																return core.ImageSource{}
+															}
+															return core.ImageSource{Pixels: rgba, Version: 1}
+														},
+														ResizeMode: core.Contain,
+														Style: core.Style{
+															Width:  core.Pt(36),
+															Height: core.Pt(36),
+														},
+													}
+												},
+												Else: func(*core.Scope) core.Node {
+													return core.Show{
+														When: previewRes.Loading,
+														Then: func(*core.Scope) core.Node {
+															return nsui.Spinner{
+																Size:      14,
+																LineWidth: 1.8,
+																Tint:      func() core.Color { return a.palette().Overlay1 },
+															}
+														},
+														Else: func(*core.Scope) core.Node {
+															return core.Icon{
+																SVG: lucide.Sticker(),
+																StyleFunc: func() core.Style {
+																	return core.Style{FontSize: 18, Color: a.palette().Subtext0}
+																},
+															}
+														},
+													}
+												},
+											},
+										},
+									}
+									togglePack := func() {
+										if toggling.Get() || a.matrix == nil {
+											return
+										}
+										next := !watched.Get()
+										toggling.Set(true)
+										go func() {
+											err := a.matrix.SetRoomPackWatched(context.Background(), roomID, pack.StateKey, next)
+											cx.Post(func() {
+												toggling.Set(false)
+												if err != nil {
+													a.showToast("Could not update pack: " + err.Error())
+													return
+												}
+												watched.Set(next)
+												if next {
+													a.showToast("Loaded " + pack.Name)
+												} else {
+													a.showToast("Unloaded " + pack.Name)
+												}
+											})
+										}()
+									}
+									packRows = append(packRows, a.adwActionRowWithPrefix(
+										cx,
+										packPreview,
 										pack.Name,
 										func() string {
 											if watched.Get() {
-												return sub + " · Watched globally"
+												return sub + " · Loaded"
 											}
 											return sub
 										},
-										a.adwCompactButton(cx, func() string {
-											if toggling.Get() {
-												return "Updating..."
-											}
-											if watched.Get() {
-												return "Unwatch"
-											}
-											return "Watch Globally"
-										}, adwButtonRegular, func() {
-											if toggling.Get() || a.matrix == nil {
-												return
-											}
-											next := !watched.Get()
-											toggling.Set(true)
-											go func() {
-												err := a.matrix.SetRoomPackWatched(context.Background(), d.ID, pack.StateKey, next)
-												cx.Post(func() {
-													toggling.Set(false)
-													if err != nil {
-														a.showToast("Could not update pack: " + err.Error())
-														return
+										core.Show{
+											When: watched.Get,
+											Then: func(c *core.Scope) core.Node {
+												return a.adwCompactButton(c, func() string {
+													if toggling.Get() {
+														return "Unloading..."
 													}
-													watched.Set(next)
-													if next {
-														a.showToast("Watching " + pack.Name + " globally")
-													} else {
-														a.showToast("Stopped watching " + pack.Name)
+													return "Unload"
+												}, adwButtonDestructive, togglePack)
+											},
+											Else: func(c *core.Scope) core.Node {
+												return a.adwCompactButton(c, func() string {
+													if toggling.Get() {
+														return "Loading..."
 													}
-												})
-											}()
-										}),
+													return "Load"
+												}, adwButtonRegular, togglePack)
+											},
+										},
 										nil,
 									))
 								}

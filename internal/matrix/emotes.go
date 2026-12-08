@@ -81,7 +81,7 @@ func ParseImagePackForUsage(raw json.RawMessage, packID, fallbackName, usage str
 		return nil
 	}
 
-	defaultMatches := len(parsed.Pack.Usage) == 0 || slices.Contains(parsed.Pack.Usage, usage)
+	defaultMatches := usage == "" || len(parsed.Pack.Usage) == 0 || slices.Contains(parsed.Pack.Usage, usage)
 	seenURL := make(map[id.ContentURIString]struct{}, len(parsed.Images))
 	emojis := make([]state.CustomEmoji, 0, len(parsed.Images))
 
@@ -98,7 +98,7 @@ func ParseImagePackForUsage(raw json.RawMessage, packID, fallbackName, usage str
 			continue
 		}
 		matches := defaultMatches
-		if len(img.Usage) > 0 {
+		if usage != "" && len(img.Usage) > 0 {
 			matches = slices.Contains(img.Usage, usage)
 		}
 		if !matches {
@@ -884,10 +884,11 @@ func (s *Service) SubscribeToRoomPack(ctx context.Context, ref ImageSourcePackRe
 // RoomEmotePackStatus describes an MSC2545 pack published in a room and whether
 // it is currently watched globally by the user.
 type RoomEmotePackStatus struct {
-	StateKey string
-	Name     string
-	Count    int
-	Watched  bool
+	StateKey  string
+	Name      string
+	AvatarMXC id.ContentURIString
+	Count     int
+	Watched   bool
 }
 
 // GetRoomEmotePacks returns the MSC2545 image packs published in roomID along
@@ -941,10 +942,11 @@ func (s *Service) GetRoomEmotePacks(ctx context.Context, roomID id.RoomID) []Roo
 			}
 		}
 		out = append(out, RoomEmotePackStatus{
-			StateKey: stateKey,
-			Name:     name,
-			Count:    len(p.Emojis),
-			Watched:  watched[stateKey],
+			StateKey:  stateKey,
+			Name:      name,
+			AvatarMXC: p.AvatarMXC,
+			Count:     len(p.Emojis),
+			Watched:   watched[stateKey],
 		})
 	}
 	return out
