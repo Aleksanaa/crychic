@@ -134,6 +134,9 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, openUR
 
 	port := ln.Addr().(*net.TCPAddr).Port
 	redirectURI := fmt.Sprintf("http://127.0.0.1:%d/callback", port)
+	// RFC 8252 section 7.3: a loopback redirect URI is registered without a port and the
+	// server accepts any port at authorization time. Some servers reject a registered port.
+	registeredRedirectURI := "http://127.0.0.1/callback"
 
 	clientMeta, err := s.client.API.OAuthRegisterClient(ctx, &jsoncmd.OAuthRegisterClientParams{
 		HomeserverURL: info.HomeserverURL,
@@ -141,7 +144,7 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, openUR
 			ApplicationType:         oauth.ApplicationTypeNative,
 			ClientName:              "Crychic",
 			ClientURI:               "https://matrix.org/",
-			RedirectURIs:            []string{redirectURI},
+			RedirectURIs:            []string{registeredRedirectURI},
 			GrantTypes:              []oauth.GrantType{oauth.GrantTypeAuthorizationCode, oauth.GrantTypeRefreshToken},
 			ResponseTypes:           []oauth.ResponseType{oauth.ResponseTypeCode},
 			TokenEndpointAuthMethod: oauth.AuthMethodNone,
