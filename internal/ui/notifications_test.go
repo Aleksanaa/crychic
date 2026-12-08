@@ -10,6 +10,17 @@ import (
 	"crychic/internal/matrix"
 )
 
+func TestRoomOfNotification(t *testing.T) {
+	if rid, ok := roomOfNotification(roomNotificationID("!a:example.org")); !ok || rid != "!a:example.org" {
+		t.Fatalf("roomOfNotification = %q, %v", rid, ok)
+	}
+	for _, other := range []string{"", "room:", "other:!a:example.org"} {
+		if _, ok := roomOfNotification(other); ok {
+			t.Errorf("roomOfNotification(%q) accepted", other)
+		}
+	}
+}
+
 func TestAcceptsNotification(t *testing.T) {
 	tests := []struct {
 		override  config.RoomNotifyOverride

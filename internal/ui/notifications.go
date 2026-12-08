@@ -25,6 +25,13 @@ func roomNotificationID(roomID id.RoomID) string {
 	return roomNotificationPrefix + string(roomID)
 }
 
+func roomOfNotification(notificationID string) (id.RoomID, bool) {
+	rid, ok := strings.CutPrefix(notificationID, roomNotificationPrefix)
+	return id.RoomID(rid), ok && rid != ""
+}
+
+const notificationActionMarkRead = "mark-read"
+
 // AcceptsNotification implements matrix.NotificationHandler.
 func (a *App) AcceptsNotification(roomID id.RoomID, highlight bool) bool {
 	var override config.RoomNotifyOverride
@@ -58,6 +65,9 @@ func (a *App) OnNotification(n matrix.Notification) {
 			Title:  title,
 			Body:   body,
 			Silent: !n.Sound || !prefs.Sound,
+			Actions: []core.NotificationAction{
+				{ID: notificationActionMarkRead, Title: "Mark as Read"},
+			},
 		}, nil)
 	})
 }
@@ -163,9 +173,20 @@ func (a *App) setNotificationsEnabled(cx *core.Scope, enabled bool) {
 
 func (a *App) handleNotificationPresses(cx *core.Scope) {
 	cx.OnNotificationPress(func(notificationID string) {
-		if rid, ok := strings.CutPrefix(notificationID, roomNotificationPrefix); ok {
-			a.selectRoom(id.RoomID(rid))
+		if rid, ok := roomOfNotification(notificationID); ok {
+			a.selectRoom(rid)
 		}
+	})
+	cx.OnNotificationAction(func(r core.NotificationResponse) {
+		rid, ok := roomOfNotification(r.NotificationID)
+		if !ok || r.ActionID != notificationActionMarkRead || a.matrix == nil {
+			return
+		}
+		go func() {
+			if err := a.matrix.SetRoomMarkedUnread(context.Background(), rid, false); err != nil {
+				cx.Post(func() { a.showToast("Could not mark as read: " + err.Error()) })
+			}
+		}()
 	})
 }
 
