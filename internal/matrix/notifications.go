@@ -39,6 +39,9 @@ type NotificationHandler interface {
 	AcceptsNotification(roomID id.RoomID, highlight bool) bool
 	OnNotification(Notification)
 	OnNotificationsDismissed(roomID id.RoomID)
+	// OnDeviceNotificationsSilenced tells that the account data, which other
+	// clients can change, now silences this device's notifications or not.
+	OnDeviceNotificationsSilenced(silenced bool)
 }
 
 // SetNotificationHandler sets where notifications go. Call it before Start.

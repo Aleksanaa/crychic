@@ -20,6 +20,7 @@ func newRecordedNotifications() *recordedNotifications {
 }
 
 func (r *recordedNotifications) AcceptsNotification(id.RoomID, bool) bool { return true }
+func (r *recordedNotifications) OnDeviceNotificationsSilenced(bool)       {}
 func (r *recordedNotifications) OnNotification(n Notification)            { r.shown <- n }
 func (r *recordedNotifications) OnNotificationsDismissed(rid id.RoomID)   { r.dismissed <- rid }
 

@@ -655,6 +655,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.trackWindowFrame(cx)
 	a.handleNotificationPresses(cx)
 	a.askNotificationPermission(cx)
+	a.syncDeviceNotifications(cx)
 	a.showBadge(cx)
 
 	a.prof.Record(uiprof.ActorUI, "startup.root_mounted", string(initialRoom), map[string]any{

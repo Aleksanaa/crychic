@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"context"
 	"maps"
 	"strings"
 
@@ -99,6 +100,65 @@ func (a *App) askNotificationPermission(cx *core.Scope) {
 			}
 		})
 	})
+}
+
+// syncDeviceNotifications reconciles this device's notification switch with
+// the account data other clients see, once per signed-in device: the account
+// data wins where it exists, and is created from the switch where it does
+// not, which tells other clients that they can switch it.
+func (a *App) syncDeviceNotifications(cx *core.Scope) {
+	var synced id.DeviceID
+	cx.Effect(func() {
+		_ = a.rev.Get()
+		if a.matrix == nil {
+			return
+		}
+		var ready bool
+		var deviceID id.DeviceID
+		a.store.WithRLock(func(st *state.Store) {
+			ready = st.Account.LoggedIn && st.Account.SyncStatus == "ok"
+			deviceID = st.Account.DeviceID
+		})
+		if !ready || deviceID == "" || deviceID == synced {
+			return
+		}
+		synced = deviceID
+		silenced, known := a.matrix.DeviceNotificationsSilenced(context.Background())
+		if known {
+			a.OnDeviceNotificationsSilenced(silenced)
+			return
+		}
+		enabled := a.prefs.Notifications.Enabled
+		go func() { _ = a.matrix.SetDeviceNotificationsSilenced(context.Background(), !enabled) }()
+	})
+}
+
+// OnDeviceNotificationsSilenced implements matrix.NotificationHandler.
+func (a *App) OnDeviceNotificationsSilenced(silenced bool) {
+	a.postToRoot(func(*core.Scope) {
+		next := a.prefs.Notifications
+		if next.Enabled == !silenced {
+			return
+		}
+		next.Enabled = !silenced
+		a.setNotificationPrefs(next)
+	})
+}
+
+// setNotificationsEnabled turns this device's notifications on or off and
+// tells other clients.
+func (a *App) setNotificationsEnabled(cx *core.Scope, enabled bool) {
+	next := a.prefs.Notifications
+	next.Enabled = enabled
+	a.setNotificationPrefs(next)
+	if a.matrix == nil {
+		return
+	}
+	go func() {
+		if err := a.matrix.SetDeviceNotificationsSilenced(context.Background(), !enabled); err != nil {
+			cx.Post(func() { a.showToast("Could not sync notification setting: " + err.Error()) })
+		}
+	}()
 }
 
 func (a *App) handleNotificationPresses(cx *core.Scope) {
