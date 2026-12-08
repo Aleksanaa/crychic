@@ -57,7 +57,7 @@ buildGoModule (finalAttrs: {
     ];
   };
 
-  vendorHash = "sha256-PwgUMI/xXtKvG0p8o6oNhkeDViLVN3FXucAmIR8/Zr0=";
+  vendorHash = "sha256-Bsn+iT2iaH7zU3VSwV/ugphSUKq/+ynIdP0mhnzUKak=";
 
   subPackages = [ "cmd/crychic" ];
   tags = [
