@@ -104,7 +104,7 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 
 func (s *Service) openClient(ctx context.Context) error {
 	dbPath := filepath.Join(s.dirs.Data, "matrix.db")
-	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-32000)", dbPath)
+	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)", dbPath)
 	sqlDB, err := sqlite.Open(dsn)
 	if err != nil {
 		return fmt.Errorf("open matrix sqlite db: %w", err)
