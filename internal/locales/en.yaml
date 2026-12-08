@@ -1,0 +1,51 @@
+appName:
+  message: Crychic
+  description: The application name.
+languageName:
+  message: English
+  description: This language's name in itself, shown in the language picker.
+language:
+  message: Language
+  description: Title of the language setting group.
+languageSystem:
+  message: Follow system
+  description: Option that follows the operating system language.
+appearanceColorScheme:
+  message: Color Scheme
+  description: Title of the theme selection group in Appearance settings.
+trayShowApp:
+  message: Show Crychic
+  description: System tray menu item to focus the main window.
+trayQuit:
+  message: Quit
+  description: System tray menu item to exit the application.
+notifNewMessage:
+  message: New message
+  description: Fallback notification body when message content is hidden or empty.
+notifEncryptedMessage:
+  message: Encrypted message
+  description: Notification body when a message could not be decrypted in time.
+notifSenderMessage:
+  message: "{sender}: {body}"
+  description: Notification body prefixing the sender's name in group rooms.
+notifActionMarkRead:
+  message: Mark as Read
+  description: Notification action button that marks the room as read.
+notifNewInvitation:
+  message: New invitation
+  description: Invite notification body when content is hidden.
+notifInviteDirect:
+  message: Invited you to chat
+  description: Invite notification body for a direct chat invite.
+notifInviteSpaceFrom:
+  message: "{sender} invited you to this space"
+  description: Invite notification body for a space invite with a known inviter.
+notifInviteSpace:
+  message: Space invitation
+  description: Invite notification body for a space invite without a known inviter.
+notifInviteRoomFrom:
+  message: "{sender} invited you"
+  description: Invite notification body for a room invite with a known inviter.
+notifInviteRoom:
+  message: Room invitation
+  description: Invite notification body for a room invite without a known inviter.

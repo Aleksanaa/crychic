@@ -15,6 +15,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -858,10 +859,60 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	}
 
 	buildAppearancePage := func(cx *core.Scope) core.Node {
+		langItem := func(lang string) core.Node {
+			return a.adwContextMenuRadioItemFunc(
+				nil,
+				func() string { return a.languageDisplayName(cx, lang) },
+				func() bool { return a.language.Get() == lang },
+				func() { a.setLanguage(cx, lang) },
+			)
+		}
+		langItems := []core.Node{langItem(""), a.adwContextMenuSeparator()}
+		for _, lang := range locales.Catalog.Languages() {
+			langItems = append(langItems, langItem(lang))
+		}
+		langTrigger := core.View{
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				return core.Style{
+					Direction:      core.Row,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifySpaceBetween,
+					Width:          core.Pct(100),
+					MinHeight:      core.Pt(48),
+					Padding:        edgesXY(14, 10),
+					Gap:            12,
+					Hover:          &core.Style{Background: p.HoverBG},
+					Active:         &core.Style{Background: p.ActiveBG},
+				}
+			},
+			Children: []core.Node{
+				core.Text{
+					ContentFunc: func() string { return a.languageDisplayName(cx, a.language.Get()) },
+					MaxLines:    1,
+					StyleFunc: func() core.Style {
+						return core.Style{
+							FlexGrow:   1,
+							FlexShrink: core.Shrink(1),
+							FontSize:   14,
+							FontWeight: core.FontWeightMedium,
+							Color:      a.palette().Text,
+						}
+					},
+				},
+				core.Icon{
+					SVG: lucide.ChevronDown(),
+					StyleFunc: func() core.Style {
+						return core.Style{FontSize: 15, Color: a.palette().Subtext1, FlexShrink: core.NoShrink}
+					},
+				},
+			},
+		}
+
 		return core.View{
 			Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
 			Children: []core.Node{
-				a.adwPreferencesGroup(cx, "Color Scheme", "",
+				a.adwPreferencesGroupFunc(cx, func() string { return locales.AppearanceColorScheme(cx) }, nil,
 					core.View{
 						Style: core.Style{Padding: edgesXY(14, 12), Gap: 8},
 						Children: []core.Node{
@@ -887,6 +938,16 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							),
 						},
 					},
+				),
+				a.adwPreferencesGroupFunc(cx, func() string { return locales.Language(cx) }, nil,
+					a.adwDropdownMenu(
+						core.Style{Width: core.Pct(100)},
+						core.AlignEnd,
+						func() string { return locales.Language(cx) },
+						"settings-language-select",
+						langTrigger,
+						langItems...,
+					),
 				),
 			},
 		}

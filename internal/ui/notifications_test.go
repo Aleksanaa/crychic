@@ -8,10 +8,14 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+
 	"github.com/nsgo-dev/nsgo/nsgotest"
+
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
+
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -113,14 +117,35 @@ func TestNotificationText(t *testing.T) {
 		{"invite without sender", anonInvite, true, "Mystery", "Room invitation"},
 		{"invite hidden content", groupInvite, false, "Book Club", "New invitation"},
 	}
+	en := locales.In("en")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			title, body := notificationText(tt.n, tt.showContent)
+			title, body := notificationText(en, tt.n, tt.showContent)
 			if title != tt.title || body != tt.body {
 				t.Fatalf("notificationText = %q, %q; want %q, %q", title, body, tt.title, tt.body)
 			}
 		})
 	}
+
+	zh := locales.In("zh-Hans")
+	t.Run("zh-Hans hidden content", func(t *testing.T) {
+		title, body := notificationText(zh, group, false)
+		if title != "Band" || body != "新消息" {
+			t.Fatalf("notificationText = %q, %q; want %q, %q", title, body, "Band", "新消息")
+		}
+	})
+	t.Run("zh-Hans encrypted", func(t *testing.T) {
+		title, body := notificationText(zh, matrix.Notification{RoomName: "Band", Sender: "Saki", Encrypted: true}, true)
+		if title != "Band" || body != "Saki：加密消息" {
+			t.Fatalf("notificationText = %q, %q; want %q, %q", title, body, "Band", "Saki：加密消息")
+		}
+	})
+	t.Run("zh-Hans space invite", func(t *testing.T) {
+		title, body := notificationText(zh, spaceInvite, true)
+		if title != "Guild" || body != "Carol 邀请你加入此空间" {
+			t.Fatalf("notificationText = %q, %q; want %q, %q", title, body, "Guild", "Carol 邀请你加入此空间")
+		}
+	})
 }
 
 func TestInviteSystemNotifications(t *testing.T) {

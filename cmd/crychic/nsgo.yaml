@@ -1,5 +1,8 @@
 name: Crychic
 id: moe.aleksana.crychic
+i18n:
+  dir: ../../internal/locales
+  source: en
 build:
   tags:
     - goolm

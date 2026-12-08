@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 )
 
@@ -68,7 +69,9 @@ type RecentCustomItem struct {
 
 // Preferences holds user-configurable UI and client settings.
 type Preferences struct {
-	Theme             ThemeMode          `json:"theme"`
+	Theme ThemeMode `json:"theme"`
+	// Language is a BCP 47 tag (e.g. "en", "zh-Hans"), or "" to follow the OS.
+	Language          string             `json:"language,omitempty"`
 	MediaCacheMB      int                `json:"media_cache_mb,omitempty"`
 	ShowMembers       bool               `json:"show_members"`
 	WindowWidth       int                `json:"window_width"`
@@ -200,6 +203,7 @@ func LoadPreferences(configDir string) Preferences {
 	if prefs.Theme != ThemeMocha && prefs.Theme != ThemeLatte {
 		prefs.Theme = ThemeMocha
 	}
+	prefs.Language = strings.TrimSpace(prefs.Language)
 	if prefs.MediaCacheMB < 128 || prefs.MediaCacheMB > 8192 {
 		prefs.MediaCacheMB = 1024
 	}

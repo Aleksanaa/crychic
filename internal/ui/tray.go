@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 
 	"crychic/assets"
+	"crychic/internal/locales"
 )
 
 // InstallTray adds the tray icon and, while the icon shows, hides the main
@@ -17,13 +18,13 @@ import (
 func (a *App) InstallTray(cx *core.Scope) {
 	mainWindow := desktop.MainWindow(cx)
 	opts := desktop.TrayOptions{
-		Tooltip: "Crychic",
+		Tooltip: locales.AppName(cx),
 		OnClick: mainWindow.Focus,
 		Menu: func() []desktop.MenuItem {
 			return []desktop.MenuItem{
-				{Label: "Show Crychic", OnSelect: mainWindow.Focus},
+				{Label: locales.TrayShowApp(cx), OnSelect: mainWindow.Focus},
 				{Separator: true},
-				{Label: "Quit", Role: desktop.MenuQuit},
+				{Label: locales.TrayQuit(cx), Role: desktop.MenuQuit},
 			}
 		},
 	}

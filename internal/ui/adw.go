@@ -382,10 +382,23 @@ func (a *App) adwBoxedList(cx *core.Scope, rows ...core.Node) core.Node {
 
 // adwPreferencesGroup renders a GNOME HIG AdwPreferencesGroup (heading + boxed list).
 func (a *App) adwPreferencesGroup(cx *core.Scope, title, description string, rows ...core.Node) core.Node {
-	var children []core.Node
+	var titleFn, descFn func() string
 	if title != "" {
+		titleFn = func() string { return title }
+	}
+	if description != "" {
+		descFn = func() string { return description }
+	}
+	return a.adwPreferencesGroupFunc(cx, titleFn, descFn, rows...)
+}
+
+// adwPreferencesGroupFunc renders an AdwPreferencesGroup whose heading and
+// description update reactively (e.g. on language changes).
+func (a *App) adwPreferencesGroupFunc(cx *core.Scope, title, description func() string, rows ...core.Node) core.Node {
+	var children []core.Node
+	if title != nil {
 		children = append(children, core.Text{
-			Content: title,
+			ContentFunc: title,
 			StyleFunc: func() core.Style {
 				return core.Style{
 					FontSize:   13,
@@ -396,9 +409,9 @@ func (a *App) adwPreferencesGroup(cx *core.Scope, title, description string, row
 			},
 		})
 	}
-	if description != "" {
+	if description != nil {
 		children = append(children, core.Text{
-			Content: description,
+			ContentFunc: description,
 			StyleFunc: func() core.Style {
 				return core.Style{
 					FontSize: 12,
@@ -954,36 +967,55 @@ func (a *App) adwStatusPage(cx *core.Scope, icon func() *core.SVG, title, descri
 	}
 }
 
+func (a *App) adwMenuPopupStyle() core.Style {
+	p := a.palette()
+	return core.Style{
+		MinWidth:     core.Pt(184),
+		Padding:      core.All(5),
+		CornerRadius: 10,
+		Background:   p.PopoverBG,
+		BorderWidth:  1,
+		BorderColor:  p.CardBorder,
+		Color:        p.Text,
+		Gap:          2,
+		Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
+		Transition: core.Transition{
+			Duration:   140 * time.Millisecond,
+			Easing:     snappyCurve,
+			Properties: core.TransitionOpacity | core.TransitionTransform,
+		},
+	}
+}
+
+// adwDropdownMenu renders a Libadwaita-styled press-triggered popover menu.
+func (a *App) adwDropdownMenu(style core.Style, align core.Align, labelFunc func() string, testID string, trigger core.Node, items ...core.Node) core.Node {
+	return base.Menu{
+		Style:          style,
+		Align:          align,
+		Offset:         4,
+		Margin:         8,
+		LabelFunc:      labelFunc,
+		TestID:         testID,
+		StartingStyle:  core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.94, TranslateY: -4}},
+		EndingStyle:    core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.97}},
+		PopupStyleFunc: a.adwMenuPopupStyle,
+		Trigger:        trigger,
+		Children:       items,
+	}
+}
+
 // adwContextMenu renders a Libadwaita-styled right-click popover menu.
 func (a *App) adwContextMenu(style core.Style, onOpenChange func(bool, base.Reason), trigger core.Node, items ...core.Node) core.Node {
 	return base.ContextMenu{
-		Style:         style,
-		Offset:        4,
-		Margin:        8,
-		OnOpenChange:  onOpenChange,
-		StartingStyle: core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.94, TranslateY: -4}},
-		EndingStyle:   core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.97}},
-		PopupStyleFunc: func() core.Style {
-			p := a.palette()
-			return core.Style{
-				MinWidth:     core.Pt(184),
-				Padding:      core.All(5),
-				CornerRadius: 10,
-				Background:   p.PopoverBG,
-				BorderWidth:  1,
-				BorderColor:  p.CardBorder,
-				Color:        p.Text,
-				Gap:          2,
-				Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
-				Transition: core.Transition{
-					Duration:   140 * time.Millisecond,
-					Easing:     snappyCurve,
-					Properties: core.TransitionOpacity | core.TransitionTransform,
-				},
-			}
-		},
-		Trigger:  trigger,
-		Children: items,
+		Style:          style,
+		Offset:         4,
+		Margin:         8,
+		OnOpenChange:   onOpenChange,
+		StartingStyle:  core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.94, TranslateY: -4}},
+		EndingStyle:    core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.97}},
+		PopupStyleFunc: a.adwMenuPopupStyle,
+		Trigger:        trigger,
+		Children:       items,
 	}
 }
 
@@ -1037,11 +1069,50 @@ func (a *App) adwContextMenuItem(icon func() *core.SVG, text string, onSelect fu
 // of an exclusive set, with a trailing check on the chosen one. The check's
 // space is kept when hidden so labels stay aligned.
 func (a *App) adwContextMenuRadioItem(icon func() *core.SVG, text string, checked func() bool, onSelect func()) core.Node {
+	return a.adwContextMenuRadioItemFunc(icon, func() string { return text }, checked, onSelect)
+}
+
+// adwContextMenuRadioItemFunc renders a radio menu item with a reactive label.
+// icon may be nil when items do not need a leading glyph.
+func (a *App) adwContextMenuRadioItemFunc(icon func() *core.SVG, textFunc func() string, checked func() bool, onSelect func()) core.Node {
+	var children []core.Node
+	if icon != nil {
+		children = append(children, core.Icon{
+			SVG: icon(),
+			StyleFunc: func() core.Style {
+				return core.Style{FontSize: 14, Color: a.palette().Subtext1}
+			},
+		})
+	}
+	children = append(children,
+		core.Text{
+			ContentFunc: textFunc,
+			MaxLines:    1,
+			StyleFunc: func() core.Style {
+				return core.Style{
+					FlexGrow:   1,
+					FlexShrink: core.Shrink(1),
+					FontSize:   13.5,
+					Color:      a.palette().Text,
+				}
+			},
+		},
+		core.Icon{
+			SVG: lucide.Check(),
+			StyleFunc: func() core.Style {
+				st := core.Style{FontSize: 14, Color: a.palette().Text, FlexShrink: core.NoShrink}
+				if !checked() {
+					st.Opacity = core.Alpha(0)
+				}
+				return st
+			},
+		},
+	)
 	return base.MenuItem{
-		Label:    text,
-		OnSelect: onSelect,
-		Checked:  checked,
-		Role:     core.RoleMenuItemRadio,
+		LabelFunc: textFunc,
+		OnSelect:  onSelect,
+		Checked:   checked,
+		Role:      core.RoleMenuItemRadio,
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
@@ -1055,36 +1126,7 @@ func (a *App) adwContextMenuRadioItem(icon func() *core.SVG, text string, checke
 				Active:       &core.Style{Background: p.ActiveBG},
 			}
 		},
-		Children: []core.Node{
-			core.Icon{
-				SVG: icon(),
-				StyleFunc: func() core.Style {
-					return core.Style{FontSize: 14, Color: a.palette().Subtext1}
-				},
-			},
-			core.Text{
-				Content:  text,
-				MaxLines: 1,
-				StyleFunc: func() core.Style {
-					return core.Style{
-						FlexGrow:   1,
-						FlexShrink: core.Shrink(1),
-						FontSize:   13.5,
-						Color:      a.palette().Text,
-					}
-				},
-			},
-			core.Icon{
-				SVG: lucide.Check(),
-				StyleFunc: func() core.Style {
-					st := core.Style{FontSize: 14, Color: a.palette().Text, FlexShrink: core.NoShrink}
-					if !checked() {
-						st.Opacity = core.Alpha(0)
-					}
-					return st
-				},
-			},
-		},
+		Children: children,
 	}
 }
 

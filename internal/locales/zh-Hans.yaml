@@ -1,0 +1,17 @@
+appName: Crychic
+languageName: 简体中文
+language: 语言
+languageSystem: 跟随系统
+appearanceColorScheme: 配色方案
+trayShowApp: 显示 Crychic
+trayQuit: 退出
+notifNewMessage: 新消息
+notifEncryptedMessage: 加密消息
+notifSenderMessage: "{sender}：{body}"
+notifActionMarkRead: 标为已读
+notifNewInvitation: 新邀请
+notifInviteDirect: 邀请你私聊
+notifInviteSpaceFrom: "{sender} 邀请你加入此空间"
+notifInviteSpace: 空间邀请
+notifInviteRoomFrom: "{sender} 邀请了你"
+notifInviteRoom: 房间邀请

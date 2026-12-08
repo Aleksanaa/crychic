@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -66,14 +67,14 @@ func (a *App) OnNotification(n matrix.Notification) {
 		} else if (a.selectedInvite == nil || a.selectedInvite.Get() == "") && a.chatScroll.isChatFocused(cx, n.RoomID) {
 			return
 		}
-		title, body := notificationText(n, prefs.ShowContent)
+		title, body := notificationText(locales.For(cx), n, prefs.ShowContent)
 		_ = cx.ShowNotification(core.Notification{
 			ID:     roomNotificationID(n.RoomID),
 			Title:  title,
 			Body:   body,
 			Silent: !n.Sound || !prefs.Sound,
 			Actions: []core.NotificationAction{
-				{ID: notificationActionMarkRead, Title: "Mark as Read"},
+				{ID: notificationActionMarkRead, Title: locales.NotifActionMarkRead(cx)},
 			},
 		}, nil)
 	})
@@ -242,7 +243,7 @@ func (a *App) postToRoot(fn func(cx *core.Scope)) {
 
 // notificationText is a notification's title and body: the room, then the
 // message with its sender outside DMs, unless content is hidden.
-func notificationText(n matrix.Notification, showContent bool) (title, body string) {
+func notificationText(msgs locales.Messages, n matrix.Notification, showContent bool) (title, body string) {
 	title = n.RoomName
 	if title == "" {
 		title = string(n.RoomID)
@@ -250,32 +251,32 @@ func notificationText(n matrix.Notification, showContent bool) (title, body stri
 	if n.IsInvite {
 		switch {
 		case !showContent:
-			return title, "New invitation"
+			return title, msgs.NotifNewInvitation()
 		case n.IsDM:
-			return title, "Invited you to chat"
+			return title, msgs.NotifInviteDirect()
 		case n.IsSpace:
 			if n.Sender != "" {
-				return title, n.Sender + " invited you to this space"
+				return title, msgs.NotifInviteSpaceFrom(n.Sender)
 			}
-			return title, "Space invitation"
+			return title, msgs.NotifInviteSpace()
 		case n.Sender != "":
-			return title, n.Sender + " invited you"
+			return title, msgs.NotifInviteRoomFrom(n.Sender)
 		default:
-			return title, "Room invitation"
+			return title, msgs.NotifInviteRoom()
 		}
 	}
 	switch {
 	case !showContent:
-		return title, "New message"
+		return title, msgs.NotifNewMessage()
 	case n.Encrypted:
-		body = "Encrypted message"
+		body = msgs.NotifEncryptedMessage()
 	case n.Text == "":
-		body = "New message"
+		body = msgs.NotifNewMessage()
 	default:
 		body = n.Text
 	}
 	if n.Sender != "" {
-		body = n.Sender + ": " + body
+		body = msgs.NotifSenderMessage(n.Sender, body)
 	}
 	return title, body
 }

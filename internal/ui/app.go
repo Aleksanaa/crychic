@@ -19,6 +19,7 @@ import (
 
 	"crychic/internal/cache"
 	"crychic/internal/config"
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 	"crychic/internal/uiprof"
@@ -109,6 +110,7 @@ type App struct {
 
 	// Reactive signals driving fine-grained UI updates
 	themeMode         *core.Signal[config.ThemeMode]
+	language          *core.Signal[string]
 	mediaCacheMB      *core.Signal[int]
 	notifyPrefs       *core.Signal[config.NotificationPrefs]
 	rev               *core.Signal[uint64]
@@ -324,6 +326,23 @@ func (a *App) toggleTheme(cx *core.Scope) {
 	}
 	a.prefs.Theme = next
 	a.savePrefs()
+}
+
+func (a *App) setLanguage(cx *core.Scope, lang string) {
+	if a.language != nil {
+		a.language.Set(lang)
+	}
+	cx.SetLocale(lang)
+	a.prefs.Language = lang
+	a.savePrefs()
+}
+
+// languageDisplayName names lang in itself, or "Follow system" in the active language for "".
+func (a *App) languageDisplayName(cx *core.Scope, lang string) string {
+	if lang == "" {
+		return locales.LanguageSystem(cx)
+	}
+	return locales.In(lang).LanguageName()
 }
 
 func (a *App) savePrefs() {
@@ -582,6 +601,9 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	} else {
 		cx.SetAppearance(core.AppearanceDark)
 	}
+	if a.prefs.Language != "" {
+		cx.SetLocale(a.prefs.Language)
+	}
 	sbTheme := nsui.ScrollbarTheme(cx)
 	sbTheme.Mode = base.ScrollbarHover
 	if sbTheme.Vertical != nil {
@@ -602,6 +624,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	}
 
 	a.themeMode = core.NewSignal(cx, a.prefs.Theme)
+	a.language = core.NewSignal(cx, a.prefs.Language)
 	a.mediaCacheMB = core.NewSignal(cx, a.prefs.MediaCacheMB)
 	a.notifyPrefs = core.NewSignalFunc(cx, a.prefs.Notifications, nil)
 	a.rev = core.NewSignal(cx, uint64(1))
