@@ -513,7 +513,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 											bg := p.Blue
 											if r.UnreadHighlights > 0 {
 												bg = p.Red
-											} else if r.IsMuted {
+											} else if r.NotifyLevel.Quiet() {
 												bg = p.Surface1
 											}
 											return core.Style{
@@ -541,7 +541,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 													p := a.palette()
 													r := item()
 													fg := p.AccentFG
-													if r.IsMuted && r.UnreadHighlights == 0 {
+													if r.NotifyLevel.Quiet() && r.UnreadHighlights == 0 {
 														fg = p.Subtext1
 													}
 													return core.Style{
@@ -562,7 +562,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 												StyleFunc: func() core.Style {
 													p := a.palette()
 													bg := p.Blue
-													if item().IsMuted {
+													if item().NotifyLevel.Quiet() {
 														bg = p.Overlay1
 													}
 													return core.Style{
@@ -577,7 +577,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 										},
 										Else: func(*core.Scope) core.Node {
 											return core.Show{
-												When: func() bool { return item().IsMuted },
+												When: func() bool { return item().NotifyLevel == state.RoomNotifyMute },
 												Then: func(*core.Scope) core.Node {
 													return core.Icon{
 														SVG: lucide.BellOff(),
@@ -611,7 +611,8 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 		a.adwRoomUnreadMenuItem(cx, roomIDFn),
 		a.adwRoomFavoriteMenuItem(cx, roomIDFn),
 		a.adwRoomLowPriorityMenuItem(cx, roomIDFn),
-		a.adwRoomMuteMenuItem(cx, roomIDFn),
+		a.adwContextMenuSeparator(),
+		a.adwRoomNotifyMenuItems(cx, roomIDFn),
 		a.adwContextMenuSeparator(),
 		a.adwContextMenuItem(lucide.Info, "Room Details", func() {
 			if rid := item().ID; rid != "" {

@@ -148,63 +148,90 @@ func (a *App) adwRoomLowPriorityMenuItem(cx *core.Scope, roomID func() id.RoomID
 	}
 }
 
-func (a *App) isRoomMuted(roomID id.RoomID) bool {
-	if roomID == "" || a.store == nil {
-		return false
-	}
-	_ = a.rev.Get()
-	var muted bool
-	a.store.WithRLock(func(st *state.Store) {
-		if r := st.Rooms[roomID]; r != nil {
-			muted = r.IsMuted
-		}
-	})
-	return muted
+// roomNotifyChoice is one room notification level as the menu and the
+// details panel show it.
+type roomNotifyChoice struct {
+	level state.RoomNotifyLevel
+	icon  func() *core.SVG
+	menu  string
+	short string
 }
 
-func (a *App) toggleRoomMuted(cx *core.Scope, roomID id.RoomID) {
+var roomNotifyChoices = []roomNotifyChoice{
+	{state.RoomNotifyDefault, lucide.Bell, "Default", "Default"},
+	{state.RoomNotifyAll, lucide.BellRing, "All Messages", "All"},
+	{state.RoomNotifyMentions, lucide.AtSign, "Mentions & Keywords", "Mentions"},
+	{state.RoomNotifyMute, lucide.BellOff, "Mute", "Mute"},
+}
+
+func (a *App) roomNotifyLevel(roomID id.RoomID) state.RoomNotifyLevel {
 	if roomID == "" || a.store == nil {
+		return state.RoomNotifyDefault
+	}
+	_ = a.rev.Get()
+	level := state.RoomNotifyDefault
+	a.store.WithRLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			level = r.NotifyLevel
+		}
+	})
+	return level
+}
+
+func (a *App) setRoomNotifyLevel(cx *core.Scope, roomID id.RoomID, choice roomNotifyChoice) {
+	if roomID == "" || a.store == nil || a.roomNotifyLevel(roomID) == choice.level {
 		return
 	}
-	next := !a.isRoomMuted(roomID)
 	if a.matrix == nil {
 		a.store.WithLock(func(st *state.Store) {
 			if r := st.Rooms[roomID]; r != nil {
-				r.IsMuted = next
+				r.NotifyLevel = choice.level
 			}
 		})
 		a.NotifyStateChanged()
 		return
 	}
 	go func() {
-		err := a.matrix.SetRoomMuted(context.Background(), roomID, next)
+		err := a.matrix.SetRoomNotifyLevel(context.Background(), roomID, choice.level)
 		cx.Post(func() {
 			if err != nil {
 				a.showToast("Could not update notifications: " + err.Error())
 				return
 			}
-			if next {
-				a.showToast("Room muted")
-			} else {
-				a.showToast("Notifications enabled")
-			}
+			a.showToast("Notifications: " + choice.menu)
 		})
 	}()
 }
 
-func (a *App) adwRoomMuteMenuItem(cx *core.Scope, roomID func() id.RoomID) core.Node {
-	return core.Show{
-		When: func() bool { return a.isRoomMuted(roomID()) },
-		Then: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.Bell, "Unmute Notifications", func() {
-				a.toggleRoomMuted(cx, roomID())
-			})
-		},
-		Else: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItem(lucide.BellOff, "Mute Notifications", func() {
-				a.toggleRoomMuted(cx, roomID())
-			})
-		},
+// adwRoomNotifyMenuItems renders the room notification levels as radio items.
+func (a *App) adwRoomNotifyMenuItems(cx *core.Scope, roomID func() id.RoomID) core.Node {
+	items := make([]core.Node, 0, len(roomNotifyChoices))
+	for _, c := range roomNotifyChoices {
+		choice := c
+		items = append(items, a.adwContextMenuRadioItem(
+			choice.icon,
+			choice.menu,
+			func() bool { return a.roomNotifyLevel(roomID()) == choice.level },
+			func() { a.setRoomNotifyLevel(cx, roomID(), choice) },
+		))
+	}
+	return core.Group(items)
+}
+
+// adwRoomNotifyToggle renders the room notification levels as a segmented toggle.
+func (a *App) adwRoomNotifyToggle(cx *core.Scope, roomID id.RoomID) core.Node {
+	opts := make([]adwToggleOption, 0, len(roomNotifyChoices))
+	for _, c := range roomNotifyChoices {
+		choice := c
+		opts = append(opts, adwToggleOption{
+			Label:   choice.short,
+			Active:  func() bool { return a.roomNotifyLevel(roomID) == choice.level },
+			OnPress: func() { a.setRoomNotifyLevel(cx, roomID, choice) },
+		})
+	}
+	return core.View{
+		Style:    core.Style{Padding: edgesXY(14, 12)},
+		Children: []core.Node{a.adwToggleGroup(cx, opts...)},
 	}
 }
 
@@ -944,6 +971,61 @@ func (a *App) adwContextMenuItem(icon func() *core.SVG, text string, onSelect fu
 			}
 		},
 		Children: children,
+	}
+}
+
+// adwContextMenuRadioItem renders a Libadwaita popover menu item that is one
+// of an exclusive set, with a trailing check on the chosen one. The check's
+// space is kept when hidden so labels stay aligned.
+func (a *App) adwContextMenuRadioItem(icon func() *core.SVG, text string, checked func() bool, onSelect func()) core.Node {
+	return base.MenuItem{
+		Label:    text,
+		OnSelect: onSelect,
+		Checked:  checked,
+		Role:     core.RoleMenuItemRadio,
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				MinHeight:    core.Pt(32),
+				Padding:      edgesXY(10, 4),
+				Gap:          9,
+				CornerRadius: 7,
+				Hover:        &core.Style{Background: p.HoverBG},
+				Active:       &core.Style{Background: p.ActiveBG},
+			}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG: icon(),
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 14, Color: a.palette().Subtext1}
+				},
+			},
+			core.Text{
+				Content:  text,
+				MaxLines: 1,
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FlexGrow:   1,
+						FlexShrink: core.Shrink(1),
+						FontSize:   13.5,
+						Color:      a.palette().Text,
+					}
+				},
+			},
+			core.Icon{
+				SVG: lucide.Check(),
+				StyleFunc: func() core.Style {
+					st := core.Style{FontSize: 14, Color: a.palette().Text, FlexShrink: core.NoShrink}
+					if !checked() {
+						st.Opacity = core.Alpha(0)
+					}
+					return st
+				},
+			},
+		},
 	}
 }
 

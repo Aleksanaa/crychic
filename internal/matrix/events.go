@@ -16,7 +16,6 @@ import (
 	"go.mau.fi/util/ptr"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
-	"maunium.net/go/mautrix/pushrules"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
@@ -98,33 +97,6 @@ func (s *Service) handleEvent(raw any) {
 			s.notify()
 		}
 	}
-}
-
-// isRoomMutedByPushRules reports whether global push rules silence notifications for roomID.
-func isRoomMutedByPushRules(rs *pushrules.PushRuleset, roomID id.RoomID) bool {
-	if rs == nil || roomID == "" {
-		return false
-	}
-	if rule, ok := rs.Room.Map[string(roomID)]; ok && rule != nil && rule.Enabled {
-		for _, act := range rule.Actions {
-			if act != nil && act.Action == pushrules.ActionNotify {
-				return false
-			}
-		}
-		return true
-	}
-	for _, rule := range rs.Override {
-		if rule == nil || !rule.Enabled || rule.RuleID != string(roomID) {
-			continue
-		}
-		for _, act := range rule.Actions {
-			if act != nil && act.Action == pushrules.ActionNotify {
-				return false
-			}
-		}
-		return true
-	}
-	return false
 }
 
 func (s *Service) selfUserID() id.UserID {
@@ -359,7 +331,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			if s.client != nil {
 				if rs := s.client.PushRules.Load(); rs != nil {
 					if r, exists := st.Rooms[roomID]; exists {
-						r.IsMuted = isRoomMutedByPushRules(rs, roomID)
+						r.NotifyLevel = roomNotifyLevel(rs, roomID)
 					}
 				}
 			}
@@ -471,6 +443,14 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) {
 			s.backfillTimelineProfilesLocked(st, roomID)
 			if missing := s.resolveTimelineRepliesLocked(st, roomID); len(missing) > 0 {
 				pendingReplies[roomID] = append(pendingReplies[roomID], missing...)
+			}
+		}
+
+		// A push rule change can move the level of rooms outside this batch.
+		if _, ok := syncEvt.AccountData[event.AccountDataPushRules]; ok && s.client != nil {
+			rs := s.client.PushRules.Load()
+			for roomID, r := range st.Rooms {
+				r.NotifyLevel = roomNotifyLevel(rs, roomID)
 			}
 		}
 
@@ -1057,7 +1037,7 @@ func (s *Service) convertRoom(r *database.Room, prev *state.Room) *state.Room {
 	if prev != nil {
 		out.IsFavourite = prev.IsFavourite
 		out.IsLowPriority = prev.IsLowPriority
-		out.IsMuted = prev.IsMuted
+		out.NotifyLevel = prev.NotifyLevel
 		out.PreviewSender = prev.PreviewSender
 		out.PreviewText = prev.PreviewText
 		out.MemberCount = prev.MemberCount

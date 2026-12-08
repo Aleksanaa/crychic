@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -365,26 +364,6 @@ func (s *Service) SetRoomLowPriority(ctx context.Context, roomID id.RoomID, low 
 			if low {
 				r.IsFavourite = false
 			}
-		}
-	})
-	s.notify()
-	return nil
-}
-
-// SetRoomMuted mutes or unmutes notifications for roomID via Matrix room push rules.
-func (s *Service) SetRoomMuted(ctx context.Context, roomID id.RoomID, muted bool) error {
-	if s.client == nil || s.client.API == nil || roomID == "" {
-		return fmt.Errorf("client unavailable")
-	}
-	if _, err := s.client.API.MuteRoom(ctx, &jsoncmd.MuteRoomParams{
-		RoomID: roomID,
-		Muted:  muted,
-	}); err != nil {
-		return err
-	}
-	s.store.WithLock(func(st *state.Store) {
-		if r := st.Rooms[roomID]; r != nil {
-			r.IsMuted = muted
 		}
 	})
 	s.notify()

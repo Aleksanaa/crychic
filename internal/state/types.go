@@ -45,6 +45,21 @@ type Space struct {
 	ColorIndex int
 }
 
+// RoomNotifyLevel is a room's notification setting, kept in the account's push rules.
+type RoomNotifyLevel uint8
+
+const (
+	RoomNotifyDefault RoomNotifyLevel = iota
+	RoomNotifyAll
+	RoomNotifyMentions
+	RoomNotifyMute
+)
+
+// Quiet reports whether ordinary messages in the room stay silent.
+func (l RoomNotifyLevel) Quiet() bool {
+	return l == RoomNotifyMentions || l == RoomNotifyMute
+}
+
 // Room holds the view state for a Matrix room or DM.
 type Room struct {
 	ID               id.RoomID
@@ -58,7 +73,7 @@ type Room struct {
 	IsEncrypted      bool
 	IsFavourite      bool
 	IsLowPriority    bool
-	IsMuted          bool
+	NotifyLevel      RoomNotifyLevel
 	IsBridged        bool
 	UnreadMessages   int
 	UnreadNotifs     int

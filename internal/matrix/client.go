@@ -48,6 +48,10 @@ type Service struct {
 
 	onChange func()
 
+	// pushRulesMu serializes multi-request push rule writes so that two quick
+	// changes to one room cannot interleave into a mixed rule set.
+	pushRulesMu sync.Mutex
+
 	mu                  sync.Mutex
 	initialLoaded       bool
 	preferredSpace      id.RoomID
