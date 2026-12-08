@@ -42,6 +42,8 @@
       "-X github.com/nsgo-dev/nsgo/core.appName=Crychic"
       "-X github.com/nsgo-dev/nsgo/core.appID=${finalAttrs.passthru.appID}"
       "-X github.com/nsgo-dev/nsgo/core.appVersion=${finalAttrs.version}"
+      "-X github.com/nsgo-dev/nsgo/core.appBuild=${finalAttrs.version}"
+      "-X github.com/nsgo-dev/nsgo/core.appRelease=1"
     ];
     env = {
       CGO_ENABLED = "0";
