@@ -4,9 +4,20 @@
 package matrix
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/rs/zerolog"
+	"maunium.net/go/mautrix"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
@@ -14,6 +25,8 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/cache"
+	"crychic/internal/config"
 	"crychic/internal/state"
 )
 
@@ -169,6 +182,212 @@ func TestApplySyncCompleteStoresInvites(t *testing.T) {
 	s.store.WithRLock(func(st *state.Store) {
 		if _, ok := st.Invites["!r:example.org"]; !ok {
 			t.Fatalf("invite not stored: %+v", st.Invites)
+		}
+	})
+}
+
+// fakeHomeserver answers the client-server endpoints the invite actions use
+// and records every request as "METHOD path" plus the request body.
+type fakeHomeserver struct {
+	mu        sync.Mutex
+	requests  []string
+	bodies    map[string][]byte
+	ignored   string
+	leaveCode int
+}
+
+func (f *fakeHomeserver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	key := r.Method + " " + r.URL.Path
+	f.mu.Lock()
+	f.requests = append(f.requests, key)
+	f.bodies[key] = body
+	f.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch key {
+	case "GET /_matrix/client/v3/user/@me:example.org/account_data/m.ignored_user_list":
+		if f.ignored == "" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"errcode":"M_NOT_FOUND","error":"not found"}`))
+			return
+		}
+		_, _ = w.Write([]byte(f.ignored))
+	case "PUT /_matrix/client/v3/user/@me:example.org/account_data/m.ignored_user_list":
+		_, _ = w.Write([]byte(`{}`))
+	case "POST /_matrix/client/v3/rooms/!r:example.org/leave":
+		if f.leaveCode != 0 {
+			w.WriteHeader(f.leaveCode)
+			_, _ = w.Write([]byte(`{"errcode":"M_FORBIDDEN","error":"not invited"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	case "POST /_matrix/client/v3/join/!r:example.org":
+		_, _ = w.Write([]byte(`{"room_id":"!r:example.org"}`))
+	default:
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"errcode":"M_UNRECOGNIZED","error":"unexpected"}`))
+	}
+}
+
+func (f *fakeHomeserver) seen() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.requests...)
+}
+
+// newInviteService opens a real hicli database, stores one pending invite from
+// @bob:example.org to !r:example.org, and points the client at hs.
+func newInviteService(t *testing.T, hs *fakeHomeserver) *Service {
+	t.Helper()
+	tmp := t.TempDir()
+	dirs := config.Dirs{
+		Config: filepath.Join(tmp, "config"),
+		Data:   filepath.Join(tmp, "data"),
+		Cache:  filepath.Join(tmp, "cache"),
+	}
+	for _, d := range []string{dirs.Config, dirs.Data, dirs.Cache} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatalf("mkdir %s: %v", d, err)
+		}
+	}
+	cacheStore, err := cache.Open(filepath.Join(dirs.Cache, "cache.db"), 8*1024*1024)
+	if err != nil {
+		t.Fatalf("open cache: %v", err)
+	}
+	t.Cleanup(func() { _ = cacheStore.Close() })
+
+	ctx := context.Background()
+	svc, err := NewService(dirs, zerolog.Nop(), state.NewStore(), cacheStore, func() {})
+	if err != nil {
+		t.Fatalf("new service: %v", err)
+	}
+	t.Cleanup(svc.Stop)
+	if err := svc.LoadLocal(ctx); err != nil {
+		t.Fatalf("load local: %v", err)
+	}
+
+	hs.bodies = make(map[string][]byte)
+	srv := httptest.NewServer(hs)
+	t.Cleanup(srv.Close)
+	cli, err := mautrix.NewClient(srv.URL, inviteSelf, "token")
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	svc.client.Client = cli
+	svc.client.Account = &database.Account{UserID: inviteSelf}
+
+	ir := invitedRoom(t, "!r:example.org", `[{"type":"m.room.member","state_key":"@me:example.org","sender":"@bob:example.org","content":{"membership":"invite"}}]`)
+	if err := svc.client.DB.InvitedRoom.Upsert(ctx, ir); err != nil {
+		t.Fatalf("store invite: %v", err)
+	}
+	svc.store.WithLock(func(st *state.Store) {
+		st.Account.UserID = inviteSelf
+		applyInvitesLocked(st, &jsoncmd.SyncComplete{InvitedRooms: []*database.InvitedRoom{ir}})
+	})
+	return svc
+}
+
+func assertInviteGone(t *testing.T, svc *Service) {
+	t.Helper()
+	svc.store.WithRLock(func(st *state.Store) {
+		if _, ok := st.Invites["!r:example.org"]; ok {
+			t.Fatal("invite still in store")
+		}
+	})
+	ir, err := svc.client.DB.InvitedRoom.Get(context.Background(), "!r:example.org")
+	if err != nil || ir != nil {
+		t.Fatalf("invite still in database: %+v, %v", ir, err)
+	}
+}
+
+func TestAcceptInviteJoinsRoom(t *testing.T) {
+	hs := &fakeHomeserver{}
+	svc := newInviteService(t, hs)
+	if err := svc.AcceptInvite(context.Background(), "!r:example.org"); err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	if got := hs.seen(); len(got) != 1 || got[0] != "POST /_matrix/client/v3/join/!r:example.org" {
+		t.Fatalf("requests = %v", got)
+	}
+}
+
+func TestRejectInvite(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		leaveCode int
+	}{
+		{name: "leave succeeds"},
+		{name: "invite already revoked", leaveCode: http.StatusForbidden},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			hs := &fakeHomeserver{leaveCode: tt.leaveCode}
+			svc := newInviteService(t, hs)
+			if err := svc.RejectInvite(context.Background(), "!r:example.org"); err != nil {
+				t.Fatalf("reject: %v", err)
+			}
+			if got := hs.seen(); len(got) != 1 || got[0] != "POST /_matrix/client/v3/rooms/!r:example.org/leave" {
+				t.Fatalf("requests = %v", got)
+			}
+			assertInviteGone(t, svc)
+		})
+	}
+}
+
+func TestRejectInviteAndIgnoreInviter(t *testing.T) {
+	const listPath = "/_matrix/client/v3/user/@me:example.org/account_data/m.ignored_user_list"
+	for _, tt := range []struct {
+		name     string
+		existing string
+		want     []id.UserID
+	}{
+		{name: "no list yet", want: []id.UserID{"@bob:example.org"}},
+		{
+			name:     "keeps existing entries",
+			existing: `{"ignored_users":{"@spam:example.org":{}}}`,
+			want:     []id.UserID{"@bob:example.org", "@spam:example.org"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			hs := &fakeHomeserver{ignored: tt.existing}
+			svc := newInviteService(t, hs)
+			if err := svc.RejectInviteAndIgnoreInviter(context.Background(), "!r:example.org"); err != nil {
+				t.Fatalf("reject and ignore: %v", err)
+			}
+			want := []string{"GET " + listPath, "PUT " + listPath, "POST /_matrix/client/v3/rooms/!r:example.org/leave"}
+			if got := hs.seen(); !slices.Equal(got, want) {
+				t.Fatalf("requests = %v, want %v", got, want)
+			}
+			var put event.IgnoredUserListEventContent
+			if err := json.Unmarshal(hs.bodies["PUT "+listPath], &put); err != nil {
+				t.Fatalf("bad ignore list body: %v", err)
+			}
+			if len(put.IgnoredUsers) != len(tt.want) {
+				t.Fatalf("ignored users = %v, want %v", put.IgnoredUsers, tt.want)
+			}
+			for _, uid := range tt.want {
+				if _, ok := put.IgnoredUsers[uid]; !ok {
+					t.Fatalf("ignored users = %v, missing %s", put.IgnoredUsers, uid)
+				}
+			}
+			assertInviteGone(t, svc)
+		})
+	}
+}
+
+func TestRejectInviteAndIgnoreInviterKeepsInviteOnIgnoreFailure(t *testing.T) {
+	hs := &fakeHomeserver{ignored: `not json`}
+	svc := newInviteService(t, hs)
+	if err := svc.RejectInviteAndIgnoreInviter(context.Background(), "!r:example.org"); err == nil {
+		t.Fatal("expected error")
+	}
+	for _, req := range hs.seen() {
+		if req == "POST /_matrix/client/v3/rooms/!r:example.org/leave" {
+			t.Fatal("left the room although ignoring failed")
+		}
+	}
+	svc.store.WithRLock(func(st *state.Store) {
+		if _, ok := st.Invites["!r:example.org"]; !ok {
+			t.Fatal("invite dropped although ignoring failed")
 		}
 	})
 }
