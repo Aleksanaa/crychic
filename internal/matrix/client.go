@@ -29,7 +29,6 @@ import (
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
 
-	"crychic"
 	"crychic/internal/cache"
 	"crychic/internal/config"
 	"crychic/internal/state"
@@ -132,7 +131,7 @@ func (s *Service) openClient(ctx context.Context) error {
 	)
 	s.client.InitialDeviceDisplayName = "Crychic Desktop"
 	s.client.LogoutFunc = s.Logout
-	s.client.Client.UserAgent = "Crychic/" + crychic.Version + " " + mautrix.DefaultUserAgent
+	s.client.Client.UserAgent = userAgent()
 	s.client.Client.SyncPresence = event.PresenceOnline
 	s.client.Client.Syncer = &presenceSyncer{
 		inner:      s.client.Client.Syncer,
