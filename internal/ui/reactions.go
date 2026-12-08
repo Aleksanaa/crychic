@@ -16,6 +16,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/config"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -23,6 +24,9 @@ import (
 const (
 	customEmojiThumbMaxEdge = 64
 	stickerThumbMaxEdge     = 160
+	pickerRecentPackKey     = "__recent__"
+	maxRecentStickers       = 8
+	maxRecentInlineEmoji    = 7
 )
 
 var (
@@ -80,25 +84,103 @@ type emojiPickerOptions struct {
 //
 // The outer popover owns the single card border so there is never a double edge.
 type pickerGridRow struct {
-	key    string
-	header string
-	pack   state.CustomEmojiPack
-	items  []state.CustomEmoji
+	key       string
+	packKey   string
+	header    string
+	pack      state.CustomEmojiPack
+	items     []state.CustomEmoji
+	itemPacks []state.CustomEmojiPack
 }
 
-func buildPickerGridRows(packs []state.CustomEmojiPack, query string, cols int, matchPackName bool) []pickerGridRow {
-	q := strings.ToLower(strings.TrimSpace(query))
+func pickerPackKey(pack state.CustomEmojiPack) string {
+	if pack.ID != "" {
+		return pack.ID
+	}
+	if pack.RoomID != "" || pack.StateKey != "" {
+		return string(pack.RoomID) + ":" + pack.StateKey
+	}
+	return pack.Name
+}
+
+func pickerPackIconURL(pack state.CustomEmojiPack) id.ContentURIString {
+	if pack.AvatarMXC != "" {
+		return pack.AvatarMXC
+	}
+	for _, em := range pack.Emojis {
+		if em.URL != "" {
+			return em.URL
+		}
+	}
+	return ""
+}
+
+func pickerQueryTokens(query string) []string {
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(query)))
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		f = strings.Trim(f, ":")
+		if f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func pickerItemMatchesTokens(packName string, em state.CustomEmoji, tokens []string, matchPackName bool) bool {
+	if len(tokens) == 0 {
+		return true
+	}
+	sc := strings.ToLower(em.Shortcode)
+	body := strings.ToLower(em.Body)
+	pn := ""
+	if matchPackName {
+		pn = strings.ToLower(packName)
+	}
+	for _, tok := range tokens {
+		if !strings.Contains(sc, tok) && !strings.Contains(body, tok) && (!matchPackName || !strings.Contains(pn, tok)) {
+			return false
+		}
+	}
+	return true
+}
+
+func buildPickerGridRows(packs []state.CustomEmojiPack, recent []config.RecentCustomItem, query string, cols int, matchPackName bool) []pickerGridRow {
+	tokens := pickerQueryTokens(query)
+	q := strings.Join(tokens, " ")
 	if cols <= 0 {
 		cols = 1
 	}
 	var rows []pickerGridRow
+	if len(tokens) == 0 && len(recent) > 0 {
+		recentPack := state.CustomEmojiPack{ID: pickerRecentPackKey, Name: "Recent"}
+		rows = append(rows, pickerGridRow{
+			key:     "hdr:recent",
+			packKey: pickerRecentPackKey,
+			header:  "Recent",
+			pack:    recentPack,
+		})
+		for start := 0; start < len(recent); start += cols {
+			end := min(start+cols, len(recent))
+			chunk := make([]state.CustomEmoji, 0, end-start)
+			chunkPacks := make([]state.CustomEmojiPack, 0, end-start)
+			for _, rec := range recent[start:end] {
+				chunk = append(chunk, recentItemToCustomEmoji(rec))
+				chunkPacks = append(chunkPacks, recentItemToPack(rec))
+			}
+			rows = append(rows, pickerGridRow{
+				key:       fmt.Sprintf("row:recent:%d:%s:%s", start, chunk[0].Shortcode, chunk[0].URL),
+				packKey:   pickerRecentPackKey,
+				pack:      recentPack,
+				items:     chunk,
+				itemPacks: chunkPacks,
+			})
+		}
+	}
 	for pi, pack := range packs {
-		packMatches := matchPackName && q != "" && strings.Contains(strings.ToLower(pack.Name), q)
+		pk := pickerPackKey(pack)
 		var matched []state.CustomEmoji
 		for _, em := range pack.Emojis {
-			if q == "" || packMatches ||
-				strings.Contains(strings.ToLower(em.Shortcode), q) ||
-				strings.Contains(strings.ToLower(em.Body), q) {
+			if pickerItemMatchesTokens(pack.Name, em, tokens, matchPackName) {
 				matched = append(matched, em)
 			}
 		}
@@ -106,21 +188,144 @@ func buildPickerGridRows(packs []state.CustomEmojiPack, query string, cols int, 
 			continue
 		}
 		rows = append(rows, pickerGridRow{
-			key:    fmt.Sprintf("hdr:%d:%s:%s", pi, pack.RoomID, pack.StateKey),
-			header: pack.Name,
-			pack:   pack,
+			key:     fmt.Sprintf("hdr:%d:%s:%s", pi, pack.RoomID, pack.StateKey),
+			packKey: pk,
+			header:  pack.Name,
+			pack:    pack,
 		})
 		for start := 0; start < len(matched); start += cols {
 			end := min(start+cols, len(matched))
 			chunk := matched[start:end]
 			rows = append(rows, pickerGridRow{
-				key:   fmt.Sprintf("row:%d:%s:%d:%s", pi, q, start, chunk[0].Shortcode),
-				pack:  pack,
-				items: chunk,
+				key:     fmt.Sprintf("row:%d:%s:%d:%s", pi, q, start, chunk[0].Shortcode),
+				packKey: pk,
+				pack:    pack,
+				items:   chunk,
 			})
 		}
 	}
 	return rows
+}
+
+func recentItemToCustomEmoji(r config.RecentCustomItem) state.CustomEmoji {
+	return state.CustomEmoji{
+		Shortcode: r.Shortcode,
+		Body:      r.Body,
+		URL:       id.ContentURIString(r.URL),
+		MIME:      r.MIME,
+		Width:     r.Width,
+		Height:    r.Height,
+		Size:      r.Size,
+	}
+}
+
+func recentItemToPack(r config.RecentCustomItem) state.CustomEmojiPack {
+	return state.CustomEmojiPack{
+		Name:     r.PackName,
+		RoomID:   id.RoomID(r.PackRoom),
+		StateKey: r.PackKey,
+	}
+}
+
+func upsertRecentCustomItem(list []config.RecentCustomItem, item config.RecentCustomItem, limit int) []config.RecentCustomItem {
+	if limit <= 0 || (item.URL == "" && item.Shortcode == "") {
+		return list
+	}
+	out := make([]config.RecentCustomItem, 0, min(len(list)+1, limit))
+	out = append(out, item)
+	for _, existing := range list {
+		if len(out) >= limit {
+			break
+		}
+		same := (item.URL != "" && existing.URL == item.URL) ||
+			(item.URL == "" && existing.Shortcode == item.Shortcode)
+		if same {
+			continue
+		}
+		out = append(out, existing)
+	}
+	return out
+}
+
+func (a *App) recordRecentSticker(pack state.CustomEmojiPack, em state.CustomEmoji) {
+	item := config.RecentCustomItem{
+		Shortcode: em.Shortcode,
+		Body:      em.Body,
+		URL:       string(em.URL),
+		MIME:      em.MIME,
+		Width:     em.Width,
+		Height:    em.Height,
+		Size:      em.Size,
+		PackRoom:  string(pack.RoomID),
+		PackKey:   pack.StateKey,
+		PackName:  pack.Name,
+	}
+	a.prefs.RecentStickers = upsertRecentCustomItem(a.prefs.RecentStickers, item, maxRecentStickers)
+	a.savePrefs()
+}
+
+func (a *App) recordRecentInlineEmoji(em state.CustomEmoji) {
+	item := config.RecentCustomItem{
+		Shortcode: em.Shortcode,
+		Body:      em.Body,
+		URL:       string(em.URL),
+		MIME:      em.MIME,
+		Width:     em.Width,
+		Height:    em.Height,
+		Size:      em.Size,
+	}
+	a.prefs.RecentInlineEmoji = upsertRecentCustomItem(a.prefs.RecentInlineEmoji, item, maxRecentInlineEmoji)
+	a.savePrefs()
+}
+
+func emojiCategoryName(c base.EmojiCategory) string {
+	switch c {
+	case base.EmojiRecent:
+		return "recent"
+	case base.EmojiPeople:
+		return "people"
+	case base.EmojiAnimals:
+		return "animals"
+	case base.EmojiFood:
+		return "food"
+	case base.EmojiTravel:
+		return "travel"
+	case base.EmojiActivities:
+		return "activities"
+	case base.EmojiObjects:
+		return "objects"
+	case base.EmojiSymbols:
+		return "symbols"
+	case base.EmojiFlags:
+		return "flags"
+	default:
+		return "smileys"
+	}
+}
+
+func parseEmojiCategory(s string) base.EmojiCategory {
+	switch s {
+	case "recent":
+		return base.EmojiRecent
+	case "people":
+		return base.EmojiPeople
+	case "animals":
+		return base.EmojiAnimals
+	case "food":
+		return base.EmojiFood
+	case "travel":
+		return base.EmojiTravel
+	case "activities":
+		return base.EmojiActivities
+	case "objects":
+		return base.EmojiObjects
+	case "symbols":
+		return base.EmojiSymbols
+	case "flags":
+		return base.EmojiFlags
+	default:
+		return base.EmojiSmileys
+	}
 }
 
 func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Node {
@@ -138,7 +343,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 	}
 
 	showStickerTab := opts.AllowStickers
-	showInlineTab := len(inlinePacks) > 0
+	showInlineTab := opts.AllowCustomPacks && (len(inlinePacks) > 0 || len(a.prefs.RecentInlineEmoji) > 0)
 	showTabs := showStickerTab || showInlineTab
 
 	activeTab := core.NewSignal(cx, "emoji") // "emoji", "sticker", or "inline"
@@ -232,7 +437,15 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		},
 		Children: []core.Node{
 			nsui.EmojiPicker{
-				AutoFocus: true,
+				AutoFocus:       true,
+				DefaultCategory: parseEmojiCategory(a.prefs.LastEmojiCategory),
+				OnCategoryChange: func(c base.EmojiCategory) {
+					name := emojiCategoryName(c)
+					if a.prefs.LastEmojiCategory != name {
+						a.prefs.LastEmojiCategory = name
+						a.savePrefs()
+					}
+				},
 				OnQueryChange: func(q string) {
 					searchQuery.Set(q)
 				},
@@ -381,6 +594,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 						if !ok {
 							return
 						}
+						a.recordRecentInlineEmoji(em)
 						if opts.OnSelectCustom != nil {
 							opts.OnSelectCustom(em)
 							return
@@ -433,9 +647,326 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		}
 	}
 
+	pickerFilterBar := func(
+		barCx *core.Scope,
+		query *core.Signal[string],
+		placeholder, label string,
+		onSubmit func(),
+	) core.Node {
+		inputRef := new(core.Ref)
+		return core.View{
+			Style: core.Style{
+				Padding:    core.Edges{Top: 8, Right: 8, Bottom: 4, Left: 8},
+				FlexShrink: core.NoShrink,
+			},
+			Children: []core.Node{
+				core.View{
+					OnPress: func(core.PressEvent) { inputRef.Focus() },
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						return core.Style{
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Gap:          6,
+							Height:       core.Pt(34),
+							Padding:      edgesXY(8, 0),
+							CornerRadius: 8,
+							Background:   p.CardBG,
+							BorderWidth:  1,
+							BorderColor:  p.CardBorder,
+							FocusWithin:  &core.Style{BorderColor: p.Blue},
+						}
+					},
+					Children: []core.Node{
+						core.Icon{
+							SVG: lucide.Search(),
+							StyleFunc: func() core.Style {
+								return core.Style{FontSize: 14, Color: a.palette().Subtext0, FlexShrink: core.NoShrink}
+							},
+						},
+						core.Input{
+							Ref:            inputRef,
+							AutoFocus:      true,
+							Value:          query.Get,
+							Placeholder:    placeholder,
+							Label:          label,
+							SubmitBehavior: core.SubmitBehaviorSubmit,
+							OnChange:       func(s string) { query.Set(s) },
+							OnSubmit: func(string) {
+								if onSubmit != nil {
+									onSubmit()
+								}
+							},
+							StyleFunc: func() core.Style {
+								p := a.palette()
+								return core.Style{
+									FlexGrow:         1,
+									FlexShrink:       core.Shrink(1),
+									MinWidth:         core.Pt(0),
+									Height:           core.Pt(32),
+									Padding:          core.All(0),
+									BorderWidth:      0,
+									Background:       core.Transparent,
+									FontSize:         13,
+									Color:            p.Text,
+									PlaceholderColor: p.Subtext0,
+									CaretColor:       p.Blue,
+									SelectionColor:   p.SelectionBG,
+								}
+							},
+						},
+						core.Show{
+							When: func() bool { return query.Get() != "" },
+							Then: func(*core.Scope) core.Node {
+								return core.View{
+									Label: "Clear filter",
+									Role:  core.RoleButton,
+									OnPress: func(core.PressEvent) {
+										query.Set("")
+										inputRef.Focus()
+									},
+									StyleFunc: func() core.Style {
+										p := a.palette()
+										return core.Style{
+											Width:          core.Pt(20),
+											Height:         core.Pt(20),
+											CornerRadius:   5,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+											FlexShrink:     core.NoShrink,
+											Cursor:         core.CursorPointer,
+											Hover:          &core.Style{Background: p.HoverBG},
+										}
+									},
+									Children: []core.Node{
+										core.Icon{
+											SVG: lucide.X(),
+											StyleFunc: func() core.Style {
+												return core.Style{FontSize: 13, Color: a.palette().Subtext0}
+											},
+										},
+									},
+								}
+							},
+						},
+					},
+				},
+			},
+		}
+	}
+
+	pickerPackTabBar := func(
+		barCx *core.Scope,
+		prefix string,
+		hasRecent bool,
+		packs []state.CustomEmojiPack,
+		activePack *core.Signal[string],
+		query *core.Signal[string],
+		onSelect func(packKey string),
+	) core.Node {
+		if !hasRecent && len(packs) == 0 {
+			return core.View{Style: core.Style{Height: core.Pt(0), FlexShrink: core.NoShrink}}
+		}
+		packTabIcon := func(iconCx *core.Scope, mxc id.ContentURIString) core.Node {
+			res := core.NewResource(
+				iconCx,
+				func() (id.ContentURIString, bool) {
+					if a.matrix == nil || mxc == "" {
+						return "", false
+					}
+					if a.matrix.Media().PeekImage(mxc, customEmojiThumbMaxEdge) != nil {
+						return "", false
+					}
+					return mxc, true
+				},
+				func(ctx context.Context, u id.ContentURIString, _ core.ResourceInfo) (fetchedTileImage, error) {
+					img, err := a.matrix.Media().FetchImage(ctx, u, nil, customEmojiThumbMaxEdge)
+					return fetchedTileImage{url: u, img: img}, err
+				},
+			)
+			pixels := func() *image.RGBA {
+				if a.matrix == nil || mxc == "" {
+					return nil
+				}
+				if rgba := a.matrix.Media().PeekImage(mxc, customEmojiThumbMaxEdge); rgba != nil {
+					return rgba
+				}
+				if got, ok := res.Get(); ok && got.url == mxc && got.img != nil {
+					return got.img
+				}
+				return nil
+			}
+			return core.Show{
+				When: func() bool { return pixels() != nil },
+				Then: func(*core.Scope) core.Node {
+					return core.Image{
+						SourceFunc: func() core.ImageSource {
+							rgba := pixels()
+							if rgba == nil {
+								return core.ImageSource{}
+							}
+							return core.ImageSource{Pixels: rgba, Version: 1}
+						},
+						ResizeMode: core.Contain,
+						Style: core.Style{
+							Width:  core.Pt(26),
+							Height: core.Pt(26),
+						},
+					}
+				},
+				Else: func(*core.Scope) core.Node {
+					return core.Icon{
+						SVG: lucide.Image(),
+						StyleFunc: func() core.Style {
+							return core.Style{FontSize: 18, Color: a.palette().Subtext0}
+						},
+					}
+				},
+			}
+		}
+
+		makeTab := func(key, name, testID string, child core.Node) core.Node {
+			return core.View{
+				Label:   name,
+				Tooltip: a.tooltip(name),
+				TestID:  testID,
+				Role:    core.RoleTab,
+				NoFocus: true,
+				OnPress: func(core.PressEvent) {
+					onSelect(key)
+				},
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					bg := core.Transparent
+					if strings.TrimSpace(query.Get()) == "" && activePack.Get() == key {
+						bg = p.ActiveBG
+					}
+					return core.Style{
+						Width:          core.Pt(36),
+						Height:         core.Pt(36),
+						CornerRadius:   7,
+						Background:     bg,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+						FlexShrink:     core.NoShrink,
+						Cursor:         core.CursorPointer,
+						Hover:          &core.Style{Background: p.HoverBG},
+					}
+				},
+				Children: []core.Node{child},
+			}
+		}
+
+		tabs := make([]core.Node, 0, len(packs)+1)
+		if hasRecent {
+			tabs = append(tabs, makeTab(
+				pickerRecentPackKey,
+				"Recent",
+				prefix+"-pack-tab-recent",
+				core.Icon{
+					SVG: lucide.Clock(),
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						c := p.Subtext0
+						if strings.TrimSpace(query.Get()) == "" && activePack.Get() == pickerRecentPackKey {
+							c = p.Text
+						}
+						return core.Style{FontSize: 18, Color: c}
+					},
+				},
+			))
+		}
+		for _, pack := range packs {
+			pk := pickerPackKey(pack)
+			name := pack.Name
+			if name == "" {
+				name = "Pack"
+			}
+			tabs = append(tabs, makeTab(
+				pk,
+				name,
+				prefix+"-pack-tab-"+pk,
+				packTabIcon(barCx, pickerPackIconURL(pack)),
+			))
+		}
+
+		return core.View{
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				return core.Style{
+					Borders:      core.Edges{Bottom: 1},
+					BorderColors: core.EdgeColors{Bottom: p.CardBorder},
+					FlexShrink:   core.NoShrink,
+				}
+			},
+			Children: []core.Node{
+				core.Scroll{
+					Horizontal:    true,
+					HideIndicator: true,
+					NoShrink:      true,
+					TestID:        prefix + "-pack-tabs",
+					Style: core.Style{
+						Width:      core.Pct(100),
+						Height:     core.Pt(44),
+						FlexShrink: core.NoShrink,
+					},
+					Children: []core.Node{
+						core.View{
+							Style: core.Style{
+								Direction:  core.Row,
+								AlignItems: core.AlignCenter,
+								Gap:        4,
+								Padding:    edgesXY(8, 4),
+								FlexShrink: core.NoShrink,
+							},
+							Children: tabs,
+						},
+					},
+				},
+			},
+		}
+	}
+
+	resolveInitialPack := func(saved string, hasRecent bool, packs []state.CustomEmojiPack) string {
+		if saved == pickerRecentPackKey && hasRecent {
+			return pickerRecentPackKey
+		}
+		if saved != "" {
+			for _, p := range packs {
+				if pickerPackKey(p) == saved {
+					return saved
+				}
+			}
+		}
+		if hasRecent {
+			return pickerRecentPackKey
+		}
+		if len(packs) > 0 {
+			return pickerPackKey(packs[0])
+		}
+		return ""
+	}
+
+	headerIndexForPack := func(rows []pickerGridRow, pk string) int {
+		for i, r := range rows {
+			if r.header != "" && r.packKey == pk {
+				return i
+			}
+		}
+		return -1
+	}
+
 	customTab := func(tabCx *core.Scope) core.Node {
+		recentInline := append([]config.RecentCustomItem(nil), a.prefs.RecentInlineEmoji...)
+		hasRecent := len(recentInline) > 0
+		initialPack := resolveInitialPack(a.prefs.LastInlinePack, hasRecent, inlinePacks)
+		activePack := core.NewSignal(tabCx, initialPack)
+		listRef := new(core.Ref)
+		appliedInitial := false
+		pinnedPack := initialPack
+
 		rowsMemo := core.NewMemoFunc(tabCx, func() []pickerGridRow {
-			return buildPickerGridRows(inlinePacks, customQuery.Get(), 7, false)
+			return buildPickerGridRows(inlinePacks, recentInline, customQuery.Get(), 7, true)
 		}, func(a, b []pickerGridRow) bool {
 			if len(a) != len(b) {
 				return false
@@ -447,6 +978,42 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 			}
 			return true
 		})
+
+		saveInlinePack := func(pk string) {
+			if pk != "" && a.prefs.LastInlinePack != pk {
+				a.prefs.LastInlinePack = pk
+				a.savePrefs()
+			}
+		}
+
+		selectInlinePack := func(pk string) {
+			if customQuery.GetUntracked() != "" {
+				customQuery.Set("")
+			}
+			pinnedPack = pk
+			activePack.Set(pk)
+			saveInlinePack(pk)
+			rows := rowsMemo.GetUntracked()
+			if idx := headerIndexForPack(rows, pk); idx >= 0 {
+				listRef.ScrollToIndexAt(idx, 0, 0, false)
+			}
+		}
+
+		submitFirstInline := func() {
+			for _, row := range rowsMemo.GetUntracked() {
+				if row.header == "" && len(row.items) > 0 {
+					em := row.items[0]
+					a.recordRecentInlineEmoji(em)
+					if opts.OnSelectCustom != nil {
+						opts.OnSelectCustom(em)
+						return
+					}
+					selectKey(string(em.URL))
+					return
+				}
+			}
+		}
+
 		return core.View{
 			Style: core.Style{
 				Direction: core.Column,
@@ -454,59 +1021,8 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 				Height:    core.Pt(360),
 			},
 			Children: []core.Node{
-				// Search input
-				core.View{
-					StyleFunc: func() core.Style {
-						p := a.palette()
-						return core.Style{
-							Padding:      edgesXY(10, 8),
-							Borders:      core.Edges{Bottom: 1},
-							BorderColors: core.EdgeColors{Bottom: p.CardBorder},
-							FlexShrink:   core.NoShrink,
-						}
-					},
-					Children: []core.Node{
-						core.View{
-							StyleFunc: func() core.Style {
-								p := a.palette()
-								return core.Style{
-									Direction:    core.Row,
-									AlignItems:   core.AlignCenter,
-									Gap:          6,
-									Height:       core.Pt(32),
-									Padding:      edgesXY(10, 0),
-									CornerRadius: 8,
-									Background:   p.CardBG,
-									BorderWidth:  1,
-									BorderColor:  p.CardBorder,
-								}
-							},
-							Children: []core.Node{
-								core.Icon{
-									SVG: lucide.Search(),
-									StyleFunc: func() core.Style {
-										return core.Style{FontSize: 14, Color: a.palette().Subtext0, FlexShrink: core.NoShrink}
-									},
-								},
-								core.Input{
-									Value:       customQuery.Get,
-									Placeholder: "Filter custom emojis...",
-									OnChange:    func(s string) { customQuery.Set(s) },
-									StyleFunc: func() core.Style {
-										p := a.palette()
-										return core.Style{
-											FlexGrow:       1,
-											MinWidth:       core.Pt(0),
-											FontSize:       13,
-											Color:          p.Text,
-											SelectionColor: p.SelectionBG,
-										}
-									},
-								},
-							},
-						},
-					},
-				},
+				pickerFilterBar(tabCx, customQuery, "Filter custom emojis...", "Search custom emojis", submitFirstInline),
+				pickerPackTabBar(tabCx, "inline", hasRecent, inlinePacks, activePack, customQuery, selectInlinePack),
 				// Virtualized pack grid (only visible rows mount and fetch thumbnails)
 				core.Show{
 					When: func() bool { return len(rowsMemo.Get()) == 0 },
@@ -530,6 +1046,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 					},
 					Else: func(*core.Scope) core.Node {
 						return core.List{
+							Ref:           listRef,
 							TestID:        "custom-emoji-picker-list",
 							EstimatedSize: 42,
 							Count:         func() int { return len(rowsMemo.Get()) },
@@ -539,6 +1056,50 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 									return rows[i].key
 								}
 								return i
+							},
+							RowType: func(i int) any {
+								rows := rowsMemo.GetUntracked()
+								if i >= 0 && i < len(rows) && rows[i].header != "" {
+									return "header"
+								}
+								return "grid"
+							},
+							OnLayout: func(core.Bounds) {
+								if appliedInitial {
+									return
+								}
+								appliedInitial = true
+								if initialPack != "" {
+									if idx := headerIndexForPack(rowsMemo.GetUntracked(), initialPack); idx > 0 {
+										listRef.ScrollToIndexAt(idx, 0, 0, false)
+									}
+								}
+							},
+							OnViewableItemsChange: func(vi core.ViewableItems) {
+								if strings.TrimSpace(customQuery.GetUntracked()) != "" || len(vi.Viewable) == 0 {
+									return
+								}
+								rows := rowsMemo.GetUntracked()
+								if pinnedPack != "" {
+									for _, tok := range vi.Viewable {
+										if tok.Index >= 0 && tok.Index < len(rows) && rows[tok.Index].packKey == pinnedPack {
+											return
+										}
+									}
+									pinnedPack = ""
+								}
+								minIdx := vi.Viewable[0].Index
+								for _, tok := range vi.Viewable[1:] {
+									if tok.Index < minIdx {
+										minIdx = tok.Index
+									}
+								}
+								if minIdx >= 0 && minIdx < len(rows) {
+									if pk := rows[minIdx].packKey; pk != "" && activePack.GetUntracked() != pk {
+										activePack.Set(pk)
+										saveInlinePack(pk)
+									}
+								}
 							},
 							Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 							Row: func(rowCx *core.Scope, r core.ListRow) core.Node {
@@ -666,6 +1227,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 						if !ok {
 							return
 						}
+						a.recordRecentSticker(pack, em)
 						if opts.OnSelectSticker != nil {
 							opts.OnSelectSticker(pack, em)
 						}
@@ -729,8 +1291,16 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 	}
 
 	stickerTab := func(tabCx *core.Scope) core.Node {
+		recentStickers := append([]config.RecentCustomItem(nil), a.prefs.RecentStickers...)
+		hasRecent := len(recentStickers) > 0
+		initialPack := resolveInitialPack(a.prefs.LastStickerPack, hasRecent, stickerPacks)
+		activePack := core.NewSignal(tabCx, initialPack)
+		listRef := new(core.Ref)
+		appliedInitial := false
+		pinnedPack := initialPack
+
 		rowsMemo := core.NewMemoFunc(tabCx, func() []pickerGridRow {
-			return buildPickerGridRows(stickerPacks, stickerQuery.Get(), 4, true)
+			return buildPickerGridRows(stickerPacks, recentStickers, stickerQuery.Get(), 4, true)
 		}, func(a, b []pickerGridRow) bool {
 			if len(a) != len(b) {
 				return false
@@ -742,6 +1312,44 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 			}
 			return true
 		})
+
+		saveStickerPack := func(pk string) {
+			if pk != "" && a.prefs.LastStickerPack != pk {
+				a.prefs.LastStickerPack = pk
+				a.savePrefs()
+			}
+		}
+
+		selectStickerPack := func(pk string) {
+			if stickerQuery.GetUntracked() != "" {
+				stickerQuery.Set("")
+			}
+			pinnedPack = pk
+			activePack.Set(pk)
+			saveStickerPack(pk)
+			rows := rowsMemo.GetUntracked()
+			if idx := headerIndexForPack(rows, pk); idx >= 0 {
+				listRef.ScrollToIndexAt(idx, 0, 0, false)
+			}
+		}
+
+		submitFirstSticker := func() {
+			for _, row := range rowsMemo.GetUntracked() {
+				if row.header == "" && len(row.items) > 0 {
+					pack := row.pack
+					if len(row.itemPacks) > 0 {
+						pack = row.itemPacks[0]
+					}
+					em := row.items[0]
+					a.recordRecentSticker(pack, em)
+					if opts.OnSelectSticker != nil {
+						opts.OnSelectSticker(pack, em)
+					}
+					return
+				}
+			}
+		}
+
 		return core.View{
 			Style: core.Style{
 				Direction: core.Column,
@@ -749,64 +1357,13 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 				Height:    core.Pt(360),
 			},
 			Children: []core.Node{
-				core.View{
-					StyleFunc: func() core.Style {
-						p := a.palette()
-						return core.Style{
-							Padding:      edgesXY(10, 8),
-							Borders:      core.Edges{Bottom: 1},
-							BorderColors: core.EdgeColors{Bottom: p.CardBorder},
-							FlexShrink:   core.NoShrink,
-						}
-					},
-					Children: []core.Node{
-						core.View{
-							StyleFunc: func() core.Style {
-								p := a.palette()
-								return core.Style{
-									Direction:    core.Row,
-									AlignItems:   core.AlignCenter,
-									Gap:          6,
-									Height:       core.Pt(32),
-									Padding:      edgesXY(10, 0),
-									CornerRadius: 8,
-									Background:   p.CardBG,
-									BorderWidth:  1,
-									BorderColor:  p.CardBorder,
-								}
-							},
-							Children: []core.Node{
-								core.Icon{
-									SVG: lucide.Search(),
-									StyleFunc: func() core.Style {
-										return core.Style{FontSize: 14, Color: a.palette().Subtext0, FlexShrink: core.NoShrink}
-									},
-								},
-								core.Input{
-									Value:       stickerQuery.Get,
-									Placeholder: "Filter stickers...",
-									Label:       "Search stickers",
-									OnChange:    func(s string) { stickerQuery.Set(s) },
-									StyleFunc: func() core.Style {
-										p := a.palette()
-										return core.Style{
-											FlexGrow:       1,
-											MinWidth:       core.Pt(0),
-											FontSize:       13,
-											Color:          p.Text,
-											SelectionColor: p.SelectionBG,
-										}
-									},
-								},
-							},
-						},
-					},
-				},
+				pickerFilterBar(tabCx, stickerQuery, "Filter stickers...", "Search stickers", submitFirstSticker),
+				pickerPackTabBar(tabCx, "sticker", hasRecent, stickerPacks, activePack, stickerQuery, selectStickerPack),
 				core.Show{
 					When: func() bool { return len(rowsMemo.Get()) == 0 },
 					Then: func(*core.Scope) core.Node {
 						emptyMsg := "No sticker packs available"
-						if len(stickerPacks) > 0 {
+						if len(stickerPacks) > 0 || hasRecent {
 							emptyMsg = "No matching stickers"
 						}
 						return core.View{
@@ -828,6 +1385,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 					},
 					Else: func(*core.Scope) core.Node {
 						return core.List{
+							Ref:           listRef,
 							TestID:        "sticker-picker-list",
 							EstimatedSize: 76,
 							Count:         func() int { return len(rowsMemo.Get()) },
@@ -837,6 +1395,50 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 									return rows[i].key
 								}
 								return i
+							},
+							RowType: func(i int) any {
+								rows := rowsMemo.GetUntracked()
+								if i >= 0 && i < len(rows) && rows[i].header != "" {
+									return "header"
+								}
+								return "grid"
+							},
+							OnLayout: func(core.Bounds) {
+								if appliedInitial {
+									return
+								}
+								appliedInitial = true
+								if initialPack != "" {
+									if idx := headerIndexForPack(rowsMemo.GetUntracked(), initialPack); idx > 0 {
+										listRef.ScrollToIndexAt(idx, 0, 0, false)
+									}
+								}
+							},
+							OnViewableItemsChange: func(vi core.ViewableItems) {
+								if strings.TrimSpace(stickerQuery.GetUntracked()) != "" || len(vi.Viewable) == 0 {
+									return
+								}
+								rows := rowsMemo.GetUntracked()
+								if pinnedPack != "" {
+									for _, tok := range vi.Viewable {
+										if tok.Index >= 0 && tok.Index < len(rows) && rows[tok.Index].packKey == pinnedPack {
+											return
+										}
+									}
+									pinnedPack = ""
+								}
+								minIdx := vi.Viewable[0].Index
+								for _, tok := range vi.Viewable[1:] {
+									if tok.Index < minIdx {
+										minIdx = tok.Index
+									}
+								}
+								if minIdx >= 0 && minIdx < len(rows) {
+									if pk := rows[minIdx].packKey; pk != "" && activePack.GetUntracked() != pk {
+										activePack.Set(pk)
+										saveStickerPack(pk)
+									}
+								}
 							},
 							Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 							Row: func(rowCx *core.Scope, r core.ListRow) core.Node {
@@ -882,7 +1484,11 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 												if row.header != "" || c >= len(row.items) {
 													return state.CustomEmojiPack{}, state.CustomEmoji{}, false
 												}
-												return row.pack, row.items[c], true
+												pack := row.pack
+												if c < len(row.itemPacks) {
+													pack = row.itemPacks[c]
+												}
+												return pack, row.items[c], true
 											})
 										}
 										return core.View{

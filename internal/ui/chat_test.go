@@ -3945,3 +3945,148 @@ func TestUpArrowEditsLastOwnMessage(t *testing.T) {
 		t.Fatalf("expected Up with a draft to leave it alone, editing=%+v text=%q", a.editingMsg.Get(), a.composerText.Get())
 	}
 }
+
+func TestPickerPackTabsRecentCapsAndFilter(t *testing.T) {
+	rid := id.RoomID("!picker-tabs:example.org")
+	makePack := func(name, sk string, count int) state.CustomEmojiPack {
+		items := make([]state.CustomEmoji, count)
+		for i := range items {
+			items[i] = state.CustomEmoji{
+				Shortcode: fmt.Sprintf("%s_%02d", sk, i),
+				Body:      fmt.Sprintf("%s item %d", name, i),
+				URL:       id.ContentURIString(fmt.Sprintf("mxc://example.org/%s/%d", sk, i)),
+			}
+		}
+		return state.CustomEmojiPack{ID: sk, Name: name, RoomID: rid, StateKey: sk, Emojis: items}
+	}
+
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@alice:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Picker", Abbr: "P"}
+		s.SelectedRoom = rid
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a.stickerPacksFn = func(id.RoomID) []state.CustomEmojiPack {
+		return []state.CustomEmojiPack{
+			makePack("Cats", "cats", 12),
+			makePack("Dogs", "dogs", 12),
+			makePack("Birds", "birds", 12),
+		}
+	}
+	a.customEmojiPacksFn = func(id.RoomID) []state.CustomEmojiPack {
+		return []state.CustomEmojiPack{
+			makePack("Blobs", "blobs", 14),
+			makePack("Foxes", "foxes", 14),
+		}
+	}
+
+	// Recent caps: up to 8 stickers and 7 inline emojis, most recent first & deduped.
+	for i := 0; i < 10; i++ {
+		a.recordRecentSticker(state.CustomEmojiPack{Name: "Cats", RoomID: rid, StateKey: "cats"}, state.CustomEmoji{
+			Shortcode: fmt.Sprintf("cats_%02d", i),
+			Body:      fmt.Sprintf("Cats item %d", i),
+			URL:       id.ContentURIString(fmt.Sprintf("mxc://example.org/cats/%d", i)),
+		})
+		a.recordRecentInlineEmoji(state.CustomEmoji{
+			Shortcode: fmt.Sprintf("blobs_%02d", i),
+			URL:       id.ContentURIString(fmt.Sprintf("mxc://example.org/blobs/%d", i)),
+		})
+	}
+	if len(a.prefs.RecentStickers) != 8 {
+		t.Fatalf("expected RecentStickers capped at 8, got %d", len(a.prefs.RecentStickers))
+	}
+	if a.prefs.RecentStickers[0].Shortcode != "cats_09" {
+		t.Fatalf("expected most recent sticker first, got %q", a.prefs.RecentStickers[0].Shortcode)
+	}
+	if len(a.prefs.RecentInlineEmoji) != 7 {
+		t.Fatalf("expected RecentInlineEmoji capped at 7, got %d", len(a.prefs.RecentInlineEmoji))
+	}
+	if a.prefs.RecentInlineEmoji[0].Shortcode != "blobs_09" {
+		t.Fatalf("expected most recent inline emoji first, got %q", a.prefs.RecentInlineEmoji[0].Shortcode)
+	}
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 650))
+	app.Advance(0)
+
+	// Open picker -> Sticker tab.
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	app.Press("id:emoji-picker-tab-sticker")
+	app.Advance(0)
+
+	// Pack tab strip sits below the filter input.
+	filterInput := app.Find("label:Search stickers")
+	packTabs := app.Find("id:sticker-pack-tabs")
+	if packTabs.WindowFrame().Origin.Y <= filterInput.WindowFrame().Origin.Y {
+		t.Fatalf("expected sticker pack tabs (y=%.1f) below filter input (y=%.1f)", packTabs.WindowFrame().Origin.Y, filterInput.WindowFrame().Origin.Y)
+	}
+
+	// Recent tab is present with Recent header.
+	if len(app.Query("id:sticker-pack-tab-recent")) != 1 {
+		t.Fatalf("expected sticker recent pack tab")
+	}
+
+	// Clicking Birds tab jumps to Birds and remembers it.
+	app.Press("id:sticker-pack-tab-birds")
+	app.Advance(0)
+	app.Advance(0)
+	if a.prefs.LastStickerPack != "birds" {
+		t.Fatalf("expected LastStickerPack = %q, got %q", "birds", a.prefs.LastStickerPack)
+	}
+	if len(app.Query("label:Sticker Birds item 0")) != 1 {
+		t.Fatalf("expected Birds item 0 visible after pressing Birds pack tab")
+	}
+
+	// Filtering stickers by pack name + item index works across all packs.
+	app.Type("label:Search stickers", "dogs 5")
+	app.Advance(0)
+	if len(app.Query("label:Sticker Dogs item 5")) != 1 {
+		t.Fatalf("expected filtered Dogs item 5 to appear")
+	}
+	if len(app.Query("label:Sticker Birds item 0")) != 0 {
+		t.Fatalf("expected non-matching Birds item 0 to be filtered out")
+	}
+
+	// Clear filter button resets query.
+	app.Press("label:Clear filter")
+	app.Advance(0)
+	if len(app.Query("id:sticker-pack-tab-recent")) != 1 {
+		t.Fatalf("expected recent tab still present after clearing filter")
+	}
+
+	// Switch to Inline tab, verify tabs sit below filter, pick Foxes, and filter by pack name.
+	app.Press("id:emoji-picker-tab-inline")
+	app.Advance(0)
+	inlineInput := app.Find("label:Search custom emojis")
+	inlineTabs := app.Find("id:inline-pack-tabs")
+	if inlineTabs.WindowFrame().Origin.Y <= inlineInput.WindowFrame().Origin.Y {
+		t.Fatalf("expected inline pack tabs (y=%.1f) below filter input (y=%.1f)", inlineTabs.WindowFrame().Origin.Y, inlineInput.WindowFrame().Origin.Y)
+	}
+	app.Press("id:inline-pack-tab-foxes")
+	app.Advance(0)
+	app.Advance(0)
+	if a.prefs.LastInlinePack != "foxes" {
+		t.Fatalf("expected LastInlinePack = %q, got %q", "foxes", a.prefs.LastInlinePack)
+	}
+	app.Type("label:Search custom emojis", ":foxes_03:")
+	app.Advance(0)
+	if len(app.Query("label::foxes_03:")) != 1 {
+		t.Fatalf("expected :foxes_03: to match when filtering with colons")
+	}
+
+	// Reopening the picker restores the remembered Sticker pack tab (Birds).
+	app.Press("id:composer-emoji-button") // close
+	app.Advance(0)
+	app.Press("id:composer-emoji-button") // reopen
+	app.Advance(0)
+	app.Press("id:emoji-picker-tab-sticker")
+	app.Advance(0)
+	app.Advance(0)
+	if len(app.Query("label:Sticker Birds item 0")) != 1 {
+		t.Fatalf("expected reopened sticker picker to restore remembered pack Birds")
+	}
+}

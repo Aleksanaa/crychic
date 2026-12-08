@@ -40,30 +40,55 @@ type NotificationPrefs struct {
 	Sound       bool `json:"sound"`
 }
 
+// RecentCustomItem stores a recently used sticker or inline custom emoji.
+type RecentCustomItem struct {
+	Shortcode string `json:"shortcode"`
+	Body      string `json:"body,omitempty"`
+	URL       string `json:"url"`
+	MIME      string `json:"mime,omitempty"`
+	Width     int    `json:"width,omitempty"`
+	Height    int    `json:"height,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	PackRoom  string `json:"pack_room,omitempty"`
+	PackKey   string `json:"pack_key,omitempty"`
+	PackName  string `json:"pack_name,omitempty"`
+}
+
 // Preferences holds user-configurable UI and client settings.
 type Preferences struct {
-	Theme             ThemeMode         `json:"theme"`
-	MediaCacheMB      int               `json:"media_cache_mb,omitempty"`
-	ShowMembers       bool              `json:"show_members"`
-	WindowWidth       int               `json:"window_width"`
-	WindowHeight      int               `json:"window_height"`
-	WindowX           int               `json:"window_x,omitempty"`
-	WindowY           int               `json:"window_y,omitempty"`
-	WindowPlaced      bool              `json:"window_placed,omitempty"`
-	WindowMaximized   bool              `json:"window_maximized,omitempty"`
-	LeftSidebarWidth  int               `json:"left_sidebar_width,omitempty"`
-	RightSidebarWidth int               `json:"right_sidebar_width,omitempty"`
-	LastHomeserver    string            `json:"last_homeserver,omitempty"`
-	LastSpace         string            `json:"last_space,omitempty"`
-	LastRoom          string            `json:"last_room,omitempty"`
-	LastSpaceRooms    map[string]string `json:"last_space_rooms,omitempty"`
-	Notifications     NotificationPrefs `json:"notifications"`
+	Theme             ThemeMode          `json:"theme"`
+	MediaCacheMB      int                `json:"media_cache_mb,omitempty"`
+	ShowMembers       bool               `json:"show_members"`
+	WindowWidth       int                `json:"window_width"`
+	WindowHeight      int                `json:"window_height"`
+	WindowX           int                `json:"window_x,omitempty"`
+	WindowY           int                `json:"window_y,omitempty"`
+	WindowPlaced      bool               `json:"window_placed,omitempty"`
+	WindowMaximized   bool               `json:"window_maximized,omitempty"`
+	LeftSidebarWidth  int                `json:"left_sidebar_width,omitempty"`
+	RightSidebarWidth int                `json:"right_sidebar_width,omitempty"`
+	LastHomeserver    string             `json:"last_homeserver,omitempty"`
+	LastSpace         string             `json:"last_space,omitempty"`
+	LastRoom          string             `json:"last_room,omitempty"`
+	LastSpaceRooms    map[string]string  `json:"last_space_rooms,omitempty"`
+	LastEmojiCategory string             `json:"last_emoji_category,omitempty"`
+	LastStickerPack   string             `json:"last_sticker_pack,omitempty"`
+	LastInlinePack    string             `json:"last_inline_pack,omitempty"`
+	RecentStickers    []RecentCustomItem `json:"recent_stickers,omitempty"`
+	RecentInlineEmoji []RecentCustomItem `json:"recent_inline_emoji,omitempty"`
+	Notifications     NotificationPrefs  `json:"notifications"`
 }
 
 // Clone returns a deep copy of p safe to pass to background goroutines.
 func (p Preferences) Clone() Preferences {
 	if p.LastSpaceRooms != nil {
 		p.LastSpaceRooms = maps.Clone(p.LastSpaceRooms)
+	}
+	if p.RecentStickers != nil {
+		p.RecentStickers = append([]RecentCustomItem(nil), p.RecentStickers...)
+	}
+	if p.RecentInlineEmoji != nil {
+		p.RecentInlineEmoji = append([]RecentCustomItem(nil), p.RecentInlineEmoji...)
 	}
 	return p
 }
