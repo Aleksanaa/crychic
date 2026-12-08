@@ -55,12 +55,15 @@ func supportsDeviceCode(meta *oauth.ServerMetadata) bool {
 
 // crychicClientMetadata describes Crychic as a public native client; each
 // login flow adds the grant types and redirects it uses. The server shows
-// ClientURI on its consent page as the app's home page.
+// ClientURI on its consent page as the app's home page. The spec requires
+// LogoURI to share ClientURI's host, so it uses GitHub's /raw/ path, which
+// redirects to raw.githubusercontent.com.
 func crychicClientMetadata() oauth.ClientMetadata {
 	return oauth.ClientMetadata{
 		ApplicationType:         oauth.ApplicationTypeNative,
 		ClientName:              "Crychic",
 		ClientURI:               "https://github.com/Aleksanaa/crychic",
+		LogoURI:                 "https://github.com/Aleksanaa/crychic/raw/main/assets/logo/crychic.svg",
 		TokenEndpointAuthMethod: oauth.AuthMethodNone,
 	}
 }
