@@ -77,6 +77,7 @@ type chatVirtualList struct {
 	heights    map[string]core.Points
 	rowCompact map[string]bool
 	avatarTop  map[string]core.Points
+	rowOrigins map[string]core.Points
 	offsets    []core.Points
 	rowH       []core.Points
 	totalH     core.Points
@@ -115,6 +116,7 @@ func newChatVirtualList(ref *core.Ref) *chatVirtualList {
 		heights:    make(map[string]core.Points),
 		rowCompact: make(map[string]bool),
 		avatarTop:  make(map[string]core.Points),
+		rowOrigins: make(map[string]core.Points),
 		winFirst:   -1,
 		winLast:    -1,
 	}
@@ -270,11 +272,30 @@ func (v *chatVirtualList) avatarGroupsLocked() []avatarGroup {
 		for end+1 < len(v.msgs) && v.compactAtLocked(end+1) {
 			end++
 		}
-		top := v.offsets[i] + v.avatarTopInRowLocked(i)
-		bottom := max(top+messageAvatarSize, v.offsets[end]+v.rowH[end]-messageRowPadBottom)
+		top := v.rowOriginLocked(i) + v.avatarTopInRowLocked(i)
+		bottom := max(top+messageAvatarSize, v.rowBottomLocked(end)-messageRowPadBottom)
 		groups = append(groups, avatarGroup{key: v.keys[i], index: i, top: top, bottom: bottom})
 	}
 	return groups
+}
+
+// rowOriginLocked returns a mounted row's last laid-out Y in the scroll
+// content wrapper, falling back to the accumulated offset when unmounted.
+func (v *chatVirtualList) rowOriginLocked(i int) core.Points {
+	if i >= v.winFirst && i <= v.winLast {
+		if y, ok := v.rowOrigins[v.keys[i]]; ok {
+			return y
+		}
+	}
+	return v.offsets[i]
+}
+
+func (v *chatVirtualList) rowBottomLocked(i int) core.Points {
+	h := v.rowH[i]
+	if mh, ok := v.heights[v.keys[i]]; ok && mh > 0 {
+		h = mh
+	}
+	return v.rowOriginLocked(i) + h
 }
 
 // avatarTopInRowLocked falls back to a head row without a reply preview until
@@ -385,6 +406,7 @@ func (v *chatVirtualList) computeWindowLocked() (topSpacer, bottomSpacer core.Po
 	n := len(v.msgs)
 	if n == 0 {
 		v.winFirst, v.winLast = -1, -1
+		clear(v.rowOrigins)
 		return 0, 0, nil
 	}
 	vpH := v.viewportH
@@ -402,9 +424,15 @@ func (v *chatVirtualList) computeWindowLocked() (topSpacer, bottomSpacer core.Po
 		last = min(n-1, v.indexAtYLocked(v.scrollY+vpH+overscan))
 		if first < 0 {
 			v.winFirst, v.winLast = -1, -1
+			clear(v.rowOrigins)
 			return 0, 0, nil
 		}
 		v.winFirst, v.winLast = first, last
+		for k := range v.rowOrigins {
+			if idx, ok := v.keyIndex[k]; !ok || idx < first || idx > last {
+				delete(v.rowOrigins, k)
+			}
+		}
 	}
 	topSpacer = max(core.Points(0), v.offsets[first]-vlistPadTop)
 	bottomSpacer = max(core.Points(0), v.totalH-(v.offsets[last]+v.rowH[last]))
@@ -506,6 +534,7 @@ func (v *chatVirtualList) resetRoomStateLocked(nextRoomID id.RoomID) {
 	v.heights = make(map[string]core.Points)
 	v.rowCompact = make(map[string]bool)
 	v.avatarTop = make(map[string]core.Points)
+	v.rowOrigins = make(map[string]core.Points)
 	v.scrollY, v.expectedY, v.lastPlatformY, v.targetTopSpacer = 0, 0, 0, 0
 	v.hasExpectedY, v.hasPlatformScroll, v.needsSync, v.userMoved = false, false, false, false
 	v.pin, v.lastLoadStartKey = nil, ""
@@ -644,6 +673,7 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 	v.viewportW, v.viewportH = w, h
 	if widthChanged {
 		clear(v.heights)
+		clear(v.rowOrigins)
 	}
 	if sizeChanged && len(v.msgs) > 0 {
 		v.rebuildLayoutLocked()
@@ -706,6 +736,14 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 		v.mu.Unlock()
 		return
 	}
+	originChanged := false
+	if originY > 0 {
+		prevOrigin, hadOrigin := v.rowOrigins[key]
+		if !hadOrigin || math.Abs(float64(originY-prevOrigin)) >= float64(vlistHeightEpsilon) {
+			v.rowOrigins[key] = originY
+			originChanged = true
+		}
+	}
 	prevH := v.rowH[idx]
 	v.heights[key] = h
 	if math.Abs(float64(h-prevH)) < float64(vlistHeightEpsilon) {
@@ -714,6 +752,9 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 		}
 		v.mu.Unlock()
 		prof.NoteRowLayout(string(roomID), key, idx, float32(originY), float32(h), float32(prevH))
+		if originChanged {
+			v.publishWindow()
+		}
 		return
 	}
 

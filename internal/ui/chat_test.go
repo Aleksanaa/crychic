@@ -1732,6 +1732,95 @@ func TestStickyAvatarFollowsGroupThenLeavesWithIt(t *testing.T) {
 	}
 }
 
+func TestStickyAvatarStaysAlignedUnderSubEpsilonHeightDrift(t *testing.T) {
+	t0 := time.Date(2026, 12, 8, 21, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!stickydrift:example.org")
+	alice, bob := id.UserID("@alice:example.org"), id.UserID("@bob:example.org")
+
+	// Build 60 messages from Alice (1 head + 59 compact) followed by a new group
+	// from Bob at the bottom.
+	msgs := make([]*state.Message, 0, 62)
+	for i := 0; i < 60; i++ {
+		msgs = append(msgs, &state.Message{
+			EventID:   id.EventID(fmt.Sprintf("$a%d", i)),
+			RoomID:    rid,
+			Sender:    alice,
+			Timestamp: t0.Add(time.Duration(i) * time.Second),
+			Body:      "short",
+		})
+	}
+	msgs = append(msgs,
+		&state.Message{
+			EventID:   "$b0",
+			RoomID:    rid,
+			Sender:    bob,
+			Timestamp: t0.Add(61 * time.Second),
+			Body:      "bottom head",
+		},
+		&state.Message{
+			EventID:   "$b1",
+			RoomID:    rid,
+			Sender:    bob,
+			Timestamp: t0.Add(62 * time.Second),
+			Body:      "bottom compact",
+		},
+	)
+
+	v := newChatVirtualList(nil)
+	v.OnViewportLayout(900, 1200, true)
+	v.SetMessages(rid, msgs, true)
+	v.publishWindow()
+
+	// Simulate layout where each row's actual height is 0.4pt taller than its
+	// initial estimate (below vlistHeightEpsilon=0.5pt). Each individual row
+	// passes OnRowMeasured with its exact laid-out originY, accumulating 24pt
+	// of vertical shift by the time we reach $b0 near the bottom.
+	v.mu.Lock()
+	y := vlistPadTop
+	measured := make([]struct {
+		key     string
+		originY core.Points
+		h       core.Points
+	}, len(msgs))
+	for i := range msgs {
+		h := v.rowH[i] + 0.4
+		measured[i] = struct {
+			key     string
+			originY core.Points
+			h       core.Points
+		}{key: v.keys[i], originY: y, h: h}
+		y += h
+	}
+	v.mu.Unlock()
+
+	for _, m := range measured {
+		v.OnRowMeasured(m.key, m.originY, m.h, true)
+	}
+
+	v.mu.Lock()
+	groups := v.avatarGroupsLocked()
+	v.mu.Unlock()
+
+	var bobGroup *avatarGroup
+	for i := range groups {
+		if groups[i].key == "$b0" {
+			bobGroup = &groups[i]
+			break
+		}
+	}
+	if bobGroup == nil {
+		t.Fatalf("missing avatar group for $b0")
+	}
+	wantTop := measured[60].originY + messageRowPadTop + messageAvatarMarginTop
+	if diff := math.Abs(float64(bobGroup.top - wantTop)); diff > 1 {
+		t.Fatalf("$b0 avatar top = %.2f, want %.2f (drifted by %.2fpt)", bobGroup.top, wantTop, bobGroup.top-wantTop)
+	}
+	wantBottom := max(wantTop+messageAvatarSize, measured[61].originY+measured[61].h-messageRowPadBottom)
+	if diff := math.Abs(float64(bobGroup.bottom - wantBottom)); diff > 1 {
+		t.Fatalf("$b0 avatar bottom = %.2f, want %.2f (drifted by %.2fpt)", bobGroup.bottom, wantBottom, bobGroup.bottom-wantBottom)
+	}
+}
+
 func TestCompactMessageRenderingAndNoInlineActionButtons(t *testing.T) {
 	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	rid := id.RoomID("!compactui:example.org")
