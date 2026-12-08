@@ -32,6 +32,9 @@
         crychic-unwrapped = pkgs.callPackage ./unwrapped.nix { };
         crychic = pkgs.callPackage ./package.nix { inherit (config.packages) crychic-unwrapped; };
         default = config.packages.crychic;
+        dist = pkgs.linkFarm "crychic-${config.packages.crychic-unwrapped.version}-dist" (
+          lib.mapAttrsToList (_: unwrapped: unwrapped.release) distribution
+        );
       }
       // lib.mapAttrs' (crossSystem: lib.nameValuePair "crychic-unwrapped-${crossSystem}") distribution
       // lib.concatMapAttrs (
