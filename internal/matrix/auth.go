@@ -62,8 +62,8 @@ func crychicClientMetadata() oauth.ClientMetadata {
 	return oauth.ClientMetadata{
 		ApplicationType:         oauth.ApplicationTypeNative,
 		ClientName:              "Crychic",
-		ClientURI:               "https://github.com/Aleksanaa/crychic",
-		LogoURI:                 "https://github.com/Aleksanaa/crychic/raw/main/assets/logo/crychic.svg",
+		ClientURI:               "https://github.com/crychic-dev/crychic",
+		LogoURI:                 "https://github.com/crychic-dev/crychic/raw/main/assets/logo/crychic.svg",
 		TokenEndpointAuthMethod: oauth.AuthMethodNone,
 	}
 }
