@@ -4090,3 +4090,37 @@ func TestPickerPackTabsRecentCapsAndFilter(t *testing.T) {
 		t.Fatalf("expected reopened sticker picker to restore remembered pack Birds")
 	}
 }
+
+func TestReplyFocusesComposerInput(t *testing.T) {
+	t0 := time.Date(2026, 12, 8, 22, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!reply-focus:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "ReplyRoom", Abbr: "R"}
+		s.SelectedRoom = rid
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID: "$m1", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice",
+			Body: "Hello there", Timestamp: t0,
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	var msg *state.Message
+	st.WithRLock(func(s *state.Store) {
+		msg = s.Timelines[rid][0]
+	})
+	a.startReplyToMessage(msg)
+	app.Advance(0)
+	app.Advance(0)
+
+	composer := app.Find("text:Message ReplyRoom")
+	if !composer.Focused {
+		t.Fatalf("expected composer input to be focused after starting reply")
+	}
+}

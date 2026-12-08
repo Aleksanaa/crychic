@@ -1233,11 +1233,21 @@ func appendComposerCustomEmoji(existing, shortcode string) string {
 }
 
 func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSend func() bool, sendCurrent func(formatted bool)) core.Node {
+	composerInputRef := new(core.Ref)
 	composerFocused := core.NewSignal(cx, false)
 	composing := core.NewSignal(cx, false)
 	composerHeight := core.NewSignal(cx, composerMinH)
 	emojiPickerOpen := core.NewSignal(cx, false)
 	dragOver := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		if a.replyTo.Get() != nil || a.editingMsg.Get() != nil {
+			cx.Post(func() {
+				if a.replyTo.GetUntracked() != nil || a.editingMsg.GetUntracked() != nil {
+					composerInputRef.Focus()
+				}
+			})
+		}
+	})
 	suggest := core.NewSuggest(cx, core.SuggestOptions{
 		Triggers: []core.SuggestTrigger{
 			{Text: "/", AtStart: true},
@@ -1650,6 +1660,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 							},
 							// Multiline message input
 							core.Input{
+								Ref:            composerInputRef,
 								Value:          a.composerText.Get,
 								Suggest:        suggest,
 								Multiline:      true,
