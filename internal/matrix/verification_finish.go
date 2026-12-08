@@ -244,6 +244,7 @@ func (s *Service) requestSecrets(ctx context.Context, pubkeys *crypto.CrossSigni
 	required := []*wantedSecret{selfSigning, userSigning, megolmBackup}
 
 	masterCtx, cancelMaster := context.WithCancel(ctx)
+	defer cancelMaster()
 	masterDone := make(chan struct{})
 	go func() {
 		defer close(masterDone)
