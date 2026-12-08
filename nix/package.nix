@@ -4,7 +4,6 @@
   crychic-unwrapped,
   makeWrapper,
   copyDesktopItems,
-  desktopToDarwinBundle,
   gtk4,
   libadwaita,
   graphene,
@@ -35,43 +34,42 @@ stdenvNoCC.mkDerivation (finalAttrs: {
 
   src = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [
-      ../assets/logo/linux
-      ../assets/logo/darwin
-    ];
+    fileset = ../assets/logo/linux;
   };
 
-  nativeBuildInputs = [
+  nativeBuildInputs = lib.optionals stdenvNoCC.hostPlatform.isLinux [
     copyDesktopItems
-  ]
-  ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ makeWrapper ]
-  ++ lib.optionals stdenvNoCC.hostPlatform.isDarwin [ desktopToDarwinBundle ];
+    makeWrapper
+  ];
 
-  desktopItems = [ finalAttrs.passthru.unwrapped.desktopItem ];
+  desktopItems = lib.optionals stdenvNoCC.hostPlatform.isLinux [
+    finalAttrs.passthru.unwrapped.desktopItem
+  ];
 
+  dontUnpack = stdenvNoCC.hostPlatform.isDarwin;
   dontConfigure = true;
   dontBuild = true;
 
   installPhase = ''
     runHook preInstall
-
-    install -Dm644 ${
-      # The darwin icon carries its own squircle.
-      if stdenvNoCC.hostPlatform.isDarwin then
-        "assets/logo/darwin/crychic.svg"
-      else
-        "assets/logo/linux/hicolor/scalable/apps/crychic.svg"
-    } $out/share/icons/hicolor/scalable/apps/${finalAttrs.passthru.unwrapped.appID}.svg
-    install -Dm644 assets/logo/linux/hicolor/symbolic/apps/crychic-symbolic.svg \
-      $out/share/icons/hicolor/symbolic/apps/${finalAttrs.passthru.unwrapped.appID}-symbolic.svg
   ''
   + lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
+    install -Dm644 assets/logo/linux/hicolor/scalable/apps/crychic.svg \
+      $out/share/icons/hicolor/scalable/apps/${finalAttrs.passthru.unwrapped.appID}.svg
+    install -Dm644 assets/logo/linux/hicolor/symbolic/apps/crychic-symbolic.svg \
+      $out/share/icons/hicolor/symbolic/apps/${finalAttrs.passthru.unwrapped.appID}-symbolic.svg
     makeWrapper ${lib.getExe finalAttrs.passthru.unwrapped} $out/bin/crychic \
       --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath finalAttrs.passthru.runtimeLibs}"
   ''
   + lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
-    mkdir -p $out/bin
-    ln -s ${lib.getExe finalAttrs.passthru.unwrapped} $out/bin/crychic
+    mkdir -p $out/Applications $out/bin
+    cp -a ${finalAttrs.passthru.unwrapped.app}/Applications/Crychic.app $out/Applications/Crychic.app
+
+    cat > $out/bin/crychic << EOF
+    #!${stdenvNoCC.shell}
+    exec open -na "$out/Applications/Crychic.app" --args "\$@"
+    EOF
+    chmod +x $out/bin/crychic
   ''
   + ''
     runHook postInstall
