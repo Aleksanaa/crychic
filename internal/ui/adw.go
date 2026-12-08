@@ -218,20 +218,54 @@ func (a *App) adwRoomNotifyMenuItems(cx *core.Scope, roomID func() id.RoomID) co
 	return core.Group(items)
 }
 
-// adwRoomNotifyToggle renders the room notification levels as a segmented toggle.
-func (a *App) adwRoomNotifyToggle(cx *core.Scope, roomID id.RoomID) core.Node {
-	opts := make([]adwToggleOption, 0, len(roomNotifyChoices))
+var roomNotifyOverrideChoices = []struct {
+	override config.RoomNotifyOverride
+	label    string
+}{
+	{config.RoomNotifyFollow, "Follow"},
+	{config.RoomNotifyMentions, "Mentions"},
+	{config.RoomNotifyOff, "Off"},
+}
+
+// adwRoomNotifyRows renders a room's notification settings as segmented
+// toggles: the level every device shares, then this device's narrowing.
+func (a *App) adwRoomNotifyRows(cx *core.Scope, roomID id.RoomID) []core.Node {
+	shared := make([]adwToggleOption, 0, len(roomNotifyChoices))
 	for _, c := range roomNotifyChoices {
 		choice := c
-		opts = append(opts, adwToggleOption{
+		shared = append(shared, adwToggleOption{
 			Label:   choice.short,
 			Active:  func() bool { return a.roomNotifyLevel(roomID) == choice.level },
 			OnPress: func() { a.setRoomNotifyLevel(cx, roomID, choice) },
 		})
 	}
+	local := make([]adwToggleOption, 0, len(roomNotifyOverrideChoices))
+	for _, c := range roomNotifyOverrideChoices {
+		choice := c
+		local = append(local, adwToggleOption{
+			Label:   choice.label,
+			Active:  func() bool { return a.roomNotifyOverride(roomID) == choice.override },
+			OnPress: func() { a.setRoomNotifyOverride(roomID, choice.override) },
+		})
+	}
+	return []core.Node{
+		a.adwTitledToggleRow(cx, "All Devices", shared),
+		a.adwTitledToggleRow(cx, "This Device", local),
+	}
+}
+
+func (a *App) adwTitledToggleRow(cx *core.Scope, title string, opts []adwToggleOption) core.Node {
 	return core.View{
-		Style:    core.Style{Padding: edgesXY(14, 12)},
-		Children: []core.Node{a.adwToggleGroup(cx, opts...)},
+		Style: core.Style{Padding: edgesXY(14, 12), Gap: 8},
+		Children: []core.Node{
+			core.Text{
+				Content: title,
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, Color: a.palette().Text}
+				},
+			},
+			a.adwToggleGroup(cx, opts...),
+		},
 	}
 }
 

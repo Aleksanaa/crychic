@@ -6,8 +6,29 @@ package ui
 import (
 	"testing"
 
+	"crychic/internal/config"
 	"crychic/internal/matrix"
 )
+
+func TestAcceptsNotification(t *testing.T) {
+	tests := []struct {
+		override  config.RoomNotifyOverride
+		highlight bool
+		want      bool
+	}{
+		{config.RoomNotifyFollow, false, true},
+		{config.RoomNotifyFollow, true, true},
+		{config.RoomNotifyMentions, false, false},
+		{config.RoomNotifyMentions, true, true},
+		{config.RoomNotifyOff, false, false},
+		{config.RoomNotifyOff, true, false},
+	}
+	for _, tt := range tests {
+		if got := acceptsNotification(tt.override, tt.highlight); got != tt.want {
+			t.Errorf("acceptsNotification(%q, %v) = %v, want %v", tt.override, tt.highlight, got, tt.want)
+		}
+	}
+}
 
 func TestNotificationText(t *testing.T) {
 	group := matrix.Notification{RoomID: "!g:example.org", RoomName: "Band", Sender: "Saki", Text: "hello"}

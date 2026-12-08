@@ -7,6 +7,7 @@ import (
 	"context"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -98,6 +99,9 @@ type App struct {
 	prefsWriteMu sync.Mutex
 	prefsWritten uint64
 
+	// notifyRooms is prefs.Notifications.Rooms for the sync goroutine.
+	notifyRooms atomic.Pointer[map[string]config.RoomNotifyOverride]
+
 	scopeMu   sync.RWMutex
 	rootCx    *core.Scope
 	startOnce sync.Once
@@ -185,6 +189,8 @@ func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store, cach
 		cache: cacheStore,
 	}
 	a.chatScroll = newChatScrollController(a)
+	rooms := prefs.Notifications.Rooms
+	a.notifyRooms.Store(&rooms)
 	return a
 }
 
@@ -584,7 +590,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 
 	a.themeMode = core.NewSignal(cx, a.prefs.Theme)
 	a.mediaCacheMB = core.NewSignal(cx, a.prefs.MediaCacheMB)
-	a.notifyPrefs = core.NewSignal(cx, a.prefs.Notifications)
+	a.notifyPrefs = core.NewSignalFunc(cx, a.prefs.Notifications, nil)
 	a.rev = core.NewSignal(cx, uint64(1))
 	a.rawWidth = core.NewSignal(cx, float32(a.prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")

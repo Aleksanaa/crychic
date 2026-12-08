@@ -38,7 +38,19 @@ type NotificationPrefs struct {
 	Enabled     bool `json:"enabled"`
 	ShowContent bool `json:"show_content"`
 	Sound       bool `json:"sound"`
+	// Rooms narrows the notifications of rooms on this device, by room ID.
+	Rooms map[string]RoomNotifyOverride `json:"rooms,omitempty"`
 }
+
+// RoomNotifyOverride narrows what a room announces on this device, on top
+// of the account's push rules.
+type RoomNotifyOverride string
+
+const (
+	RoomNotifyFollow   RoomNotifyOverride = ""
+	RoomNotifyMentions RoomNotifyOverride = "mentions"
+	RoomNotifyOff      RoomNotifyOverride = "off"
+)
 
 // RecentCustomItem stores a recently used sticker or inline custom emoji.
 type RecentCustomItem struct {
@@ -89,6 +101,9 @@ func (p Preferences) Clone() Preferences {
 	}
 	if p.RecentInlineEmoji != nil {
 		p.RecentInlineEmoji = append([]RecentCustomItem(nil), p.RecentInlineEmoji...)
+	}
+	if p.Notifications.Rooms != nil {
+		p.Notifications.Rooms = maps.Clone(p.Notifications.Rooms)
 	}
 	return p
 }
