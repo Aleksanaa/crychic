@@ -9,9 +9,6 @@
 *.db-wal
 *.db-shm
 
-# LLM
-AGENTS.md
-
 # nix
 result
 result-*
