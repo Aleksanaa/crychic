@@ -1671,6 +1671,18 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 										Color:      c,
 									}
 								},
+							}, core.Show{
+								When: func() bool { return a.userStatusMessage(uid) != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Text{
+										ContentFunc: func() string { return a.userStatusMessage(uid) },
+										Selectable:  core.SelectableOn,
+										MaxLines:    3,
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 12.5, Color: a.palette().Subtext1}
+										},
+									}
+								},
 							})
 						}
 

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/liustack/sqlite"
@@ -60,6 +61,11 @@ type Service struct {
 	readSaveTimer    *time.Timer
 	readSaveWG       sync.WaitGroup
 	readSaveDebounce time.Duration
+
+	idle            atomic.Bool
+	presenceWriteMu sync.Mutex
+	// lastPresence holds the event.Presence last published for the idle and preference state.
+	lastPresence atomic.Value
 
 	mu                     sync.Mutex
 	initialLoaded          bool
@@ -152,9 +158,11 @@ func (s *Service) openClient(ctx context.Context) error {
 	s.client.InitialDeviceDisplayName = "Crychic Desktop"
 	s.client.LogoutFunc = s.Logout
 	s.client.Client.UserAgent = userAgent()
-	s.client.Client.SyncPresence = event.PresenceOnline
+	s.seedInitialPresence()
 	s.client.Client.Syncer = &presenceSyncer{
 		inner:      s.client.Client.Syncer,
+		client:     s.client.Client,
+		desired:    s.desiredPresence,
 		onPresence: s.ingestPresence,
 	}
 	if err := s.initVerification(ctx); err != nil {
@@ -183,12 +191,18 @@ func (s *Service) openClient(ctx context.Context) error {
 	return nil
 }
 
+// presenceSyncer also carries the idle state into the sync loop: mautrix reads
+// Client.SyncPresence on the sync goroutine before every request, so it is only
+// written from the callbacks that run on that goroutine.
 type presenceSyncer struct {
 	inner      mautrix.Syncer
+	client     *mautrix.Client
+	desired    func() event.Presence
 	onPresence func([]*event.Event)
 }
 
 func (p *presenceSyncer) ProcessResponse(ctx context.Context, resp *mautrix.RespSync, since string) error {
+	p.client.SyncPresence = p.desired()
 	if err := p.inner.ProcessResponse(ctx, resp, since); err != nil {
 		return err
 	}
@@ -199,6 +213,7 @@ func (p *presenceSyncer) ProcessResponse(ctx context.Context, resp *mautrix.Resp
 }
 
 func (p *presenceSyncer) OnFailedSync(res *mautrix.RespSync, err error) (time.Duration, error) {
+	p.client.SyncPresence = p.desired()
 	return p.inner.OnFailedSync(res, err)
 }
 
@@ -228,19 +243,7 @@ func (s *Service) ingestPresence(evts []*event.Event) {
 			if pc == nil {
 				continue
 			}
-			var next state.PresenceState
-			switch pc.Presence {
-			case event.PresenceOnline:
-				next = state.PresenceOnline
-			case event.PresenceUnavailable:
-				next = state.PresenceUnavailable
-			case event.PresenceOffline:
-				next = state.PresenceOffline
-			default:
-				continue
-			}
-			if st.Presence[evt.Sender] != next {
-				st.Presence[evt.Sender] = next
+			if applyPresenceLocked(st, evt.Sender, pc.Presence, pc.StatusMessage) {
 				changed = true
 			}
 		}
@@ -354,7 +357,7 @@ func (s *Service) fetchPresenceForUsers(ctx context.Context, users []id.UserID) 
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
 	var resMu sync.Mutex
-	updates := make(map[id.UserID]state.PresenceState, len(todo))
+	updates := make(map[id.UserID]*mautrix.RespPresence, len(todo))
 	unsupported := false
 
 	for _, uid := range todo {
@@ -408,11 +411,9 @@ func (s *Service) fetchPresenceForUsers(ctx context.Context, users []id.UserID) 
 			if resp == nil {
 				return
 			}
-			if mapped, ok := mapMatrixPresence(resp.Presence); ok {
-				resMu.Lock()
-				updates[u] = mapped
-				resMu.Unlock()
-			}
+			resMu.Lock()
+			updates[u] = resp
+			resMu.Unlock()
 		}(uid)
 	}
 	wg.Wait()
@@ -423,8 +424,7 @@ func (s *Service) fetchPresenceForUsers(ctx context.Context, users []id.UserID) 
 	changed := false
 	s.store.WithLock(func(st *state.Store) {
 		for u, p := range updates {
-			if st.Presence[u] != p {
-				st.Presence[u] = p
+			if applyPresenceLocked(st, u, p.Presence, p.StatusMsg) {
 				changed = true
 			}
 		}
@@ -551,6 +551,7 @@ func (s *Service) prewarmVisibleAvatars(ctx context.Context) {
 
 // Start begins network operations (server version check, verification check, live sync).
 func (s *Service) Start(ctx context.Context) error {
+	s.seedInitialPresence()
 	s.preloadStoredCrossSigningSecrets(ctx)
 	if err := s.client.Start(ctx); err != nil {
 		if errors.Is(err, mautrix.MUnknownToken) || errors.Is(err, mautrix.ErrOAuthInvalidGrant) {
@@ -581,6 +582,8 @@ func (s *Service) Start(ctx context.Context) error {
 // device-level notification policy and MSC3890 sync. Call it before Start.
 func (s *Service) SetPrefsStore(ps *config.PrefsStore) {
 	s.prefs = ps
+	s.seedInitialPresence()
+	ps.Subscribe(func(config.Preferences) { s.refreshPresence() })
 }
 
 // MediaCacheStats summarizes disk media cache usage.
@@ -685,6 +688,7 @@ func (s *Service) Stop() {
 	s.FlushReadPositions()
 	s.stopToDevicePoll()
 	if s.client != nil {
+		s.publishOffline(context.Background())
 		s.client.Stop()
 	}
 	if s.sqlDB != nil {
@@ -740,6 +744,7 @@ func (s *Service) Logout(ctx context.Context) error {
 	s.discardPendingReadPositions()
 	s.stopToDevicePoll()
 	if s.client != nil {
+		s.publishOffline(ctx)
 		s.client.Stop()
 		s.deleteDeviceNotificationSettings(ctx)
 		revokeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

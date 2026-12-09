@@ -39,6 +39,29 @@ func TestResolveDirsLogsBesideCrashReports(t *testing.T) {
 	}
 }
 
+func TestPresencePreferencesLoad(t *testing.T) {
+	dir := t.TempDir()
+	if got := LoadPreferences(dir); got.PresenceMode != PresenceAutomatic || got.AutoAwayMinutes != 5 {
+		t.Fatalf("defaults = %q, %d", got.PresenceMode, got.AutoAwayMinutes)
+	}
+	for _, tc := range []struct {
+		raw     string
+		mode    PresenceMode
+		minutes int
+	}{
+		{`{"presence_mode":"away","auto_away_minutes":0}`, PresenceAway, 0},
+		{`{"presence_mode":"busy","auto_away_minutes":7}`, PresenceAutomatic, 5},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "preferences.json"), []byte(tc.raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := LoadPreferences(dir)
+		if got.PresenceMode != tc.mode || got.AutoAwayMinutes != tc.minutes {
+			t.Errorf("%s: got %q, %d", tc.raw, got.PresenceMode, got.AutoAwayMinutes)
+		}
+	}
+}
+
 func TestLanguagePreferenceRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	prefs := DefaultPreferences()

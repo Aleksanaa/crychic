@@ -1635,6 +1635,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 									return locales.ChatWriteMessage(cx)
 								},
 								OnChange: func(s string) {
+									a.noteInput()
 									a.composerText.Set(s)
 									if s == "" {
 										composerHeight.Set(composerMinH)

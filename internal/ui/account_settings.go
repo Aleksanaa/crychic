@@ -68,6 +68,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	editingName := core.NewSignal(cx, false)
 	displayNameInput := core.NewSignal(cx, "")
 	savingName := core.NewSignal(cx, false)
+	statusInput := core.NewSignal(cx, "")
+	savingStatus := core.NewSignal(cx, false)
 	uploadingAvatar := core.NewSignal(cx, false)
 
 	devices := core.NewSignal[*[]matrix.OwnDeviceInfo](cx, nil)
@@ -122,12 +124,21 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		}()
 	}
 
+	ownStatus := func() string {
+		_ = a.rev.Get()
+		var msg string
+		a.store.WithRLock(func(st *state.Store) { msg = st.StatusMessages[st.Account.UserID] })
+		return msg
+	}
+
 	syncProfileInputs := func() {
-		var name string
+		var name, status string
 		a.store.WithRLock(func(st *state.Store) {
 			name = st.Account.DisplayName
+			status = st.StatusMessages[st.Account.UserID]
 		})
 		displayNameInput.Set(name)
+		statusInput.Set(status)
 	}
 
 	refreshDevices := func() {
@@ -209,6 +220,42 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 				a.showToast(locales.SettingsNameUpdated(cx))
 			})
 		}()
+	}
+
+	saveStatus := func(next string) {
+		if savingStatus.Get() || a.matrix == nil {
+			return
+		}
+		next = strings.TrimSpace(next)
+		if next == ownStatus() {
+			statusInput.Set(next)
+			return
+		}
+		savingStatus.Set(true)
+		go func() {
+			err := a.matrix.SetOwnStatusMessage(context.Background(), next)
+			cx.Post(func() {
+				savingStatus.Set(false)
+				if err != nil {
+					a.showToast(locales.SettingsUpdateStatusFailed(cx, formatMatrixError(locales.For(cx), err)))
+					return
+				}
+				statusInput.Set(next)
+				if next == "" {
+					a.showToast(locales.SettingsStatusCleared(cx))
+				} else {
+					a.showToast(locales.SettingsStatusUpdated(cx))
+				}
+			})
+		}()
+	}
+
+	presenceModeOption := func(label func() string, mode config.PresenceMode) adwToggleOption {
+		return adwToggleOption{
+			LabelFunc: label,
+			Active:    func() bool { return a.presenceMode.Get() == mode },
+			OnPress:   func() { a.setPresencePrefs(mode, a.autoAwayMinutes.Get()) },
+		}
 	}
 
 	pickAvatar := func() {
@@ -922,6 +969,124 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						return a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsGroupAccount(cx) }, nil, rows...)
 					})
 				}),
+				a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsGroupPresence(cx) }, nil,
+					a.adwEntryRowWithSuffixFunc(
+						cx,
+						func() string { return locales.SettingsStatusMessage(cx) },
+						func() string { return locales.SettingsStatusPlaceholder(cx) },
+						statusInput, false,
+						func() { saveStatus(statusInput.Get()) },
+						core.Show{
+							When: savingStatus.Get,
+							Then: func(cx *core.Scope) core.Node {
+								return adwRowTrailingIcon(nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }})
+							},
+							Else: func(cx *core.Scope) core.Node {
+								return core.Show{
+									When: func() bool { return strings.TrimSpace(statusInput.Get()) != ownStatus() },
+									Then: func(cx *core.Scope) core.Node {
+										return a.adwIconButtonFunc(cx, lucide.Check, func() string { return locales.SettingsSetStatus(cx) }, nil, func() { saveStatus(statusInput.Get()) })
+									},
+									Else: func(cx *core.Scope) core.Node {
+										return core.Show{
+											When: func() bool { return ownStatus() != "" },
+											Then: func(cx *core.Scope) core.Node {
+												return a.adwIconButtonFunc(cx, lucide.X, func() string { return locales.SettingsClearStatus(cx) }, nil, func() { saveStatus("") })
+											},
+										}
+									},
+								}
+							},
+						},
+					),
+					core.View{
+						Children: []core.Node{
+							a.adwTitledToggleRow(cx, func() string { return locales.SettingsPresenceMode(cx) }, []adwToggleOption{
+								presenceModeOption(func() string { return locales.SettingsPresenceAutomatic(cx) }, config.PresenceAutomatic),
+								presenceModeOption(func() string { return locales.DetailsPresenceOnline(cx) }, config.PresenceOnline),
+								presenceModeOption(func() string { return locales.SettingsPresenceAway(cx) }, config.PresenceAway),
+								presenceModeOption(func() string { return locales.DetailsPresenceOffline(cx) }, config.PresenceOffline),
+							}),
+							core.Show{
+								When: func() bool { return a.presenceMode.Get() == config.PresenceAutomatic },
+								Then: func(cx *core.Scope) core.Node {
+									choiceLabel := func(minutes int) string {
+										if minutes == 0 {
+											return locales.SettingsAutoAwayNever(cx)
+										}
+										return locales.SettingsAutoAwayMinutes(cx, minutes)
+									}
+									items := make([]core.Node, 0, len(config.AutoAwayChoices))
+									for _, minutes := range config.AutoAwayChoices {
+										items = append(items, a.adwContextMenuRadioItemFunc(
+											nil,
+											func() string { return choiceLabel(minutes) },
+											func() bool { return a.autoAwayMinutes.Get() == minutes },
+											func() { a.setPresencePrefs(a.presenceMode.Get(), minutes) },
+										))
+									}
+									trigger := core.View{
+										StyleFunc: func() core.Style {
+											p := a.palette()
+											return core.Style{
+												Direction:  core.Row,
+												AlignItems: core.AlignCenter,
+												Width:      core.Pct(100),
+												MinHeight:  core.Pt(48),
+												Padding:    edgesXY(14, 10),
+												Gap:        12,
+												Hover:      &core.Style{Background: p.HoverBG},
+												Active:     &core.Style{Background: p.ActiveBG},
+											}
+										},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string { return locales.SettingsAutoAway(cx) },
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FlexGrow:   1,
+														FlexShrink: core.Shrink(1),
+														FontSize:   13.5,
+														FontWeight: core.FontWeightMedium,
+														Color:      a.palette().Text,
+													}
+												},
+											},
+											core.Text{
+												ContentFunc: func() string { return choiceLabel(a.autoAwayMinutes.Get()) },
+												MaxLines:    1,
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 13.5, Color: a.palette().Subtext1, FlexShrink: core.NoShrink}
+												},
+											},
+											core.Icon{
+												SVG: lucide.ChevronDown(),
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 15, Color: a.palette().Subtext1, FlexShrink: core.NoShrink}
+												},
+											},
+										},
+									}
+									return core.Group{
+										core.View{
+											StyleFunc: func() core.Style {
+												return core.Style{Height: core.Pt(1), Background: a.palette().Hairline}
+											},
+										},
+										a.adwDropdownMenu(
+											core.Style{Width: core.Pct(100)},
+											core.AlignEnd,
+											func() string { return locales.SettingsAutoAway(cx) },
+											"settings-auto-away-select",
+											trigger,
+											items...,
+										),
+									}
+								},
+							},
+						},
+					},
+				),
 			},
 		}
 	}

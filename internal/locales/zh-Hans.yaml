@@ -255,6 +255,20 @@ settingsAvatarRemoved: 头像已移除
 settingsGroupAccount: 账号
 settingsAvatar: 头像
 settingsAvatarDesc: 显示在房间与成员列表中
+settingsStatusMessage: 状态
+settingsStatusPlaceholder: 你在做什么？
+settingsSetStatus: 设置状态
+settingsClearStatus: 清除状态
+settingsStatusUpdated: 状态已更新
+settingsStatusCleared: 状态已清除
+settingsUpdateStatusFailed: "无法更新状态：{err}"
+settingsGroupPresence: 在线状态
+settingsPresenceMode: 显示为
+settingsPresenceAutomatic: 自动
+settingsPresenceAway: 离开
+settingsAutoAway: 无操作多久后显示为离开
+settingsAutoAwayNever: 从不
+settingsAutoAwayMinutes: "{count, plural, other {# 分钟}}"
 settingsMatrixID: Matrix ID
 settingsHomeserver: 主服务器
 settingsCopyHomeserver: 复制主服务器地址

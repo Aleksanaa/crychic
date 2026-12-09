@@ -1649,10 +1649,12 @@ func (v *chatView) OnScroll(cx *core.Scope, ev core.ScrollEvent) {
 			v.anim = chatAnimState{}
 			v.hasExpectedY, v.needsSync, v.userMoved = false, false, true
 			v.syncSeq++
+			v.noteUserScroll()
 		}
 	default:
 		v.hasExpectedY, v.needsSync, v.userMoved = false, false, true
 		v.syncSeq++
+		v.noteUserScroll()
 		v.scrollY = v.layout.ClampY(ev.Offset.Y)
 		if v.mode == chatModePinned {
 			v.mode = chatModeFreeScroll
@@ -1783,12 +1785,20 @@ func (v *chatView) OnMomentumEnd() {
 	v.prof.Record(uiprof.ActorUser, "user.momentum_end", string(rid), nil)
 }
 
+// noteUserScroll counts a user scroll as input for auto-away.
+func (v *chatView) noteUserScroll() {
+	if v.host != nil {
+		v.host.noteInput()
+	}
+}
+
 // OnDragStart immediately yields any automatic transition to the user.
 func (v *chatView) OnDragStart(roomID id.RoomID) {
 	v.prof.Record(uiprof.ActorUser, "user.drag_start", string(roomID), nil)
 	v.mu.Lock()
 	v.userDragging = true
 	v.userMoved = true
+	v.noteUserScroll()
 	v.restored = true
 	v.mode = chatModeFreeScroll
 	v.pin = chatPinTarget{}

@@ -214,6 +214,13 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 				}
 				return list[idx], true
 			}
+			memberStatus := func() string {
+				it, ok := itemAt()
+				if !ok || it.isHeader {
+					return ""
+				}
+				return a.userStatusMessage(it.member.UserID)
+			}
 			return core.Show{
 				When: func() bool {
 					it, ok := itemAt()
@@ -294,54 +301,71 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 									func() core.Color { return a.palette().SidebarBG },
 								),
 								core.View{
-									Style: core.Style{
-										Direction:  core.Row,
-										AlignItems: core.AlignCenter,
-										Gap:        5,
-										FlexGrow:   1,
-										FlexShrink: core.Shrink(1),
-										MinWidth:   core.Pt(0),
-									},
+									Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 									Children: []core.Node{
-										core.Text{
-											ContentFunc: func() string {
-												it, _ := itemAt()
-												return it.member.DisplayName
+										core.View{
+											Style: core.Style{
+												Direction:  core.Row,
+												AlignItems: core.AlignCenter,
+												Gap:        5,
+												MinWidth:   core.Pt(0),
 											},
-											MaxLines:      1,
-											EllipsizeMode: core.EllipsizeTail,
-											StyleFunc: func() core.Style {
-												p := a.palette()
-												c := p.Subtext1
-												if it, ok := itemAt(); ok && it.member.PowerLevel >= 50 {
-													c = p.UserColor(it.member.ColorIndex)
-												}
-												return core.Style{
-													FlexShrink: core.Shrink(1),
-													MinWidth:   core.Pt(0),
-													FontSize:   13.5,
-													FontWeight: core.FontWeightMedium,
-													Color:      c,
+											Children: []core.Node{
+												core.Text{
+													ContentFunc: func() string {
+														it, _ := itemAt()
+														return it.member.DisplayName
+													},
+													MaxLines:      1,
+													EllipsizeMode: core.EllipsizeTail,
+													StyleFunc: func() core.Style {
+														p := a.palette()
+														c := p.Subtext1
+														if it, ok := itemAt(); ok && it.member.PowerLevel >= 50 {
+															c = p.UserColor(it.member.ColorIndex)
+														}
+														return core.Style{
+															FlexShrink: core.Shrink(1),
+															MinWidth:   core.Pt(0),
+															FontSize:   13.5,
+															LineHeight: 17,
+															FontWeight: core.FontWeightMedium,
+															Color:      c,
+														}
+													},
+												},
+												a.adwRoleShieldBadge(cx, func() int {
+													it, ok := itemAt()
+													if !ok || it.isHeader || it.member.PowerLevel < 50 {
+														return 0
+													}
+													rid := a.selectedRoom.Get()
+													var isDM bool
+													a.store.WithRLock(func(st *state.Store) {
+														if r := st.Rooms[rid]; r != nil {
+															isDM = r.DMUserID != ""
+														}
+													})
+													if isDM {
+														return 0
+													}
+													return it.member.PowerLevel
+												}),
+											},
+										},
+										core.Show{
+											When: func() bool { return memberStatus() != "" },
+											Then: func(cx *core.Scope) core.Node {
+												return core.Text{
+													ContentFunc:   memberStatus,
+													MaxLines:      1,
+													EllipsizeMode: core.EllipsizeTail,
+													StyleFunc: func() core.Style {
+														return core.Style{FontSize: 11.5, LineHeight: 13, Color: a.palette().Overlay1}
+													},
 												}
 											},
 										},
-										a.adwRoleShieldBadge(cx, func() int {
-											it, ok := itemAt()
-											if !ok || it.isHeader || it.member.PowerLevel < 50 {
-												return 0
-											}
-											rid := a.selectedRoom.Get()
-											var isDM bool
-											a.store.WithRLock(func(st *state.Store) {
-												if r := st.Rooms[rid]; r != nil {
-													isDM = r.DMUserID != ""
-												}
-											})
-											if isDM {
-												return 0
-											}
-											return it.member.PowerLevel
-										}),
 									},
 								},
 							},

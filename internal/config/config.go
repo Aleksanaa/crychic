@@ -25,6 +25,20 @@ const (
 	ThemeLatte ThemeMode = "latte"
 )
 
+// PresenceMode chooses the presence this device publishes.
+type PresenceMode string
+
+const (
+	// PresenceAutomatic is online, turning away after AutoAwayMinutes without input.
+	PresenceAutomatic PresenceMode = ""
+	PresenceOnline    PresenceMode = "online"
+	PresenceAway      PresenceMode = "away"
+	PresenceOffline   PresenceMode = "offline"
+)
+
+// AutoAwayChoices are the offered AutoAwayMinutes values; 0 never turns away.
+var AutoAwayChoices = []int{0, 3, 5, 10, 30}
+
 // Dirs holds XDG-compliant application directories.
 type Dirs struct {
 	Config string
@@ -97,6 +111,8 @@ type Preferences struct {
 	RecentReactions       []string           `json:"recent_reactions,omitempty"`
 	Notifications         NotificationPrefs  `json:"notifications"`
 	ShowMessageProperties bool               `json:"show_message_properties,omitempty"`
+	PresenceMode          PresenceMode       `json:"presence_mode,omitempty"`
+	AutoAwayMinutes       int                `json:"auto_away_minutes"`
 }
 
 // Clone returns a deep copy of p safe to pass to background goroutines.
@@ -130,6 +146,7 @@ func DefaultPreferences() Preferences {
 		RightSidebarWidth: 318,
 		LastHomeserver:    "https://matrix.org",
 		Notifications:     NotificationPrefs{Enabled: true, ShowContent: true, Sound: true},
+		AutoAwayMinutes:   5,
 	}
 }
 
@@ -235,6 +252,14 @@ func LoadPreferences(configDir string) Preferences {
 	}
 	if prefs.RightSidebarWidth < 240 || prefs.RightSidebarWidth > 520 {
 		prefs.RightSidebarWidth = 318
+	}
+	switch prefs.PresenceMode {
+	case PresenceAutomatic, PresenceOnline, PresenceAway, PresenceOffline:
+	default:
+		prefs.PresenceMode = PresenceAutomatic
+	}
+	if !slices.Contains(AutoAwayChoices, prefs.AutoAwayMinutes) {
+		prefs.AutoAwayMinutes = defaults.AutoAwayMinutes
 	}
 	return prefs
 }

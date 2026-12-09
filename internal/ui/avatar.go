@@ -88,6 +88,18 @@ func (a *App) userPresence(uid id.UserID) state.PresenceState {
 	return st
 }
 
+// userStatusMessage returns the presence status message uid has set, if any.
+func (a *App) userStatusMessage(uid id.UserID) string {
+	if a.rev != nil {
+		_ = a.rev.Get()
+	}
+	var msg string
+	a.store.WithRLock(func(s *state.Store) {
+		msg = s.StatusMessages[uid]
+	})
+	return msg
+}
+
 // adwAvatarWithPresence renders a large circular user avatar with a Matrix
 // presence dot at the bottom-right edge when the user's homeserver reports
 // them as online (green), unavailable/idle (yellow), or offline (grey).
@@ -113,7 +125,18 @@ func (a *App) adwAvatarWithPresence(
 		return a.userPresence(userID())
 	}
 
+	statusMsg := func() string {
+		if userID == nil {
+			return ""
+		}
+		return a.userStatusMessage(userID())
+	}
+
 	return core.View{
+		Tooltip: core.Show{
+			When: func() bool { return statusMsg() != "" },
+			Then: func(cx *core.Scope) core.Node { return a.tooltipFunc(statusMsg) },
+		},
 		Style: core.Style{
 			Width:      core.Pt(size),
 			Height:     core.Pt(size),

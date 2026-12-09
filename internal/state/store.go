@@ -40,6 +40,7 @@ type Store struct {
 	MembersRev       map[id.RoomID]uint64
 	Typing           map[id.RoomID][]string
 	Presence         map[id.UserID]PresenceState
+	StatusMessages   map[id.UserID]string
 
 	// Per-room persisted last read position
 	ReadPositions map[id.RoomID]ReadPosition
@@ -66,6 +67,7 @@ func NewStore() *Store {
 		MembersRev:       make(map[id.RoomID]uint64),
 		Typing:           make(map[id.RoomID][]string),
 		Presence:         make(map[id.UserID]PresenceState),
+		StatusMessages:   make(map[id.UserID]string),
 		ReadPositions:    make(map[id.RoomID]ReadPosition),
 		ReadReceipts:     make(map[id.RoomID]map[id.UserID]Receipt),
 		PinnedMessages:   make(map[id.RoomID][]PinnedMessage),
@@ -122,6 +124,7 @@ func (s *Store) Clear() {
 	s.MembersRev = make(map[id.RoomID]uint64)
 	s.Typing = make(map[id.RoomID][]string)
 	s.Presence = make(map[id.UserID]PresenceState)
+	s.StatusMessages = make(map[id.UserID]string)
 	s.SpaceEdges = make(map[id.RoomID][]id.RoomID)
 	s.SpaceHierarchy = make(map[id.RoomID][]SpaceChildRoom)
 	s.ReadPositions = make(map[id.RoomID]ReadPosition)

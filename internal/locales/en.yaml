@@ -299,6 +299,22 @@ settingsAvatarRemoved: Profile avatar removed
 settingsGroupAccount: Account
 settingsAvatar: Avatar
 settingsAvatarDesc: Shown in rooms and member lists
+settingsStatusMessage: Status
+settingsStatusPlaceholder: What are you up to?
+settingsSetStatus: Set status
+settingsClearStatus: Clear status
+settingsStatusUpdated: Status updated
+settingsStatusCleared: Status cleared
+settingsUpdateStatusFailed: "Could not update status: {err}"
+settingsGroupPresence: Presence
+settingsPresenceMode: Show me as
+settingsPresenceAutomatic: Automatic
+settingsPresenceAway: Away
+settingsAutoAway: Away when inactive for
+settingsAutoAwayNever: Never
+settingsAutoAwayMinutes:
+  message: "{count, plural, one {# minute} other {# minutes}}"
+  description: Auto-away timeout choice.
 settingsMatrixID: Matrix ID
 settingsHomeserver: Homeserver
 settingsCopyHomeserver: Copy homeserver

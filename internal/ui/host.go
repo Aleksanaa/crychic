@@ -29,6 +29,7 @@ type chatHost interface {
 	showToast(msg string)
 	navigateRoom(roomID id.RoomID)
 	highlightMessage(eventID id.EventID)
+	noteInput()
 }
 
 func (a *App) chatStore() *state.Store                         { return a.store }

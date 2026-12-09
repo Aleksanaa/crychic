@@ -50,6 +50,9 @@ type App struct {
 	notifyPrefs           *core.Signal[config.NotificationPrefs]
 	recentReactions       *core.Signal[[]string]
 	showMessageProperties *core.Signal[bool]
+	presenceMode          *core.Signal[config.PresenceMode]
+	autoAwayMinutes       *core.Signal[int]
+	activity              inputActivity
 	rev                   *core.Signal[uint64]
 	rawWidth              *core.Signal[float32]
 	mobilePane            *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
@@ -415,6 +418,8 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.notifyPrefs = core.NewSignalFunc(cx, prefs.Notifications, nil)
 	a.recentReactions = core.NewSignalFunc(cx, prefs.RecentReactions, nil)
 	a.showMessageProperties = core.NewSignal(cx, prefs.ShowMessageProperties)
+	a.presenceMode = core.NewSignal(cx, prefs.PresenceMode)
+	a.autoAwayMinutes = core.NewSignal(cx, prefs.AutoAwayMinutes)
 	a.rev = core.NewSignal(cx, uint64(1))
 	a.rawWidth = core.NewSignal(cx, float32(prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")
@@ -496,6 +501,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.askNotificationPermission(cx)
 	a.syncDeviceNotifications(cx)
 	a.showBadge(cx)
+	a.trackIdle(cx)
 
 	a.prof.Record(uiprof.ActorUI, "startup.root_mounted", string(initialRoom), map[string]any{
 		"initial_space": string(initialSpace),
@@ -503,6 +509,9 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	})
 
 	return core.View{
+		// Passive observers for the auto-away fallback; they consume nothing.
+		OnMouseMove: func(core.MouseEvent) { a.noteInput() },
+		OnMouseDown: func(core.MouseButtonEvent) { a.noteInput() },
 		OnLayout: func(b core.Bounds) {
 			if w := float32(b.Size.Width); w > 0 && w != a.rawWidth.Get() {
 				a.prof.Record(uiprof.ActorUser, "user.window_resize", string(a.selectedRoom.Get()), map[string]any{
