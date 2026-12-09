@@ -1,0 +1,466 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package ui
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/state"
+)
+
+const (
+	// chatGroupWindow is the maximum time from the head message of a continuous
+	// same-sender group within which subsequent messages collapse under it.
+	chatGroupWindow = 2 * time.Minute
+
+	// chatStatusGroupThreshold is the maximum number of consecutive room status
+	// events rendered individually; longer runs collapse into one expandable row.
+	chatStatusGroupThreshold = 3
+
+	chatStatusGroupKeyPrefix = "status-group:"
+)
+
+// chatRowKind classifies a compiled display row in a chat timeline.
+type chatRowKind uint8
+
+const (
+	chatRowMessage chatRowKind = iota
+	chatRowStatus
+	chatRowStatusGroup
+)
+
+// chatTimelineSource is the raw store snapshot fed into buildChatTimelineModel.
+type chatTimelineSource struct {
+	RoomID         id.RoomID
+	FocusedSession uint64
+	FocusTargetID  id.EventID
+	Rev            uint64
+	HasMoreOlder   bool
+	HasEndFooter   bool
+	Raw            []*state.Message
+}
+
+// chatRow is a single immutable display entry inside a chatTimelineModel.
+type chatRow struct {
+	Key           string
+	Kind          chatRowKind
+	Msg           *state.Message
+	StatusItems   []*state.Message
+	Compact       bool
+	GroupHead     int        // row index of the group head, or -1 for status/status-group rows
+	AnchorEventID id.EventID // real persistable Matrix event ID for scroll anchors
+	ReadEventID   id.EventID // real persistable Matrix event ID for read-position watermarks
+	ReadMsg       *state.Message
+}
+
+// chatTimelineModel is the single immutable display projection shared by
+// layout, virtualization, sticky avatars, scrolling, and row rendering.
+type chatTimelineModel struct {
+	Source     chatTimelineSource
+	Rows       []chatRow
+	KeyToRow   map[string]int
+	EventToRow map[id.EventID]int
+	LatestReal *state.Message
+}
+
+// chatRowSnapshot is an immutable value snapshot delivered to one mounted row's
+// reactive signal. Copying rendered fields isolates the UI from in-place
+// mutations in state.Store and enables exact O(1) per-row change detection.
+type chatRowSnapshot struct {
+	Key         string
+	Kind        chatRowKind
+	Compact     bool
+	Msg         *state.Message
+	StatusItems []*state.Message
+}
+
+// chatHeadSnapshot is the comparable sender-avatar snapshot for a mounted
+// message group's sticky avatar.
+type chatHeadSnapshot struct {
+	HeadKey   string
+	RoomID    id.RoomID
+	Sender    id.UserID
+	Abbr      string
+	AvatarMXC id.ContentURIString
+	ColorIdx  int
+}
+
+// chatGroupItem is the plain-value descriptor fed to the outer core.Each of
+// mounted message groups so NSGo skips untouched groups on window updates.
+type chatGroupItem struct {
+	Key       string
+	HasAvatar bool
+}
+
+func chatMessageKey(m *state.Message) string {
+	if m == nil {
+		return ""
+	}
+	if m.TransactionID != "" {
+		return "txn:" + m.TransactionID
+	}
+	return string(m.EventID)
+}
+
+func isRealPersistableEvent(m *state.Message) bool {
+	return m != nil && !m.IsPending && m.EventID != "" && !strings.HasPrefix(string(m.EventID), "~")
+}
+
+// buildChatTimelineModel compiles raw Matrix messages into a single immutable
+// display model with status-run collapsing, 2-minute sender compaction, and
+// bidirectional real EventID lookup.
+func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
+	m := &chatTimelineModel{
+		Source: src,
+	}
+	raw := src.Raw
+	if len(raw) == 0 {
+		m.KeyToRow = make(map[string]int)
+		m.EventToRow = make(map[id.EventID]int)
+		return m
+	}
+
+	// Track latest real message across raw events (even if the tail is inside a
+	// collapsed status group).
+	for i := len(raw) - 1; i >= 0; i-- {
+		if raw[i] != nil {
+			m.LatestReal = raw[i]
+			break
+		}
+	}
+
+	rows := make([]chatRow, 0, len(raw))
+	keyToRow := make(map[string]int, len(raw))
+	eventToRow := make(map[id.EventID]int, len(raw))
+
+	var headSender id.UserID
+	var headTS time.Time
+	headIdx := -1
+
+	for i := 0; i < len(raw); {
+		cur := raw[i]
+		if cur == nil {
+			i++
+			continue
+		}
+		if cur.IsStatus {
+			j := i + 1
+			for j < len(raw) && raw[j] != nil && raw[j].IsStatus {
+				j++
+			}
+			run := raw[i:j]
+			headSender = ""
+			headTS = time.Time{}
+			headIdx = -1
+
+			if len(run) > chatStatusGroupThreshold {
+				items := append([]*state.Message(nil), run...)
+				keySuffix := string(run[0].EventID)
+				if keySuffix == "" {
+					keySuffix = chatMessageKey(run[0])
+				}
+				var anchorID id.EventID
+				for _, it := range items {
+					if isRealPersistableEvent(it) {
+						anchorID = it.EventID
+						break
+					}
+				}
+				var readID id.EventID
+				var readMsg *state.Message
+				for k := len(items) - 1; k >= 0; k-- {
+					if isRealPersistableEvent(items[k]) {
+						readID = items[k].EventID
+						readMsg = items[k]
+						break
+					}
+				}
+				rowIdx := len(rows)
+				row := chatRow{
+					Key:           chatStatusGroupKeyPrefix + keySuffix,
+					Kind:          chatRowStatusGroup,
+					StatusItems:   items,
+					GroupHead:     -1,
+					AnchorEventID: anchorID,
+					ReadEventID:   readID,
+					ReadMsg:       readMsg,
+				}
+				rows = append(rows, row)
+				if row.Key != "" {
+					keyToRow[row.Key] = rowIdx
+				}
+				for _, it := range items {
+					if it != nil && it.EventID != "" {
+						eventToRow[it.EventID] = rowIdx
+					}
+				}
+			} else {
+				for _, it := range run {
+					rowIdx := len(rows)
+					var realID id.EventID
+					var readMsg *state.Message
+					if isRealPersistableEvent(it) {
+						realID = it.EventID
+						readMsg = it
+					}
+					row := chatRow{
+						Key:           chatMessageKey(it),
+						Kind:          chatRowStatus,
+						Msg:           it,
+						GroupHead:     -1,
+						AnchorEventID: realID,
+						ReadEventID:   realID,
+						ReadMsg:       readMsg,
+					}
+					rows = append(rows, row)
+					if row.Key != "" {
+						keyToRow[row.Key] = rowIdx
+					}
+					if it.EventID != "" {
+						eventToRow[it.EventID] = rowIdx
+					}
+				}
+			}
+			i = j
+			continue
+		}
+
+		rowIdx := len(rows)
+		compact := false
+		groupHead := rowIdx
+		if cur.Sender != "" && !cur.Timestamp.IsZero() {
+			if cur.ReplyTo == nil && cur.Sender == headSender && !headTS.IsZero() {
+				if d := cur.Timestamp.Sub(headTS); d >= 0 && d <= chatGroupWindow {
+					compact = true
+				}
+			}
+			if compact {
+				groupHead = headIdx
+			} else {
+				headSender = cur.Sender
+				headTS = cur.Timestamp
+				headIdx = rowIdx
+				groupHead = rowIdx
+			}
+		} else {
+			headSender = ""
+			headTS = time.Time{}
+			headIdx = -1
+		}
+
+		var realID id.EventID
+		var readMsg *state.Message
+		if isRealPersistableEvent(cur) {
+			realID = cur.EventID
+			readMsg = cur
+		}
+		row := chatRow{
+			Key:           chatMessageKey(cur),
+			Kind:          chatRowMessage,
+			Msg:           cur,
+			Compact:       compact,
+			GroupHead:     groupHead,
+			AnchorEventID: realID,
+			ReadEventID:   realID,
+			ReadMsg:       readMsg,
+		}
+		rows = append(rows, row)
+		if row.Key != "" {
+			keyToRow[row.Key] = rowIdx
+		}
+		if cur.EventID != "" {
+			eventToRow[cur.EventID] = rowIdx
+		}
+		i++
+	}
+
+	m.Rows = rows
+	m.KeyToRow = keyToRow
+	m.EventToRow = eventToRow
+	return m
+}
+
+// Len returns the number of compiled display rows.
+func (m *chatTimelineModel) Len() int {
+	if m == nil {
+		return 0
+	}
+	return len(m.Rows)
+}
+
+// IndexByKey returns the display row index for a stable row key, or -1.
+func (m *chatTimelineModel) IndexByKey(key string) int {
+	if m == nil || key == "" {
+		return -1
+	}
+	if idx, ok := m.KeyToRow[key]; ok {
+		return idx
+	}
+	return -1
+}
+
+// normalizeAnchorEventID strips any legacy persisted "status-group:" prefix so
+// saved read positions from older builds still resolve to real Matrix events.
+func normalizeAnchorEventID(evID id.EventID) id.EventID {
+	s := string(evID)
+	if strings.HasPrefix(s, chatStatusGroupKeyPrefix) {
+		return id.EventID(strings.TrimPrefix(s, chatStatusGroupKeyPrefix))
+	}
+	return evID
+}
+
+// IndexByEventID returns the display row index containing eventID (including
+// events collapsed inside a status group and legacy "status-group:" IDs), or -1.
+func (m *chatTimelineModel) IndexByEventID(eventID id.EventID) int {
+	if m == nil || eventID == "" {
+		return -1
+	}
+	if idx, ok := m.EventToRow[eventID]; ok {
+		return idx
+	}
+	if norm := normalizeAnchorEventID(eventID); norm != eventID {
+		if idx, ok := m.EventToRow[norm]; ok {
+			return idx
+		}
+	}
+	return -1
+}
+
+func cloneMessageSnapshot(src *state.Message) *state.Message {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	if src.ReplyTo != nil {
+		rcp := *src.ReplyTo
+		cp.ReplyTo = &rcp
+	}
+	if len(src.Reactions) > 0 {
+		cp.Reactions = slices.Clone(src.Reactions)
+	} else {
+		cp.Reactions = nil
+	}
+	if len(src.Receipts) > 0 {
+		cp.Receipts = slices.Clone(src.Receipts)
+	} else {
+		cp.Receipts = nil
+	}
+	return &cp
+}
+
+func snapshotChatRow(r chatRow) chatRowSnapshot {
+	snap := chatRowSnapshot{
+		Key:     r.Key,
+		Kind:    r.Kind,
+		Compact: r.Compact,
+	}
+	if r.Msg != nil {
+		snap.Msg = cloneMessageSnapshot(r.Msg)
+	}
+	if len(r.StatusItems) > 0 {
+		snap.StatusItems = make([]*state.Message, len(r.StatusItems))
+		for i, it := range r.StatusItems {
+			snap.StatusItems[i] = cloneMessageSnapshot(it)
+		}
+	}
+	return snap
+}
+
+func snapshotChatHead(r chatRow) chatHeadSnapshot {
+	h := chatHeadSnapshot{HeadKey: r.Key}
+	if m := r.Msg; m != nil {
+		h.RoomID = m.RoomID
+		h.Sender = m.Sender
+		h.Abbr = m.SenderAbbr
+		h.AvatarMXC = m.SenderAvatarMXC
+		h.ColorIdx = m.SenderColorIdx
+	} else {
+		h.Abbr = "?"
+	}
+	return h
+}
+
+func messageSnapshotsEqual(a, b *state.Message) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if a.EventID != b.EventID ||
+		a.RowID != b.RowID ||
+		a.TimelineRowID != b.TimelineRowID ||
+		a.TransactionID != b.TransactionID ||
+		a.RoomID != b.RoomID ||
+		a.Sender != b.Sender ||
+		a.SenderName != b.SenderName ||
+		a.SenderAbbr != b.SenderAbbr ||
+		a.SenderAvatarMXC != b.SenderAvatarMXC ||
+		a.SenderColorIdx != b.SenderColorIdx ||
+		!a.Timestamp.Equal(b.Timestamp) ||
+		a.Body != b.Body ||
+		a.FormattedBody != b.FormattedBody ||
+		a.MsgType != b.MsgType ||
+		a.MediaMXC != b.MediaMXC ||
+		a.MediaMime != b.MediaMime ||
+		a.MediaFilename != b.MediaFilename ||
+		a.MediaWidth != b.MediaWidth ||
+		a.MediaHeight != b.MediaHeight ||
+		a.MediaSize != b.MediaSize ||
+		a.MediaFile != b.MediaFile ||
+		a.IsSticker != b.IsSticker ||
+		a.IsEdited != b.IsEdited ||
+		!a.EditedAt.Equal(b.EditedAt) ||
+		a.IsRedacted != b.IsRedacted ||
+		a.RedactedBySender != b.RedactedBySender ||
+		a.RedactedByName != b.RedactedByName ||
+		a.RedactedReason != b.RedactedReason ||
+		a.IsPending != b.IsPending ||
+		a.SendError != b.SendError ||
+		a.DecryptionError != b.DecryptionError ||
+		a.IsStatus != b.IsStatus ||
+		a.StatusKind != b.StatusKind ||
+		a.StatusTarget != b.StatusTarget ||
+		a.StatusTargetName != b.StatusTargetName ||
+		a.StatusValue != b.StatusValue ||
+		a.StatusPrevValue != b.StatusPrevValue ||
+		a.StatusReason != b.StatusReason {
+		return false
+	}
+	if (a.ReplyTo == nil) != (b.ReplyTo == nil) {
+		return false
+	}
+	if a.ReplyTo != nil && *a.ReplyTo != *b.ReplyTo {
+		return false
+	}
+	if !slices.Equal(a.Reactions, b.Reactions) {
+		return false
+	}
+	if !slices.Equal(a.Receipts, b.Receipts) {
+		return false
+	}
+	return true
+}
+
+func chatRowSnapshotEqual(a, b chatRowSnapshot) bool {
+	if a.Key != b.Key || a.Kind != b.Kind || a.Compact != b.Compact {
+		return false
+	}
+	if !messageSnapshotsEqual(a.Msg, b.Msg) {
+		return false
+	}
+	if len(a.StatusItems) != len(b.StatusItems) {
+		return false
+	}
+	for i := range a.StatusItems {
+		if !messageSnapshotsEqual(a.StatusItems[i], b.StatusItems[i]) {
+			return false
+		}
+	}
+	return true
+}
