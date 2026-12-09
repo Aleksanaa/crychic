@@ -156,7 +156,7 @@ type chatRowSlot struct {
 type chatView struct {
 	app  *App
 	ref  core.Ref
-	prof *uiprof.Recorder
+	prof *chatTraceMonitor
 
 	mu sync.Mutex
 
@@ -851,7 +851,7 @@ func (v *chatView) scheduleSync() {
 	})
 }
 
-func (v *chatView) applyScrollTo(prof *uiprof.Recorder, caller string, roomID id.RoomID, targetY core.Points, animated, sync bool, extra map[string]any) {
+func (v *chatView) applyScrollTo(prof *chatTraceMonitor, caller string, roomID id.RoomID, targetY core.Points, animated, sync bool, extra map[string]any) {
 	prof.NoteScrollTo(caller, string(roomID), float32(targetY), animated, extra)
 	v.ref.ScrollTo(core.Point{Y: targetY}, animated)
 	if sync && !animated {
