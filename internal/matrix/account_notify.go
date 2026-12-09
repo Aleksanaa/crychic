@@ -10,6 +10,8 @@ import (
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/pushrules"
+
+	"crychic/internal/state"
 )
 
 // AccountNotifySettings are the account's notification settings that every
@@ -281,6 +283,17 @@ func (s *Service) RemoveNotifyKeyword(ctx context.Context, keyword string) error
 // reloadPushRules fetches the push rules after a write, so the settings show
 // the result without waiting for the sync that echoes it.
 func (s *Service) reloadPushRules(ctx context.Context) {
+	if s.client == nil {
+		return
+	}
+	before := s.client.PushRules.Load()
 	s.client.LoadPushRules(ctx)
+	if rs := s.client.PushRules.Load(); rs != nil && rs != before {
+		s.store.WithLock(func(st *state.Store) {
+			for roomID, r := range st.Rooms {
+				r.NotifyLevel = roomNotifyLevel(rs, roomID)
+			}
+		})
+	}
 	s.notify()
 }

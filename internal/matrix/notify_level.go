@@ -85,7 +85,7 @@ func (s *Service) SetRoomNotifyLevel(ctx context.Context, roomID id.RoomID, leve
 			r.NotifyLevel = level
 		}
 	})
-	s.notify()
+	s.reloadPushRules(ctx)
 	return nil
 }
 

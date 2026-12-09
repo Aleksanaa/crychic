@@ -163,11 +163,31 @@ var roomNotifyChoices = []roomNotifyChoice{
 	{state.RoomNotifyMute, lucide.BellOff, locales.RoomNotifyMute, locales.RoomNotifyMute},
 }
 
+type pendingRoomNotify struct {
+	level    state.RoomNotifyLevel
+	inflight int
+}
+
+func (a *App) pendingRoomNotifyLevel(roomID id.RoomID) (state.RoomNotifyLevel, bool) {
+	if a.roomNotifyRev != nil {
+		_ = a.roomNotifyRev.Get()
+	}
+	if p, ok := a.roomNotifyPending[roomID]; ok && p.inflight > 0 {
+		return p.level, true
+	}
+	return state.RoomNotifyDefault, false
+}
+
 func (a *App) roomNotifyLevel(roomID id.RoomID) state.RoomNotifyLevel {
 	if roomID == "" || a.store == nil {
 		return state.RoomNotifyDefault
 	}
-	_ = a.rev.Get()
+	if pending, ok := a.pendingRoomNotifyLevel(roomID); ok {
+		return pending
+	}
+	if a.rev != nil {
+		_ = a.rev.Get()
+	}
 	level := state.RoomNotifyDefault
 	a.store.WithRLock(func(st *state.Store) {
 		if r := st.Rooms[roomID]; r != nil {
@@ -181,7 +201,11 @@ func (a *App) setRoomNotifyLevel(cx *core.Scope, roomID id.RoomID, choice roomNo
 	if roomID == "" || a.store == nil || a.roomNotifyLevel(roomID) == choice.level {
 		return
 	}
-	if a.matrix == nil {
+	applyFn := a.setRoomNotifyLevelFn
+	if applyFn == nil && a.matrix != nil {
+		applyFn = a.matrix.SetRoomNotifyLevel
+	}
+	if applyFn == nil {
 		a.store.WithLock(func(st *state.Store) {
 			if r := st.Rooms[roomID]; r != nil {
 				r.NotifyLevel = choice.level
@@ -190,14 +214,35 @@ func (a *App) setRoomNotifyLevel(cx *core.Scope, roomID id.RoomID, choice roomNo
 		a.NotifyStateChanged()
 		return
 	}
+	if a.roomNotifyPending == nil {
+		a.roomNotifyPending = make(map[id.RoomID]pendingRoomNotify)
+	}
+	p := a.roomNotifyPending[roomID]
+	p.level = choice.level
+	p.inflight++
+	a.roomNotifyPending[roomID] = p
+	if a.roomNotifyRev != nil {
+		a.roomNotifyRev.Update(func(n uint64) uint64 { return n + 1 })
+	}
 	go func() {
-		err := a.matrix.SetRoomNotifyLevel(context.Background(), roomID, choice.level)
-		cx.Post(func() {
+		err := applyFn(context.Background(), roomID, choice.level)
+		a.postToRoot(func(rootCx *core.Scope) {
+			if cur, ok := a.roomNotifyPending[roomID]; ok {
+				cur.inflight--
+				if cur.inflight <= 0 {
+					delete(a.roomNotifyPending, roomID)
+				} else {
+					a.roomNotifyPending[roomID] = cur
+				}
+				if a.roomNotifyRev != nil {
+					a.roomNotifyRev.Update(func(n uint64) uint64 { return n + 1 })
+				}
+			}
 			if err != nil {
-				a.showToast(locales.RoomNotifyUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
+				a.showToast(locales.RoomNotifyUpdateFailed(rootCx, formatMatrixError(locales.For(rootCx), err)))
 				return
 			}
-			a.showToast(locales.RoomNotifyToast(cx, choice.menu(cx)))
+			a.showToast(locales.RoomNotifyToast(rootCx, choice.menu(rootCx)))
 		})
 	}()
 }

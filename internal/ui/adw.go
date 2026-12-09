@@ -21,7 +21,8 @@ var snappyCurve = core.Curve{X1: 0.16, Y1: 1, X2: 0.3, Y2: 1}
 
 func (a *App) adwTitledToggleRow(cx *core.Scope, title func() string, opts []adwToggleOption) core.Node {
 	return core.View{
-		Style: core.Style{Padding: edgesXY(14, 12), Gap: 8},
+		LabelFunc: title,
+		Style:     core.Style{Padding: edgesXY(14, 12), Gap: 8},
 		Children: []core.Node{
 			core.Text{
 				ContentFunc: title,
@@ -565,6 +566,8 @@ func (a *App) adwToggleGroup(cx *core.Scope, options ...adwToggleOption) core.No
 	for _, opt := range options {
 		o := opt
 		segs = append(segs, core.View{
+			Role:    core.RoleRadio,
+			Checked: o.Active,
 			OnPress: func(core.PressEvent) {
 				if o.OnPress != nil {
 					o.OnPress()
@@ -582,6 +585,7 @@ func (a *App) adwToggleGroup(cx *core.Scope, options ...adwToggleOption) core.No
 					CornerRadius:   7,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifyCenter,
+					Cursor:         core.CursorPointer,
 				}
 				if active {
 					if p.Mode == config.ThemeLatte {
@@ -617,6 +621,7 @@ func (a *App) adwToggleGroup(cx *core.Scope, options ...adwToggleOption) core.No
 		})
 	}
 	return core.View{
+		Role: core.RoleRadioGroup,
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{

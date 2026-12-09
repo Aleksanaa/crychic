@@ -4,10 +4,12 @@
 package ui
 
 import (
+	"context"
 	"crychic/internal/config"
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
+	"errors"
 	"testing"
 	"time"
 
@@ -299,5 +301,107 @@ func TestInviteSystemNotifications(t *testing.T) {
 	app.Advance(0)
 	if len(app.Notifications) != 0 {
 		t.Fatalf("disabled notifications still showed %+v", app.Notifications)
+	}
+}
+
+func TestRoomDetailsNotifyTogglesUpdateImmediately(t *testing.T) {
+	const room = id.RoomID("!room:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@alice:example.org"
+		s.Account.DisplayName = "Alice"
+		s.Account.SyncStatus = "ok"
+		s.Rooms[room] = &state.Room{ID: room, Name: "General", NotifyLevel: state.RoomNotifyDefault}
+	})
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+
+	release := make(chan error)
+	var calledLevel state.RoomNotifyLevel
+	a.setRoomNotifyLevelFn = func(_ context.Context, roomID id.RoomID, level state.RoomNotifyLevel) error {
+		calledLevel = level
+		err := <-release
+		if err == nil {
+			st.WithLock(func(s *state.Store) {
+				s.Rooms[roomID].NotifyLevel = level
+			})
+			a.NotifyStateChanged()
+		}
+		return err
+	}
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 700))
+	app.Advance(0)
+
+	// Open room details dialog directly for the joined room.
+	a.postToRoot(func(*core.Scope) {
+		a.detailsData.Set(&matrix.RoomDetails{ID: room, Name: "General", Abbr: "G"})
+		a.detailsRoom.Set(room)
+	})
+	app.Settle()
+
+	checkedOf := func(sel string) []bool {
+		nodes := app.Query(sel)
+		out := make([]bool, len(nodes))
+		for i, n := range nodes {
+			out[i] = n.Props.Checked
+		}
+		return out
+	}
+	allSel := "role:dialog Details >> label:All Devices >> role:radio"
+	thisSel := "role:dialog Details >> label:This Device >> role:radio"
+	all := checkedOf(allSel)
+	this := checkedOf(thisSel)
+	if len(all) != 4 || len(this) != 3 {
+		t.Fatalf("expected 4 all-devices + 3 this-device radio options, got %d + %d", len(all), len(this))
+	}
+	if !all[0] || all[2] {
+		t.Fatalf("initial All Devices checked = %v, want Default checked", all)
+	}
+
+	// Click "Mentions" in All Devices: UI must highlight it optimistically before the request finishes.
+	app.Press("role:dialog Details >> label:All Devices >> text:Mentions")
+	app.Settle()
+
+	all = checkedOf(allSel)
+	if !all[2] || all[0] {
+		t.Fatalf("optimistic All Devices checked = %v, want Mentions checked", all)
+	}
+
+	// Complete the request successfully: Mentions stays checked.
+	release <- nil
+	waitUntil(t, app, "store updated to Mentions", func() bool {
+		return calledLevel == state.RoomNotifyMentions && a.roomNotifyLevel(room) == state.RoomNotifyMentions
+	})
+	if all = checkedOf(allSel); !all[2] {
+		t.Fatalf("after success All Devices checked = %v, want Mentions checked", all)
+	}
+
+	// Click "Mute" and fail the request: UI switches optimistically then rolls back to Mentions.
+	app.Press("role:dialog Details >> label:All Devices >> text:Mute")
+	app.Settle()
+	if all = checkedOf(allSel); !all[3] {
+		t.Fatalf("optimistic Mute checked = %v, want Mute checked", all)
+	}
+	release <- errors.New("boom")
+	waitUntil(t, app, "rolled back to Mentions after error", func() bool {
+		return a.roomNotifyLevel(room) == state.RoomNotifyMentions && len(a.roomNotifyPending) == 0
+	})
+	if all = checkedOf(allSel); !all[2] || all[3] {
+		t.Fatalf("after failed Mute All Devices checked = %v, want Mentions checked", all)
+	}
+
+	// Click "Mentions" in This Device: updates immediately and persists to PrefsStore.
+	if !this[0] || this[1] {
+		t.Fatalf("initial This Device checked = %v, want Follow checked", this)
+	}
+	app.Press("role:dialog Details >> label:This Device >> text:Mentions")
+	app.Settle()
+	if this = checkedOf(thisSel); !this[1] || this[0] {
+		t.Fatalf("after press This Device checked = %v, want Mentions checked", this)
+	}
+	if got := a.prefsStore.Get().Notifications.Rooms[string(room)]; got != config.RoomNotifyMentions {
+		t.Fatalf("prefsStore override = %q, want %q", got, config.RoomNotifyMentions)
 	}
 }

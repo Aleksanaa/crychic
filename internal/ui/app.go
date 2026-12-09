@@ -91,8 +91,12 @@ type App struct {
 	dismissedPin    map[id.RoomID]id.EventID
 	dismissedPinRev *core.Signal[uint64]
 
+	roomNotifyPending map[id.RoomID]pendingRoomNotify
+	roomNotifyRev     *core.Signal[uint64]
+
 	// Optional hooks used in UI tests when a.matrix is nil.
 	reactionDetailsFn      func(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails
+	setRoomNotifyLevelFn   func(ctx context.Context, roomID id.RoomID, level state.RoomNotifyLevel) error
 	acceptInviteFn         func(ctx context.Context, roomID id.RoomID) error
 	rejectInviteFn         func(ctx context.Context, roomID id.RoomID) error
 	rejectInviteAndBlockFn func(ctx context.Context, roomID id.RoomID) error
@@ -114,10 +118,11 @@ type App struct {
 func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store) *App {
 	ps := config.NewPrefsStore(dirs.Config, prefs)
 	a := &App{
-		dirs:       dirs,
-		prefsStore: ps,
-		store:      store,
-		drafts:     make(map[id.RoomID]string),
+		dirs:              dirs,
+		prefsStore:        ps,
+		store:             store,
+		drafts:            make(map[id.RoomID]string),
+		roomNotifyPending: make(map[id.RoomID]pendingRoomNotify),
 	}
 	a.onSelectSpace = a.selectSpace
 	a.onSelectRoom = a.selectRoom
@@ -416,6 +421,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.language = core.NewSignal(cx, prefs.Language)
 	a.mediaCacheMB = core.NewSignal(cx, prefs.MediaCacheMB)
 	a.notifyPrefs = core.NewSignalFunc(cx, prefs.Notifications, nil)
+	a.roomNotifyRev = core.NewSignal(cx, uint64(0))
 	a.recentReactions = core.NewSignalFunc(cx, prefs.RecentReactions, nil)
 	a.showMessageProperties = core.NewSignal(cx, prefs.ShowMessageProperties)
 	a.presenceMode = core.NewSignal(cx, prefs.PresenceMode)

@@ -317,6 +317,9 @@ func (a *App) setRoomNotifyOverride(roomID id.RoomID, override config.RoomNotify
 // displayNotifyLevel is the level the room list shows for a room: its
 // shared level, narrowed by this device's override.
 func (a *App) displayNotifyLevel(roomID id.RoomID, shared state.RoomNotifyLevel) state.RoomNotifyLevel {
+	if pending, ok := a.pendingRoomNotifyLevel(roomID); ok {
+		shared = pending
+	}
 	switch a.roomNotifyOverride(roomID) {
 	case config.RoomNotifyOff:
 		return state.RoomNotifyMute
