@@ -100,6 +100,22 @@ const (
 	HistoryReached
 )
 
+// FocusedTimeline holds a detached message window centered on a jumped-to
+// event (loaded via /context and extended with manual pagination). Live sync
+// updates Store.Timelines independently until the user returns to live.
+type FocusedTimeline struct {
+	Session       uint64
+	TargetEventID id.EventID
+	Messages      []*Message
+	StartToken    string
+	EndToken      string
+	HistoryStart  HistoryStart
+	HistoryEnd    HistoryStart
+	LoadingOlder  bool
+	LoadingNewer  bool
+	Rev           uint64
+}
+
 // Invite is a pending room invitation. Room fields come from the invite's
 // stripped state, which the inviting server supplies and nobody verifies.
 type Invite struct {

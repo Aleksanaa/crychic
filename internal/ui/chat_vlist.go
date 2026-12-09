@@ -79,12 +79,14 @@ type chatVirtualList struct {
 	ref  *core.Ref
 	prof *uiprof.Recorder
 
-	roomID     id.RoomID
-	msgs       []*state.Message
-	keys       []string
-	keyIndex   map[string]int
-	heights    map[string]core.Points
-	rowCompact map[string]bool
+	roomID         id.RoomID
+	focusedSession uint64
+	hasEndFooter   bool
+	msgs           []*state.Message
+	keys           []string
+	keyIndex       map[string]int
+	heights        map[string]core.Points
+	rowCompact     map[string]bool
 	// rowGroup maps each mounted row to the key of the group box it is in.
 	rowGroup  map[string]string
 	offsets   []core.Points
@@ -110,6 +112,8 @@ type chatVirtualList struct {
 	userMoved        bool
 	lastLoadStartKey string
 	onLoadMoreAtTop  func(id.RoomID)
+	lastLoadEndKey   string
+	onLoadMoreAtEnd  func(id.RoomID)
 
 	topSpacerSig     *core.Signal[core.Points]
 	totalHSig        *core.Signal[core.Points]
@@ -160,6 +164,22 @@ func (v *chatVirtualList) RearmLoadMoreAtStart(roomID id.RoomID) {
 	v.mu.Unlock()
 }
 
+func (v *chatVirtualList) SetOnLoadMoreAtEnd(fn func(id.RoomID)) {
+	v.mu.Lock()
+	v.onLoadMoreAtEnd = fn
+	v.mu.Unlock()
+}
+
+// RearmLoadMoreAtEnd lets roomID's current newest focused row load newer
+// history again after a failed forward load.
+func (v *chatVirtualList) RearmLoadMoreAtEnd(roomID id.RoomID) {
+	v.mu.Lock()
+	if v.roomID == roomID {
+		v.lastLoadEndKey = ""
+	}
+	v.mu.Unlock()
+}
+
 // loadMoreAtTopLocked claims a load of older history when the top of the
 // timeline is within reach: the user scrolled near it, or the rows do not fill
 // the viewport, so no scroll can get there. Each earliest row claims at most
@@ -184,6 +204,33 @@ func (v *chatVirtualList) loadMoreAtTopLocked(caller string) func() {
 	}
 	return func() {
 		prof.Record(uiprof.ActorUI, "vlist.load_more_top", string(roomID), data)
+		load(roomID)
+	}
+}
+
+// loadMoreAtEndLocked claims a forward load when viewing a detached focused
+// timeline near its bottom (or when its rows do not fill the viewport).
+func (v *chatVirtualList) loadMoreAtEndLocked(caller string) func() {
+	if v.focusedSession == 0 || v.onLoadMoreAtEnd == nil || len(v.msgs) == 0 || v.viewportH <= 0 {
+		return nil
+	}
+	maxY := v.maxScrollYLocked()
+	nearEnd := v.userMoved && maxY-v.scrollY <= v.viewportH*vlistLoadMoreScreens
+	if !nearEnd && maxY > 0 {
+		return nil
+	}
+	key := v.keys[len(v.keys)-1]
+	if key == "" || key == v.lastLoadEndKey {
+		return nil
+	}
+	v.lastLoadEndKey = key
+	load, roomID, prof := v.onLoadMoreAtEnd, v.roomID, v.prof
+	data := map[string]any{
+		"caller": caller, "latest_key": key, "scroll_y": float32(v.scrollY),
+		"viewport_h": float32(v.viewportH), "total_h": float32(v.totalH),
+	}
+	return func() {
+		prof.Record(uiprof.ActorUI, "vlist.load_more_end", string(roomID), data)
 		load(roomID)
 	}
 }
@@ -297,7 +344,11 @@ func (v *chatVirtualList) rebuildLayoutLocked() {
 	if n == 0 {
 		v.totalH = 0
 	} else {
-		v.totalH = y + vlistPadBottom
+		padBottom := vlistPadBottom
+		if v.hasEndFooter {
+			padBottom = vlistPadTop
+		}
+		v.totalH = y + padBottom
 	}
 }
 
@@ -566,7 +617,8 @@ func (v *chatVirtualList) resetRoomStateLocked(nextRoomID id.RoomID) {
 	v.rowGroup = make(map[string]string)
 	v.scrollY, v.expectedY, v.lastPlatformY, v.targetTopSpacer = 0, 0, 0, 0
 	v.hasExpectedY, v.hasPlatformScroll, v.needsSync, v.userMoved, v.hasPageScroll = false, false, false, false, false
-	v.pin, v.lastLoadStartKey = nil, ""
+	v.focusedSession, v.hasEndFooter = 0, false
+	v.pin, v.lastLoadStartKey, v.lastLoadEndKey = nil, "", ""
 	v.winFirst, v.winLast = -1, -1
 }
 
@@ -638,13 +690,22 @@ func (v *chatVirtualList) ResetForRoom(nextRoomID id.RoomID) {
 // active pin (e.g. PaginateOlder prepending older history), AnchorContent
 // shifts the viewport via ItemScrollBy without interrupting wheel/glide.
 func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, keepBottom bool) {
+	v.SetTimeline(roomID, 0, false, msgs, keepBottom)
+}
+
+// SetTimeline updates the rendered message slice for roomID and timeline
+// context focusedSession (0 for live, >0 for a detached focused view).
+func (v *chatVirtualList) SetTimeline(roomID id.RoomID, focusedSession uint64, hasEndFooter bool, msgs []*state.Message, keepBottom bool) {
 	var scrollTo *core.Points
 
 	v.mu.Lock()
-	oldCount, sameRoom := len(v.msgs), v.roomID == roomID
+	oldCount := len(v.msgs)
+	sameRoom := v.roomID == roomID && v.focusedSession == focusedSession
 	if !sameRoom {
 		v.resetRoomStateLocked(roomID)
+		v.focusedSession = focusedSession
 	}
+	v.hasEndFooter = hasEndFooter
 	var anchorKey string
 	var anchorScreenY core.Points
 	hasAnchor := false
@@ -706,6 +767,7 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 	prof, totalH, curY, hasPin := v.prof, v.totalH, v.scrollY, v.pin != nil
 	topH, botH, rows := v.computeWindowLocked()
 	loadMore := v.loadMoreAtTopLocked("SetMessages")
+	loadMoreEnd := v.loadMoreAtEndLocked("SetMessages")
 	v.mu.Unlock()
 
 	if prof != nil {
@@ -732,6 +794,9 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 	}
 	if loadMore != nil {
 		loadMore()
+	}
+	if loadMoreEnd != nil {
+		loadMoreEnd()
 	}
 }
 
@@ -788,9 +853,10 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 		}
 	}
 	totalH, hasPost := v.totalH, v.postFn != nil
-	var loadMore func()
+	var loadMore, loadMoreEnd func()
 	if sizeChanged {
 		loadMore = v.loadMoreAtTopLocked("OnViewportLayout")
+		loadMoreEnd = v.loadMoreAtEndLocked("OnViewportLayout")
 	}
 	v.mu.Unlock()
 
@@ -807,6 +873,9 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 	}
 	if loadMore != nil {
 		loadMore()
+	}
+	if loadMoreEnd != nil {
+		loadMoreEnd()
 	}
 }
 
@@ -874,6 +943,7 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 	}
 	totalH, hasPost := v.totalH, v.postFn != nil
 	loadMore := v.loadMoreAtTopLocked("OnRowMeasured")
+	loadMoreEnd := v.loadMoreAtEndLocked("OnRowMeasured")
 	v.mu.Unlock()
 
 	prof.NoteRowLayout(string(roomID), key, idx, float32(originY), float32(h), float32(prevH))
@@ -888,6 +958,9 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 	}
 	if loadMore != nil {
 		loadMore()
+	}
+	if loadMoreEnd != nil {
+		loadMoreEnd()
 	}
 }
 
@@ -928,12 +1001,16 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 	firstVis, lastVis, visOK = v.viewableRangeLocked()
 
 	loadMore := v.loadMoreAtTopLocked("OnPlatformScroll")
+	loadMoreEnd := v.loadMoreAtEndLocked("OnPlatformScroll")
 	v.mu.Unlock()
 
 	prof.NotePlatformScroll(string(roomID), float32(ev.Offset.Y), float32(ev.ContentSize.Height), float32(ev.Size.Height), isEcho, false, pinActive, expectedQueued, topEvID, topOff)
 	v.publishWindow()
 	if loadMore != nil {
 		loadMore()
+	}
+	if loadMoreEnd != nil {
+		loadMoreEnd()
 	}
 	return isEcho, firstVis, lastVis, visOK
 }

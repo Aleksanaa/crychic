@@ -4520,3 +4520,162 @@ func TestRepeatedPageScrollStepsFromInFlightTarget(t *testing.T) {
 		t.Fatalf("page after wheel target %.1f, want %.1f", got, 3900-page)
 	}
 }
+func TestFocusedTimelinePillFooterAndReadIsolation(t *testing.T) {
+	rid := id.RoomID("!focused:example.org")
+	base := time.Now().Add(-2 * time.Hour)
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Focused", HistoryStart: state.HistoryReached}
+		s.SelectedRoom = rid
+		for i := 50; i < 60; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$live%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Minute),
+				Body:       fmt.Sprintf("Live %d", i),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$live59",
+			Timestamp: base.Add(59 * time.Minute),
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Install a detached FocusedTimeline centered on an old message.
+	st.WithLock(func(s *state.Store) {
+		focusedMsgs := make([]*state.Message, 0, 12)
+		for i := 0; i < 12; i++ {
+			focusedMsgs = append(focusedMsgs, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$old%d", i)),
+				RoomID:     rid,
+				Sender:     "@bob:example.org",
+				SenderName: "Bob",
+				Timestamp:  base.Add(time.Duration(i) * time.Second),
+				Body:       fmt.Sprintf("Old %d", i),
+			})
+		}
+		s.SetFocusedTimelineLocked(rid, &state.FocusedTimeline{
+			TargetEventID: "$old6",
+			Messages:      focusedMsgs,
+			StartToken:    "start_tok",
+			EndToken:      "end_tok",
+			HistoryStart:  state.HistoryMore,
+			HistoryEnd:    state.HistoryMore,
+		})
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+
+	if target := app.Find("text:Old 6"); target.Frame.Size.Width <= 0 {
+		t.Fatalf("expected focused target 'Old 6' to render, got %+v", target.Frame)
+	}
+	if footer := app.Find("text:Loading newer messages…"); footer.Frame.Size.Width <= 0 {
+		t.Fatalf("expected bottom 'Loading newer messages…' footer in focused mode, got %+v", footer.Frame)
+	}
+	if pill := app.Find("text:Jump to latest messages"); pill.Frame.Size.Width <= 0 {
+		t.Fatalf("expected 'Jump to latest messages' pill in focused mode, got %+v", pill.Frame)
+	}
+
+	// Scrolling inside focused mode must not overwrite the room's read position or scroll anchor.
+	a.chatScroll.OnScroll(nil, rid, st.ActiveTimelineLocked(rid), core.ScrollEvent{
+		Offset:      core.Point{Y: 20},
+		ContentSize: core.Size{Width: 600, Height: 1200},
+		Size:        core.Size{Width: 600, Height: 400},
+	})
+	st.WithRLock(func(s *state.Store) {
+		pos := s.ReadPositions[rid]
+		if pos.EventID != "$live59" || pos.ScrollAnchorID != "" {
+			t.Fatalf("focused scroll mutated ReadPosition: %+v", pos)
+		}
+	})
+
+	// Clicking the pill exits focused mode and returns to the live timeline.
+	app.Press("text:Jump to latest messages")
+	app.Advance(0)
+
+	st.WithRLock(func(s *state.Store) {
+		if s.FocusedTimelines[rid] != nil {
+			t.Fatal("expected FocusedTimeline to be cleared after clicking Jump to latest")
+		}
+	})
+	if live := app.Find("text:Live 59"); live.Frame.Size.Width <= 0 {
+		t.Fatalf("expected live message 'Live 59' after returning to live, got %+v", live.Frame)
+	}
+}
+
+func TestFocusedTimelineSeamlessReturnToLivePreservesUnread(t *testing.T) {
+	rid := id.RoomID("!seamless:example.org")
+	base := time.Now().Add(-time.Hour)
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Seamless", HistoryStart: state.HistoryReached}
+		s.SelectedRoom = rid
+		// Live has $m25..$m55, with $m50..$m55 unread (arrived while viewing focused).
+		for i := 25; i <= 55; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Minute),
+				Body:       fmt.Sprintf("Msg %d", i),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$m49",
+			Timestamp: base.Add(49 * time.Minute),
+		}
+		// Focused has caught up to $m49 (HistoryReached) before $m50..$m55 arrived.
+		focusedMsgs := make([]*state.Message, 0, 50)
+		for i := 0; i <= 49; i++ {
+			focusedMsgs = append(focusedMsgs, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Timestamp:  base.Add(time.Duration(i) * time.Minute),
+				Body:       fmt.Sprintf("Msg %d", i),
+			})
+		}
+		s.SetFocusedTimelineLocked(rid, &state.FocusedTimeline{
+			TargetEventID: "$m10",
+			Messages:      focusedMsgs,
+			HistoryStart:  state.HistoryReached,
+			HistoryEnd:    state.HistoryReached,
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	// Scroll to the bottom of the focused slice ($m49), where top visible message is already in live.
+	_, contentH, vpH := a.chatScroll.vlist.Metrics()
+	a.chatScroll.OnScroll(nil, rid, st.ActiveTimelineLocked(rid), core.ScrollEvent{
+		Offset:      core.Point{Y: max(core.Points(0), contentH-vpH)},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+	app.Advance(0)
+
+	st.WithRLock(func(s *state.Store) {
+		if s.FocusedTimelines[rid] != nil {
+			t.Fatal("expected seamless return to clear FocusedTimeline")
+		}
+		if got := s.ReadPositions[rid].EventID; got != "$m49" {
+			t.Fatalf("seamless return falsely marked newer unread live messages as read: ReadPosition=%q, want $m49", got)
+		}
+	})
+}

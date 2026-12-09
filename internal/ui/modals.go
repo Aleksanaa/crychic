@@ -1052,7 +1052,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		_ = a.rev.Get()
 		var imgs []*state.Message
 		a.store.WithRLock(func(st *state.Store) {
-			for _, m := range st.Timelines[t.RoomID] {
+			for _, m := range st.ActiveTimelineLocked(t.RoomID) {
 				if isImageMessage(m) && !m.IsSticker {
 					imgs = append(imgs, m)
 				}

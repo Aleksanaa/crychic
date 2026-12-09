@@ -81,9 +81,11 @@ func (s *Service) applyPinnedEventIDs(ctx context.Context, roomID id.RoomID, raw
 	// Build initial list from in-memory timelines and local DB.
 	timelineByID := make(map[id.EventID]*state.Message)
 	s.store.WithRLock(func(st *state.Store) {
-		for _, m := range st.Timelines[roomID] {
-			if m != nil && m.EventID != "" {
-				timelineByID[m.EventID] = m
+		for _, tl := range [][]*state.Message{st.Timelines[roomID], st.ActiveTimelineLocked(roomID)} {
+			for _, m := range tl {
+				if m != nil && m.EventID != "" {
+					timelineByID[m.EventID] = m
+				}
 			}
 		}
 	})

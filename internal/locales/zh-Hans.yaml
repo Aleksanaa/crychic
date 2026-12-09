@@ -819,6 +819,7 @@ chatSearchMessages: 搜索消息
 chatNoMessagesTitle: 暂无消息
 chatNoMessagesDesc: 此房间中的消息会显示在这里。
 chatLoadingEarlier: 正在加载更早的消息…
+chatLoadingNewer: 正在加载更新的消息…
 chatNoEarlier: 没有更早的消息了
 chatJumpToNew: 跳转到新消息
 chatJumpToLatest: 跳转到最新消息

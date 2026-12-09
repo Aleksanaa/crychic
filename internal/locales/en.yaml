@@ -864,6 +864,7 @@ chatSearchMessages: Search messages
 chatNoMessagesTitle: No Messages
 chatNoMessagesDesc: Messages in this room will appear here.
 chatLoadingEarlier: Loading earlier messages…
+chatLoadingNewer: Loading newer messages…
 chatNoEarlier: No earlier messages
 chatJumpToNew: Jump to new messages
 chatJumpToLatest: Jump to latest messages

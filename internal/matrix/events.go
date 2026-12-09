@@ -70,7 +70,7 @@ func (s *Service) handleEvent(raw any) {
 
 	case *jsoncmd.EventsDecrypted:
 		for _, dbEvt := range evt.Events {
-			s.ingestSingleEvent(evt.RoomID, dbEvt)
+			s.ingestDecryptedEvent(evt.RoomID, dbEvt)
 		}
 		s.notify()
 		s.releaseDecryptedNotifications(evt.RoomID, evt.Events)
@@ -193,6 +193,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 				delete(st.SpaceEdges, rid)
 				delete(st.Timelines, rid)
 				delete(st.TimelineRev, rid)
+				delete(st.FocusedTimelines, rid)
 				delete(st.Members, rid)
 				delete(st.MembersRev, rid)
 				delete(st.Typing, rid)
@@ -363,40 +364,46 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 
 			// Apply incoming m.replace edits live onto existing timeline messages.
 			if edits := editUpdates[roomID]; len(edits) > 0 {
-				changed := false
-				for _, editEv := range edits {
-					targetID := editEv.RelatesTo
-					if targetID == "" {
-						raw := editEv.Content
-						if len(editEv.Decrypted) > 0 {
-							raw = editEv.Decrypted
-						}
-						targetID = id.EventID(gjson.GetBytes(raw, "m\\.relates_to.event_id").Str)
-					}
-					if targetID == "" {
-						continue
-					}
-					body, fmtBody, msgType, ok := extractEditNewContent(editEv)
-					if !ok {
-						continue
-					}
-					for _, msg := range st.Timelines[roomID] {
-						if msg != nil && msg.EventID == targetID && !msg.IsRedacted {
-							msg.Body = body
-							msg.FormattedBody = fmtBody
-							if msgType != "" {
-								msg.MsgType = msgType
+				liveChanged := false
+				st.ForEachRoomTimelineLocked(roomID, func(msgs []*state.Message) bool {
+					changed := false
+					for _, editEv := range edits {
+						targetID := editEv.RelatesTo
+						if targetID == "" {
+							raw := editEv.Content
+							if len(editEv.Decrypted) > 0 {
+								raw = editEv.Decrypted
 							}
-							msg.IsEdited = true
-							if !editEv.Timestamp.Time.IsZero() {
-								msg.EditedAt = editEv.Timestamp.Time
+							targetID = id.EventID(gjson.GetBytes(raw, "m\\.relates_to.event_id").Str)
+						}
+						if targetID == "" {
+							continue
+						}
+						body, fmtBody, msgType, ok := extractEditNewContent(editEv)
+						if !ok {
+							continue
+						}
+						for _, msg := range msgs {
+							if msg != nil && msg.EventID == targetID && !msg.IsRedacted {
+								msg.Body = body
+								msg.FormattedBody = fmtBody
+								if msgType != "" {
+									msg.MsgType = msgType
+								}
+								msg.IsEdited = true
+								if !editEv.Timestamp.Time.IsZero() {
+									msg.EditedAt = editEv.Timestamp.Time
+								}
+								changed = true
 							}
-							changed = true
 						}
 					}
-				}
-				if changed {
-					st.TimelineRev[roomID]++
+					if changed && len(msgs) > 0 && len(st.Timelines[roomID]) > 0 && &msgs[0] == &st.Timelines[roomID][0] {
+						liveChanged = true
+					}
+					return changed
+				})
+				if liveChanged {
 					updateRoomPreviewFromTimelineLocked(st, roomID)
 				}
 			}
@@ -553,28 +560,34 @@ func (s *Service) applySyncReactionAndRedactionUpdates(
 	if len(redactedMessages) > 0 {
 		s.store.WithLock(func(st *state.Store) {
 			for roomID, ids := range redactedMessages {
-				changed := false
-				for _, msg := range st.Timelines[roomID] {
-					if info, ok := ids[msg.EventID]; ok && !msg.IsRedacted {
-						redactorName := ""
-						if info.sender != "" {
-							redactorName = s.resolveMemberName(roomID, info.sender)
+				liveChanged := false
+				st.ForEachRoomTimelineLocked(roomID, func(msgs []*state.Message) bool {
+					changed := false
+					for _, msg := range msgs {
+						if info, ok := ids[msg.EventID]; ok && !msg.IsRedacted {
+							redactorName := ""
+							if info.sender != "" {
+								redactorName = s.resolveMemberName(roomID, info.sender)
+							}
+							msg.IsRedacted = true
+							msg.IsEdited = false
+							msg.RedactedBySender = info.sender
+							msg.RedactedByName = redactorName
+							msg.RedactedReason = info.reason
+							msg.Body = ""
+							msg.FormattedBody = ""
+							msg.MediaMXC = ""
+							msg.MediaFile = nil
+							msg.Reactions = nil
+							changed = true
 						}
-						msg.IsRedacted = true
-						msg.IsEdited = false
-						msg.RedactedBySender = info.sender
-						msg.RedactedByName = redactorName
-						msg.RedactedReason = info.reason
-						msg.Body = ""
-						msg.FormattedBody = ""
-						msg.MediaMXC = ""
-						msg.MediaFile = nil
-						msg.Reactions = nil
-						changed = true
 					}
-				}
-				if changed {
-					st.TimelineRev[roomID]++
+					if changed && len(msgs) > 0 && len(st.Timelines[roomID]) > 0 && &msgs[0] == &st.Timelines[roomID][0] {
+						liveChanged = true
+					}
+					return changed
+				})
+				if liveChanged {
 					updateRoomPreviewFromTimelineLocked(st, roomID)
 				}
 			}
@@ -612,20 +625,20 @@ func (s *Service) refreshMessageReactions(ctx context.Context, roomID id.RoomID,
 		byID[ev.ID] = convertEventReactions(ev)
 	}
 	s.store.WithLock(func(st *state.Store) {
-		changed := false
-		for _, msg := range st.Timelines[roomID] {
-			next, ok := byID[msg.EventID]
-			if !ok {
-				continue
+		st.ForEachRoomTimelineLocked(roomID, func(msgs []*state.Message) bool {
+			changed := false
+			for _, msg := range msgs {
+				next, ok := byID[msg.EventID]
+				if !ok {
+					continue
+				}
+				if !slices.Equal(msg.Reactions, next) {
+					msg.Reactions = append([]state.Reaction(nil), next...)
+					changed = true
+				}
 			}
-			if !slices.Equal(msg.Reactions, next) {
-				msg.Reactions = next
-				changed = true
-			}
-		}
-		if changed {
-			st.TimelineRev[roomID]++
-		}
+			return changed
+		})
 	})
 }
 
@@ -656,49 +669,50 @@ func convertEventReactions(ev *database.Event) []state.Reaction {
 }
 
 func applyLocalReactionDeltaLocked(st *state.Store, roomID id.RoomID, eventID id.EventID, emoji string, ownEventID id.EventID, delta int) bool {
-	for _, msg := range st.Timelines[roomID] {
-		if msg.EventID != eventID {
-			continue
-		}
-		idx := -1
-		for i, r := range msg.Reactions {
-			if r.Key == emoji {
-				idx = i
-				break
+	return st.ForEachRoomTimelineLocked(roomID, func(msgs []*state.Message) bool {
+		for _, msg := range msgs {
+			if msg == nil || msg.EventID != eventID {
+				continue
 			}
-		}
-		if delta > 0 {
-			if idx >= 0 {
-				if !msg.Reactions[idx].Reacted {
-					msg.Reactions[idx].Count++
+			idx := -1
+			for i, r := range msg.Reactions {
+				if r.Key == emoji {
+					idx = i
+					break
 				}
-				msg.Reactions[idx].Reacted = true
-				if ownEventID != "" {
-					msg.Reactions[idx].OwnEventID = ownEventID
+			}
+			if delta > 0 {
+				if idx >= 0 {
+					if !msg.Reactions[idx].Reacted {
+						msg.Reactions[idx].Count++
+					}
+					msg.Reactions[idx].Reacted = true
+					if ownEventID != "" {
+						msg.Reactions[idx].OwnEventID = ownEventID
+					}
+				} else {
+					msg.Reactions = append(msg.Reactions, state.Reaction{
+						Key:        emoji,
+						Count:      1,
+						Reacted:    true,
+						OwnEventID: ownEventID,
+					})
+					slices.SortFunc(msg.Reactions, func(a, b state.Reaction) int {
+						return cmp.Compare(a.Key, b.Key)
+					})
 				}
-			} else {
-				msg.Reactions = append(msg.Reactions, state.Reaction{
-					Key:        emoji,
-					Count:      1,
-					Reacted:    true,
-					OwnEventID: ownEventID,
-				})
-				slices.SortFunc(msg.Reactions, func(a, b state.Reaction) int {
-					return cmp.Compare(a.Key, b.Key)
-				})
+			} else if delta < 0 && idx >= 0 {
+				msg.Reactions[idx].Count--
+				msg.Reactions[idx].Reacted = false
+				msg.Reactions[idx].OwnEventID = ""
+				if msg.Reactions[idx].Count <= 0 {
+					msg.Reactions = append(msg.Reactions[:idx], msg.Reactions[idx+1:]...)
+				}
 			}
-		} else if delta < 0 && idx >= 0 {
-			msg.Reactions[idx].Count--
-			msg.Reactions[idx].Reacted = false
-			msg.Reactions[idx].OwnEventID = ""
-			if msg.Reactions[idx].Count <= 0 {
-				msg.Reactions = append(msg.Reactions[:idx], msg.Reactions[idx+1:]...)
-			}
+			return true
 		}
-		st.TimelineRev[roomID]++
-		return true
-	}
-	return false
+		return false
+	})
 }
 
 func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationResponse) bool {
@@ -809,8 +823,7 @@ func (s *Service) ingestRoomState(roomID id.RoomID, evts []*database.Event) {
 }
 
 func (s *Service) backfillTimelineProfilesLocked(st *state.Store, roomID id.RoomID) {
-	timeline := st.Timelines[roomID]
-	if len(timeline) == 0 {
+	if len(st.Timelines[roomID]) == 0 && st.FocusedTimelines[roomID] == nil {
 		return
 	}
 	s.mu.Lock()
@@ -826,36 +839,39 @@ func (s *Service) backfillTimelineProfilesLocked(st *state.Store, roomID id.Room
 	}
 	s.mu.Unlock()
 
-	changed := false
-	for _, msg := range timeline {
-		if meta, ok := snap[msg.Sender]; ok {
-			if meta.DisplayName != "" && msg.SenderName != meta.DisplayName {
-				msg.SenderName = meta.DisplayName
-				msg.SenderAbbr = state.AbbrFor(meta.DisplayName)
-				changed = true
+	st.ForEachRoomTimelineLocked(roomID, func(timeline []*state.Message) bool {
+		changed := false
+		for _, msg := range timeline {
+			if msg == nil {
+				continue
 			}
-			if meta.AvatarMXC != "" && msg.SenderAvatarMXC != meta.AvatarMXC {
-				msg.SenderAvatarMXC = meta.AvatarMXC
-				changed = true
-			}
-		}
-		if msg.ReplyTo != nil && msg.ReplyTo.Sender != "" {
-			if meta, ok := snap[msg.ReplyTo.Sender]; ok {
-				if meta.DisplayName != "" && msg.ReplyTo.SenderName != meta.DisplayName {
-					msg.ReplyTo.SenderName = meta.DisplayName
-					msg.ReplyTo.SenderAbbr = state.AbbrFor(meta.DisplayName)
+			if meta, ok := snap[msg.Sender]; ok {
+				if meta.DisplayName != "" && msg.SenderName != meta.DisplayName {
+					msg.SenderName = meta.DisplayName
+					msg.SenderAbbr = state.AbbrFor(meta.DisplayName)
 					changed = true
 				}
-				if meta.AvatarMXC != "" && msg.ReplyTo.SenderAvatarMXC != meta.AvatarMXC {
-					msg.ReplyTo.SenderAvatarMXC = meta.AvatarMXC
+				if meta.AvatarMXC != "" && msg.SenderAvatarMXC != meta.AvatarMXC {
+					msg.SenderAvatarMXC = meta.AvatarMXC
 					changed = true
 				}
 			}
+			if msg.ReplyTo != nil && msg.ReplyTo.Sender != "" {
+				if meta, ok := snap[msg.ReplyTo.Sender]; ok {
+					if meta.DisplayName != "" && msg.ReplyTo.SenderName != meta.DisplayName {
+						msg.ReplyTo.SenderName = meta.DisplayName
+						msg.ReplyTo.SenderAbbr = state.AbbrFor(meta.DisplayName)
+						changed = true
+					}
+					if meta.AvatarMXC != "" && msg.ReplyTo.SenderAvatarMXC != meta.AvatarMXC {
+						msg.ReplyTo.SenderAvatarMXC = meta.AvatarMXC
+						changed = true
+					}
+				}
+			}
 		}
-	}
-	if changed {
-		st.TimelineRev[roomID]++
-	}
+		return changed
+	})
 	receiptChanged := false
 	for uid, rc := range st.ReadReceipts[roomID] {
 		meta, ok := snap[uid]
@@ -965,6 +981,48 @@ func (s *Service) resolveMemberAvatar(roomID id.RoomID, uid id.UserID) id.Conten
 		return m[uid].AvatarMXC
 	}
 	return ""
+}
+
+// ingestDecryptedEvent updates a newly decrypted event in whichever timeline
+// already holds it. Detached /context events (TimelineRowID == 0) update only
+// the focused timeline and never pollute the live timeline.
+func (s *Service) ingestDecryptedEvent(roomID id.RoomID, ev *database.Event) {
+	if ev == nil {
+		return
+	}
+	msg := s.convertEvent(ev)
+	if msg == nil {
+		return
+	}
+	var savePos state.ReadPosition
+	var saveRead bool
+	s.store.WithLock(func(st *state.Store) {
+		if ft := st.FocusedTimelines[roomID]; ft != nil {
+			if idx := state.MessageIndexInSlice(ft.Messages, msg.EventID); idx >= 0 {
+				cp := cloneMessage(msg)
+				state.PreserveResolvedMessageFields(ft.Messages[idx], cp)
+				ft.Messages[idx] = cp
+				ft.Rev++
+			}
+		}
+		if ev.TimelineRowID == 0 && st.MessageIndexLocked(roomID, msg.EventID) < 0 {
+			return
+		}
+		st.UpsertMessageLocked(roomID, msg)
+		updateRoomPreviewFromTimelineLocked(st, roomID)
+		if !msg.IsPending && st.Account.UserID != "" && msg.Sender == st.Account.UserID {
+			if st.AdvanceReadPositionLocked(roomID, msg) {
+				st.SetScrollAnchorLocked(roomID, "", 0)
+				savePos = st.ReadPositions[roomID]
+				saveRead = true
+			}
+		}
+	})
+	if saveRead {
+		go func() {
+			_ = s.SaveReadPosition(context.Background(), roomID, savePos)
+		}()
+	}
 }
 
 func (s *Service) ingestSingleEvent(roomID id.RoomID, ev *database.Event) {
@@ -1616,13 +1674,21 @@ func parseReplyFallback(rawBody string) (id.UserID, string) {
 // messages already in the room's timeline or eventCache, returning event IDs
 // that still need lookup via hicli.GetEvent.
 func (s *Service) resolveTimelineRepliesLocked(st *state.Store, roomID id.RoomID) []id.EventID {
-	timeline := st.Timelines[roomID]
+	var changed bool
+	missing := s.resolveSliceRepliesLocked(st.Timelines[roomID], &changed)
+	if changed {
+		st.TimelineRev[roomID]++
+	}
+	return missing
+}
+
+func (s *Service) resolveSliceRepliesLocked(timeline []*state.Message, changedOut *bool) []id.EventID {
 	if len(timeline) == 0 {
 		return nil
 	}
 	byID := make(map[id.EventID]*state.Message, len(timeline))
 	for _, m := range timeline {
-		if m.EventID != "" {
+		if m != nil && m.EventID != "" {
 			byID[m.EventID] = m
 		}
 	}
@@ -1632,7 +1698,7 @@ func (s *Service) resolveTimelineRepliesLocked(st *state.Store, roomID id.RoomID
 	changed := false
 
 	for _, m := range timeline {
-		if m.ReplyTo == nil || m.ReplyTo.Resolved || m.ReplyTo.EventID == "" {
+		if m == nil || m.ReplyTo == nil || m.ReplyTo.Resolved || m.ReplyTo.EventID == "" {
 			continue
 		}
 		targetID := m.ReplyTo.EventID
@@ -1666,8 +1732,8 @@ func (s *Service) resolveTimelineRepliesLocked(st *state.Store, roomID id.RoomID
 			missing = append(missing, targetID)
 		}
 	}
-	if changed {
-		st.TimelineRev[roomID]++
+	if changedOut != nil {
+		*changedOut = changed
 	}
 	return missing
 }
@@ -1719,17 +1785,19 @@ func (s *Service) resolvePendingRepliesAsync(roomID id.RoomID, eventIDs []id.Eve
 
 		updated := false
 		s.store.WithLock(func(st *state.Store) {
-			for _, m := range st.Timelines[roomID] {
-				if m.ReplyTo != nil && !m.ReplyTo.Resolved {
-					if ref, ok := resolved[m.ReplyTo.EventID]; ok {
-						m.ReplyTo = ref
-						updated = true
+			updated = st.ForEachRoomTimelineLocked(roomID, func(msgs []*state.Message) bool {
+				changed := false
+				for _, m := range msgs {
+					if m != nil && m.ReplyTo != nil && !m.ReplyTo.Resolved {
+						if ref, ok := resolved[m.ReplyTo.EventID]; ok {
+							cp := *ref
+							m.ReplyTo = &cp
+							changed = true
+						}
 					}
 				}
-			}
-			if updated {
-				st.TimelineRev[roomID]++
-			}
+				return changed
+			})
 		})
 		if updated {
 			s.notify()

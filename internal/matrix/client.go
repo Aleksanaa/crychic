@@ -60,6 +60,7 @@ type Service struct {
 	preferredRoom       id.RoomID
 	loadedRooms         map[id.RoomID]bool
 	paginating          map[id.RoomID]bool
+	focusedPaginating   map[focusedPaginateKey]bool
 	roomLRU             *roomLRU
 	memberNames         map[id.RoomID]map[id.UserID]memberMeta
 	powerLevels         map[id.RoomID]*event.PowerLevelsEventContent
@@ -81,23 +82,24 @@ type memberMeta struct {
 // NewService opens the local database and initializes the Matrix client.
 func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheStore *cache.Store, onChange func()) (*Service, error) {
 	svc := &Service{
-		dirs:             dirs,
-		log:              log,
-		store:            store,
-		cache:            cacheStore,
-		onChange:         onChange,
-		notifications:    newNotificationQueue(),
-		loadedRooms:      make(map[id.RoomID]bool),
-		paginating:       make(map[id.RoomID]bool),
-		roomLRU:          newRoomLRU(maxLoadedRoomsInMemory),
-		memberNames:      make(map[id.RoomID]map[id.UserID]memberMeta),
-		powerLevels:      make(map[id.RoomID]*event.PowerLevelsEventContent),
-		createEvents:     make(map[id.RoomID]*event.Event),
-		eventCache:       newEventLRU(maxCachedEvents),
-		replyFetching:    make(map[id.EventID]bool),
-		replyMisses:      make(map[id.EventID]bool),
-		presenceFetched:  make(map[id.UserID]time.Time),
-		presenceInflight: make(map[id.UserID]bool),
+		dirs:              dirs,
+		log:               log,
+		store:             store,
+		cache:             cacheStore,
+		onChange:          onChange,
+		notifications:     newNotificationQueue(),
+		loadedRooms:       make(map[id.RoomID]bool),
+		paginating:        make(map[id.RoomID]bool),
+		focusedPaginating: make(map[focusedPaginateKey]bool),
+		roomLRU:           newRoomLRU(maxLoadedRoomsInMemory),
+		memberNames:       make(map[id.RoomID]map[id.UserID]memberMeta),
+		powerLevels:       make(map[id.RoomID]*event.PowerLevelsEventContent),
+		createEvents:      make(map[id.RoomID]*event.Event),
+		eventCache:        newEventLRU(maxCachedEvents),
+		replyFetching:     make(map[id.EventID]bool),
+		replyMisses:       make(map[id.EventID]bool),
+		presenceFetched:   make(map[id.UserID]time.Time),
+		presenceInflight:  make(map[id.UserID]bool),
 	}
 	if err := svc.openClient(context.Background()); err != nil {
 		return nil, err
@@ -1252,15 +1254,21 @@ func (s *Service) ToggleReaction(ctx context.Context, roomID id.RoomID, eventID 
 	var reacted bool
 	var ownReactionID id.EventID
 	s.store.WithRLock(func(st *state.Store) {
-		for _, m := range st.Timelines[roomID] {
-			if m.EventID == eventID {
-				for _, r := range m.Reactions {
-					if r.Key == emoji && r.Reacted {
-						reacted = true
-						ownReactionID = r.OwnEventID
+		check := func(msgs []*state.Message) {
+			for _, m := range msgs {
+				if m != nil && m.EventID == eventID {
+					for _, r := range m.Reactions {
+						if r.Key == emoji && r.Reacted {
+							reacted = true
+							ownReactionID = r.OwnEventID
+						}
 					}
 				}
 			}
+		}
+		check(st.ActiveTimelineLocked(roomID))
+		if !reacted && st.FocusedTimelines[roomID] != nil {
+			check(st.Timelines[roomID])
 		}
 	})
 
@@ -1376,25 +1384,25 @@ func (s *Service) RedactMessage(ctx context.Context, roomID id.RoomID, eventID i
 		selfName = s.resolveMemberName(roomID, self)
 	}
 	s.store.WithLock(func(st *state.Store) {
-		changed := false
-		for _, msg := range st.Timelines[roomID] {
-			if msg != nil && msg.EventID == eventID {
-				msg.IsRedacted = true
-				msg.IsEdited = false
-				msg.RedactedBySender = self
-				msg.RedactedByName = selfName
-				msg.RedactedReason = reason
-				msg.Body = ""
-				msg.FormattedBody = ""
-				msg.MediaMXC = ""
-				msg.MediaFile = nil
-				msg.Reactions = nil
-				changed = true
+		st.ForEachRoomTimelineLocked(roomID, func(msgs []*state.Message) bool {
+			changed := false
+			for _, msg := range msgs {
+				if msg != nil && msg.EventID == eventID {
+					msg.IsRedacted = true
+					msg.IsEdited = false
+					msg.RedactedBySender = self
+					msg.RedactedByName = selfName
+					msg.RedactedReason = reason
+					msg.Body = ""
+					msg.FormattedBody = ""
+					msg.MediaMXC = ""
+					msg.MediaFile = nil
+					msg.Reactions = nil
+					changed = true
+				}
 			}
-		}
-		if changed {
-			st.TimelineRev[roomID]++
-		}
+			return changed
+		})
 	})
 	s.notify()
 	return nil
@@ -1428,19 +1436,19 @@ func (s *Service) EditMessage(ctx context.Context, roomID id.RoomID, targetEvent
 	}
 	now := time.Now()
 	s.store.WithLock(func(st *state.Store) {
-		changed := false
-		for _, msg := range st.Timelines[roomID] {
-			if msg != nil && msg.EventID == targetEventID && !msg.IsRedacted {
-				msg.Body = content.Body
-				msg.FormattedBody = content.FormattedBody
-				msg.IsEdited = true
-				msg.EditedAt = now
-				changed = true
+		st.ForEachRoomTimelineLocked(roomID, func(msgs []*state.Message) bool {
+			changed := false
+			for _, msg := range msgs {
+				if msg != nil && msg.EventID == targetEventID && !msg.IsRedacted {
+					msg.Body = content.Body
+					msg.FormattedBody = content.FormattedBody
+					msg.IsEdited = true
+					msg.EditedAt = now
+					changed = true
+				}
 			}
-		}
-		if changed {
-			st.TimelineRev[roomID]++
-		}
+			return changed
+		})
 	})
 	s.notify()
 	return nil

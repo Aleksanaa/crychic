@@ -34,9 +34,12 @@ type newMsgSender struct {
 }
 
 type timelineSnapshot struct {
-	roomID id.RoomID
-	rev    uint64
-	msgs   []*state.Message
+	roomID         id.RoomID
+	focusedSession uint64
+	focusTargetID  id.EventID
+	hasEndFooter   bool
+	rev            uint64
+	msgs           []*state.Message
 }
 
 func recentUnreadSenders(msgs []*state.Message, lastReadIdx int, selfID id.UserID, limit int) []newMsgSender {
@@ -118,12 +121,20 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		rid := a.selectedRoom.Get()
 		snap := timelineSnapshot{roomID: rid}
 		a.store.WithRLock(func(st *state.Store) {
+			if ft := st.FocusedTimelines[rid]; ft != nil {
+				snap.focusedSession = ft.Session
+				snap.focusTargetID = ft.TargetEventID
+				snap.hasEndFooter = ft.LoadingNewer || ft.HistoryEnd != state.HistoryReached
+				snap.rev = ft.Rev
+				snap.msgs = groupConsecutiveStatusMessages(ft.Messages)
+				return
+			}
 			snap.rev = st.TimelineRev[rid]
 			snap.msgs = groupConsecutiveStatusMessages(st.Timelines[rid])
 		})
 		return snap
 	}, func(x, y timelineSnapshot) bool {
-		return x.roomID == y.roomID && x.rev == y.rev
+		return x.roomID == y.roomID && x.focusedSession == y.focusedSession && x.hasEndFooter == y.hasEndFooter && x.rev == y.rev
 	})
 
 	messagesFn := func() []*state.Message {
@@ -165,9 +176,29 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		if a.matrix == nil {
 			return
 		}
+		var focused bool
+		a.store.WithRLock(func(st *state.Store) {
+			focused = st.FocusedTimelines[rid] != nil
+		})
 		go func() {
-			if err := a.matrix.PaginateOlder(context.Background(), rid); err != nil {
+			var err error
+			if focused {
+				err = a.matrix.PaginateFocusedOlder(context.Background(), rid)
+			} else {
+				err = a.matrix.PaginateOlder(context.Background(), rid)
+			}
+			if err != nil {
 				a.chatScroll.vlist.RearmLoadMoreAtStart(rid)
+			}
+		}()
+	})
+	a.chatScroll.vlist.SetOnLoadMoreAtEnd(func(rid id.RoomID) {
+		if a.matrix == nil {
+			return
+		}
+		go func() {
+			if err := a.matrix.PaginateFocusedNewer(context.Background(), rid); err != nil {
+				a.chatScroll.vlist.RearmLoadMoreAtEnd(rid)
 			}
 		}()
 	})
@@ -422,7 +453,7 @@ func (a *App) togglePinMessage(cx *core.Scope, roomID id.RoomID, eventID id.Even
 				Preview:  state.MessagePreview{Kind: state.PreviewMessage},
 				Resolved: true,
 			}
-			for _, m := range st.Timelines[roomID] {
+			for _, m := range st.ActiveTimelineLocked(roomID) {
 				if m != nil && m.EventID == eventID {
 					pm.Sender = m.Sender
 					pm.SenderName = m.SenderName
@@ -904,8 +935,19 @@ func (a *App) chatTimeline(
 								When: func() bool { return len(messagesFn()) > 0 },
 								Then: func(hdrCx *core.Scope) core.Node {
 									hasMore := func() bool {
-										r := currentRoom()
-										return r.LoadingOlder || r.HistoryStart != state.HistoryReached
+										_ = a.rev.Get()
+										rid := a.selectedRoom.Get()
+										var more bool
+										a.store.WithRLock(func(st *state.Store) {
+											if ft := st.FocusedTimelines[rid]; ft != nil {
+												more = ft.LoadingOlder || ft.HistoryStart != state.HistoryReached
+												return
+											}
+											if r := st.Rooms[rid]; r != nil {
+												more = r.LoadingOlder || r.HistoryStart != state.HistoryReached
+											}
+										})
+										return more
 									}
 									return core.View{
 										NoScrollAnchor: true,
@@ -968,11 +1010,46 @@ func (a *App) chatTimeline(
 									return a.chatMessageGroup(groupCx, messagesFn, group, highlighter)
 								},
 							),
+							core.Show{
+								When: func() bool { return timelineMemo.Get().hasEndFooter },
+								Then: func(ftrCx *core.Scope) core.Node {
+									return core.View{
+										NoScrollAnchor: true,
+										Style: core.Style{
+											Position:       core.Absolute,
+											Left:           core.Pt(0),
+											Right:          core.Pt(0),
+											Bottom:         core.Pt(0),
+											Height:         core.Pt(vlistPadTop),
+											Direction:      core.Row,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+											Gap:            8,
+										},
+										Children: []core.Node{
+											nsui.Spinner{
+												Size:      14,
+												LineWidth: 1.8,
+												Tint:      func() core.Color { return a.palette().Subtext0 },
+											},
+											core.Text{
+												ContentFunc: func() string { return locales.ChatLoadingNewer(cx) },
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FontSize: 12.5,
+														Color:    a.palette().Subtext0,
+													}
+												},
+											},
+										},
+									}
+								},
+							},
 						},
 					},
 				},
 			},
-			a.chatNewMessagesPill(cx, newMessagesCount, newMsgSenders),
+			a.chatNewMessagesPill(cx, func() bool { return timelineMemo.Get().focusedSession != 0 }, newMessagesCount, newMsgSenders),
 		},
 	}
 }
@@ -1057,10 +1134,10 @@ func (a *App) chatMessageGroup(cx *core.Scope, messagesFn func() []*state.Messag
 	}
 }
 
-func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, newMsgSenders func() []newMsgSender) core.Node {
+func (a *App) chatNewMessagesPill(cx *core.Scope, isFocused func() bool, newMessagesCount func() int, newMsgSenders func() []newMsgSender) core.Node {
 	hasUnread := func() bool { return newMessagesCount() > 0 }
 	return core.Show{
-		When: func() bool { return hasUnread() || a.chatScroll.IsAwayFromBottom() },
+		When: func() bool { return isFocused() || hasUnread() || a.chatScroll.IsAwayFromBottom() },
 		Then: func(pillCx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{
@@ -1078,10 +1155,13 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 							if hasUnread() {
 								return locales.ChatJumpToNew(cx)
 							}
+							if isFocused() {
+								return locales.ChatJumpToLatest(cx)
+							}
 							return locales.ChatGoToBottom(cx)
 						},
 						Tooltip: a.tooltipFunc(func() string {
-							if hasUnread() {
+							if hasUnread() || isFocused() {
 								return locales.ChatJumpToLatest(cx)
 							}
 							return locales.ChatGoToBottom(cx)
@@ -1190,6 +1270,9 @@ func (a *App) chatNewMessagesPill(cx *core.Scope, newMessagesCount func() int, n
 								ContentFunc: func() string {
 									if hasUnread() {
 										return formatNewMessagesLabel(locales.For(cx), newMessagesCount())
+									}
+									if isFocused() {
+										return locales.ChatJumpToLatest(cx)
 									}
 									return locales.ChatGoToBottom(cx)
 								},

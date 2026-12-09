@@ -27,16 +27,18 @@ type Store struct {
 	Account      AccountState
 	Verification Verification
 
-	Spaces      []Space
-	SpaceEdges  map[id.RoomID][]id.RoomID
-	Rooms       map[id.RoomID]*Room
-	Invites     map[id.RoomID]Invite
-	Timelines   map[id.RoomID][]*Message
-	TimelineRev map[id.RoomID]uint64
-	Members     map[id.RoomID][]Member
-	MembersRev  map[id.RoomID]uint64
-	Typing      map[id.RoomID][]string
-	Presence    map[id.UserID]PresenceState
+	Spaces           []Space
+	SpaceEdges       map[id.RoomID][]id.RoomID
+	Rooms            map[id.RoomID]*Room
+	Invites          map[id.RoomID]Invite
+	Timelines        map[id.RoomID][]*Message
+	TimelineRev      map[id.RoomID]uint64
+	FocusedTimelines map[id.RoomID]*FocusedTimeline
+	focusedSeq       uint64
+	Members          map[id.RoomID][]Member
+	MembersRev       map[id.RoomID]uint64
+	Typing           map[id.RoomID][]string
+	Presence         map[id.UserID]PresenceState
 
 	// Active UI navigation state
 	SelectedSpace id.RoomID
@@ -59,20 +61,21 @@ type Store struct {
 // NewStore creates an initialized empty state store.
 func NewStore() *Store {
 	s := &Store{
-		SpaceEdges:     make(map[id.RoomID][]id.RoomID),
-		Rooms:          make(map[id.RoomID]*Room),
-		Invites:        make(map[id.RoomID]Invite),
-		Timelines:      make(map[id.RoomID][]*Message),
-		TimelineRev:    make(map[id.RoomID]uint64),
-		Members:        make(map[id.RoomID][]Member),
-		MembersRev:     make(map[id.RoomID]uint64),
-		Typing:         make(map[id.RoomID][]string),
-		Presence:       make(map[id.UserID]PresenceState),
-		Drafts:         make(map[id.RoomID]string),
-		ReadPositions:  make(map[id.RoomID]ReadPosition),
-		ReadReceipts:   make(map[id.RoomID]map[id.UserID]Receipt),
-		PinnedMessages: make(map[id.RoomID][]PinnedMessage),
-		SelectedSpace:  SpaceIDHome,
+		SpaceEdges:       make(map[id.RoomID][]id.RoomID),
+		Rooms:            make(map[id.RoomID]*Room),
+		Invites:          make(map[id.RoomID]Invite),
+		Timelines:        make(map[id.RoomID][]*Message),
+		TimelineRev:      make(map[id.RoomID]uint64),
+		FocusedTimelines: make(map[id.RoomID]*FocusedTimeline),
+		Members:          make(map[id.RoomID][]Member),
+		MembersRev:       make(map[id.RoomID]uint64),
+		Typing:           make(map[id.RoomID][]string),
+		Presence:         make(map[id.UserID]PresenceState),
+		Drafts:           make(map[id.RoomID]string),
+		ReadPositions:    make(map[id.RoomID]ReadPosition),
+		ReadReceipts:     make(map[id.RoomID]map[id.UserID]Receipt),
+		PinnedMessages:   make(map[id.RoomID][]PinnedMessage),
+		SelectedSpace:    SpaceIDHome,
 	}
 	s.RebuildSpacesLocked()
 	return s
@@ -121,6 +124,7 @@ func (s *Store) Clear() {
 	s.Invites = make(map[id.RoomID]Invite)
 	s.Timelines = make(map[id.RoomID][]*Message)
 	s.TimelineRev = make(map[id.RoomID]uint64)
+	s.FocusedTimelines = make(map[id.RoomID]*FocusedTimeline)
 	s.Members = make(map[id.RoomID][]Member)
 	s.MembersRev = make(map[id.RoomID]uint64)
 	s.Typing = make(map[id.RoomID][]string)
@@ -560,18 +564,102 @@ func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {
 	s.TimelineRev[roomID]++
 }
 
-// MessageIndexLocked returns the timeline index of eventID in roomID, or -1 if not loaded.
-func (s *Store) MessageIndexLocked(roomID id.RoomID, eventID id.EventID) int {
+// MessageIndexInSlice returns the index of eventID in msgs, or -1 if absent.
+func MessageIndexInSlice(msgs []*Message, eventID id.EventID) int {
 	if eventID == "" {
 		return -1
 	}
-	tl := s.Timelines[roomID]
-	for i := len(tl) - 1; i >= 0; i-- {
-		if tl[i] != nil && tl[i].EventID == eventID {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i] != nil && msgs[i].EventID == eventID {
 			return i
 		}
 	}
 	return -1
+}
+
+// MessageIndexLocked returns the timeline index of eventID in roomID, or -1 if not loaded.
+func (s *Store) MessageIndexLocked(roomID id.RoomID, eventID id.EventID) int {
+	return MessageIndexInSlice(s.Timelines[roomID], eventID)
+}
+
+// SetFocusedTimelineLocked installs ft as the active detached timeline for roomID
+// with a fresh monotonic session ID.
+func (s *Store) SetFocusedTimelineLocked(roomID id.RoomID, ft *FocusedTimeline) uint64 {
+	if roomID == "" || ft == nil {
+		return 0
+	}
+	if s.FocusedTimelines == nil {
+		s.FocusedTimelines = make(map[id.RoomID]*FocusedTimeline)
+	}
+	s.focusedSeq++
+	ft.Session = s.focusedSeq
+	if ft.Rev == 0 {
+		ft.Rev = 1
+	}
+	s.FocusedTimelines[roomID] = ft
+	return ft.Session
+}
+
+// ClearFocusedTimelineLocked exits focused mode for roomID, returning true if one was active.
+func (s *Store) ClearFocusedTimelineLocked(roomID id.RoomID) bool {
+	if s.FocusedTimelines == nil {
+		return false
+	}
+	if _, ok := s.FocusedTimelines[roomID]; !ok {
+		return false
+	}
+	delete(s.FocusedTimelines, roomID)
+	return true
+}
+
+// ActiveTimelineLocked returns the room's focused timeline when active, else its live timeline.
+func (s *Store) ActiveTimelineLocked(roomID id.RoomID) []*Message {
+	if ft := s.FocusedTimelines[roomID]; ft != nil {
+		return ft.Messages
+	}
+	return s.Timelines[roomID]
+}
+
+// ForEachRoomTimelineLocked runs fn on roomID's live timeline and, if present,
+// its focused timeline, bumping the revision of whichever slice changed.
+func (s *Store) ForEachRoomTimelineLocked(roomID id.RoomID, fn func([]*Message) bool) bool {
+	anyChanged := false
+	if tl := s.Timelines[roomID]; len(tl) > 0 && fn(tl) {
+		s.TimelineRev[roomID]++
+		anyChanged = true
+	}
+	if ft := s.FocusedTimelines[roomID]; ft != nil && len(ft.Messages) > 0 && fn(ft.Messages) {
+		ft.Rev++
+		anyChanged = true
+	}
+	return anyChanged
+}
+
+// PreserveResolvedMessageFields copies already-resolved sender profile, reply,
+// receipt, and reaction fields from existing onto incoming when missing.
+func PreserveResolvedMessageFields(existing, incoming *Message) {
+	if existing == nil || incoming == nil {
+		return
+	}
+	if (incoming.SenderName == "" || incoming.SenderName == string(incoming.Sender)) &&
+		existing.SenderName != "" && existing.SenderName != string(existing.Sender) {
+		incoming.SenderName = existing.SenderName
+		incoming.SenderAbbr = existing.SenderAbbr
+	}
+	if incoming.SenderAvatarMXC == "" && existing.SenderAvatarMXC != "" {
+		incoming.SenderAvatarMXC = existing.SenderAvatarMXC
+	}
+	if incoming.ReplyTo != nil && !incoming.ReplyTo.Resolved &&
+		existing.ReplyTo != nil && existing.ReplyTo.Resolved &&
+		existing.ReplyTo.EventID == incoming.ReplyTo.EventID {
+		incoming.ReplyTo = existing.ReplyTo
+	}
+	if len(incoming.Receipts) == 0 && len(existing.Receipts) > 0 {
+		incoming.Receipts = existing.Receipts
+	}
+	if len(incoming.Reactions) == 0 && len(existing.Reactions) > 0 {
+		incoming.Reactions = existing.Reactions
+	}
 }
 
 // UnreadCountAfterReadLocked returns the number of newer messages after the room's

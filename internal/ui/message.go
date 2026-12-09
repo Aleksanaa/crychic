@@ -1045,11 +1045,12 @@ func (a *App) resolveReplyTargetMessage(roomID id.RoomID, ref *state.ReplyRef) (
 	if a.store != nil && roomID != "" {
 		var found *state.Message
 		a.store.WithRLock(func(st *state.Store) {
-			tl := st.Timelines[roomID]
-			for i := len(tl) - 1; i >= 0; i-- {
-				if tl[i] != nil && tl[i].EventID == ref.EventID {
-					found = tl[i]
-					return
+			for _, tl := range [][]*state.Message{st.ActiveTimelineLocked(roomID), st.Timelines[roomID]} {
+				for i := len(tl) - 1; i >= 0; i-- {
+					if tl[i] != nil && tl[i].EventID == ref.EventID {
+						found = tl[i]
+						return
+					}
 				}
 			}
 		})
