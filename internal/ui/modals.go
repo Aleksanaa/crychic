@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -819,7 +820,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 
 	saveOrOpen := func() {
 		t := a.lightbox.Get()
-		if t == nil || t.MXC == "" {
+		if t == nil {
 			return
 		}
 		name := t.Filename
@@ -828,6 +829,31 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		}
 		if name == "" {
 			name = "image.png"
+		}
+		if t.MXC == "" {
+			if t.LocalPath == "" {
+				return
+			}
+			localPath := t.LocalPath
+			go func() {
+				data, err := os.ReadFile(localPath)
+				if err != nil {
+					cx.Post(func() {
+						a.showToast(locales.ModalEditSaveFailed(cx, formatMatrixError(locales.For(cx), err)))
+					})
+					return
+				}
+				cx.Post(func() {
+					cx.SaveFile(core.SaveOptions{Name: name, Data: data}, func(saved bool, path string, err error) {
+						if err != nil {
+							a.showToast(locales.ModalEditSaveFailed(cx, formatMatrixError(locales.For(cx), err)))
+						} else if saved {
+							a.showToast(locales.DlSavedToast(cx, filepath.Base(path)))
+						}
+					})
+				})
+			}()
+			return
 		}
 		a.startOrOpenAttachment(cx, &state.Message{
 			RoomID:        t.RoomID,
@@ -1178,11 +1204,11 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 					}
 				},
 			},
-			// Save / Open in another app button (remote images only, hidden while editing)
+			// Save / Open in another app button (hidden while editing or previewing a pending upload)
 			core.Show{
 				When: func() bool {
 					t := a.lightbox.Get()
-					return !editing.Get() && t != nil && t.LocalPath == "" && t.MXC != ""
+					return !editing.Get() && t != nil && (t.MXC != "" || (t.LocalPath != "" && t.UploadID == 0))
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{

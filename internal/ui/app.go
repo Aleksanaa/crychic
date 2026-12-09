@@ -81,6 +81,7 @@ type App struct {
 	selectDragBase     map[id.EventID]bool
 	selectScrollSpeed  core.Points
 	selectScrollGen    uint64
+	exportJob          *core.Signal[*messageExportJob]
 
 	dismissedPinMu  sync.Mutex
 	dismissedPin    map[id.RoomID]id.EventID
@@ -462,6 +463,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.blockInviteRoom = core.NewSignal[id.RoomID](cx, "")
 	a.msgPropsData = core.NewSignal[*matrix.MessageSource](cx, nil)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
+	a.exportJob = core.NewSignal[*messageExportJob](cx, nil)
 	a.detailsRoom = core.NewSignal[id.RoomID](cx, "")
 	a.detailsData = core.NewSignal[*matrix.RoomDetails](cx, nil)
 	a.userDetailsID = core.NewSignal[id.UserID](cx, "")
@@ -572,6 +574,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.userDetailsDialog(cx),
 					a.verificationDialog(cx),
 					a.imageLightboxDialog(cx),
+					a.messageExportOverlay(cx),
 					a.toastOverlay(cx),
 				},
 			},

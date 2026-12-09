@@ -73,6 +73,7 @@ func TestMultiMessageSelectionToolbarAndCopy(t *testing.T) {
 	}
 	app.Find("id:message-selection-bar")
 	app.Find("text:2 selected")
+	app.Find("id:message-selection-bar >> text:Generate")
 	app.Find("id:message-selection-bar >> text:Copy")
 	if app.Exists("id:message-selection-bar >> label:Delete") {
 		t.Fatal("expected Delete button hidden when non-deletable messages are selected")
@@ -116,4 +117,39 @@ func TestMultiMessageSelectionToolbarAndCopy(t *testing.T) {
 		t.Fatal("expected Close button to exit selection mode")
 	}
 	app.Find("id:chat-composer")
+}
+
+func TestBuildExportMessageGroups(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 14, 30, 0, 0, time.Local)
+	rid := id.RoomID("!exp:example.org")
+	tl := []*state.Message{
+		{EventID: "$1", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", SenderAbbr: "A", Body: "one", Timestamp: t0},
+		{EventID: "$2", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", SenderAbbr: "A", Body: "two", Timestamp: t0.Add(20 * time.Second)},
+		{EventID: "$3", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", SenderAbbr: "A", Body: "three", Timestamp: t0.Add(40 * time.Second)},
+		{EventID: "$4", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", SenderAbbr: "A", Body: "next day", Timestamp: t0.Add(24 * time.Hour)},
+	}
+
+	// Selecting only the 2nd message in a burst must restore its avatar & header (Compact: false).
+	groups := buildExportMessageGroups(tl, map[id.EventID]bool{"$2": true})
+	if len(groups) != 1 || !groups[0].HasAvatar || len(groups[0].Rows) != 1 || groups[0].Rows[0].Compact {
+		t.Fatalf("expected 2nd-in-burst to render with avatar and non-compact header, got %+v", groups)
+	}
+
+	// Selecting $1 and $3 (skipping $2) must break grouping even though both are Alice within 2 min.
+	groups = buildExportMessageGroups(tl, map[id.EventID]bool{"$1": true, "$3": true})
+	if len(groups) != 2 || groups[0].Rows[0].Compact || groups[1].Rows[0].Compact || !groups[1].HasAvatar {
+		t.Fatalf("expected gap between $1 and $3 to split into 2 groups with avatars, got %+v", groups)
+	}
+
+	// Selecting consecutive $1, $2 plus next-day $4: $1+$2 group together, $4 starts a new day with DateLabel.
+	groups = buildExportMessageGroups(tl, map[id.EventID]bool{"$1": true, "$2": true, "$4": true})
+	if len(groups) != 2 {
+		t.Fatalf("expected 2 groups, got %d", len(groups))
+	}
+	if len(groups[0].Rows) != 2 || groups[0].Rows[0].Compact || !groups[0].Rows[1].Compact {
+		t.Fatalf("expected $1 and $2 compacted into one group, got %+v", groups[0].Rows)
+	}
+	if groups[1].DateLabel == "" || !groups[1].HasAvatar || groups[1].Rows[0].Compact {
+		t.Fatalf("expected next-day $4 to have DateLabel and avatar, got %+v", groups[1])
+	}
 }
