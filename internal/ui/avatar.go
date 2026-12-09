@@ -31,30 +31,40 @@ func (a *App) adwAvatar(
 	}, nil)
 
 	return core.View{
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Width:          core.Pt(size),
-				Height:         core.Pt(size),
-				CornerRadius:   radius,
-				Overflow:       core.Hidden,
-				Background:     a.palette().UserColor(colorIdx()),
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
-			}
+		Style: core.Style{
+			Width:          core.Pt(size),
+			Height:         core.Pt(size),
+			CornerRadius:   radius,
+			Overflow:       core.Hidden,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
 		},
 		Children: []core.Node{
 			avatar.View(mediaViewSpec{
 				Fit:   core.Cover,
-				Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: radius},
+				Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)},
 				Placeholder: func(*core.Scope) core.Node {
-					return core.Text{
-						ContentFunc: abbr,
+					return core.View{
 						StyleFunc: func() core.Style {
 							return core.Style{
-								Color:      a.palette().Crust,
-								FontSize:   fontSize,
-								FontWeight: core.FontWeightBold,
+								Width:          core.Pt(size),
+								Height:         core.Pt(size),
+								Background:     a.palette().UserColor(colorIdx()),
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
 							}
+						},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: abbr,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Color:      a.palette().Crust,
+										FontSize:   fontSize,
+										FontWeight: core.FontWeightBold,
+									}
+								},
+							},
 						},
 					}
 				},

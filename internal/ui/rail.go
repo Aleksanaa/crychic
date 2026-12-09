@@ -203,9 +203,7 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 					sp := item()
 					active := isSelected()
 					bg := core.Transparent
-					if sp.Kind == state.SpaceMatrix {
-						bg = p.UserColor(sp.ColorIndex)
-					} else if active {
+					if sp.Kind != state.SpaceMatrix && active {
 						bg = p.ActiveBG
 					}
 					st := core.Style{
@@ -308,13 +306,10 @@ func (a *App) spaceInviteRailButton(cx *core.Scope, item func() state.Invite) co
 				Tooltip:   a.tooltipFunc(func() string { return locales.SpaceInviteTooltip(cx, item().Name) }),
 				OnPress:   func(core.PressEvent) { a.selectInvite(item().RoomID) },
 				StyleFunc: func() core.Style {
-					p := a.palette()
-					inv := item()
 					st := core.Style{
 						Width:          core.Pt(40),
 						Height:         core.Pt(40),
 						CornerRadius:   10,
-						Background:     p.UserColor(inv.ColorIndex),
 						AlignItems:     core.AlignCenter,
 						JustifyContent: core.JustifyCenter,
 						Position:       core.Relative,
