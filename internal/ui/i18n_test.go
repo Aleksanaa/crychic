@@ -5,6 +5,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -553,10 +554,10 @@ func TestVerificationSASAndCancelLocalized(t *testing.T) {
 
 func TestVlistInvalidateHeightsPreservesScrollAnchor(t *testing.T) {
 	rid := id.RoomID("!vlist-lang:example.org")
-	msgs := make([]*state.Message, 30)
+	msgs := make([]*state.Message, 200)
 	for i := range msgs {
 		msgs[i] = &state.Message{
-			EventID: id.EventID("$m" + string(rune('a'+i%26)) + string(rune('0'+i/26))),
+			EventID: id.EventID(fmt.Sprintf("$m%d", i)),
 			RoomID:  rid,
 			Sender:  "@alice:example.org",
 			Body:    "Hello world",
@@ -568,8 +569,12 @@ func TestVlistInvalidateHeightsPreservesScrollAnchor(t *testing.T) {
 	v.ScrollToIndexAt(12, 0, -15, false)
 	v.ClearPin()
 
-	// Record a measured height that differs from estimate, then invalidate.
-	v.OnRowMeasured(messageRowKey(msgs[5]), v.offsets[5], 120, false)
+	// Record measured heights that differ from the estimate, one in the
+	// mounted window and one far below it, then invalidate.
+	v.publishWindow()
+	mounted, unmounted := messageRowKey(msgs[12]), messageRowKey(msgs[190])
+	v.OnRowMeasured(mounted, 0, 120, false)
+	v.OnRowMeasured(unmounted, 0, 120, false)
 	v.mu.Lock()
 	anchorKey, anchorScreenY, ok := v.topAnchorLocked()
 	if !ok {
@@ -582,8 +587,11 @@ func TestVlistInvalidateHeightsPreservesScrollAnchor(t *testing.T) {
 
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if len(v.heights) != 0 {
-		t.Fatalf("expected heights cache cleared, got %d entries", len(v.heights))
+	if _, ok := v.heights[mounted]; !ok {
+		t.Fatal("mounted row lost its measured height; it reports again only if its frame changes")
+	}
+	if _, ok := v.heights[unmounted]; ok {
+		t.Fatal("unmounted row kept a height measured before the switch")
 	}
 	idx := v.keyIndex[anchorKey]
 	gotScreenY := v.offsets[idx] - v.scrollY

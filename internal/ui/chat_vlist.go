@@ -301,6 +301,18 @@ func (v *chatVirtualList) rebuildLayoutLocked() {
 	}
 }
 
+// dropUnmountedHeightsLocked forgets the measured heights of rows outside the
+// mounted window after a width or text change made them stale. Mounted rows
+// keep theirs: OnLayout reports only a row whose frame changed, so a mounted
+// row that kept its size would never be measured again.
+func (v *chatVirtualList) dropUnmountedHeightsLocked() {
+	for k := range v.heights {
+		if i, ok := v.keyIndex[k]; !ok || i < v.winFirst || i > v.winLast {
+			delete(v.heights, k)
+		}
+	}
+}
+
 func (v *chatVirtualList) compactAtLocked(i int) bool {
 	return v.rowCompact[v.keys[i]]
 }
@@ -558,8 +570,8 @@ func (v *chatVirtualList) resetRoomStateLocked(nextRoomID id.RoomID) {
 	v.winFirst, v.winLast = -1, -1
 }
 
-// InvalidateHeights clears measured row heights (e.g. after a live locale
-// switch) and rebuilds layout while preserving the current scroll anchor or
+// InvalidateHeights drops measured row heights that a live locale switch made
+// stale and rebuilds layout while preserving the current scroll anchor or
 // bottom-follow state.
 func (v *chatVirtualList) InvalidateHeights(keepBottom bool) {
 	var scrollTo *core.Points
@@ -574,7 +586,7 @@ func (v *chatVirtualList) InvalidateHeights(keepBottom bool) {
 	if !keepBottom && v.pin == nil {
 		anchorKey, anchorScreenY, hasAnchor = v.topAnchorLocked()
 	}
-	clear(v.heights)
+	v.dropUnmountedHeightsLocked()
 	v.rebuildLayoutLocked()
 	if v.pin != nil {
 		if target, ok := v.targetForPinLocked(v.pin); ok {
@@ -744,7 +756,7 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 
 	v.viewportW, v.viewportH = w, h
 	if widthChanged {
-		clear(v.heights)
+		v.dropUnmountedHeightsLocked()
 	}
 	if sizeChanged && len(v.msgs) > 0 {
 		v.rebuildLayoutLocked()

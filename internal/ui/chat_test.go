@@ -1847,8 +1847,9 @@ func TestMessageGroupKeepsBoxWhenHistoryIsPrepended(t *testing.T) {
 
 // Opening the Members pane narrows the timeline. Rows short enough not to
 // rewrap keep their frames, so they report no new layout (issue #62): each
-// avatar still sits beside its group's sender name.
-func TestStickyAvatarStaysBesideSenderWhenMembersPaneNarrowsTimeline(t *testing.T) {
+// avatar still sits beside its group's sender name, and the list still places
+// rows where they are laid out.
+func TestTimelineStaysAlignedWhenMembersPaneNarrowsIt(t *testing.T) {
 	t0 := time.Date(2026, 12, 8, 21, 0, 0, 0, time.UTC)
 	rid := id.RoomID("!stickynarrow:example.org")
 	st := state.NewStore()
@@ -1885,14 +1886,23 @@ func TestStickyAvatarStaysBesideSenderWhenMembersPaneNarrowsTimeline(t *testing.
 	settle()
 
 	scroll := app.Find("id:chat-timeline-scroll")
+	v := a.chatScroll.vlist
 	check := func(when string) {
 		t.Helper()
+		viewportTop := scroll.WindowFrame().Origin.Y
+		scrollY, _, _ := v.Metrics()
 		for _, g := range []struct{ key, name string }{{"$h0", "Huig"}, {"$m0", "Mine"}} {
+			nameY := app.Find("text:" + g.name).WindowFrame().Origin.Y
 			avatar := app.FindMounted("id:sticky-avatar:" + g.key)
 			y := avatar.WindowFrame().Origin.Y + scroll.StickyShift(avatar.ID)
-			want := app.Find("text:"+g.name).WindowFrame().Origin.Y + messageAvatarMarginTop
-			if math.Abs(float64(y-want)) > 1 {
+			if want := nameY + messageAvatarMarginTop; math.Abs(float64(y-want)) > 1 {
 				t.Errorf("%s: %s avatar at y=%.1f, want beside its sender name at %.1f", when, g.key, y, want)
+			}
+			v.mu.Lock()
+			offset := v.offsets[v.keyIndex[g.key]]
+			v.mu.Unlock()
+			if laidOut := nameY - viewportTop + scrollY - messageRowPadTop; math.Abs(float64(offset-laidOut)) > 1 {
+				t.Errorf("%s: list places %s at %.1f, laid out at %.1f", when, g.key, offset, laidOut)
 			}
 		}
 	}
