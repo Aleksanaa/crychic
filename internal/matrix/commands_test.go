@@ -6,6 +6,7 @@ package matrix
 import (
 	"testing"
 
+	"crychic/internal/state"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 )
@@ -22,6 +23,22 @@ func TestParseSlashCommand(t *testing.T) {
 	}
 	if _, _, ok := ParseSlashCommand("hello /me"); ok {
 		t.Fatalf("expected mid-message slash to not be parsed as command")
+	}
+}
+
+func TestReplyRelationMentionsSender(t *testing.T) {
+	if rel, m := replyRelation(nil); rel != nil || m != nil {
+		t.Fatalf("expected no relation for nil reply, got %+v %+v", rel, m)
+	}
+	rel, m := replyRelation(&state.ReplyRef{EventID: "$orig", Sender: "@bob:example.org"})
+	if rel == nil || rel.InReplyTo == nil || rel.InReplyTo.EventID != "$orig" {
+		t.Fatalf("expected m.in_reply_to $orig, got %+v", rel)
+	}
+	if m == nil || len(m.UserIDs) != 1 || m.UserIDs[0] != "@bob:example.org" || m.Room {
+		t.Fatalf("expected mention of replied-to sender only, got %+v", m)
+	}
+	if _, m := replyRelation(&state.ReplyRef{EventID: "$orig"}); m != nil {
+		t.Fatalf("expected no mentions without a known sender, got %+v", m)
 	}
 }
 

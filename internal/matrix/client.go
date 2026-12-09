@@ -1028,6 +1028,20 @@ func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targ
 	return false
 }
 
+// replyRelation returns the m.relates_to and m.mentions for a reply to
+// replyTo. The replied-to sender is mentioned so they get notified in group
+// rooms; hicli drops the own user from mentions.
+func replyRelation(replyTo *state.ReplyRef) (*event.RelatesTo, *event.Mentions) {
+	if replyTo == nil || replyTo.EventID == "" {
+		return nil, nil
+	}
+	relatesTo := &event.RelatesTo{InReplyTo: &event.InReplyTo{EventID: replyTo.EventID}}
+	if replyTo.Sender == "" {
+		return relatesTo, nil
+	}
+	return relatesTo, &event.Mentions{UserIDs: []id.UserID{replyTo.Sender}}
+}
+
 // SendText sends a text message into a room (with Markdown formatting,
 // MSC2545 custom emoji expansion, and @user mention links unless formatted is false).
 func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, replyTo *state.ReplyRef, formatted bool) error {
@@ -1036,12 +1050,7 @@ func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, r
 		return nil
 	}
 
-	var relatesTo *event.RelatesTo
-	if replyTo != nil && replyTo.EventID != "" {
-		relatesTo = &event.RelatesTo{
-			InReplyTo: &event.InReplyTo{EventID: replyTo.EventID},
-		}
-	}
+	relatesTo, mentions := replyRelation(replyTo)
 
 	var packs []state.CustomEmojiPack
 	if formatted && strings.Contains(text, ":") {
@@ -1055,7 +1064,7 @@ func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, r
 	// Pass "" as the raw text argument so hicli.SendMessage preserves our
 	// pre-built content.Body, content.Format, and content.FormattedBody instead
 	// of re-rendering Markdown and overwriting them.
-	evt, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, nil, nil)
+	evt, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, mentions, nil)
 	if err != nil {
 		return err
 	}
@@ -1067,8 +1076,8 @@ func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, r
 }
 
 // SendSticker sends a Matrix m.sticker event to roomID, optionally replying to
-// replyTo and attaching MSC4459 image source pack metadata when known.
-func (s *Service) SendSticker(ctx context.Context, roomID id.RoomID, sticker state.CustomEmoji, sourcePack *ImageSourcePackRef, replyTo id.EventID) error {
+// replyTo (mentioning its sender) and attaching MSC4459 image source pack metadata when known.
+func (s *Service) SendSticker(ctx context.Context, roomID id.RoomID, sticker state.CustomEmoji, sourcePack *ImageSourcePackRef, replyTo *state.ReplyRef) error {
 	if s == nil || s.client == nil {
 		return errors.New("not connected")
 	}
@@ -1103,11 +1112,10 @@ func (s *Service) SendSticker(ctx context.Context, roomID id.RoomID, sticker sta
 		"url":  string(sticker.URL),
 		"info": info,
 	}
-	if replyTo != "" {
-		payload["m.relates_to"] = map[string]any{
-			"m.in_reply_to": map[string]any{
-				"event_id": string(replyTo),
-			},
+	if relatesTo, mentions := replyRelation(replyTo); relatesTo != nil {
+		payload["m.relates_to"] = relatesTo
+		if mentions != nil && s.client.Account != nil && replyTo.Sender != s.client.Account.UserID {
+			payload["m.mentions"] = mentions
 		}
 	}
 	if sourcePack != nil && sourcePack.RoomID != "" {
@@ -1172,15 +1180,10 @@ func (s *Service) SendMedia(
 	if content == nil || roomID == "" {
 		return nil
 	}
-	var relatesTo *event.RelatesTo
-	if replyTo != nil && replyTo.EventID != "" {
-		relatesTo = &event.RelatesTo{
-			InReplyTo: &event.InReplyTo{EventID: replyTo.EventID},
-		}
-	}
+	relatesTo, mentions := replyRelation(replyTo)
 	contentCopy := *content
 	caption = strings.TrimSpace(caption)
-	evt, err := s.client.SendMessage(ctx, roomID, &contentCopy, nil, caption, relatesTo, nil, nil)
+	evt, err := s.client.SendMessage(ctx, roomID, &contentCopy, nil, caption, relatesTo, mentions, nil)
 	if err != nil {
 		return err
 	}

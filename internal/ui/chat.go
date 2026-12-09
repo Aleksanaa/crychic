@@ -1760,9 +1760,8 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 													if rid == "" || a.matrix == nil {
 														return
 													}
-													var replyEvtID id.EventID
-													if r := a.replyTo.Get(); r != nil {
-														replyEvtID = r.EventID
+													replyRef := a.replyTo.Get()
+													if replyRef != nil {
 														a.replyTo.Set(nil)
 													}
 													var srcRef *matrix.ImageSourcePackRef
@@ -1774,7 +1773,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 														}
 													}
 													go func() {
-														if err := a.matrix.SendSticker(context.Background(), rid, em, srcRef, replyEvtID); err != nil {
+														if err := a.matrix.SendSticker(context.Background(), rid, em, srcRef, replyRef); err != nil {
 															errCopy := err
 															cx.Post(func() { a.showToast(locales.ChatSendStickerFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 														}

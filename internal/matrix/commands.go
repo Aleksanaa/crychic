@@ -165,12 +165,9 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		return CommandResult{Handled: true}, ErrClientUnavailable
 	}
 
-	var relatesTo *event.RelatesTo
-	if replyTo != nil && replyTo.EventID != "" {
-		relatesTo = &event.RelatesTo{InReplyTo: &event.InReplyTo{EventID: replyTo.EventID}}
-	}
+	relatesTo, mentions := replyRelation(replyTo)
 	sendContent := func(content *event.MessageEventContent) (CommandResult, error) {
-		evt, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, nil, nil)
+		evt, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, mentions, nil)
 		if err != nil {
 			return CommandResult{Handled: true}, err
 		}
