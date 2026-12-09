@@ -153,6 +153,8 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 				delete(s.memberNames, rid)
 				delete(s.powerLevels, rid)
 				delete(s.createEvents, rid)
+				delete(s.joinRules, rid)
+				delete(s.canonicalAliases, rid)
 			}
 			s.mu.Unlock()
 			for _, rid := range syncEvt.LeftRooms {

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -66,6 +67,18 @@ type RoomDetails struct {
 	JoinVia    []string
 }
 
+func (s *Service) applyPendingRoomDetails(roomID id.RoomID, d *RoomDetails) {
+	s.mu.Lock()
+	if rule, ok := s.joinRules[roomID]; ok && rule != "" {
+		d.JoinRule = rule
+	}
+	if alias, ok := s.canonicalAliases[roomID]; ok {
+		d.CanonicalAlias = alias.Alias
+		d.AltAliases = slices.Clone(alias.AltAliases)
+	}
+	s.mu.Unlock()
+}
+
 // GetRoomDetails aggregates room or space details from hicli's local database
 // and the in-memory store without requiring extra network round-trips.
 func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDetails {
@@ -80,14 +93,17 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 
 	var ownUser id.UserID
 	var spaceEdgeChildren []id.RoomID
+	hasStoreRoom := false
 	s.store.WithRLock(func(st *state.Store) {
 		ownUser = st.Account.UserID
 		if r, ok := st.Rooms[roomID]; ok {
+			hasStoreRoom = true
 			d.IsSpace = r.IsSpace
 			d.Name = r.Name
 			d.Abbr = r.Abbr
 			d.Topic = r.Topic
 			d.AvatarMXC = r.AvatarMXC
+			d.CanonicalAlias = r.CanonicalAlias
 			d.ColorIndex = r.ColorIndex
 			d.DMUserID = r.DMUserID
 			d.IsEncrypted = r.IsEncrypted
@@ -116,6 +132,7 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 	})
 
 	if s.client == nil || s.client.DB == nil {
+		s.applyPendingRoomDetails(roomID, d)
 		return d
 	}
 
@@ -127,13 +144,13 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 		if dbRoom.Name != nil && *dbRoom.Name != "" && d.Name == "" {
 			d.Name = *dbRoom.Name
 		}
-		if dbRoom.Topic != nil && *dbRoom.Topic != "" {
+		if !hasStoreRoom && dbRoom.Topic != nil && *dbRoom.Topic != "" {
 			d.Topic = *dbRoom.Topic
 		}
-		if dbRoom.Avatar != nil && !dbRoom.Avatar.IsEmpty() && d.AvatarMXC == "" {
+		if !hasStoreRoom && dbRoom.Avatar != nil && !dbRoom.Avatar.IsEmpty() && d.AvatarMXC == "" {
 			d.AvatarMXC = dbRoom.Avatar.CUString()
 		}
-		if dbRoom.CanonicalAlias != nil && *dbRoom.CanonicalAlias != "" {
+		if !hasStoreRoom && dbRoom.CanonicalAlias != nil && *dbRoom.CanonicalAlias != "" {
 			d.CanonicalAlias = *dbRoom.CanonicalAlias
 		}
 		if dbRoom.DMUserID != nil && *dbRoom.DMUserID != "" {
@@ -214,9 +231,11 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 					}
 				}
 			case event.StateTopic.Type:
-				var c event.TopicEventContent
-				if json.Unmarshal(evt.Content, &c) == nil && c.Topic != "" {
-					d.Topic = c.Topic
+				if !hasStoreRoom {
+					var c event.TopicEventContent
+					if json.Unmarshal(evt.Content, &c) == nil && c.Topic != "" {
+						d.Topic = c.Topic
+					}
 				}
 			case event.StateJoinRules.Type:
 				var c event.JoinRulesEventContent
@@ -257,6 +276,8 @@ func (s *Service) GetRoomDetails(ctx context.Context, roomID id.RoomID) *RoomDet
 			}
 		}
 	}
+
+	s.applyPendingRoomDetails(roomID, d)
 
 	if ownUser != "" {
 		if pl := s.roomPowerLevels(ctx, roomID); pl != nil {

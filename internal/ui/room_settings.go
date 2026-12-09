@@ -297,8 +297,8 @@ func (a *App) buildRoomSettingsSections(
 								return
 							}
 							joinRule.Set(choice.rule)
+							d.JoinRule = choice.rule
 							a.showToast(locales.RoomSettingsJoinRuleSet(cx, choice.label(cx)))
-							refreshDetails()
 						})
 					}()
 				},

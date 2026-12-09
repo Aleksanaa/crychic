@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
@@ -64,7 +65,16 @@ func (s *Service) GetRoomSettingsCaps(ctx context.Context, roomID id.RoomID) Roo
 
 // GetRoomJoinRuleRaw returns the raw Matrix join rule for roomID.
 func (s *Service) GetRoomJoinRuleRaw(ctx context.Context, roomID id.RoomID) event.JoinRule {
-	if s.client == nil || s.client.DB == nil || roomID == "" {
+	if roomID == "" {
+		return event.JoinRuleInvite
+	}
+	s.mu.Lock()
+	if rule, ok := s.joinRules[roomID]; ok && rule != "" {
+		s.mu.Unlock()
+		return rule
+	}
+	s.mu.Unlock()
+	if s.client == nil || s.client.DB == nil {
 		return event.JoinRuleInvite
 	}
 	evt, err := s.client.DB.CurrentState.Get(ctx, roomID, event.StateJoinRules, "")
@@ -174,8 +184,17 @@ func (s *Service) SetRoomJoinRule(ctx context.Context, roomID id.RoomID, rule ev
 			}
 		}
 	}
-	_, err := s.client.Client.SendStateEvent(ctx, roomID, event.StateJoinRules, "", &content)
-	return err
+	if _, err := s.client.Client.SendStateEvent(ctx, roomID, event.StateJoinRules, "", &content); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.joinRules == nil {
+		s.joinRules = make(map[id.RoomID]event.JoinRule)
+	}
+	s.joinRules[roomID] = rule
+	s.mu.Unlock()
+	s.notify()
+	return nil
 }
 
 // GetRoomDirectoryVisibility queries whether roomID is listed in the homeserver's public room directory.
@@ -233,8 +252,11 @@ func (s *Service) AddRoomAlias(ctx context.Context, roomID id.RoomID, alias id.R
 	} else if cur.Alias != a {
 		cur.AltAliases = appendUniqueAlias(cur.AltAliases, a)
 	}
-	_, err := s.client.Client.SendStateEvent(ctx, roomID, event.StateCanonicalAlias, "", &cur)
-	return err
+	if _, err := s.client.Client.SendStateEvent(ctx, roomID, event.StateCanonicalAlias, "", &cur); err != nil {
+		return err
+	}
+	s.recordCanonicalAlias(roomID, cur)
+	return nil
 }
 
 // RemoveRoomAlias removes an alias from m.room.canonical_alias and deletes it from the homeserver.
@@ -258,6 +280,7 @@ func (s *Service) RemoveRoomAlias(ctx context.Context, roomID id.RoomID, alias i
 		return err
 	}
 	_ = s.client.API.DeleteAlias(ctx, &jsoncmd.DeleteAliasParams{Alias: alias})
+	s.recordCanonicalAlias(roomID, cur)
 	return nil
 }
 
@@ -273,8 +296,32 @@ func (s *Service) SetRoomCanonicalAlias(ctx context.Context, roomID id.RoomID, a
 	}
 	cur.Alias = alias
 	cur.AltAliases = removeAliasFromSlice(cur.AltAliases, alias)
-	_, err := s.client.Client.SendStateEvent(ctx, roomID, event.StateCanonicalAlias, "", &cur)
-	return err
+	if _, err := s.client.Client.SendStateEvent(ctx, roomID, event.StateCanonicalAlias, "", &cur); err != nil {
+		return err
+	}
+	s.recordCanonicalAlias(roomID, cur)
+	return nil
+}
+
+func (s *Service) recordCanonicalAlias(roomID id.RoomID, cur event.CanonicalAliasEventContent) {
+	saved := event.CanonicalAliasEventContent{
+		Alias:      cur.Alias,
+		AltAliases: slices.Clone(cur.AltAliases),
+	}
+	s.mu.Lock()
+	if s.canonicalAliases == nil {
+		s.canonicalAliases = make(map[id.RoomID]event.CanonicalAliasEventContent)
+	}
+	s.canonicalAliases[roomID] = saved
+	s.mu.Unlock()
+	if s.store != nil {
+		s.store.WithLock(func(st *state.Store) {
+			if r := st.Rooms[roomID]; r != nil {
+				r.CanonicalAlias = saved.Alias
+			}
+		})
+	}
+	s.notify()
 }
 
 // UpgradeRoomVersion upgrades roomID to newVersion and returns the replacement room ID.

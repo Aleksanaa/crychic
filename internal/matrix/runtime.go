@@ -113,6 +113,8 @@ func (s *Service) clearMemoryCaches() {
 	clear(s.memberNames)
 	clear(s.powerLevels)
 	clear(s.createEvents)
+	clear(s.joinRules)
+	clear(s.canonicalAliases)
 	s.eventCache.Clear()
 	clear(s.replyFetching)
 	clear(s.replyMisses)
@@ -195,6 +197,10 @@ func (s *Service) cacheStateEventLocked(roomID id.RoomID, ev *database.Event) {
 			}
 			s.powerLevels[roomID] = &pl
 		}
+	case event.StateJoinRules.Type:
+		delete(s.joinRules, roomID)
+	case event.StateCanonicalAlias.Type:
+		delete(s.canonicalAliases, roomID)
 	}
 }
 
