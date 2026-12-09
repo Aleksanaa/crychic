@@ -213,9 +213,18 @@ func (a *App) adwPopup(cx *core.Scope, spec adwPopupSpec) core.Node {
 	}
 }
 
-func (a *App) openJoinRoom(target string) {
+// joinVia holds the servers from the link that pre-filled the Join Room
+// dialog. They apply only while the address is left unchanged.
+type joinVia struct {
+	target  string
+	servers []string
+}
+
+func (a *App) openJoinRoom(target string, via []string) {
+	target = strings.TrimSpace(target)
+	a.joinVia = joinVia{target: target, servers: via}
 	if a.joinTarget != nil {
-		a.joinTarget.Set(strings.TrimSpace(target))
+		a.joinTarget.Set(target)
 	}
 	if a.joinOpen != nil {
 		a.joinOpen.Set(true)
@@ -235,10 +244,14 @@ func (a *App) joinRoomDialog(cx *core.Scope) core.Node {
 		if target == "" {
 			return
 		}
+		var via []string
+		if a.joinVia.target == target {
+			via = a.joinVia.servers
+		}
 		busy.Set(true)
 		errText.Set("")
 		go func() {
-			rid, err := a.matrix.JoinRoom(context.Background(), target)
+			rid, err := a.matrix.JoinRoom(context.Background(), target, via)
 			cx.Post(func() {
 				busy.Set(false)
 				if err != nil {

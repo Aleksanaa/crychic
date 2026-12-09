@@ -1546,9 +1546,10 @@ func (s *Service) SetTyping(ctx context.Context, roomID id.RoomID, typing bool) 
 	}()
 }
 
-// JoinRoom joins a room by ID or #alias:server.
-func (s *Service) JoinRoom(ctx context.Context, roomIDOrAlias string) (id.RoomID, error) {
-	resp, err := s.client.Client.JoinRoom(ctx, strings.TrimSpace(roomIDOrAlias), nil)
+// JoinRoom joins a room by ID or #alias:server, through the via servers when
+// given.
+func (s *Service) JoinRoom(ctx context.Context, roomIDOrAlias string, via []string) (id.RoomID, error) {
+	resp, err := s.client.Client.JoinRoom(ctx, strings.TrimSpace(roomIDOrAlias), &mautrix.ReqJoinRoom{Via: via})
 	if err != nil {
 		return "", err
 	}

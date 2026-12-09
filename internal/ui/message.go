@@ -501,6 +501,31 @@ func splitLinkSegments(s string) []string {
 	return out
 }
 
+// matrixLinkInline renders a parsed Matrix link as a user or room pill.
+func matrixLinkInline(link matrix.MatrixLink, text, label string) textview.Inline {
+	if link.User != "" {
+		return textview.Custom{
+			Name: "mx_mention",
+			Text: text,
+			Attributes: map[string]string{
+				"user_id": string(link.User),
+				"label":   label,
+			},
+		}
+	}
+	attrs := map[string]string{
+		"target": link.Room,
+		"label":  label,
+	}
+	if link.Event != "" {
+		attrs["event_id"] = string(link.Event)
+	}
+	if len(link.Via) > 0 {
+		attrs["via"] = strings.Join(link.Via, ",")
+	}
+	return textview.Custom{Name: "mx_room", Text: text, Attributes: attrs}
+}
+
 func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 	if len(inlines) == 0 {
 		return inlines
@@ -517,23 +542,9 @@ func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 			for _, seg := range segs {
 				switch {
 				case seg.User != "":
-					out = append(out, textview.Custom{
-						Name: "mx_mention",
-						Text: seg.Text,
-						Attributes: map[string]string{
-							"user_id": string(seg.User),
-							"label":   string(seg.User),
-						},
-					})
+					out = append(out, matrixLinkInline(seg.MatrixLink, seg.Text, string(seg.User)))
 				case seg.Room != "":
-					out = append(out, textview.Custom{
-						Name: "mx_room",
-						Text: seg.Text,
-						Attributes: map[string]string{
-							"target": seg.Room,
-							"label":  seg.Room,
-						},
-					})
+					out = append(out, matrixLinkInline(seg.MatrixLink, seg.Text, seg.Room))
 				case seg.Text != "":
 					out = append(out, textview.Text{Text: seg.Text})
 				}
@@ -543,26 +554,8 @@ func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 			if label == "" {
 				label = v.URL
 			}
-			if uid, ok := matrix.ParseMatrixUserLink(v.URL); ok {
-				out = append(out, textview.Custom{
-					Name: "mx_mention",
-					Text: label,
-					Attributes: map[string]string{
-						"user_id": string(uid),
-						"label":   label,
-					},
-				})
-				continue
-			}
-			if target, ok := matrix.ParseMatrixRoomLink(v.URL); ok {
-				out = append(out, textview.Custom{
-					Name: "mx_room",
-					Text: label,
-					Attributes: map[string]string{
-						"target": target,
-						"label":  label,
-					},
-				})
+			if link, ok := matrix.ParseMatrixLink(v.URL); ok {
+				out = append(out, matrixLinkInline(link, label, label))
 				continue
 			}
 			for _, seg := range splitLinkSegments(label) {
@@ -774,8 +767,13 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 	}
 	if c.Name == "mx_room" {
 		target := strings.TrimSpace(c.Attributes["target"])
+		eventID := id.EventID(c.Attributes["event_id"])
+		var via []string
+		if v := c.Attributes["via"]; v != "" {
+			via = strings.Split(v, ",")
+		}
 		fallbackLabel := strings.TrimSpace(c.Attributes["label"])
-		if fallbackLabel == "" || strings.HasPrefix(fallbackLabel, "https://matrix.to/") || strings.HasPrefix(fallbackLabel, "http://matrix.to/") {
+		if _, isLink := matrix.ParseMatrixLink(fallbackLabel); fallbackLabel == "" || isLink || eventID != "" {
 			fallbackLabel = target
 		}
 		return core.Span{
@@ -784,6 +782,8 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 			Attachment: a.adwRoomPill(cx, adwRoomPillOptions{
 				Target:        func() string { return target },
 				FallbackLabel: func() string { return fallbackLabel },
+				EventID:       eventID,
+				Via:           via,
 			}),
 		}
 	}
@@ -2663,7 +2663,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 							if joined {
 								a.selectRoom(rid)
 							} else {
-								a.openJoinRoom(string(rid))
+								a.openJoinRoom(string(rid), d.SourcePack.Via)
 							}
 						})
 					},

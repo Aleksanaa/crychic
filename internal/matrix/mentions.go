@@ -18,89 +18,118 @@ import (
 var (
 	mxUserIDRe    = regexp.MustCompile(`@[a-zA-Z0-9._=\-/+]+:[a-zA-Z0-9.-]+(?::[0-9]+)?`)
 	mxRoomAliasRe = regexp.MustCompile(`#[a-zA-Z0-9._=\-/+]+:[a-zA-Z0-9.-]+(?::[0-9]+)?`)
-	mxRoomIDRe    = regexp.MustCompile(`![a-zA-Z0-9._=\-/+]+:[a-zA-Z0-9.-]+(?::[0-9]+)?`)
+	// Room v12 IDs carry no server part.
+	mxRoomIDRe = regexp.MustCompile(`![a-zA-Z0-9._=\-/+]+(?::[a-zA-Z0-9.-]+(?::[0-9]+)?)?`)
 )
 
-// ParseMatrixRoomLink extracts a Matrix room/space alias (#alias:server) or
-// room ID (!id:server) from a matrix.to or matrix:r/ / matrix:roomid/ link.
-// Event/message links (containing a /$event or /e/event segment) return false.
-func ParseMatrixRoomLink(rawURL string) (string, bool) {
-	u := strings.TrimSpace(rawURL)
-	if u == "" {
-		return "", false
+// MatrixLink is a parsed matrix: URI or matrix.to-style permalink. Exactly
+// one of User or Room is set; Event is set only together with Room.
+type MatrixLink struct {
+	User  id.UserID
+	Room  string // #alias:server or !id, with or without a server part
+	Event id.EventID
+	Via   []string
+}
+
+// permalinkHosts lists the hosts that serve matrix.to-format permalinks.
+var permalinkHosts = []string{"matrix.to", "link.sable.moe"}
+
+func isPermalinkURL(u *url.URL) bool {
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return false
 	}
-	var candidate string
+	host := strings.ToLower(u.Hostname())
+	for _, h := range permalinkHosts {
+		if host == h {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseMatrixLink parses a matrix: URI (matrix:u/, matrix:r/, matrix:roomid/,
+// optionally with /e/<event>) or a permalink on one of permalinkHosts.
+func ParseMatrixLink(raw string) (MatrixLink, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return MatrixLink{}, false
+	}
+	var uri *id.MatrixURI
 	switch {
-	case strings.HasPrefix(u, "https://matrix.to/#/"):
-		candidate = strings.TrimPrefix(u, "https://matrix.to/#/")
-	case strings.HasPrefix(u, "http://matrix.to/#/"):
-		candidate = strings.TrimPrefix(u, "http://matrix.to/#/")
-	case strings.HasPrefix(u, "matrix:r/"):
-		rest := strings.TrimPrefix(u, "matrix:r/")
-		if q := strings.IndexAny(rest, "?#"); q >= 0 {
-			rest = rest[:q]
+	case u.Scheme == "matrix":
+		uri, err = id.ProcessMatrixURI(u)
+		if err != nil {
+			return MatrixLink{}, false
 		}
-		if strings.Contains(rest, "/") {
-			return "", false
+		// mautrix only reads the event segment under matrix:roomid/, but the
+		// matrix: URI scheme allows it under matrix:r/ too.
+		if parts := strings.Split(u.Opaque, "/"); len(parts) == 4 && uri.Sigil2 == 0 {
+			if uri.Sigil1 != '#' || (parts[2] != "e" && parts[2] != "event") {
+				return MatrixLink{}, false
+			}
+			ev, err := url.PathUnescape(parts[3])
+			if err != nil {
+				return MatrixLink{}, false
+			}
+			uri.Sigil2, uri.MXID2 = '$', ev
 		}
-		if dec, err := url.PathUnescape(rest); err == nil {
-			rest = dec
-		}
-		if rest != "" && !strings.HasPrefix(rest, "#") {
-			candidate = "#" + rest
-		} else {
-			candidate = rest
-		}
-	case strings.HasPrefix(u, "matrix:roomid/"):
-		rest := strings.TrimPrefix(u, "matrix:roomid/")
-		if q := strings.IndexAny(rest, "?#"); q >= 0 {
-			rest = rest[:q]
-		}
-		if strings.Contains(rest, "/") {
-			return "", false
-		}
-		if dec, err := url.PathUnescape(rest); err == nil {
-			rest = dec
-		}
-		if rest != "" && !strings.HasPrefix(rest, "!") {
-			candidate = "!" + rest
-		} else {
-			candidate = rest
+	case isPermalinkURL(u):
+		// ProcessMatrixToURL only accepts matrix.to hosts; the format is the same.
+		mt := *u
+		mt.Host = "matrix.to"
+		uri, err = id.ProcessMatrixToURL(&mt)
+		if err != nil {
+			return MatrixLink{}, false
 		}
 	default:
-		return "", false
+		return MatrixLink{}, false
 	}
-	if q := strings.IndexByte(candidate, '?'); q >= 0 {
-		candidate = candidate[:q]
-	}
-	// Reject event links like https://matrix.to/#/!room:server/$event.
-	if strings.Contains(candidate, "/") {
-		return "", false
-	}
-	if dec, err := url.PathUnescape(candidate); err == nil {
-		candidate = dec
-	}
-	switch {
-	case strings.HasPrefix(candidate, "#") && strings.Contains(candidate, ":"):
-		if mxRoomAliasRe.MatchString(candidate) && mxRoomAliasRe.FindString(candidate) == candidate {
-			return candidate, true
+
+	link := MatrixLink{Via: uri.Via}
+	switch uri.Sigil2 {
+	case 0:
+	case '$':
+		if uri.Sigil1 == '@' || uri.MXID2 == "" || strings.ContainsAny(uri.MXID2, " \t\n\r/") {
+			return MatrixLink{}, false
 		}
-	case strings.HasPrefix(candidate, "!") && strings.Contains(candidate, ":"):
-		if mxRoomIDRe.MatchString(candidate) && mxRoomIDRe.FindString(candidate) == candidate {
-			return candidate, true
-		}
+		link.Event = id.EventID("$" + uri.MXID2)
+	default:
+		return MatrixLink{}, false
 	}
-	return "", false
+	switch uri.Sigil1 {
+	case '@':
+		if !fullMatch(mxUserIDRe, "@"+uri.MXID1) {
+			return MatrixLink{}, false
+		}
+		link.User = id.UserID("@" + uri.MXID1)
+	case '#':
+		if !fullMatch(mxRoomAliasRe, "#"+uri.MXID1) {
+			return MatrixLink{}, false
+		}
+		link.Room = "#" + uri.MXID1
+	case '!':
+		if !fullMatch(mxRoomIDRe, "!"+uri.MXID1) {
+			return MatrixLink{}, false
+		}
+		link.Room = "!" + uri.MXID1
+	default:
+		return MatrixLink{}, false
+	}
+	return link, true
+}
+
+func fullMatch(re *regexp.Regexp, s string) bool {
+	loc := re.FindStringIndex(s)
+	return loc != nil && loc[0] == 0 && loc[1] == len(s)
 }
 
 const matrixURIScheme = "matrix:"
 
 // MatrixTextSegment is either a plain text chunk or a bare Matrix reference:
-// a #alias:server token or a matrix:u/, matrix:r/ or matrix:roomid/ URI.
+// a #alias:server token or a matrix: URI.
 type MatrixTextSegment struct {
 	Text string
-	Room string    // #alias:server or !id:server when the segment refers to a room/space
-	User id.UserID // non-empty when the segment refers to a user
+	MatrixLink
 }
 
 func isRoomAliasBoundaryBefore(b byte) bool {
@@ -120,8 +149,8 @@ func trimRoomAliasTrailing(raw string) string {
 }
 
 // SplitBareMatrixRefs splits plain text into alternating text chunks and bare
-// Matrix references (#alias:server, matrix:u/, matrix:r/, matrix:roomid/).
-// Unsupported matrix: URIs such as event links stay plain text.
+// Matrix references (#alias:server and matrix: URIs). Invalid matrix: URIs
+// stay plain text.
 func SplitBareMatrixRefs(text string) []MatrixTextSegment {
 	if !strings.Contains(text, ":") || (!strings.Contains(text, "#") && !strings.Contains(text, matrixURIScheme)) {
 		return []MatrixTextSegment{{Text: text}}
@@ -159,7 +188,7 @@ func bareMatrixRefAt(s string) (MatrixTextSegment, bool) {
 		if loc := mxRoomAliasRe.FindStringIndex(s); loc != nil && loc[0] == 0 {
 			raw := trimRoomAliasTrailing(s[:loc[1]])
 			if strings.Contains(raw, ":") && len(raw) > 3 && mxRoomAliasRe.FindString(raw) == raw {
-				return MatrixTextSegment{Text: raw, Room: raw}, true
+				return MatrixTextSegment{Text: raw, MatrixLink: MatrixLink{Room: raw}}, true
 			}
 		}
 	case strings.HasPrefix(s, matrixURIScheme):
@@ -168,11 +197,8 @@ func bareMatrixRefAt(s string) (MatrixTextSegment, bool) {
 			end = len(s)
 		}
 		raw := trimRoomAliasTrailing(s[:end])
-		if uid, ok := ParseMatrixUserLink(raw); ok {
-			return MatrixTextSegment{Text: raw, User: uid}, true
-		}
-		if room, ok := ParseMatrixRoomLink(raw); ok {
-			return MatrixTextSegment{Text: raw, Room: room}, true
+		if link, ok := ParseMatrixLink(raw); ok {
+			return MatrixTextSegment{Text: raw, MatrixLink: link}, true
 		}
 	}
 	return MatrixTextSegment{}, false
@@ -238,51 +264,6 @@ func protectRoomMentionsForMarkdown(text string) (string, []emotePlaceholder) {
 		return text, nil
 	}
 	return b.String(), reps
-}
-
-// ParseMatrixUserLink extracts a Matrix user ID from a matrix.to or matrix:u/
-// mention link, e.g. "https://matrix.to/#/@alice:example.org" or
-// "matrix:u/alice:example.org".
-func ParseMatrixUserLink(rawURL string) (id.UserID, bool) {
-	u := strings.TrimSpace(rawURL)
-	if u == "" {
-		return "", false
-	}
-	var candidate string
-	switch {
-	case strings.HasPrefix(u, "https://matrix.to/#/"):
-		candidate = strings.TrimPrefix(u, "https://matrix.to/#/")
-	case strings.HasPrefix(u, "http://matrix.to/#/"):
-		candidate = strings.TrimPrefix(u, "http://matrix.to/#/")
-	case strings.HasPrefix(u, "matrix:u/"):
-		rest := strings.TrimPrefix(u, "matrix:u/")
-		if q := strings.IndexAny(rest, "?#"); q >= 0 {
-			rest = rest[:q]
-		}
-		if dec, err := url.PathUnescape(rest); err == nil {
-			rest = dec
-		}
-		if rest != "" && !strings.HasPrefix(rest, "@") {
-			candidate = "@" + rest
-		} else {
-			candidate = rest
-		}
-	default:
-		return "", false
-	}
-	if q := strings.IndexAny(candidate, "?/#"); q >= 0 {
-		candidate = candidate[:q]
-	}
-	if dec, err := url.PathUnescape(candidate); err == nil {
-		candidate = dec
-	}
-	if !strings.HasPrefix(candidate, "@") || !strings.Contains(candidate, ":") {
-		return "", false
-	}
-	if !mxUserIDRe.MatchString(candidate) || mxUserIDRe.FindString(candidate) != candidate {
-		return "", false
-	}
-	return id.UserID(candidate), true
 }
 
 func formatUserMentionLink(uid id.UserID, displayName string) string {

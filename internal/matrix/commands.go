@@ -247,7 +247,7 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		if target == "" {
 			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: "join"}
 		}
-		rid, err := s.JoinRoom(ctx, target)
+		rid, err := s.JoinRoom(ctx, target, nil)
 		if err != nil {
 			return CommandResult{Handled: true}, err
 		}

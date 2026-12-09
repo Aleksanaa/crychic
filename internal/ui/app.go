@@ -138,6 +138,7 @@ type App struct {
 	// Modals
 	joinOpen         *core.Signal[bool]
 	joinTarget       *core.Signal[string]
+	joinVia          joinVia
 	settingsOpen     *core.Signal[bool]
 	settingsTab      *core.Signal[string]
 	downloadsOpen    *core.Signal[bool]

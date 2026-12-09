@@ -71,6 +71,7 @@ var Parameters = map[string][]string{
 	"RoomNotifyToast":                   {"level"},
 	"RoomReadUpdateFailed":              {"err"},
 	"RoomLabel":                         {"name"},
+	"RoomMessageLabel":                  {"name"},
 	"RoomClickToJoin":                   {"target"},
 	"LoginLogInTo":                      {"server"},
 	"VerifyRequestDesc":                 {"device"},
@@ -287,6 +288,7 @@ type Translation struct {
 	RoomNotifyToast                   func(level string) string
 	RoomReadUpdateFailed              func(err string) string
 	RoomLabel                         func(name string) string
+	RoomMessageLabel                  func(name string) string
 	RoomClickToJoin                   func(target string) string
 	LoginLogInTo                      func(server string) string
 	VerifyRequestDesc                 func(device string) string
@@ -2152,6 +2154,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RoomLabel != nil {
 		s.RoomLabel = t.RoomLabel
+	}
+	if t.RoomMessageLabel != nil {
+		s.RoomMessageLabel = t.RoomMessageLabel
 	}
 	if t.RoomClickToJoin != nil {
 		s.RoomClickToJoin = t.RoomClickToJoin
@@ -4033,6 +4038,28 @@ func (msgs Messages) RoomLabel(name string) string {
 			return "Room " + msgs.arg(name)
 		case "zh-Hans":
 			return "房间 " + name
+		}
+	}
+}
+
+// RoomMessageLabel says "Message in {name}"
+// in the language the app shows under cx.
+func RoomMessageLabel(cx *core.Scope, name string) string { return For(cx).RoomMessageLabel(name) }
+
+// RoomMessageLabel is the package's RoomMessageLabel in the language of msgs.
+func (msgs Messages) RoomMessageLabel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RoomMessageLabel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RoomMessageLabel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Message in " + msgs.arg(name)
+		case "zh-Hans":
+			return name + " 中的消息"
 		}
 	}
 }

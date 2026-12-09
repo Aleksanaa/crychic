@@ -3311,6 +3311,80 @@ func TestBareMatrixURIsRenderAsPills(t *testing.T) {
 	}
 }
 
+func TestMatrixEventLinksRenderAsPills(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	curRoom := id.RoomID("!current:foo.bar")
+	genRoom := id.RoomID("!general:foo.bar")
+	v12Room := "!slYdfZRZ_R-1dzELMhnXmCnawnjMs0Me9WpYl7HK7Zs"
+
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:foo.bar"
+		s.Rooms[curRoom] = &state.Room{ID: curRoom, Name: "Lobby"}
+		s.Rooms[genRoom] = &state.Room{ID: genRoom, CanonicalAlias: "#general:foo.bar", Name: "General"}
+		s.SelectedRoom = curRoom
+		s.UpsertMessageLocked(genRoom, &state.Message{
+			EventID:    "$target",
+			RoomID:     genRoom,
+			Sender:     "@bob:foo.bar",
+			SenderName: "Bob",
+			Body:       "the linked message",
+			Timestamp:  t0,
+		})
+		s.UpsertMessageLocked(curRoom, &state.Message{
+			EventID:    "$link1",
+			RoomID:     curRoom,
+			Sender:     "@alice:foo.bar",
+			SenderName: "Alice",
+			Body:       "See matrix:r/general:foo.bar/e/target and matrix:roomid/" + v12Room[1:] + "/e/f16K?via=unredacted.org&via=chat.lomia.uk",
+			Timestamp:  t0.Add(time.Minute),
+		})
+		s.UpsertMessageLocked(curRoom, &state.Message{
+			EventID:    "$link2",
+			RoomID:     curRoom,
+			Sender:     "@alice:foo.bar",
+			SenderName: "Alice",
+			Body:       "Join https://link.sable.moe/#/%23features%3Asable.moe",
+			Timestamp:  t0.Add(2 * time.Minute),
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
+	app.Advance(0)
+
+	if len(app.Query("label:Room #features:sable.moe")) != 1 {
+		t.Fatalf("expected link.sable.moe permalink to render as a room pill")
+	}
+	if len(app.Query("label:Message in "+v12Room)) != 1 {
+		t.Fatalf("expected v12 room event link to render as a message pill")
+	}
+	app.Press("label:Message in " + v12Room)
+	app.Advance(0)
+	if !a.joinOpen.Get() || a.joinTarget.Get() != v12Room {
+		t.Fatalf("expected unjoined message pill to open Join Room for %q, got open=%v target=%q", v12Room, a.joinOpen.Get(), a.joinTarget.Get())
+	}
+	if got := a.joinVia.servers; len(got) != 2 || got[0] != "unredacted.org" || got[1] != "chat.lomia.uk" {
+		t.Fatalf("expected Join Room via servers from the link, got %q", got)
+	}
+	a.joinOpen.Set(false)
+	app.Advance(0)
+
+	if len(app.Query("label:Message in General")) != 1 {
+		t.Fatalf("expected joined event link to render as Message in General pill")
+	}
+	app.Press("label:Message in General")
+	app.Advance(0)
+	if got := a.selectedRoom.Get(); got != genRoom {
+		t.Fatalf("expected clicking message pill to select %q, got %q", genRoom, got)
+	}
+	if got := a.highlightedEvent.Get(); got != "$target" {
+		t.Fatalf("expected clicking message pill to highlight $target, got %q", got)
+	}
+}
+
 func TestReactionPillRightClickMenuAndUserProfile(t *testing.T) {
 	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	rid := id.RoomID("!reactmenu:example.org")

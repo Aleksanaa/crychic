@@ -1527,6 +1527,10 @@ type adwRoomPillOptions struct {
 	FallbackLabel func() string
 	LabelFormat   func(name string) string
 	TestID        string
+	// EventID turns the pill into a link to that message in the room.
+	EventID id.EventID
+	// Via lists servers to join through when the target is not joined.
+	Via []string
 }
 
 type resolvedRoomPill struct {
@@ -1543,8 +1547,9 @@ type resolvedRoomPill struct {
 
 // adwRoomPill renders a unified interactive room or space pill matching
 // adwUserPill (16pt avatar or neutral # badge + truncated name, 160pt max).
-// Left-click opens a joined room/space or opens Join Room pre-filled for an
-// unjoined target; right-click opens the room/space context menu.
+// Left-click opens a joined room/space (jumping to EventID when set) or opens
+// Join Room pre-filled for an unjoined target; right-click opens the
+// room/space context menu.
 func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 	targetFn := opts.Target
 	if targetFn == nil {
@@ -1607,22 +1612,35 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 		return res
 	}
 
-	openTarget := func() {
+	openTarget := func(jump bool) {
 		r := resolveRoom()
 		if a.detailsRoom != nil && a.detailsRoom.Get() != "" {
 			a.detailsRoom.Set("")
 		}
 		if r.joined && r.roomID != "" {
-			if r.isSpace {
+			switch {
+			case r.isSpace:
 				a.selectSpace(r.roomID)
-				return
+			case jump && opts.EventID != "":
+				a.jumpToMessage(r.roomID, opts.EventID)
+			default:
+				a.selectRoom(r.roomID)
 			}
-			a.selectRoom(r.roomID)
 			return
 		}
 		if r.target != "" {
-			a.openJoinRoom(r.target)
+			a.openJoinRoom(r.target, opts.Via)
 		}
+	}
+	openRoom := func() { openTarget(false) }
+
+	// displayName is the visible pill text: the room name, or "Message in
+	// <room>" for message links.
+	displayName := func(r resolvedRoomPill) string {
+		if opts.EventID != "" {
+			return locales.RoomMessageLabel(cx, r.name)
+		}
+		return r.name
 	}
 
 	const (
@@ -1636,6 +1654,9 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 			r := resolveRoom()
 			if opts.LabelFormat != nil {
 				return opts.LabelFormat(r.name)
+			}
+			if opts.EventID != "" {
+				return displayName(r)
 			}
 			if r.isSpace {
 				return locales.SpaceLabel(cx, r.name)
@@ -1664,7 +1685,7 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 			return r.name
 		}),
 		Role:    core.RoleButton,
-		OnPress: func(core.PressEvent) { openTarget() },
+		OnPress: func(core.PressEvent) { openTarget(true) },
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
@@ -1739,7 +1760,7 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 				},
 			},
 			core.Text{
-				ContentFunc: func() string { return resolveRoom().name },
+				ContentFunc: func() string { return displayName(resolveRoom()) },
 				MaxLines:    1,
 				StyleFunc: func() core.Style {
 					return core.Style{
@@ -1763,6 +1784,12 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 			When: func() bool { return resolveRoom().joined },
 			Then: func(cx *core.Scope) core.Node {
 				return core.Group{
+					core.Show{
+						When: func() bool { return opts.EventID != "" && !resolveRoom().isSpace },
+						Then: func(menuCx *core.Scope) core.Node {
+							return a.adwContextMenuItemFunc(lucide.ArrowUpRight, func() string { return locales.MsgJumpToMessage(menuCx) }, func() { openTarget(true) })
+						},
+					},
 					a.adwContextMenuItemFunc(
 						lucide.ArrowUpRight,
 						func() string {
@@ -1771,7 +1798,7 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 							}
 							return locales.RoomOpen(cx)
 						},
-						openTarget,
+						openRoom,
 					),
 					a.adwContextMenuItemFunc(
 						lucide.Info,
@@ -1841,7 +1868,7 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 			},
 			Else: func(menuCx *core.Scope) core.Node {
 				return core.Group{
-					a.adwContextMenuItemFunc(lucide.Plus, func() string { return locales.RoomJoin(menuCx) }, openTarget),
+					a.adwContextMenuItemFunc(lucide.Plus, func() string { return locales.RoomJoin(menuCx) }, openRoom),
 					a.adwContextMenuSeparator(),
 					a.adwContextMenuItemFunc(
 						lucide.Copy,
