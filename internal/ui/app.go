@@ -97,6 +97,7 @@ type App struct {
 	// Optional hooks used in UI tests when a.matrix is nil.
 	reactionDetailsFn      func(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails
 	setRoomNotifyLevelFn   func(ctx context.Context, roomID id.RoomID, level state.RoomNotifyLevel) error
+	roomSettingsHooks      *roomSettingsTestHooks
 	acceptInviteFn         func(ctx context.Context, roomID id.RoomID) error
 	rejectInviteFn         func(ctx context.Context, roomID id.RoomID) error
 	rejectInviteAndBlockFn func(ctx context.Context, roomID id.RoomID) error

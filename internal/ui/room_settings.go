@@ -30,30 +30,28 @@ type roomSettingsSections struct {
 	upgradeButton   core.Node
 }
 
-// roomGeneralController holds the live Name/Topic draft state shared between
-// the Settings form in the scroll body and the Save Changes button in the footer.
-type roomGeneralController struct {
-	canSave    func() bool
-	hasChanges func() bool
-	saving     func() bool
-	save       func()
+type roomSettingsTestHooks struct {
+	caps         func(id.RoomID) matrix.RoomSettingsCaps
+	setRoomName  func(ctx context.Context, roomID id.RoomID, name string) error
+	setRoomTopic func(ctx context.Context, roomID id.RoomID, topic string) error
 }
 
 func (a *App) buildRoomSettingsSections(
 	cx *core.Scope,
 	d *matrix.RoomDetails,
 	refreshDetails func(),
-	onGeneralReady func(roomGeneralController),
 ) roomSettingsSections {
-	if d == nil || a.matrix == nil {
+	if d == nil || (a.matrix == nil && a.roomSettingsHooks == nil) {
 		return roomSettingsSections{}
 	}
 	rid := d.ID
-	caps := a.matrix.GetRoomSettingsCaps(context.Background(), rid)
+	var caps matrix.RoomSettingsCaps
+	if a.roomSettingsHooks != nil && a.roomSettingsHooks.caps != nil {
+		caps = a.roomSettingsHooks.caps(rid)
+	} else if a.matrix != nil {
+		caps = a.matrix.GetRoomSettingsCaps(context.Background(), rid)
+	}
 	if !caps.CanEditAny() {
-		if onGeneralReady != nil {
-			onGeneralReady(roomGeneralController{})
-		}
 		return roomSettingsSections{caps: caps}
 	}
 	res := roomSettingsSections{caps: caps}
@@ -61,11 +59,21 @@ func (a *App) buildRoomSettingsSections(
 	isSpace := d.IsSpace
 
 	nameInput := core.NewSignal(cx, d.Name)
+	savedName := core.NewSignal(cx, d.Name)
+	savingName := core.NewSignal(cx, false)
 	topicInput := core.NewSignal(cx, d.Topic)
-	savingGeneral := core.NewSignal(cx, false)
+	savedTopic := core.NewSignal(cx, d.Topic)
+	savingTopic := core.NewSignal(cx, false)
+	hasAvatar := core.NewSignal(cx, d.AvatarMXC != "")
 	uploadingAvatar := core.NewSignal(cx, false)
 
-	joinRule := core.NewSignal(cx, a.matrix.GetRoomJoinRuleRaw(context.Background(), rid))
+	initialJoinRule := event.JoinRuleInvite
+	if a.matrix != nil {
+		initialJoinRule = a.matrix.GetRoomJoinRuleRaw(context.Background(), rid)
+	} else if d.JoinRule != "" {
+		initialJoinRule = d.JoinRule
+	}
+	joinRule := core.NewSignal(cx, initialJoinRule)
 	savingRule := core.NewSignal(cx, false)
 
 	dirLoaded := core.NewSignal(cx, false)
@@ -78,7 +86,7 @@ func (a *App) buildRoomSettingsSections(
 	confirmUpgrade := core.NewSignal(cx, false)
 	upgrading := core.NewSignal(cx, false)
 
-	if caps.CanEditVisibility {
+	if caps.CanEditVisibility && a.matrix != nil {
 		go func() {
 			pub, err := a.matrix.GetRoomDirectoryVisibility(context.Background(), rid)
 			cx.Post(func() {
@@ -90,54 +98,108 @@ func (a *App) buildRoomSettingsSections(
 		}()
 	}
 
-	hasGeneralChanges := func() bool {
+	hasNameChanges := func() bool {
 		newName := strings.TrimSpace(nameInput.Get())
-		newTopic := strings.TrimSpace(topicInput.Get())
-		nameChanged := caps.CanEditName && newName != d.Name && newName != ""
-		topicChanged := caps.CanEditTopic && newTopic != d.Topic
-		return nameChanged || topicChanged
+		return caps.CanEditName && newName != "" && newName != savedName.Get()
 	}
 
-	saveGeneral := func() {
-		if savingGeneral.Get() || a.matrix == nil {
+	saveName := func() {
+		if savingName.Get() || !hasNameChanges() {
+			return
+		}
+		var setNameFn func(context.Context, id.RoomID, string) error
+		if a.roomSettingsHooks != nil && a.roomSettingsHooks.setRoomName != nil {
+			setNameFn = a.roomSettingsHooks.setRoomName
+		} else if a.matrix != nil {
+			setNameFn = a.matrix.SetRoomName
+		}
+		if setNameFn == nil {
 			return
 		}
 		newName := strings.TrimSpace(nameInput.Get())
-		newTopic := strings.TrimSpace(topicInput.Get())
-		nameChanged := caps.CanEditName && newName != d.Name && newName != ""
-		topicChanged := caps.CanEditTopic && newTopic != d.Topic
-		if !nameChanged && !topicChanged {
-			return
-		}
-		savingGeneral.Set(true)
+		savingName.Set(true)
 		go func() {
-			var err error
-			if nameChanged {
-				err = a.matrix.SetRoomName(context.Background(), rid, newName)
-			}
-			if err == nil && topicChanged {
-				err = a.matrix.SetRoomTopic(context.Background(), rid, newTopic)
-			}
+			err := setNameFn(context.Background(), rid, newName)
 			cx.Post(func() {
-				savingGeneral.Set(false)
+				savingName.Set(false)
 				if err != nil {
 					a.showToast(locales.RoomSettingsSaveFailed(cx, formatMatrixError(locales.For(cx), err)))
 					return
 				}
+				savedName.Set(newName)
+				nameInput.Set(newName)
+				d.Name = newName
 				a.showToast(locales.RoomSettingsSaved(cx))
-				refreshDetails()
 			})
 		}()
 	}
 
-	if onGeneralReady != nil {
-		canSave := caps.CanEditName || caps.CanEditTopic
-		onGeneralReady(roomGeneralController{
-			canSave:    func() bool { return canSave },
-			hasChanges: hasGeneralChanges,
-			saving:     savingGeneral.Get,
-			save:       saveGeneral,
-		})
+	hasTopicChanges := func() bool {
+		return caps.CanEditTopic && strings.TrimSpace(topicInput.Get()) != savedTopic.Get()
+	}
+
+	saveTopic := func() {
+		if savingTopic.Get() || !hasTopicChanges() {
+			return
+		}
+		var setTopicFn func(context.Context, id.RoomID, string) error
+		if a.roomSettingsHooks != nil && a.roomSettingsHooks.setRoomTopic != nil {
+			setTopicFn = a.roomSettingsHooks.setRoomTopic
+		} else if a.matrix != nil {
+			setTopicFn = a.matrix.SetRoomTopic
+		}
+		if setTopicFn == nil {
+			return
+		}
+		newTopic := strings.TrimSpace(topicInput.Get())
+		savingTopic.Set(true)
+		go func() {
+			err := setTopicFn(context.Background(), rid, newTopic)
+			cx.Post(func() {
+				savingTopic.Set(false)
+				if err != nil {
+					a.showToast(locales.RoomSettingsSaveFailed(cx, formatMatrixError(locales.For(cx), err)))
+					return
+				}
+				savedTopic.Set(newTopic)
+				topicInput.Set(newTopic)
+				d.Topic = newTopic
+				a.showToast(locales.RoomSettingsSaved(cx))
+			})
+		}()
+	}
+
+	entrySaveSuffix := func(testID string, hasChanges, saving func() bool, onSave func()) core.Node {
+		return core.View{
+			Style: core.Style{
+				Width:          core.Pt(32),
+				Height:         core.Pt(32),
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				FlexShrink:     core.NoShrink,
+			},
+			Children: []core.Node{
+				core.Show{
+					When: saving,
+					Then: func(cx *core.Scope) core.Node {
+						return nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }}
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return core.Show{
+							When: hasChanges,
+							Then: func(cx *core.Scope) core.Node {
+								btn := a.adwIconButtonFunc(cx, lucide.Check, func() string { return locales.DetailsSaveChanges(cx) }, nil, onSave)
+								if v, ok := btn.(core.View); ok {
+									v.TestID = testID
+									return v
+								}
+								return btn
+							},
+						}
+					},
+				},
+			},
+		}
 	}
 
 	pickAvatar := func() {
@@ -169,8 +231,8 @@ func (a *App) buildRoomSettingsSections(
 						a.showToast(locales.RoomSettingsAvatarUpdateFailed(cx, formatMatrixError(locales.For(cx), uErr)))
 						return
 					}
+					hasAvatar.Set(true)
 					a.showToast(locales.RoomSettingsAvatarUpdated(cx))
-					refreshDetails()
 				})
 			}()
 		})
@@ -189,13 +251,14 @@ func (a *App) buildRoomSettingsSections(
 					a.showToast(locales.RoomSettingsAvatarRemoveFailed(cx, formatMatrixError(locales.For(cx), err)))
 					return
 				}
+				hasAvatar.Set(false)
+				d.AvatarMXC = ""
 				a.showToast(locales.RoomSettingsAvatarRemoved(cx))
-				refreshDetails()
 			})
 		}()
 	}
 
-	// 1. General settings (Avatar icon actions, Name, Topic) — Save Changes lives in the footer
+	// 1. General settings (Avatar icon actions, Name, Topic) — each row saves in place
 	var generalRows []core.Node
 	if caps.CanEditAvatar {
 		generalRows = append(generalRows, a.adwActionRowFunc(
@@ -206,7 +269,7 @@ func (a *App) buildRoomSettingsSections(
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					core.Show{
-						When: func() bool { return d.AvatarMXC != "" },
+						When: hasAvatar.Get,
 						Then: func(cx *core.Scope) core.Node {
 							return a.adwIconButtonFunc(cx, lucide.Trash, func() string { return locales.SettingsRemoveAvatar(cx) }, nil, clearAvatar)
 						},
@@ -236,7 +299,7 @@ func (a *App) buildRoomSettingsSections(
 		))
 	}
 	if caps.CanEditName {
-		generalRows = append(generalRows, a.adwEntryRowFunc(
+		generalRows = append(generalRows, a.adwEntryRowWithSuffixFunc(
 			cx,
 			func() string { return locales.RoomSettingsNameLabel(cx) },
 			func() string {
@@ -245,11 +308,12 @@ func (a *App) buildRoomSettingsSections(
 				}
 				return locales.RoomSettingsRoomNamePlaceholder(cx)
 			},
-			nameInput, false, saveGeneral,
+			nameInput, false, saveName,
+			entrySaveSuffix("room-settings-save-name", hasNameChanges, savingName.Get, saveName),
 		))
 	}
 	if caps.CanEditTopic {
-		generalRows = append(generalRows, a.adwEntryRowFunc(
+		generalRows = append(generalRows, a.adwEntryRowWithSuffixFunc(
 			cx,
 			func() string { return locales.RoomSettingsTopicLabel(cx) },
 			func() string {
@@ -258,7 +322,8 @@ func (a *App) buildRoomSettingsSections(
 				}
 				return locales.RoomSettingsRoomTopicPlaceholder(cx)
 			},
-			topicInput, false, saveGeneral,
+			topicInput, false, saveTopic,
+			entrySaveSuffix("room-settings-save-topic", hasTopicChanges, savingTopic.Get, saveTopic),
 		))
 	}
 	if len(generalRows) > 0 {
@@ -485,7 +550,7 @@ func (a *App) buildRoomSettingsSections(
 	}
 
 	// 5. Room Version upgrade trailing button (merged into Details -> Room Version row)
-	if caps.CanUpgrade {
+	if caps.CanUpgrade && a.matrix != nil {
 		if targetVersion, ok := a.matrix.ServerCapabilities().RoomUpgradeTarget(d.RoomVersion); ok {
 			res.upgradeButton = a.adwCompactButton(cx, func() string {
 				if upgrading.Get() {

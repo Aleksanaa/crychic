@@ -173,22 +173,43 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 	joining := core.NewSignal(cx, false)
 	scrollProgress := core.NewSignal[float32](cx, 0)
 	addressesExpanded := core.NewSignal(cx, false)
-	generalCtrl := core.NewSignal[*roomGeneralController](cx, nil)
 	var scrollRef core.Ref
 
 	getDetails := func() *matrix.RoomDetails {
 		return a.detailsData.Get()
 	}
 
+	liveIdentity := func(d *matrix.RoomDetails) (name, abbr string, avatarMXC id.ContentURIString) {
+		if d == nil {
+			return "", "", ""
+		}
+		name, abbr, avatarMXC = d.Name, d.Abbr, d.AvatarMXC
+		if d.Unjoined || d.ID == "" || a.store == nil {
+			return name, abbr, avatarMXC
+		}
+		if a.rev != nil {
+			_ = a.rev.Get()
+		}
+		a.store.WithRLock(func(st *state.Store) {
+			if r := st.Rooms[d.ID]; r != nil {
+				if r.Name != "" {
+					name = r.Name
+				}
+				if r.Abbr != "" {
+					abbr = r.Abbr
+				}
+				avatarMXC = r.AvatarMXC
+			}
+		})
+		return name, abbr, avatarMXC
+	}
+
 	cx.Effect(func() {
-		rid := a.detailsRoom.Get()
+		_ = a.detailsRoom.Get()
 		scrollProgress.Set(0)
 		confirmLeave.Set(false)
 		joining.Set(false)
 		addressesExpanded.Set(false)
-		if rid == "" {
-			generalCtrl.Set(nil)
-		}
 	})
 
 	refreshDetails := func() {
@@ -367,8 +388,8 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 									Children: []core.Node{
 										a.adwAvatar(
 											cx,
-											func() id.ContentURIString { return d.AvatarMXC },
-											func() string { return d.Abbr },
+											func() id.ContentURIString { _, _, mxc := liveIdentity(d); return mxc },
+											func() string { _, abbr, _ := liveIdentity(d); return abbr },
 											func() int { return d.ColorIndex },
 											28, radius, 11,
 										),
@@ -391,8 +412,8 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 									},
 									Children: []core.Node{
 										core.Text{
-											Content:  d.Name,
-											MaxLines: 1,
+											ContentFunc: func() string { name, _, _ := liveIdentity(d); return name },
+											MaxLines:    1,
 											StyleFunc: func() core.Style {
 												return core.Style{
 													FontSize:   14,
@@ -424,7 +445,6 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						d := getDetails()
 						if d == nil {
-							generalCtrl.Set(nil)
 							return core.View{
 								Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
 								Children: []core.Node{
@@ -440,12 +460,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 
 						var rs roomSettingsSections
 						if !d.Unjoined {
-							rs = a.buildRoomSettingsSections(cx, d, refreshDetails, func(ctrl roomGeneralController) {
-								c := ctrl
-								generalCtrl.Set(&c)
-							})
-						} else {
-							generalCtrl.Set(nil)
+							rs = a.buildRoomSettingsSections(cx, d, refreshDetails)
 						}
 
 						var sections []core.Node
@@ -455,8 +470,8 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						if d.IsSpace {
 							avatarNode = a.adwAvatar(
 								cx,
-								func() id.ContentURIString { return d.AvatarMXC },
-								func() string { return d.Abbr },
+								func() id.ContentURIString { _, _, mxc := liveIdentity(d); return mxc },
+								func() string { _, abbr, _ := liveIdentity(d); return abbr },
 								func() int { return d.ColorIndex },
 								56, 14, 20,
 							)
@@ -464,8 +479,8 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							avatarNode = a.adwAvatarWithPresence(
 								cx,
 								func() id.UserID { return d.DMUserID },
-								func() id.ContentURIString { return d.AvatarMXC },
-								func() string { return d.Abbr },
+								func() id.ContentURIString { _, _, mxc := liveIdentity(d); return mxc },
+								func() string { _, abbr, _ := liveIdentity(d); return abbr },
 								func() int { return d.ColorIndex },
 								56, 20,
 								func() core.Color { return a.palette().SidebarBG },
@@ -526,9 +541,9 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 
 						heroMeta := []core.Node{
 							core.Text{
-								Content:    d.Name,
-								Selectable: core.SelectableOn,
-								MaxLines:   2,
+								ContentFunc: func() string { name, _, _ := liveIdentity(d); return name },
+								Selectable:  core.SelectableOn,
+								MaxLines:    2,
 								StyleFunc: func() core.Style {
 									return core.Style{
 										FontSize:   17,
@@ -1236,64 +1251,6 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						}
 						return locales.ModalJoinButton(cx)
 					}, adwButtonSuggested, doJoin)
-				},
-			},
-			core.Show{
-				When: func() bool {
-					ctrl := generalCtrl.Get()
-					return ctrl != nil && ctrl.canSave != nil && ctrl.canSave()
-				},
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						OnPress: func(core.PressEvent) {
-							if ctrl := generalCtrl.Get(); ctrl != nil && ctrl.hasChanges != nil && ctrl.hasChanges() && ctrl.save != nil {
-								ctrl.save()
-							}
-						},
-						StyleFunc: func() core.Style {
-							p := a.palette()
-							ctrl := generalCtrl.Get()
-							dirty := ctrl != nil && ctrl.hasChanges != nil && ctrl.hasChanges()
-							st := core.Style{
-								Height:         core.Pt(34),
-								Padding:        edgesXY(16, 0),
-								CornerRadius:   8,
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifyCenter,
-							}
-							if dirty {
-								st.Background = p.Blue
-								st.Hover = &core.Style{Opacity: core.Alpha(0.9)}
-							} else {
-								st.Background = p.HoverBG
-							}
-							return st
-						},
-						Children: []core.Node{
-							core.Text{
-								ContentFunc: func() string {
-									if ctrl := generalCtrl.Get(); ctrl != nil && ctrl.saving != nil && ctrl.saving() {
-										return locales.DetailsSaving(cx)
-									}
-									return locales.DetailsSaveChanges(cx)
-								},
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									ctrl := generalCtrl.Get()
-									dirty := ctrl != nil && ctrl.hasChanges != nil && ctrl.hasChanges()
-									c := p.Subtext0
-									if dirty {
-										c = p.AccentFG
-									}
-									return core.Style{
-										Color:      c,
-										FontSize:   13,
-										FontWeight: core.FontWeightSemibold,
-									}
-								},
-							},
-						},
-					}
 				},
 			},
 		},
