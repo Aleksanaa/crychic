@@ -5,6 +5,7 @@ package matrix
 
 import (
 	"testing"
+	"time"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"maunium.net/go/mautrix/event"
@@ -41,6 +42,28 @@ func TestConvertEventSendState(t *testing.T) {
 	}
 	if pending, errText := conv("~hicli-1", "network timeout"); !pending || errText != "network timeout" {
 		t.Fatalf("failed local echo: pending=%v err=%q, want pending with error", pending, errText)
+	}
+}
+
+func TestConvertEventReadsVideoThumbnailAndDuration(t *testing.T) {
+	s := &Service{}
+	conv := func(content string) (thumb id.ContentURIString, encrypted bool, mime string, dur time.Duration) {
+		t.Helper()
+		msg := s.convertEvent(&database.Event{
+			ID: "$v", RoomID: "!r:example.org", Sender: "@a:example.org",
+			Type: event.EventMessage.Type, Content: []byte(content),
+		})
+		return msg.MediaThumbMXC, msg.MediaThumbFile != nil, msg.MediaThumbMime, msg.MediaDuration
+	}
+	thumb, enc, mime, dur := conv(`{"msgtype":"m.video","body":"clip.mp4","url":"mxc://example.org/v",
+		"info":{"duration":61500,"thumbnail_url":"mxc://example.org/t","thumbnail_info":{"mimetype":"image/jpeg"}}}`)
+	if thumb != "mxc://example.org/t" || enc || mime != "image/jpeg" || dur != 61500*time.Millisecond {
+		t.Fatalf("plain video = %q enc=%v %q %v", thumb, enc, mime, dur)
+	}
+	thumb, enc, _, _ = conv(`{"msgtype":"m.video","body":"clip.mp4","file":{"url":"mxc://example.org/v","v":"v2"},
+		"info":{"thumbnail_file":{"url":"mxc://example.org/et","v":"v2"}}}`)
+	if thumb != "mxc://example.org/et" || !enc {
+		t.Fatalf("encrypted video thumbnail = %q enc=%v, want the thumbnail file", thumb, enc)
 	}
 }
 

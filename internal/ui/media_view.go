@@ -30,13 +30,26 @@ import (
 // lightbox reuse these pixels while their own size loads.
 const inlineImageMaxEdge = matrix.InlineImageMaxEdge
 
-// messageMediaRef names the picture an image or sticker message shows.
+// messageMediaRef names the picture an image, sticker or video message
+// shows: a video shows its thumbnail.
 func messageMediaRef(m *state.Message, size int) matrix.MediaRef {
+	if isVideoMessage(m) {
+		return videoThumbRef(m, size)
+	}
 	use := matrix.MediaInline
 	if m.IsSticker {
 		use = matrix.MediaEmoji
 	}
 	return matrix.MediaRef{MXC: m.MediaMXC, File: m.MediaFile, MIME: m.MediaMime, Animated: m.MediaAnimated, Use: use, Size: size}
+}
+
+// videoThumbRef names the thumbnail a video message carries; its MXC is
+// empty when the video has none.
+func videoThumbRef(m *state.Message, size int) matrix.MediaRef {
+	if !isVideoMessage(m) {
+		return matrix.MediaRef{}
+	}
+	return matrix.MediaRef{MXC: m.MediaThumbMXC, File: m.MediaThumbFile, MIME: m.MediaThumbMime, Use: matrix.MediaInline, Size: size}
 }
 
 // fetchedMedia is a fetched picture with the ref it answers, since a

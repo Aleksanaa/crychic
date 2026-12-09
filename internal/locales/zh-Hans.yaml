@@ -578,6 +578,7 @@ errAuthBrowserUnsupported: 主服务器不支持浏览器登录
 errAuthDeviceUnsupported: 此主服务器不支持通过其他设备登录
 errNotLoggedIn: 尚未登录
 errUploadTooLarge: "文件过大（{size}），上限为 {limit}"
+errMediaTooLarge: 超过媒体缓存上限
 errVerifyInProgress: 已有验证正在进行中
 errVerifyNoRequest: 没有可接受的验证请求
 errVerifyNothingConfirm: 没有可确认的内容
@@ -590,15 +591,17 @@ errTimeZoneUnsupported: 你的主服务器不支持个人资料时区
 
 # Attachments & downloads
 attachTitle: 附件
-attachTabImages: 图片
+attachTabMedia: 媒体
 attachTabFiles: 文件
 attachTabCount: "{label}（{count}）"
-attachNoImagesTitle: 暂无图片
-attachNoImagesDesc: 此房间中分享的图片会显示在这里。
+attachNoMediaTitle: 暂无媒体
+attachNoMediaDesc: 此房间中分享的图片和视频会显示在这里。
 attachNoFilesTitle: 暂无文件
 attachNoFilesDesc: 此房间中分享的文件会显示在这里。
 attachViewImageLabel: 查看图片
 attachViewImage: 查看图片
+attachPlayVideoLabel: 播放视频
+attachPlayVideo: 播放视频
 attachOpenInApp: 用其他应用打开
 attachOpenInAppLower: 用其他应用打开
 attachDownload: 下载
@@ -1026,6 +1029,8 @@ modalEncodeImageFailed: 无法编码图片
 modalAddedEditedImage: 已将编辑后的图片添加到输入框
 modalImagePreview: 图片预览
 modalImageTitle: 图片
+modalVideoPlayer: 视频播放器
+modalVideoFailed: 无法播放此视频
 modalEditImage: 编辑图片
 modalZoomOut: 缩小
 modalResetZoom: 重置缩放
@@ -1036,6 +1041,8 @@ modalOriginalResTooltip: 加载完整原始分辨率
 modalOriginalWithDim: "原图（{w}×{h}）"
 modalOriginal: 原图
 modalSavingImage: 正在保存图片
+modalSaveVideo: 保存视频
+modalSavingVideo: 正在保存视频
 modalSaveImage: 保存图片
 modalSavedOpenInApp: 已保存 · 用其他应用打开
 modalColorLabel: "颜色：{name}"
@@ -1055,8 +1062,8 @@ editorRotateRight: 向右旋转
 editorUndo: 撤销
 editorApplyCrop: 应用裁剪
 editorDone: 完成
-modalPrevImage: 上一张图片
-modalNextImage: 下一张图片
+modalPrevMedia: 上一个
+modalNextMedia: 下一个
 modalJumpToMsgChat: 跳转到聊天中的消息
 modalDeleteFailed: "无法删除消息：{err}"
 modalDeleteTitle: 删除消息

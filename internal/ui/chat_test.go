@@ -112,16 +112,16 @@ func TestLightboxPrevNextButtons(t *testing.T) {
 	a.lightbox.Set(lightboxTargetFromMessage(m2))
 	app.Advance(0)
 
-	prevBtn := app.Find("label:Previous image")
-	nextBtn := app.Find("label:Next image")
+	prevBtn := app.Find("label:Previous")
+	nextBtn := app.Find("label:Next")
 	if prevBtn.Frame.Size.Width != 36 || nextBtn.Frame.Size.Width != 36 {
 		t.Fatalf("unexpected nav button sizes: prev=%+v next=%+v", prevBtn.Frame, nextBtn.Frame)
 	}
-	app.Press("label:Previous image")
+	app.Press("label:Previous")
 	if cur := a.lightbox.Get(); cur == nil || cur.EventID != "$1" {
 		t.Fatalf("after prev: got %+v, want $1", cur)
 	}
-	app.Press("label:Next image")
+	app.Press("label:Next")
 	if cur := a.lightbox.Get(); cur == nil || cur.EventID != "$2" {
 		t.Fatalf("after next: got %+v, want $2", cur)
 	}
@@ -5316,6 +5316,61 @@ func TestGoToBottomAnimatedRowMeasurementRebasesAndRetargetsSmoothly(t *testing.
 	for _, cmd := range scrolls[prevScrolls:] {
 		if !cmd.By && !cmd.Animated {
 			t.Fatalf("OnRowMeasured interrupted animated scroll with non-animated ScrollTo: %+v", cmd)
+		}
+	}
+}
+
+func TestVideoMessageOpensInMediaViewer(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!test:example.org")
+	img := &state.Message{EventID: "$1", RoomID: rid, MsgType: "m.image", MediaMXC: "mxc://ex/1", Body: "first.png", SenderName: "Alice"}
+	vid := &state.Message{
+		EventID: "$2", RoomID: rid, MsgType: "m.video", MediaMXC: "mxc://ex/2", Body: "clip.mp4", SenderName: "Bob",
+		MediaWidth: 1280, MediaHeight: 720, MediaDuration: 61 * time.Second, MediaThumbMXC: "mxc://ex/2t",
+	}
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@test:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
+		s.Timelines[rid] = []*state.Message{img, vid}
+	})
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1100, 760))
+	app.Advance(0)
+
+	if !slices.Contains(app.Texts(), "1:01") {
+		t.Fatalf("video length missing from timeline texts %v", app.Texts())
+	}
+	app.Press("label:Play video")
+	cur := a.lightbox.Get()
+	if cur == nil || cur.EventID != "$2" || !cur.IsVideo || cur.Thumb.MXC != "mxc://ex/2t" {
+		t.Fatalf("lightbox after pressing the video = %+v, want the video with its thumbnail", cur)
+	}
+	app.Advance(0)
+	if app.Exists("label:Zoom in") || app.Exists("label:Edit image") {
+		t.Fatal("picture controls shown for a video")
+	}
+	app.Press("label:Previous")
+	if cur := a.lightbox.Get(); cur == nil || cur.EventID != "$1" || cur.IsVideo {
+		t.Fatalf("after prev: got %+v, want the picture $1", cur)
+	}
+	app.Advance(0)
+	if !app.Exists("label:Zoom in") {
+		t.Fatal("zoom controls missing for a picture")
+	}
+}
+
+func TestFormatVideoDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		0:                                    "0:00",
+		9*time.Second + 400*time.Millisecond: "0:09",
+		61 * time.Second:                     "1:01",
+		time.Hour + 2*time.Minute + 3*time.Second: "1:02:03",
+	} {
+		if got := formatVideoDuration(d); got != want {
+			t.Errorf("formatVideoDuration(%v) = %q, want %q", d, got, want)
 		}
 	}
 }

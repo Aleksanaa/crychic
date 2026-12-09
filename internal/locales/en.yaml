@@ -626,6 +626,7 @@ errAuthBrowserUnsupported: Homeserver does not support browser login
 errAuthDeviceUnsupported: This homeserver does not support logging in with another device
 errNotLoggedIn: Not logged in
 errUploadTooLarge: "File is {size}, over the {limit} upload limit"
+errMediaTooLarge: Larger than the media cache limit
 errVerifyInProgress: A verification is already in progress
 errVerifyNoRequest: No verification request to accept
 errVerifyNothingConfirm: Nothing to confirm
@@ -638,15 +639,17 @@ errTimeZoneUnsupported: Your homeserver does not support profile time zones
 
 # Attachments & downloads
 attachTitle: Attachments
-attachTabImages: Images
+attachTabMedia: Media
 attachTabFiles: Files
 attachTabCount: "{label} ({count})"
-attachNoImagesTitle: No Images
-attachNoImagesDesc: Images shared in this room will appear here.
+attachNoMediaTitle: No Media
+attachNoMediaDesc: Pictures and videos shared in this room will appear here.
 attachNoFilesTitle: No Files
 attachNoFilesDesc: Files shared in this room will appear here.
 attachViewImageLabel: View image
 attachViewImage: View Image
+attachPlayVideoLabel: Play video
+attachPlayVideo: Play Video
 attachOpenInApp: Open in Another App
 attachOpenInAppLower: Open in another app
 attachDownload: Download
@@ -1074,6 +1077,8 @@ modalEncodeImageFailed: Could not encode image
 modalAddedEditedImage: Added edited image to composer
 modalImagePreview: Image Preview
 modalImageTitle: Image
+modalVideoPlayer: Video Player
+modalVideoFailed: Can't play this video
 modalEditImage: Edit image
 modalZoomOut: Zoom out
 modalResetZoom: Reset zoom
@@ -1084,6 +1089,8 @@ modalOriginalResTooltip: Load full original resolution
 modalOriginalWithDim: "Original ({w}x{h})"
 modalOriginal: Original
 modalSavingImage: Saving image
+modalSaveVideo: Save video
+modalSavingVideo: Saving video
 modalSaveImage: Save image
 modalSavedOpenInApp: Saved · Open in another app
 modalColorLabel: "Color {name}"
@@ -1103,8 +1110,8 @@ editorRotateRight: Rotate right
 editorUndo: Undo
 editorApplyCrop: Apply Crop
 editorDone: Done
-modalPrevImage: Previous image
-modalNextImage: Next image
+modalPrevMedia: Previous
+modalNextMedia: Next
 modalJumpToMsgChat: Jump to message in chat
 modalDeleteFailed: "Failed to delete message: {err}"
 modalDeleteTitle: Delete Message

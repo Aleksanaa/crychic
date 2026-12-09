@@ -26,16 +26,19 @@ import (
 
 // lightboxTarget holds the image currently open in the full-size preview dialog.
 type lightboxTarget struct {
-	EventID         id.EventID
-	RoomID          id.RoomID
-	UploadID        int    // > 0 when previewing a pending composer image upload
-	LocalPath       string // local file path when previewing a pending upload
-	MXC             id.ContentURIString
-	EncFile         *event.EncryptedFileInfo
-	Caption         string
-	Filename        string
-	MIME            string
-	IsSticker       bool
+	EventID   id.EventID
+	RoomID    id.RoomID
+	UploadID  int    // > 0 when previewing a pending composer image upload
+	LocalPath string // local file path when previewing a pending upload
+	MXC       id.ContentURIString
+	EncFile   *event.EncryptedFileInfo
+	Caption   string
+	Filename  string
+	MIME      string
+	IsSticker bool
+	IsVideo   bool
+	// Thumb names a video's thumbnail, shown while the video loads.
+	Thumb           matrix.MediaRef
 	Size            int64
 	Width           int
 	Height          int
@@ -60,6 +63,8 @@ func lightboxTargetFromMessage(m *state.Message) *lightboxTarget {
 		Filename:        m.MediaFilename,
 		MIME:            m.MediaMime,
 		IsSticker:       m.IsSticker,
+		IsVideo:         isVideoMessage(m),
+		Thumb:           videoThumbRef(m, inlineImageMaxEdge),
 		Size:            m.MediaSize,
 		Width:           m.MediaWidth,
 		Height:          m.MediaHeight,
@@ -449,6 +454,16 @@ func isImageMessage(m *state.Message) bool {
 	return m != nil && !m.IsRedacted && m.MediaMXC != "" && (m.MsgType == string(event.MsgImage) || m.IsSticker)
 }
 
+func isVideoMessage(m *state.Message) bool {
+	return m != nil && !m.IsRedacted && m.MediaMXC != "" && m.MsgType == string(event.MsgVideo)
+}
+
+// isViewerMessage reports whether m opens in the media viewer, which steps
+// through a room's pictures and videos.
+func isViewerMessage(m *state.Message) bool {
+	return isVideoMessage(m) || (isImageMessage(m) && !m.IsSticker)
+}
+
 func isMXCReactionKey(key string) bool {
 	return strings.HasPrefix(key, "mxc://") && len(key) > len("mxc://")
 }
@@ -458,7 +473,7 @@ func isAttachmentMessage(m *state.Message) bool {
 		return false
 	}
 	switch m.MsgType {
-	case string(event.MsgFile), string(event.MsgAudio), string(event.MsgVideo):
+	case string(event.MsgFile), string(event.MsgAudio):
 		return true
 	default:
 		return false
@@ -548,7 +563,7 @@ func showMessageBodyText(m *state.Message) bool {
 	if isLocationMessage(m) {
 		return false
 	}
-	if !isImageMessage(m) && !isAttachmentMessage(m) {
+	if !isImageMessage(m) && !isVideoMessage(m) && !isAttachmentMessage(m) {
 		return true
 	}
 	// For media/attachments, only show caption text if it differs from the raw filename.

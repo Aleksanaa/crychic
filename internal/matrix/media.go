@@ -113,8 +113,11 @@ type MediaManager struct {
 	cache       *cache.Store
 	httpClient  *http.Client
 	imageClient *http.Client
-	sem         chan struct{}
-	decodeSem   chan struct{}
+	// fileClient downloads files of any length, bounded by the caller's
+	// context rather than a total timeout.
+	fileClient *http.Client
+	sem        chan struct{}
+	decodeSem  chan struct{}
 
 	mu       sync.Mutex
 	lru      *list.List
@@ -139,14 +142,15 @@ func NewMediaManager(client *hicli.HiClient, cacheStore *cache.Store) *MediaMana
 		imageClient: &http.Client{
 			Timeout: 20 * time.Second,
 		},
-		sem:       make(chan struct{}, maxConcurrentFetches),
-		decodeSem: make(chan struct{}, 4),
-		lru:       list.New(),
-		mem:       make(map[string]*list.Element),
-		inFlight:  make(map[string]*inflightFetch),
-		failed:    make(map[string]failedFetch),
-		maxItems:  maxMemoryAvatars,
-		maxBytes:  maxMemoryAvatarBytes,
+		fileClient: newFileClient(),
+		sem:        make(chan struct{}, maxConcurrentFetches),
+		decodeSem:  make(chan struct{}, 4),
+		lru:        list.New(),
+		mem:        make(map[string]*list.Element),
+		inFlight:   make(map[string]*inflightFetch),
+		failed:     make(map[string]failedFetch),
+		maxItems:   maxMemoryAvatars,
+		maxBytes:   maxMemoryAvatarBytes,
 	}
 }
 
@@ -223,6 +227,7 @@ func isAnimatedImage(data []byte) bool {
 var (
 	errNoMedia      = errors.New("missing media URI")
 	errMediaBackoff = errors.New("media fetch in backoff")
+	errNoMediaCache = errors.New("media cache unavailable")
 )
 
 // mediaSource is the homeserver endpoint a fetch downloads from.
@@ -656,6 +661,24 @@ func (m *MediaManager) DownloadAttachment(
 	if m == nil || mxc == "" {
 		return "", errors.New("missing attachment media URI")
 	}
+	if m.cache != nil {
+		// A video played earlier is already a file.
+		if src, ok, err := m.cache.MediaFile(ctx, mediaFileKey(mxc)); err == nil && ok {
+			target, err := attachmentTarget(destDir, filename)
+			if err != nil {
+				return "", err
+			}
+			n, err := copyFile(src, target)
+			if err != nil {
+				return "", fmt.Errorf("save attachment: %w", err)
+			}
+			if onProgress != nil {
+				onProgress(n, n)
+			}
+			return target, nil
+		}
+	}
+
 	diskKey := "file:" + string(mxc)
 	var data []byte
 	var mimeType string
@@ -701,6 +724,19 @@ func (m *MediaManager) DownloadAttachment(
 		}
 	}
 
+	target, err := attachmentTarget(destDir, filename)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(target, data, 0o600); err != nil {
+		return "", fmt.Errorf("save attachment: %w", err)
+	}
+	return target, nil
+}
+
+// attachmentTarget returns an unused path for filename in destDir, by
+// default the user's Downloads folder, creating the folder.
+func attachmentTarget(destDir, filename string) (string, error) {
 	if destDir == "" {
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
 			destDir = filepath.Join(home, "Downloads")
@@ -711,13 +747,215 @@ func (m *MediaManager) DownloadAttachment(
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return "", fmt.Errorf("create downloads directory: %w", err)
 	}
+	return uniqueFilePath(destDir, sanitizeFilename(filename)), nil
+}
 
-	cleanName := sanitizeFilename(filename)
-	target := uniqueFilePath(destDir, cleanName)
-	if err := os.WriteFile(target, data, 0o600); err != nil {
-		return "", fmt.Errorf("save attachment: %w", err)
+// copyFile copies src to a new file at dst and returns the bytes copied.
+func copyFile(src, dst string) (int64, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return 0, err
 	}
-	return target, nil
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return 0, err
+	}
+	n, err := io.Copy(out, in)
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(dst)
+	}
+	return n, err
+}
+
+func newFileClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = 20 * time.Second
+	return &http.Client{Transport: transport}
+}
+
+// mediaFileKey names an upload kept as a file in the media cache.
+func mediaFileKey(mxc id.ContentURIString) string {
+	return "file:" + string(mxc)
+}
+
+// FileRef names an upload to keep as a file.
+type FileRef struct {
+	MXC  id.ContentURIString
+	File *event.EncryptedFileInfo
+	// Name and MIME are the event's file name and info.mimetype, which
+	// give the file its extension.
+	Name string
+	MIME string
+	// Size is the event's info.size, or 0 when unknown.
+	Size int64
+}
+
+// fileExt is the extension ref's file goes by: players tell formats apart
+// by it.
+func (ref FileRef) fileExt() string {
+	if ext := filepath.Ext(ref.Name); ext != "" {
+		return ext
+	}
+	mediaType, _, _ := mime.ParseMediaType(ref.MIME)
+	switch mediaType {
+	case "video/mp4":
+		return ".mp4"
+	case "video/quicktime":
+		return ".mov"
+	case "video/webm":
+		return ".webm"
+	case "video/x-matroska":
+		return ".mkv"
+	case "video/ogg":
+		return ".ogv"
+	}
+	if exts, _ := mime.ExtensionsByType(mediaType); len(exts) > 0 {
+		return exts[0]
+	}
+	return ""
+}
+
+// MediaFile returns the path of a local copy of the upload ref names,
+// downloading it into the media cache once. An encrypted upload is
+// decrypted, and refused unless the whole file matches its hash.
+// onProgress, when set, receives the bytes received so far and the total,
+// or 0 when unknown.
+func (m *MediaManager) MediaFile(ctx context.Context, ref FileRef, onProgress func(downloaded, total int64)) (string, error) {
+	if m == nil || ref.MXC == "" {
+		return "", errNoMedia
+	}
+	if m.cache == nil {
+		return "", errNoMediaCache
+	}
+	key := mediaFileKey(ref.MXC)
+	if path, ok, err := m.cache.MediaFile(ctx, key); err == nil && ok {
+		return path, nil
+	}
+	baseURL, token, ok := m.session()
+	if !ok {
+		return "", ErrNotLoggedIn
+	}
+	parsed, err := ref.MXC.Parse()
+	if err != nil || parsed.IsEmpty() {
+		return "", fmt.Errorf("invalid media URI %q", ref.MXC)
+	}
+	limit := m.cache.MaxBytes()
+	if ref.Size > limit {
+		return "", ErrMediaTooLarge
+	}
+	f, err := m.cache.CreateMediaFile()
+	if err != nil {
+		return "", err
+	}
+	tmp := f.Name()
+	defer func() {
+		_ = f.Close()
+		if tmp != "" {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if err := m.downloadToFile(ctx, mediaEndpoint(baseURL, "download", parsed), token, ref.File, f, limit, ref.Size, onProgress); err != nil {
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	path, err := m.cache.PutMediaFile(ctx, key, ref.fileExt(), tmp)
+	if err != nil {
+		return "", err
+	}
+	tmp = ""
+	return path, nil
+}
+
+// downloadToFile streams dlURL into dst, decrypting it with encFile when set,
+// and fails once the file passes limit bytes.
+func (m *MediaManager) downloadToFile(
+	ctx context.Context,
+	dlURL, token string,
+	encFile *event.EncryptedFileInfo,
+	dst io.Writer,
+	limit, expectedSize int64,
+	onProgress func(downloaded, total int64),
+) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := m.fileClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download failed (HTTP %d)", resp.StatusCode)
+	}
+	total := resp.ContentLength
+	if total <= 0 {
+		total = expectedSize
+	}
+	if total > limit {
+		return ErrMediaTooLarge
+	}
+
+	var body io.Reader = resp.Body
+	var decrypted io.Closer
+	if encFile != nil {
+		if err := encFile.PrepareForDecryption(); err != nil {
+			return fmt.Errorf("decrypt media: %w", err)
+		}
+		stream := encFile.DecryptStream(resp.Body)
+		body, decrypted = stream, stream
+	}
+	counter := &progressWriter{w: dst, total: max(total, 0), onProgress: onProgress}
+	n, err := io.Copy(counter, io.LimitReader(body, limit+1))
+	if err != nil {
+		return err
+	}
+	if n > limit {
+		return ErrMediaTooLarge
+	}
+	if decrypted != nil {
+		// Close checks the hash of everything read.
+		if err := decrypted.Close(); err != nil {
+			return fmt.Errorf("decrypt media: %w", err)
+		}
+	}
+	counter.finish()
+	return nil
+}
+
+// progressWriter reports the bytes written through it at most every
+// progressInterval.
+type progressWriter struct {
+	w          io.Writer
+	written    int64
+	total      int64
+	onProgress func(downloaded, total int64)
+	lastEmit   time.Time
+}
+
+const progressInterval = 50 * time.Millisecond
+
+func (p *progressWriter) Write(b []byte) (int, error) {
+	n, err := p.w.Write(b)
+	p.written += int64(n)
+	if p.onProgress != nil && time.Since(p.lastEmit) >= progressInterval {
+		p.lastEmit = time.Now()
+		p.onProgress(p.written, p.total)
+	}
+	return n, err
+}
+
+func (p *progressWriter) finish() {
+	if p.onProgress != nil {
+		p.onProgress(p.written, max(p.total, p.written))
+	}
 }
 
 func (m *MediaManager) downloadFullMediaWithProgress(

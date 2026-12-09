@@ -54,7 +54,7 @@ func messageEditableBy(m *state.Message, uid id.UserID) bool {
 	if m == nil || m.IsStatus || m.IsRedacted || m.IsPending || m.EventID == "" {
 		return false
 	}
-	if isImageMessage(m) || isAttachmentMessage(m) || isLocationMessage(m) {
+	if isImageMessage(m) || isVideoMessage(m) || isAttachmentMessage(m) || isLocationMessage(m) {
 		return false
 	}
 	return uid != "" && m.Sender == uid
@@ -1659,13 +1659,15 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		},
 	}
 
-	// Inline image / sticker block (zero layout shift via precomputed aspect-ratio box)
+	// Inline image, sticker or video thumbnail block (zero layout shift via
+	// precomputed aspect-ratio box)
+	isInlineMedia := func(m *state.Message) bool { return isImageMessage(m) || isVideoMessage(m) }
 	inlineImageNode := core.Show{
-		When: func() bool { return isImageMessage(msgAt()) },
+		When: func() bool { return isInlineMedia(msgAt()) },
 		Then: func(cx *core.Scope) core.Node {
 			picture := a.trackMedia(cx, func() matrix.MediaRef {
 				m := msgAt()
-				if !isImageMessage(m) {
+				if !isInlineMedia(m) {
 					return matrix.MediaRef{}
 				}
 				return messageMediaRef(m, inlineImageMaxEdge)
@@ -1714,13 +1716,17 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				},
 				core.View{
 					LabelFunc: func() string {
-						if m := msgAt(); m != nil && m.IsSticker {
+						m := msgAt()
+						switch {
+						case m != nil && m.IsSticker:
 							return locales.MsgViewStickerLabel(cx)
+						case isVideoMessage(m):
+							return locales.AttachPlayVideoLabel(cx)
 						}
 						return locales.AttachViewImageLabel(cx)
 					},
 					OnPress: func(core.PressEvent) {
-						if m := msgAt(); isImageMessage(m) {
+						if m := msgAt(); isInlineMedia(m) {
 							a.lightbox.Set(lightboxTargetFromMessage(m))
 						}
 					},
@@ -1741,6 +1747,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 							Width:          core.Pt(w),
 							Height:         core.Pt(h),
 							Margin:         core.Edges{Top: 4, Bottom: 2},
+							Position:       core.Relative,
 							CornerRadius:   10,
 							Overflow:       core.Hidden,
 							Background:     bg,
@@ -1766,6 +1773,10 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 								}
 							},
 							Placeholder: func(*core.Scope) core.Node {
+								if isVideoMessage(msgAt()) {
+									// The play button marks a video without a thumbnail.
+									return core.Group{}
+								}
 								return core.Icon{
 									SVG: lucide.Image(),
 									StyleFunc: func() core.Style {
@@ -1774,6 +1785,17 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 								}
 							},
 						}),
+						core.Show{
+							When: func() bool { return isVideoMessage(msgAt()) },
+							Then: func(*core.Scope) core.Node {
+								return a.videoBadges(func() time.Duration {
+									if m := msgAt(); m != nil {
+										return m.MediaDuration
+									}
+									return 0
+								}, 44)
+							},
+						},
 					},
 				},
 				msgAt,
@@ -1863,13 +1885,22 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						})
 					},
 				},
-				a.adwContextMenuItemFunc(lucide.Maximize2, func() string {
-					if m := msgAt(); m != nil && m.IsSticker {
+				a.adwContextMenuItemFunc(func() *core.SVG {
+					if isVideoMessage(msgAt()) {
+						return lucide.Play()
+					}
+					return lucide.Maximize2()
+				}, func() string {
+					m := msgAt()
+					switch {
+					case m != nil && m.IsSticker:
 						return locales.MsgViewSticker(cx)
+					case isVideoMessage(m):
+						return locales.AttachPlayVideo(cx)
 					}
 					return locales.AttachViewImage(cx)
 				}, func() {
-					if m := msgAt(); isImageMessage(m) {
+					if m := msgAt(); isInlineMedia(m) {
 						a.lightbox.Set(lightboxTargetFromMessage(m))
 					}
 				}),
@@ -2209,8 +2240,6 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 										switch m.MsgType {
 										case string(event.MsgAudio):
 											return lucide.Music()
-										case string(event.MsgVideo):
-											return lucide.Film()
 										}
 									}
 									return lucide.FileText()

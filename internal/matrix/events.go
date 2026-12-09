@@ -559,6 +559,8 @@ func (s *Service) applySyncReactionAndRedactionUpdates(
 							msg.FormattedBody = ""
 							msg.MediaMXC = ""
 							msg.MediaFile = nil
+							msg.MediaThumbMXC = ""
+							msg.MediaThumbFile = nil
 							msg.Reactions = nil
 							changed = true
 						}

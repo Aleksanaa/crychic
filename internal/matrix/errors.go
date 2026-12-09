@@ -27,6 +27,7 @@ var (
 	ErrInviteBlocked          = errors.New("this user has blocked room invites")
 	ErrInvalidTimeZone        = errors.New("invalid time zone")
 	ErrTimeZoneUnsupported    = errors.New("this homeserver does not support profile time zones")
+	ErrMediaTooLarge          = errors.New("file is larger than the media cache allows")
 )
 
 // UploadTooLargeError reports a file over the upload size limit, detected

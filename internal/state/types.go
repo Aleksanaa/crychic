@@ -309,8 +309,14 @@ type Message struct {
 	MediaSize       int64
 	MediaFile       *event.EncryptedFileInfo
 	// MediaAnimated is info.is_animated; nil when the sender left it unset.
-	MediaAnimated    *bool
-	Location         *Location
+	MediaAnimated *bool
+	Location      *Location
+	// MediaThumbMXC, MediaThumbFile and MediaThumbMime name the thumbnail
+	// a video carries, when it has one.
+	MediaThumbMXC    id.ContentURIString
+	MediaThumbFile   *event.EncryptedFileInfo
+	MediaThumbMime   string
+	MediaDuration    time.Duration
 	IsSticker        bool
 	ReplyTo          *ReplyRef
 	Reactions        []Reaction

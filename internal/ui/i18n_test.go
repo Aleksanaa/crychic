@@ -726,9 +726,9 @@ func TestStage4ModalsAndPanesLocalized(t *testing.T) {
 	a.toggleRightPane("attachments")
 	app.Advance(0)
 	requireText("附件")
-	requireText("图片")
+	requireText("媒体")
 	requireText("文件")
-	requireText("暂无图片")
+	requireText("暂无媒体")
 
 	// Search pane.
 	a.toggleRightPane("search")

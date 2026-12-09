@@ -633,13 +633,10 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	if urlStr := gjson.GetBytes(raw, "url").Str; urlStr != "" {
 		msg.MediaMXC = id.ContentURIString(urlStr)
 	}
-	if fileRes := gjson.GetBytes(raw, "file"); fileRes.Exists() && fileRes.IsObject() {
-		var encFile event.EncryptedFileInfo
-		if err := json.Unmarshal([]byte(fileRes.Raw), &encFile); err == nil && encFile.URL != "" {
-			msg.MediaFile = &encFile
-			if msg.MediaMXC == "" {
-				msg.MediaMXC = encFile.URL
-			}
+	if encFile := parseEncryptedFile(gjson.GetBytes(raw, "file")); encFile != nil {
+		msg.MediaFile = encFile
+		if msg.MediaMXC == "" {
+			msg.MediaMXC = encFile.URL
 		}
 	}
 	msg.MediaMime = gjson.GetBytes(raw, "info.mimetype").Str
@@ -651,6 +648,13 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		msg.MediaAnimated = &animated
 	}
 	msg.Location = parseLocation(raw, msg.MsgType, rawBody)
+	msg.MediaDuration = time.Duration(gjson.GetBytes(raw, "info.duration").Int()) * time.Millisecond
+	msg.MediaThumbMXC = id.ContentURIString(gjson.GetBytes(raw, "info.thumbnail_url").Str)
+	if thumb := parseEncryptedFile(gjson.GetBytes(raw, "info.thumbnail_file")); thumb != nil {
+		msg.MediaThumbFile = thumb
+		msg.MediaThumbMXC = thumb.URL
+	}
+	msg.MediaThumbMime = gjson.GetBytes(raw, "info.thumbnail_info.mimetype").Str
 
 	// Reply reference + legacy reply fallback stripping (using hicli's GetReplyTo)
 	if replyID := ev.GetReplyTo(); replyID != "" {
@@ -714,6 +718,19 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	}
 
 	return msg
+}
+
+// parseEncryptedFile reads an E2EE file object such as content.file, or
+// nil when res holds none.
+func parseEncryptedFile(res gjson.Result) *event.EncryptedFileInfo {
+	if !res.IsObject() {
+		return nil
+	}
+	var encFile event.EncryptedFileInfo
+	if err := json.Unmarshal([]byte(res.Raw), &encFile); err != nil || encFile.URL == "" {
+		return nil
+	}
+	return &encFile
 }
 
 func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {

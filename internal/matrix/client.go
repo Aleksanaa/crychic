@@ -1404,6 +1404,8 @@ func (s *Service) RedactMessage(ctx context.Context, roomID id.RoomID, eventID i
 					msg.FormattedBody = ""
 					msg.MediaMXC = ""
 					msg.MediaFile = nil
+					msg.MediaThumbMXC = ""
+					msg.MediaThumbFile = nil
 					msg.Reactions = nil
 					changed = true
 				}
