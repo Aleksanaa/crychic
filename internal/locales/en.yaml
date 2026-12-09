@@ -627,6 +627,7 @@ errAuthDeviceUnsupported: This homeserver does not support logging in with anoth
 errNotLoggedIn: Not logged in
 errUploadTooLarge: "File is {size}, over the {limit} upload limit"
 errMediaTooLarge: Larger than the media cache limit
+errImageTooLarge: Too many pixels to show
 errVerifyInProgress: A verification is already in progress
 errVerifyNoRequest: No verification request to accept
 errVerifyNothingConfirm: Nothing to confirm
@@ -1079,6 +1080,7 @@ modalImagePreview: Image Preview
 modalImageTitle: Image
 modalVideoPlayer: Video Player
 modalVideoFailed: Can't play this video
+modalImageFailed: Can't show this picture
 modalEditImage: Edit image
 modalZoomOut: Zoom out
 modalResetZoom: Reset zoom

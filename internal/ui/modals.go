@@ -662,6 +662,25 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		return nil
 	}
 
+	// pictureErr is why the picture cannot show, once its loads end.
+	pictureErr := func() error {
+		t := a.lightbox.Get()
+		switch {
+		case t == nil || t.IsVideo:
+			return nil
+		case t.LocalPath != "":
+			if localRes.Loading() {
+				return nil
+			}
+			return localRes.Err()
+		case showOriginal.Get() && !origRes.Loading() && origRes.Err() != nil:
+			return origRes.Err()
+		case previewRes.Loading():
+			return nil
+		}
+		return previewRes.Err()
+	}
+
 	currentPixels := func() (*image.RGBA, uint64) {
 		if editing.Get() && editImg != nil {
 			return editImg, editVer.Get()
@@ -1789,10 +1808,20 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 																}
 															},
 															Else: func(cx *core.Scope) core.Node {
-																return nsui.Spinner{
-																	Size:      28,
-																	LineWidth: 2.5,
-																	Tint:      func() core.Color { return a.palette().Blue },
+																return core.Show{
+																	When: func() bool { return pictureErr() != nil },
+																	Then: func(cx *core.Scope) core.Node {
+																		return a.adwStatusPageFunc(cx, lucide.ImageOff, func() string { return locales.ModalImageFailed(cx) }, func() string {
+																			return formatMatrixError(locales.For(cx), pictureErr())
+																		})
+																	},
+																	Else: func(*core.Scope) core.Node {
+																		return nsui.Spinner{
+																			Size:      28,
+																			LineWidth: 2.5,
+																			Tint:      func() core.Color { return a.palette().Blue },
+																		}
+																	},
 																}
 															},
 														}

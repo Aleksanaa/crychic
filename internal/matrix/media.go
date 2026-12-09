@@ -50,6 +50,13 @@ const (
 	maxMemoryAvatarBytes       = 32 * 1024 * 1024 // L1 decoded RGBA pixel cap (32 MiB)
 	maxFailedEntries           = 1024             // Bounded negative cache cap
 	maxConcurrentFetches       = 8
+	// maxDecodePixels bounds a picture's area before it decodes, as
+	// Telegram's kReadMaxArea does: decoding one this large to RGBA takes
+	// 434 MB.
+	maxDecodePixels = 12032 * 9024
+	// largeDecodePixels is the area from which decodes take turns, so a
+	// few large pictures cannot hold several such buffers at once.
+	largeDecodePixels = 4096 * 4096
 
 	transientBackoff = 2 * time.Minute
 	permanentBackoff = 15 * time.Minute
@@ -118,6 +125,8 @@ type MediaManager struct {
 	fileClient *http.Client
 	sem        chan struct{}
 	decodeSem  chan struct{}
+	// largeDecodeSem admits one decode of largeDecodePixels or more.
+	largeDecodeSem chan struct{}
 
 	mu       sync.Mutex
 	lru      *list.List
@@ -142,15 +151,16 @@ func NewMediaManager(client *hicli.HiClient, cacheStore *cache.Store) *MediaMana
 		imageClient: &http.Client{
 			Timeout: 20 * time.Second,
 		},
-		fileClient: newFileClient(),
-		sem:        make(chan struct{}, maxConcurrentFetches),
-		decodeSem:  make(chan struct{}, 4),
-		lru:        list.New(),
-		mem:        make(map[string]*list.Element),
-		inFlight:   make(map[string]*inflightFetch),
-		failed:     make(map[string]failedFetch),
-		maxItems:   maxMemoryAvatars,
-		maxBytes:   maxMemoryAvatarBytes,
+		fileClient:     newFileClient(),
+		sem:            make(chan struct{}, maxConcurrentFetches),
+		decodeSem:      make(chan struct{}, 4),
+		largeDecodeSem: make(chan struct{}, 1),
+		lru:            list.New(),
+		mem:            make(map[string]*list.Element),
+		inFlight:       make(map[string]*inflightFetch),
+		failed:         make(map[string]failedFetch),
+		maxItems:       maxMemoryAvatars,
+		maxBytes:       maxMemoryAvatarBytes,
 	}
 }
 
@@ -513,8 +523,17 @@ func (m *MediaManager) load(ctx context.Context, req mediaRequest) (*MediaImage,
 }
 
 // decodeBounded decodes in one of decodeSem's slots, so opening large
-// sticker or emoji packs never saturates every CPU core.
+// sticker or emoji packs never saturates every CPU core, and a large
+// picture also waits for largeDecodeSem's.
 func (m *MediaManager) decodeBounded(ctx context.Context, data []byte, req mediaRequest) (*MediaImage, error) {
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && int64(cfg.Width)*int64(cfg.Height) >= largeDecodePixels {
+		select {
+		case m.largeDecodeSem <- struct{}{}:
+			defer func() { <-m.largeDecodeSem }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	select {
 	case m.decodeSem <- struct{}{}:
 		defer func() { <-m.decodeSem }()
@@ -1226,6 +1245,13 @@ func backoffForHTTPStatus(status int, retryAfterHeader string) time.Duration {
 }
 
 func decodeAndScaleToRGBA(data []byte, maxEdge int) (*image.RGBA, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > maxDecodePixels {
+		return nil, ErrImageTooLarge
+	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
