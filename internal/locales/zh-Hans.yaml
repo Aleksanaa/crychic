@@ -875,6 +875,7 @@ msgFileAttachment: 文件附件
 msgOpenTarget: "打开 {target}"
 msgOpenHostURL: "打开 {host}\n{url}"
 msgMentionLabel: "提及 {name}"
+msgEmote: "* {actor} {action}"
 msgCopyLink: 复制链接
 msgCopiedLink: 已复制链接
 msgReactionUpdateFailed: "无法更新回应：{err}"

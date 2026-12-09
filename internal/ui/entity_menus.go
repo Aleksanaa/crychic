@@ -1024,19 +1024,19 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 // link tells hoveredLink, when set, whether the pointer is on it, for the
 // context menu around the text.
 func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *state.Message, hoveredLink *core.Signal[string]) core.Span {
+	roomIDFn := func() id.RoomID {
+		if msgAt != nil {
+			if m := msgAt(); m != nil && m.RoomID != "" {
+				return m.RoomID
+			}
+		}
+		return a.selectedRoom.Get()
+	}
 	if c.Name == "mx_mention" {
 		uid := id.UserID(c.Attributes["user_id"])
 		fallbackLabel := strings.TrimSpace(c.Attributes["label"])
 		if fallbackLabel == "" {
 			fallbackLabel = string(uid)
-		}
-		roomIDFn := func() id.RoomID {
-			if msgAt != nil {
-				if m := msgAt(); m != nil && m.RoomID != "" {
-					return m.RoomID
-				}
-			}
-			return a.selectedRoom.Get()
 		}
 		return core.Span{
 			Content: fallbackLabel,
@@ -1046,6 +1046,19 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 				RoomID:       roomIDFn,
 				FallbackName: func() string { return fallbackLabel },
 				LabelFormat:  func(name string) string { return locales.MsgMentionLabel(cx, name) },
+			}),
+		}
+	}
+	if c.Name == "mx_emote_actor" {
+		uid := id.UserID(c.Attributes["user_id"])
+		fallbackLabel := c.Text
+		return core.Span{
+			Content: fallbackLabel,
+			Style:   core.Style{VerticalAlign: core.VerticalAlignMiddle},
+			Attachment: a.adwUserPill(cx, adwUserPillOptions{
+				UserID:       func() id.UserID { return uid },
+				RoomID:       roomIDFn,
+				FallbackName: func() string { return fallbackLabel },
 			}),
 		}
 	}

@@ -255,6 +255,11 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 				headTS = cur.Timestamp
 				headIdx = rowIdx
 				groupHead = rowIdx
+				// An emote head shows no sender header, so follow-ups start
+				// their own group to keep the sender name visible.
+				if isEmoteMessage(cur) {
+					headSender = ""
+				}
 			}
 		} else {
 			headSender = ""

@@ -920,6 +920,7 @@ msgFileAttachment: File attachment
 msgOpenTarget: "Open {target}"
 msgOpenHostURL: "Open {host}\n{url}"
 msgMentionLabel: "Mention {name}"
+msgEmote: "* {actor} {action}"
 msgCopyLink: Copy Link
 msgCopiedLink: Copied link
 msgReactionUpdateFailed: "Failed to update reaction: {err}"

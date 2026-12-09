@@ -240,6 +240,7 @@ var Parameters = map[string][]string{
 	"MsgOpenTarget":                     {"target"},
 	"MsgOpenHostURL":                    {"host", "url"},
 	"MsgMentionLabel":                   {"name"},
+	"MsgEmote":                          {"actor", "action"},
 	"MsgReactionUpdateFailed":           {"err"},
 	"MsgSelectCount":                    {"count"},
 	"MsgSelectCopied":                   {"count"},
@@ -465,6 +466,7 @@ type Translation struct {
 	MsgOpenTarget                     func(target string) string
 	MsgOpenHostURL                    func(host string, url string) string
 	MsgMentionLabel                   func(name string) string
+	MsgEmote                          func(actor string, action string) string
 	MsgReactionUpdateFailed           func(err string) string
 	MsgSelectCount                    func(count int) string
 	MsgSelectCopied                   func(count int) string
@@ -2735,6 +2737,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.MsgMentionLabel != nil {
 		s.MsgMentionLabel = t.MsgMentionLabel
+	}
+	if t.MsgEmote != nil {
+		s.MsgEmote = t.MsgEmote
 	}
 	if t.MsgReactionUpdateFailed != nil {
 		s.MsgReactionUpdateFailed = t.MsgReactionUpdateFailed
@@ -12197,6 +12202,30 @@ func (msgs Messages) MsgMentionLabel(name string) string {
 			return "Mention " + msgs.arg(name)
 		case "zh-Hans":
 			return "提及 " + name
+		}
+	}
+}
+
+// MsgEmote says "* {actor} {action}"
+// in the language the app shows under cx.
+func MsgEmote(cx *core.Scope, actor string, action string) string {
+	return For(cx).MsgEmote(actor, action)
+}
+
+// MsgEmote is the package's MsgEmote in the language of msgs.
+func (msgs Messages) MsgEmote(actor string, action string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgEmote(actor, action))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgEmote; f != nil {
+			return f(actor, action)
+		}
+		switch lang {
+		case "", "en":
+			return "* " + msgs.arg(actor) + " " + msgs.arg(action)
+		case "zh-Hans":
+			return "* " + actor + " " + action
 		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -583,7 +584,83 @@ func usesRichMessageBody(m *state.Message) bool {
 	if m == nil || m.IsRedacted || m.DecryptionError != "" {
 		return false
 	}
-	return m.FormattedBody != "" || plainTextHasLink(m.Body)
+	return isEmoteMessage(m) || m.FormattedBody != "" || plainTextHasLink(m.Body)
+}
+
+func isEmoteMessage(m *state.Message) bool {
+	return m != nil && m.MsgType == string(event.MsgEmote)
+}
+
+func noticeFontStyle(m *state.Message) core.FontStyle {
+	if m != nil && !m.IsRedacted && m.DecryptionError == "" && m.MsgType == string(event.MsgNotice) {
+		return core.FontStyleItalic
+	}
+	return core.FontStyleNormal
+}
+
+const emoteActionToken = "\uE003"
+
+// emoteDocument wraps an m.emote body in the localized emote template, with
+// the sender as an "mx_emote_actor" pill so any word order works.
+func emoteDocument(template string, m *state.Message, doc textview.Document) textview.Document {
+	before, after, _ := strings.Cut(template, emoteActionToken)
+	prefix := emoteTemplateInlines(before, m)
+	suffix := emoteTemplateInlines(after, m)
+	blocks := slices.Clone(doc.Blocks)
+	if len(prefix) > 0 {
+		if p, ok := firstParagraph(blocks); ok {
+			p.Content = append(prefix, p.Content...)
+			blocks[0] = p
+		} else {
+			blocks = append([]textview.Block{textview.Paragraph{Content: prefix}}, blocks...)
+		}
+	}
+	if len(suffix) > 0 {
+		last := len(blocks) - 1
+		if p, ok := lastParagraph(blocks); ok {
+			p.Content = append(slices.Clone(p.Content), suffix...)
+			blocks[last] = p
+		} else {
+			blocks = append(blocks, textview.Paragraph{Content: suffix})
+		}
+	}
+	doc.Blocks = blocks
+	return doc
+}
+
+func firstParagraph(blocks []textview.Block) (textview.Paragraph, bool) {
+	if len(blocks) == 0 {
+		return textview.Paragraph{}, false
+	}
+	p, ok := blocks[0].(textview.Paragraph)
+	return p, ok
+}
+
+func lastParagraph(blocks []textview.Block) (textview.Paragraph, bool) {
+	if len(blocks) == 0 {
+		return textview.Paragraph{}, false
+	}
+	p, ok := blocks[len(blocks)-1].(textview.Paragraph)
+	return p, ok
+}
+
+func emoteTemplateInlines(s string, m *state.Message) []textview.Inline {
+	var out []textview.Inline
+	before, after, found := strings.Cut(s, statusActorToken)
+	if before != "" {
+		out = append(out, textview.Text{Text: before})
+	}
+	if found {
+		out = append(out, textview.Custom{
+			Name:       "mx_emote_actor",
+			Text:       statusActorFallback(m),
+			Attributes: map[string]string{"user_id": string(m.Sender)},
+		})
+		if after != "" {
+			out = append(out, textview.Text{Text: after})
+		}
+	}
+	return out
 }
 
 // plainTextLinksDocument turns a plain-text message containing http(s) URLs into
@@ -948,6 +1025,7 @@ func (a *App) messageTextViewStyle(part textview.Part, m *state.Message) core.St
 			MinWidth:       core.Pt(0),
 			FontSize:       14,
 			LineHeight:     21,
+			FontStyle:      noticeFontStyle(m),
 			Color:          textColor,
 			Gap:            6,
 			SelectionColor: p.SelectionBG,

@@ -2002,10 +2002,17 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						onHeadBodyLayout(b.Origin.Y)
 					}
 				},
-				Style: core.Style{
-					Direction:  core.Row,
-					AlignItems: core.AlignStart,
-					Gap:        12,
+				StyleFunc: func() core.Style {
+					s := core.Style{
+						Direction:  core.Row,
+						AlignItems: core.AlignStart,
+						Gap:        12,
+					}
+					// A headerless emote head row still holds its avatar.
+					if !isCompact() && isEmoteMessage(msgAt()) {
+						s.MinHeight = core.Pt(messageAvatarMarginTop + messageAvatarSize)
+					}
+					return s
 				},
 				Children: []core.Node{
 					core.View{
@@ -2019,7 +2026,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						Children: []core.Node{
 							// Header: Sender + Timestamp (only for the first message in a group)
 							core.Show{
-								When: func() bool { return !isCompact() },
+								When: func() bool { return !isCompact() && !isEmoteMessage(msgAt()) },
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{
@@ -2153,6 +2160,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 													var cachedDocReady bool
 													var cachedDocFormatted bool
 													var cachedDocSrc string
+													var cachedDocEmote string
 													var cachedDoc textview.Document
 													return textview.TextView{
 														DocumentFunc: func() textview.Document {
@@ -2165,7 +2173,11 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 															if formatted {
 																src = m.FormattedBody
 															}
-															if cachedDocReady && cachedDocFormatted == formatted && cachedDocSrc == src {
+															emote := ""
+															if isEmoteMessage(m) {
+																emote = locales.MsgEmote(cx, statusActorToken, emoteActionToken)
+															}
+															if cachedDocReady && cachedDocFormatted == formatted && cachedDocSrc == src && cachedDocEmote == emote {
 																return cachedDoc
 															}
 															if formatted {
@@ -2173,9 +2185,13 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 															} else {
 																cachedDoc = rewriteDocumentLinks(plainTextLinksDocument(src))
 															}
+															if emote != "" {
+																cachedDoc = emoteDocument(emote, m, cachedDoc)
+															}
 															cachedDocReady = true
 															cachedDocFormatted = formatted
 															cachedDocSrc = src
+															cachedDocEmote = emote
 															return cachedDoc
 														},
 														CustomSpan: func(c textview.Custom) core.Span {
@@ -2273,6 +2289,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 																				FlexGrow:       1,
 																				FontSize:       14,
 																				LineHeight:     21,
+																				FontStyle:      noticeFontStyle(msgAt()),
 																				Color:          c,
 																				SelectionColor: p.SelectionBG,
 																				Cursor:         core.CursorText,
