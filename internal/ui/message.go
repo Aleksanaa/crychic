@@ -138,7 +138,13 @@ func (a *App) startDeleteMessage(m *state.Message) {
 }
 
 func (a *App) toggleMessageReaction(cx *core.Scope, m *state.Message, key string) {
-	if m != nil && a.matrix != nil && key != "" {
+	if m == nil || key == "" {
+		return
+	}
+	if !messageHasOwnReaction(m, key) {
+		a.recordRecentReaction(key)
+	}
+	if a.matrix != nil {
 		roomID, evtID := m.RoomID, m.EventID
 		go func() {
 			if err := a.matrix.ToggleReaction(context.Background(), roomID, evtID, key); err != nil {

@@ -94,6 +94,7 @@ type Preferences struct {
 	LastInlinePack     string             `json:"last_inline_pack,omitempty"`
 	RecentStickers     []RecentCustomItem `json:"recent_stickers,omitempty"`
 	RecentInlineEmoji  []RecentCustomItem `json:"recent_inline_emoji,omitempty"`
+	RecentReactions    []string           `json:"recent_reactions,omitempty"`
 	Notifications      NotificationPrefs  `json:"notifications"`
 }
 
@@ -109,6 +110,7 @@ func (p Preferences) Clone() Preferences {
 	if p.RecentInlineEmoji != nil {
 		p.RecentInlineEmoji = append([]RecentCustomItem(nil), p.RecentInlineEmoji...)
 	}
+	p.RecentReactions = slices.Clone(p.RecentReactions)
 	if p.Notifications.Rooms != nil {
 		p.Notifications.Rooms = maps.Clone(p.Notifications.Rooms)
 	}

@@ -1744,8 +1744,8 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 													a.composerText.Set(a.composerText.Get() + emoji)
 													emojiPickerOpen.Set(false)
 												},
-												OnSelectCustom: func(em state.CustomEmoji) {
-													a.composerText.Set(appendComposerCustomEmoji(a.composerText.Get(), em.Shortcode))
+												OnSelectCustom: func(pack state.CustomEmojiPack, em state.CustomEmoji) {
+													a.composerText.Set(appendComposerCustomEmoji(a.composerText.Get(), matrix.QualifiedEmojiShortcode(pack, em.Shortcode)))
 													emojiPickerOpen.Set(false)
 												},
 												OnSelectSticker: func(pack state.CustomEmojiPack, em state.CustomEmoji) {

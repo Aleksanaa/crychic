@@ -144,6 +144,35 @@ func TestBuildTextContentWithEmotes(t *testing.T) {
 	if raw.Format != "" || raw.FormattedBody != "" || raw.Body != ":blobcat:" {
 		t.Fatalf("expected unformatted send untouched, got %+v", raw)
 	}
+
+	// Identical shortcodes across different packs disambiguate via pack-qualified names.
+	dupPacks := []state.CustomEmojiPack{
+		{
+			ID:   "p1",
+			Name: "cats",
+			Emojis: []state.CustomEmoji{
+				{Shortcode: "11", Body: "Cat 11", URL: "mxc://example.org/cats11"},
+			},
+		},
+		{
+			ID:   "p2",
+			Name: "suzume",
+			Emojis: []state.CustomEmoji{
+				{Shortcode: "11", Body: "Suzume 11", URL: "mxc://example.org/suzume11"},
+			},
+		},
+	}
+	if got := QualifiedEmojiShortcode(dupPacks[1], "11"); got != "suzume_11" {
+		t.Fatalf("QualifiedEmojiShortcode = %q, want %q", got, "suzume_11")
+	}
+	if got := QualifiedEmojiShortcode(dupPacks[1], "suzume_11"); got != "suzume_11" {
+		t.Fatalf("QualifiedEmojiShortcode should not double-prefix, got %q", got)
+	}
+	disambig := BuildTextContentWithEmotes(":cats_11: :suzume_11:", true, dupPacks)
+	if !strings.Contains(disambig.FormattedBody, `src="mxc://example.org/cats11"`) ||
+		!strings.Contains(disambig.FormattedBody, `src="mxc://example.org/suzume11"`) {
+		t.Fatalf("expected pack-qualified shortcodes to resolve independently, got %q", disambig.FormattedBody)
+	}
 }
 
 func TestParseImageSourcePackMSC4459(t *testing.T) {

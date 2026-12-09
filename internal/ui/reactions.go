@@ -6,6 +6,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,12 +29,26 @@ const (
 	pickerRecentPackKey     = "__recent__"
 	maxRecentStickers       = 8
 	maxRecentInlineEmoji    = 7
+	maxRecentReactions      = 9
 )
 
-var (
-	quickReactionRow1 = []string{"👍", "👎", "😄", "🎉"}
-	quickReactionRow2 = []string{"😕", "❤️", "🚀"}
-)
+var defaultQuickReactions = []string{"👍", "👎", "😄", "🎉", "😕", "❤️", "🚀", "👀", "🔥"}
+
+func quickReactionFontSize(key string) core.Points {
+	runes := []rune(key)
+	if len(runes) <= 1 {
+		return 16
+	}
+	if len(runes) > 4 {
+		return 11
+	}
+	for _, r := range runes {
+		if r < 0x80 {
+			return 11
+		}
+	}
+	return 16
+}
 
 func formatReactionKeyText(key string) string {
 	if !strings.ContainsAny(key, "\r\n") {
@@ -81,7 +96,7 @@ type emojiPickerOptions struct {
 	AllowCustomPacks bool
 	AllowStickers    bool
 	OnSelect         func(key string)
-	OnSelectCustom   func(em state.CustomEmoji)
+	OnSelectCustom   func(pack state.CustomEmojiPack, em state.CustomEmoji)
 	OnSelectSticker  func(pack state.CustomEmojiPack, em state.CustomEmoji)
 	OnCancel         func()
 }
@@ -274,7 +289,65 @@ func (a *App) recordRecentSticker(pack state.CustomEmojiPack, em state.CustomEmo
 	})
 }
 
-func (a *App) recordRecentInlineEmoji(em state.CustomEmoji) {
+func upsertRecentReaction(list []string, key string, limit int) []string {
+	key = strings.TrimSpace(key)
+	if limit <= 0 || key == "" {
+		return list
+	}
+	out := make([]string, 0, min(len(list)+1, limit))
+	out = append(out, key)
+	for _, existing := range list {
+		if len(out) >= limit {
+			break
+		}
+		if existing == "" || existing == key {
+			continue
+		}
+		out = append(out, existing)
+	}
+	return out
+}
+
+func (a *App) recordRecentReaction(key string) {
+	var updated []string
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.RecentReactions = upsertRecentReaction(p.RecentReactions, key, maxRecentReactions)
+		updated = append([]string(nil), p.RecentReactions...)
+	})
+	if a.recentReactions != nil {
+		a.recentReactions.Set(updated)
+	}
+}
+
+func (a *App) quickReactionKeys() []string {
+	var recent []string
+	if a.recentReactions != nil {
+		recent = a.recentReactions.Get()
+	} else {
+		recent = a.prefsStore.Get().RecentReactions
+	}
+	out := make([]string, 0, maxRecentReactions)
+	seen := make(map[string]struct{}, maxRecentReactions)
+	add := func(k string) {
+		if k == "" || len(out) >= maxRecentReactions {
+			return
+		}
+		if _, ok := seen[k]; ok {
+			return
+		}
+		seen[k] = struct{}{}
+		out = append(out, k)
+	}
+	for _, k := range recent {
+		add(k)
+	}
+	for _, k := range defaultQuickReactions {
+		add(k)
+	}
+	return out
+}
+
+func (a *App) recordRecentInlineEmoji(pack state.CustomEmojiPack, em state.CustomEmoji) {
 	item := config.RecentCustomItem{
 		Shortcode: em.Shortcode,
 		Body:      em.Body,
@@ -283,6 +356,9 @@ func (a *App) recordRecentInlineEmoji(em state.CustomEmoji) {
 		Width:     em.Width,
 		Height:    em.Height,
 		Size:      em.Size,
+		PackRoom:  string(pack.RoomID),
+		PackKey:   pack.StateKey,
+		PackName:  pack.Name,
 	}
 	a.prefsStore.Save(func(p *config.Preferences) {
 		p.RecentInlineEmoji = upsertRecentCustomItem(p.RecentInlineEmoji, item, maxRecentInlineEmoji)
@@ -545,43 +621,43 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		},
 	}
 
-	customEmojiTile := func(tileCx *core.Scope, itemAt func() (state.CustomEmoji, bool)) core.Node {
+	customEmojiTile := func(tileCx *core.Scope, itemAt func() (state.CustomEmojiPack, state.CustomEmoji, bool)) core.Node {
 		emoji := a.trackMedia(tileCx, func() matrix.MediaRef {
-			em, ok := itemAt()
+			_, em, ok := itemAt()
 			if !ok {
 				return matrix.MediaRef{}
 			}
 			return matrix.MediaRef{MXC: em.URL, MIME: em.MIME, Use: matrix.MediaEmoji, Size: customEmojiThumbMaxEdge}
 		}, nil)
+		tileLabel := func() string {
+			pack, em, ok := itemAt()
+			if !ok {
+				return ""
+			}
+			if opts.OnSelectCustom != nil {
+				return ":" + matrix.QualifiedEmojiShortcode(pack, em.Shortcode) + ":"
+			}
+			return ":" + em.Shortcode + ":"
+		}
 		return core.View{
-			LabelFunc: func() string {
-				if em, ok := itemAt(); ok {
-					return ":" + em.Shortcode + ":"
-				}
-				return ""
-			},
-			Tooltip: a.tooltipFunc(func() string {
-				if em, ok := itemAt(); ok {
-					return ":" + em.Shortcode + ":"
-				}
-				return ""
-			}),
-			Role: core.RoleButton,
+			LabelFunc: tileLabel,
+			Tooltip:   a.tooltipFunc(tileLabel),
+			Role:      core.RoleButton,
 			OnPress: func(core.PressEvent) {
-				em, ok := itemAt()
+				pack, em, ok := itemAt()
 				if !ok {
 					return
 				}
-				a.recordRecentInlineEmoji(em)
+				a.recordRecentInlineEmoji(pack, em)
 				if opts.OnSelectCustom != nil {
-					opts.OnSelectCustom(em)
+					opts.OnSelectCustom(pack, em)
 					return
 				}
 				selectKey(string(em.URL))
 			},
 			StyleFunc: func() core.Style {
 				p := a.palette()
-				_, ok := itemAt()
+				_, _, ok := itemAt()
 				st := core.Style{
 					Width:          core.Pt(40),
 					Height:         core.Pt(40),
@@ -934,9 +1010,13 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 			for _, row := range rowsMemo.GetUntracked() {
 				if row.header == "" && len(row.items) > 0 {
 					em := row.items[0]
-					a.recordRecentInlineEmoji(em)
+					pack := row.pack
+					if len(row.itemPacks) > 0 {
+						pack = row.itemPacks[0]
+					}
+					a.recordRecentInlineEmoji(pack, em)
 					if opts.OnSelectCustom != nil {
-						opts.OnSelectCustom(em)
+						opts.OnSelectCustom(pack, em)
 						return
 					}
 					selectKey(string(em.URL))
@@ -1074,12 +1154,16 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 								tiles := make([]core.Node, 7)
 								for col := range 7 {
 									c := col
-									tiles[c] = customEmojiTile(rowCx, func() (state.CustomEmoji, bool) {
+									tiles[c] = customEmojiTile(rowCx, func() (state.CustomEmojiPack, state.CustomEmoji, bool) {
 										row := rowAt()
 										if row.header != "" || c >= len(row.items) {
-											return state.CustomEmoji{}, false
+											return state.CustomEmojiPack{}, state.CustomEmoji{}, false
 										}
-										return row.items[c], true
+										pack := row.pack
+										if c < len(row.itemPacks) {
+											pack = row.itemPacks[c]
+										}
+										return pack, row.items[c], true
 									})
 								}
 								return core.View{
@@ -1418,52 +1502,119 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 	}
 }
 
-// messageReactionMenuBar renders the 2x4 quick-reaction emoji grid at the top
-// of a message right-click menu (7 common reactions + a circular "..." button
-// that swaps the menu in place into the full emoji & custom reaction picker).
+// messageReactionMenuBar renders the 2x5 quick-reaction grid at the top of a
+// message right-click menu (9 most recent reactions — including custom mxc://
+// and freeform reactions — plus a circular "..." button that swaps the menu
+// in place into the full emoji & custom reaction picker).
 func (a *App) messageReactionMenuBar(
 	cx *core.Scope,
 	msgAt func() *state.Message,
 	reactWith func(key string),
 	openMore func(),
 ) core.Node {
-	emojiBtn := func(emoji string) core.Node {
+	const (
+		quickTileSize  = core.Points(30)
+		quickEmojiEdge = core.Points(20)
+	)
+	keysMemo := core.NewMemoFunc(cx, a.quickReactionKeys, slices.Equal)
+
+	emojiBtn := func(slot int) core.Node {
+		keyAt := func() string {
+			ks := keysMemo.Get()
+			if slot < len(ks) {
+				return ks[slot]
+			}
+			return ""
+		}
+		isCustom := func() bool { return isMXCReactionKey(keyAt()) }
+		customImg := a.trackMedia(cx, func() matrix.MediaRef {
+			k := keyAt()
+			if !isMXCReactionKey(k) {
+				return matrix.MediaRef{}
+			}
+			return matrix.MediaRef{MXC: id.ContentURIString(k), Use: matrix.MediaEmoji, Size: customEmojiThumbMaxEdge}
+		}, nil)
 		return base.MenuItem{
-			LabelFunc: func() string { return locales.ReactionReactEmoji(cx, emoji) },
-			OnSelect:  func() { reactWith(emoji) },
+			LabelFunc: func() string { return locales.ReactionReactEmoji(cx, keyAt()) },
+			OnSelect: func() {
+				if k := keyAt(); k != "" {
+					reactWith(k)
+				}
+			},
 			StyleFunc: func() core.Style {
 				p := a.palette()
 				bg := core.Transparent
-				if messageHasOwnReaction(msgAt(), emoji) {
+				if k := keyAt(); k != "" && messageHasOwnReaction(msgAt(), k) {
 					bg = p.ActiveBG
 				}
 				return core.Style{
-					Width:          core.Pt(38),
-					Height:         core.Pt(38),
-					CornerRadius:   999,
+					Width:          core.Pt(quickTileSize),
+					Height:         core.Pt(quickTileSize),
+					CornerRadius:   6,
+					Overflow:       core.Hidden,
 					Background:     bg,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifyCenter,
+					FlexShrink:     core.NoShrink,
 					Cursor:         core.CursorPointer,
 					Hover:          &core.Style{Background: p.HoverBG},
 				}
 			},
 			Children: []core.Node{
-				core.Text{
-					Content: emoji,
-					Style:   core.Style{FontSize: 20},
+				core.Show{
+					When: isCustom,
+					Then: func(*core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{
+								Width:          core.Pt(quickEmojiEdge),
+								Height:         core.Pt(quickEmojiEdge),
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+							},
+							Children: []core.Node{
+								customImg.View(mediaViewSpec{
+									Fit:   core.Contain,
+									Style: fillBox,
+									Placeholder: func(*core.Scope) core.Node {
+										return core.Icon{
+											SVG: lucide.Image(),
+											StyleFunc: func() core.Style {
+												return core.Style{FontSize: 13, Color: a.palette().Overlay0}
+											},
+										}
+									},
+								}),
+							},
+						}
+					},
+					Else: func(*core.Scope) core.Node {
+						return core.Text{
+							ContentFunc:   func() string { return formatReactionKeyText(keyAt()) },
+							MaxLines:      1,
+							EllipsizeMode: core.EllipsizeTail,
+							StyleFunc: func() core.Style {
+								k := formatReactionKeyText(keyAt())
+								return core.Style{
+									MaxWidth:   core.Pt(quickTileSize - 4),
+									FontSize:   quickReactionFontSize(k),
+									FontWeight: core.FontWeightMedium,
+									Color:      a.palette().Text,
+								}
+							},
+						}
+					},
 				},
 			},
 		}
 	}
 
-	row1 := make([]core.Node, 0, len(quickReactionRow1))
-	for _, em := range quickReactionRow1 {
-		row1 = append(row1, emojiBtn(em))
+	row1 := make([]core.Node, 0, 5)
+	for i := range 5 {
+		row1 = append(row1, emojiBtn(i))
 	}
-	row2 := make([]core.Node, 0, len(quickReactionRow2)+1)
-	for _, em := range quickReactionRow2 {
-		row2 = append(row2, emojiBtn(em))
+	row2 := make([]core.Node, 0, 5)
+	for i := 5; i < 9; i++ {
+		row2 = append(row2, emojiBtn(i))
 	}
 	row2 = append(row2, base.MenuItem{
 		LabelFunc:       func() string { return locales.ReactionMore(cx) },
@@ -1472,12 +1623,13 @@ func (a *App) messageReactionMenuBar(
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{
-				Width:          core.Pt(38),
-				Height:         core.Pt(38),
-				CornerRadius:   999,
+				Width:          core.Pt(quickTileSize),
+				Height:         core.Pt(quickTileSize),
+				CornerRadius:   6,
 				Background:     p.Surface0,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
+				FlexShrink:     core.NoShrink,
 				Cursor:         core.CursorPointer,
 				Hover:          &core.Style{Background: p.Surface1},
 			}
@@ -1487,7 +1639,7 @@ func (a *App) messageReactionMenuBar(
 				SVG: lucide.Ellipsis(),
 				StyleFunc: func() core.Style {
 					return core.Style{
-						FontSize: 16,
+						FontSize: 14,
 						Color:    a.palette().Text,
 					}
 				},
@@ -1498,8 +1650,8 @@ func (a *App) messageReactionMenuBar(
 	return core.View{
 		Style: core.Style{
 			Direction: core.Column,
-			Padding:   edgesXY(6, 4),
-			Gap:       6,
+			Padding:   edgesXY(6, 3),
+			Gap:       4,
 		},
 		Children: []core.Node{
 			core.View{

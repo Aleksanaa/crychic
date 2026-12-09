@@ -48,6 +48,7 @@ type App struct {
 	language          *core.Signal[string]
 	mediaCacheMB      *core.Signal[int]
 	notifyPrefs       *core.Signal[config.NotificationPrefs]
+	recentReactions   *core.Signal[[]string]
 	rev               *core.Signal[uint64]
 	rawWidth          *core.Signal[float32]
 	mobilePane        *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
@@ -400,6 +401,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.language = core.NewSignal(cx, prefs.Language)
 	a.mediaCacheMB = core.NewSignal(cx, prefs.MediaCacheMB)
 	a.notifyPrefs = core.NewSignalFunc(cx, prefs.Notifications, nil)
+	a.recentReactions = core.NewSignalFunc(cx, prefs.RecentReactions, nil)
 	a.rev = core.NewSignal(cx, uint64(1))
 	a.rawWidth = core.NewSignal(cx, float32(prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")

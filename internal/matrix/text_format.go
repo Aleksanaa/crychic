@@ -256,6 +256,11 @@ func CustomEmojiMap(packs []state.CustomEmojiPack) map[string]state.CustomEmoji 
 			if em.Shortcode == "" || !strings.HasPrefix(string(em.URL), "mxc://") {
 				continue
 			}
+			if q := QualifiedEmojiShortcode(p, em.Shortcode); q != "" {
+				if _, exists := out[q]; !exists {
+					out[q] = em
+				}
+			}
 			if _, exists := out[em.Shortcode]; !exists {
 				out[em.Shortcode] = em
 			}
@@ -475,4 +480,41 @@ func SanitizeEmojiShortcode(raw string) string {
 	s = strings.Trim(s, ":")
 	s = strings.ReplaceAll(s, " ", "_")
 	return s
+}
+
+func sanitizePackShortcodePrefix(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	prevUnderscore := true
+	for _, r := range strings.TrimSpace(raw) {
+		switch r {
+		case ' ', '\t', '\r', '\n', ':', '`', '<', '>', '_':
+			if !prevUnderscore {
+				b.WriteByte('_')
+				prevUnderscore = true
+			}
+		default:
+			b.WriteRune(r)
+			prevUnderscore = false
+		}
+	}
+	return strings.Trim(b.String(), "_")
+}
+
+// QualifiedEmojiShortcode prefixes shortcode with the sanitized pack name
+// (e.g. pack "suzume" + "11" -> "suzume_11") so identical shortcodes across
+// different packs never collide when inserted into messages.
+func QualifiedEmojiShortcode(pack state.CustomEmojiPack, shortcode string) string {
+	sc := SanitizeEmojiShortcode(shortcode)
+	if sc == "" {
+		return ""
+	}
+	prefix := sanitizePackShortcodePrefix(pack.Name)
+	if prefix == "" {
+		return sc
+	}
+	if strings.HasPrefix(strings.ToLower(sc), strings.ToLower(prefix)+"_") {
+		return sc
+	}
+	return prefix + "_" + sc
 }

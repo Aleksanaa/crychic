@@ -2710,7 +2710,7 @@ func TestComposerCustomEmojiAndInlineEmoticonRender(t *testing.T) {
 		t.Fatalf("expected no raw mxc:// URI rendered for inline custom emoji")
 	}
 
-	// Opening composer emoji picker shows Emoji | Sticker | Inline tabs and inserts :partycat: into composer.
+	// Opening composer emoji picker shows Emoji | Sticker | Inline tabs and inserts :Cat_Pack_partycat: into composer.
 	app.Press("id:composer-emoji-button")
 	app.Advance(0)
 	if len(app.Query("id:emoji-picker-tab-emoji")) != 1 || len(app.Query("id:emoji-picker-tab-sticker")) != 1 || len(app.Query("id:emoji-picker-tab-inline")) != 1 {
@@ -2718,10 +2718,10 @@ func TestComposerCustomEmojiAndInlineEmoticonRender(t *testing.T) {
 	}
 	app.Press("id:emoji-picker-tab-inline")
 	app.Advance(0)
-	app.Press("label::partycat:")
+	app.Press("label::Cat_Pack_partycat:")
 	app.Advance(0)
-	if got := a.composerText.Get(); got != " :partycat: " {
-		t.Fatalf("expected composer text %q after picking custom emoji, got %q", " :partycat: ", got)
+	if got := a.composerText.Get(); got != " :Cat_Pack_partycat: " {
+		t.Fatalf("expected composer text %q after picking custom emoji, got %q", " :Cat_Pack_partycat: ", got)
 	}
 	if got := appendComposerCustomEmoji("hello", "foo"); got != "hello :foo: " {
 		t.Fatalf("appendComposerCustomEmoji(\"hello\", \"foo\") = %q, want %q", got, "hello :foo: ")
@@ -4423,7 +4423,7 @@ func TestPickerPackTabsRecentCapsAndFilter(t *testing.T) {
 			Body:      fmt.Sprintf("Cats item %d", i),
 			URL:       id.ContentURIString(fmt.Sprintf("mxc://example.org/cats/%d", i)),
 		})
-		a.recordRecentInlineEmoji(state.CustomEmoji{
+		a.recordRecentInlineEmoji(state.CustomEmojiPack{Name: "Blobs", RoomID: rid, StateKey: "blobs"}, state.CustomEmoji{
 			Shortcode: fmt.Sprintf("blobs_%02d", i),
 			URL:       id.ContentURIString(fmt.Sprintf("mxc://example.org/blobs/%d", i)),
 		})
