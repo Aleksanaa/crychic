@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"mime"
@@ -45,7 +46,7 @@ type pendingUpload struct {
 	Sent      int64
 	Total     int64
 	Uploaded  *matrix.UploadedMedia
-	Err       string
+	Err       error
 	cancel    context.CancelFunc
 }
 
@@ -328,7 +329,7 @@ func (a *App) startUpload(cx *core.Scope, uploadID int) {
 			u.cancel = cancel
 			u.Status = uploadActive
 			u.Sent = 0
-			u.Err = ""
+			u.Err = nil
 			u.Uploaded = nil
 			roomID = u.RoomID
 			filePath = u.Path
@@ -391,7 +392,7 @@ func (a *App) startUpload(cx *core.Scope, uploadID int) {
 				u.cancel = nil
 				if err != nil {
 					u.Status = uploadFailed
-					u.Err = err.Error()
+					u.Err = err
 				} else {
 					u.Status = uploadDone
 					u.Uploaded = uploaded
@@ -477,7 +478,7 @@ func (a *App) replaceUploadWithEditedImage(cx *core.Scope, uploadID int, edited 
 			u.Total = u.Size
 			u.Sent = 0
 			u.Uploaded = nil
-			u.Err = ""
+			u.Err = nil
 			u.Status = uploadActive
 			if thumb != nil {
 				u.Thumb = thumb
@@ -856,6 +857,10 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 										}
 										return locales.UploadUploading(cx)
 									case uploadFailed:
+										var tooLarge *matrix.UploadTooLargeError
+										if errors.As(u.Err, &tooLarge) {
+											return locales.UploadTooLarge(cx, formatByteSize(tooLarge.Limit))
+										}
 										return locales.UploadFailed(cx)
 									default:
 										if u.Size > 0 {
@@ -886,7 +891,11 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 			},
 			// Retry button (only when failed)
 			core.Show{
-				When: func() bool { return snap().Status == uploadFailed },
+				When: func() bool {
+					u := snap()
+					var tooLarge *matrix.UploadTooLargeError
+					return u.Status == uploadFailed && !errors.As(u.Err, &tooLarge)
+				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						LabelFunc: func() string { return locales.UploadRetry(cx) },

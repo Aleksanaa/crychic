@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	xdraw "golang.org/x/image/draw"
@@ -120,9 +121,11 @@ type MediaManager struct {
 	mem      map[string]*list.Element
 	memBytes int64
 	inFlight map[string]*inflightFetch
-	failed   map[string]failedFetch
-	maxItems int
-	maxBytes int64
+
+	uploadSizeLimit atomic.Int64
+	failed          map[string]failedFetch
+	maxItems        int
+	maxBytes        int64
 }
 
 // NewMediaManager creates a MediaManager with bounded L1/L2 caches.
@@ -1170,6 +1173,19 @@ func imageDimensions(f *os.File, mimeType string) (int, int) {
 	return cfg.Width, cfg.Height
 }
 
+func (m *MediaManager) setUploadSizeLimit(limit int64) {
+	if m != nil {
+		m.uploadSizeLimit.Store(limit)
+	}
+}
+
+func (m *MediaManager) uploadLimit() int64 {
+	if srv := m.uploadSizeLimit.Load(); srv > 0 && srv < maxUploadBytes {
+		return srv
+	}
+	return maxUploadBytes
+}
+
 // UploadMedia uploads a local file to the Matrix homeserver (encrypting it
 // when encrypt is true), reporting byte progress via onProgress, and returns
 // the ready-to-send MessageEventContent.
@@ -1204,8 +1220,8 @@ func (m *MediaManager) UploadMedia(
 	if fileSize <= 0 {
 		return nil, errors.New("file is empty")
 	}
-	if fileSize > maxUploadBytes {
-		return nil, fmt.Errorf("file exceeds %d MB limit", maxUploadBytes/(1024*1024))
+	if limit := m.uploadLimit(); fileSize > limit {
+		return nil, &UploadTooLargeError{Size: fileSize, Limit: limit}
 	}
 
 	if filename == "" {

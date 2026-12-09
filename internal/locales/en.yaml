@@ -568,6 +568,7 @@ errAuthNoLoginMethod: "{server} does not advertise any supported login method"
 errAuthBrowserUnsupported: Homeserver does not support browser login
 errAuthDeviceUnsupported: This homeserver does not support logging in with another device
 errNotLoggedIn: Not logged in
+errUploadTooLarge: "File is {size}, over the {limit} upload limit"
 errVerifyInProgress: A verification is already in progress
 errVerifyNoRequest: No verification request to accept
 errVerifyNothingConfirm: Nothing to confirm
@@ -625,6 +626,7 @@ uploadPreviewEditImage: Preview & edit image
 uploadUploadingPct: "Uploading {pct}%"
 uploadUploading: Uploading...
 uploadFailed: Upload failed
+uploadTooLarge: "Over the {limit} limit"
 uploadReadyWithSize: "{size} · Ready"
 uploadReady: Ready
 uploadRetry: Retry upload

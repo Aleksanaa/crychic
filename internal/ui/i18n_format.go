@@ -739,6 +739,10 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 			return msgs.ErrCmdRawMsgJSON()
 		}
 	}
+	var tooLarge *matrix.UploadTooLargeError
+	if errors.As(err, &tooLarge) {
+		return msgs.ErrUploadTooLarge(formatByteSize(tooLarge.Size), formatByteSize(tooLarge.Limit))
+	}
 	var authErr *matrix.AuthServerError
 	if errors.As(err, &authErr) {
 		switch authErr.Kind {

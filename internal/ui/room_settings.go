@@ -486,9 +486,7 @@ func (a *App) buildRoomSettingsSections(
 
 	// 5. Room Version upgrade trailing button (merged into Details -> Room Version row)
 	if caps.CanUpgrade {
-		const targetVersion = id.RoomVersion("11")
-		curVer := d.RoomVersion
-		if curVer != string(targetVersion) && curVer != "12" {
+		if targetVersion, ok := a.matrix.ServerCapabilities().RoomUpgradeTarget(d.RoomVersion); ok {
 			res.upgradeButton = a.adwCompactButton(cx, func() string {
 				if upgrading.Get() {
 					return locales.RoomSettingsUpgrading(cx)

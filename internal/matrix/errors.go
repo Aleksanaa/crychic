@@ -25,6 +25,17 @@ var (
 	ErrNotifyKeywordSlash     = errors.New("keywords cannot contain slashes")
 )
 
+// UploadTooLargeError reports a file over the upload size limit, detected
+// before any bytes are sent.
+type UploadTooLargeError struct {
+	Size  int64
+	Limit int64
+}
+
+func (e *UploadTooLargeError) Error() string {
+	return fmt.Sprintf("file is %d bytes, over the %d byte upload limit", e.Size, e.Limit)
+}
+
 // AuthServerErrorKind classifies structured homeserver discovery errors.
 type AuthServerErrorKind uint8
 

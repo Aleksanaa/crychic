@@ -82,6 +82,7 @@ type Service struct {
 	presenceUnsupported    bool
 	spaceHierarchyFetched  map[id.RoomID]time.Time
 	spaceHierarchyInflight map[id.RoomID]bool
+	serverCaps             ServerCapabilities
 }
 
 // NewService opens the local database and initializes the Matrix client.
@@ -107,6 +108,7 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		presenceInflight:       make(map[id.UserID]bool),
 		spaceHierarchyFetched:  make(map[id.RoomID]time.Time),
 		spaceHierarchyInflight: make(map[id.RoomID]bool),
+		serverCaps:             defaultServerCapabilities(),
 	}
 	svc.onSessionState = svc.handleEvent
 	svc.onSessionReload = svc.loadInitialFromDB
@@ -570,6 +572,7 @@ func (s *Service) Start(ctx context.Context) error {
 			go s.loadInitialFromDB(ctx)
 		}
 		go s.fetchInitialPresence(ctx)
+		go s.fetchServerCapabilities(ctx)
 	}
 	return nil
 }
@@ -625,6 +628,7 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 		s.applySyncComplete(batch)
 	}
 	s.loadReadPositions(ctx)
+	go s.fetchServerCapabilities(ctx)
 	s.mu.Lock()
 	s.initialLoaded = true
 	prefSpace := s.preferredSpace
@@ -764,6 +768,7 @@ func (s *Service) Logout(ctx context.Context) error {
 	s.activeSpace = ""
 	s.activeRoom = ""
 	s.mu.Unlock()
+	s.resetServerCapabilities()
 	s.clearMemoryCaches()
 	if err := s.ClearMediaCache(ctx); err != nil {
 		s.log.Warn().Err(err).Msg("Failed to clear media cache on logout")

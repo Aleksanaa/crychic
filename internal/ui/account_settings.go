@@ -85,6 +85,14 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		return acc
 	}
 
+	serverCaps := func() matrix.ServerCapabilities {
+		_ = a.rev.Get()
+		if a.matrix == nil {
+			return matrix.ServerCapabilities{}
+		}
+		return a.matrix.ServerCapabilities()
+	}
+
 	activeSection := func() string {
 		sec := a.settingsTab.Get()
 		switch sec {
@@ -161,6 +169,9 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	})
 
 	startEditName := func() {
+		if !serverCaps().CanSetDisplayName {
+			return
+		}
 		syncProfileInputs()
 		editingName.Set(true)
 	}
@@ -201,7 +212,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	}
 
 	pickAvatar := func() {
-		if uploadingAvatar.Get() || a.matrix == nil {
+		if uploadingAvatar.Get() || !serverCaps().CanSetAvatar {
 			return
 		}
 		cx.PickFiles(core.PickFilesOptions{
@@ -610,12 +621,19 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 					},
 					Children: []core.Node{
 						core.View{
-							Tooltip: a.tooltipFunc(func() string { return locales.SettingsChangeAvatar(cx) }),
+							Tooltip: core.Show{
+								When: func() bool { return serverCaps().CanSetAvatar },
+								Then: func(cx *core.Scope) core.Node {
+									return a.tooltipFunc(func() string { return locales.SettingsChangeAvatar(cx) })
+								},
+							},
 							OnPress: func(core.PressEvent) { pickAvatar() },
-							Style: core.Style{
-								Position:   core.Relative,
-								FlexShrink: core.NoShrink,
-								Hover:      &core.Style{Opacity: core.Alpha(0.85)},
+							StyleFunc: func() core.Style {
+								st := core.Style{Position: core.Relative, FlexShrink: core.NoShrink}
+								if serverCaps().CanSetAvatar {
+									st.Hover = &core.Style{Opacity: core.Alpha(0.85)}
+								}
+								return st
 							},
 							Children: []core.Node{
 								a.adwAvatar(
@@ -766,28 +784,33 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 														},
 													},
 												},
-												core.View{
-													LabelFunc: func() string { return locales.SettingsEditDisplayName(cx) },
-													Tooltip:   a.tooltipFunc(func() string { return locales.SettingsEditDisplayName(cx) }),
-													OnPress:   func(core.PressEvent) { startEditName() },
-													StyleFunc: func() core.Style {
-														return core.Style{
-															Width:          core.Pt(26),
-															Height:         core.Pt(26),
-															CornerRadius:   6,
-															FlexShrink:     core.NoShrink,
-															AlignItems:     core.AlignCenter,
-															JustifyContent: core.JustifyCenter,
-															Hover:          &core.Style{Background: a.palette().HoverBG},
-														}
-													},
-													Children: []core.Node{
-														core.Icon{
-															SVG: lucide.Pencil(),
+												core.Show{
+													When: func() bool { return serverCaps().CanSetDisplayName },
+													Then: func(cx *core.Scope) core.Node {
+														return core.View{
+															LabelFunc: func() string { return locales.SettingsEditDisplayName(cx) },
+															Tooltip:   a.tooltipFunc(func() string { return locales.SettingsEditDisplayName(cx) }),
+															OnPress:   func(core.PressEvent) { startEditName() },
 															StyleFunc: func() core.Style {
-																return core.Style{FontSize: 13.5, Color: a.palette().Subtext0}
+																return core.Style{
+																	Width:          core.Pt(26),
+																	Height:         core.Pt(26),
+																	CornerRadius:   6,
+																	FlexShrink:     core.NoShrink,
+																	AlignItems:     core.AlignCenter,
+																	JustifyContent: core.JustifyCenter,
+																	Hover:          &core.Style{Background: a.palette().HoverBG},
+																}
 															},
-														},
+															Children: []core.Node{
+																core.Icon{
+																	SVG: lucide.Pencil(),
+																	StyleFunc: func() core.Style {
+																		return core.Style{FontSize: 13.5, Color: a.palette().Subtext0}
+																	},
+																},
+															},
+														}
 													},
 												},
 											},
@@ -832,64 +855,73 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 					},
 				},
 				// Avatar & Identity rows
-				a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsGroupAccount(cx) }, nil,
-					a.adwActionRowFunc(
-						cx,
-						func() string { return locales.SettingsAvatar(cx) },
-						func() string { return locales.SettingsAvatarDesc(cx) },
-						core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
-							Children: []core.Node{
-								core.Show{
-									When: func() bool { return accountSnapshot().AvatarMXC != "" },
-									Then: func(cx *core.Scope) core.Node {
-										return a.adwIconButtonFunc(cx, lucide.Trash, func() string { return locales.SettingsRemoveAvatar(cx) }, nil, clearAvatar)
+				core.Func(func(cx *core.Scope) core.Node {
+					canSetAvatar := core.NewMemo(cx, func() bool { return serverCaps().CanSetAvatar })
+					return core.Dynamic(func(cx *core.Scope) core.Node {
+						rows := make([]core.Node, 0, 4)
+						if canSetAvatar.Get() {
+							rows = append(rows, a.adwActionRowFunc(
+								cx,
+								func() string { return locales.SettingsAvatar(cx) },
+								func() string { return locales.SettingsAvatarDesc(cx) },
+								core.View{
+									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+									Children: []core.Node{
+										core.Show{
+											When: func() bool { return accountSnapshot().AvatarMXC != "" },
+											Then: func(cx *core.Scope) core.Node {
+												return a.adwIconButtonFunc(cx, lucide.Trash, func() string { return locales.SettingsRemoveAvatar(cx) }, nil, clearAvatar)
+											},
+										},
+										core.Show{
+											When: uploadingAvatar.Get,
+											Then: func(cx *core.Scope) core.Node {
+												return adwRowTrailingIcon(nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }})
+											},
+											Else: func(cx *core.Scope) core.Node {
+												return a.adwIconButtonFunc(cx, lucide.Upload, func() string { return locales.SettingsChangeAvatar(cx) }, nil, pickAvatar)
+											},
+										},
 									},
 								},
-								core.Show{
-									When: uploadingAvatar.Get,
-									Then: func(cx *core.Scope) core.Node {
-										return adwRowTrailingIcon(nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }})
-									},
-									Else: func(cx *core.Scope) core.Node {
-										return a.adwIconButtonFunc(cx, lucide.Upload, func() string { return locales.SettingsChangeAvatar(cx) }, nil, pickAvatar)
-									},
-								},
-							},
-						},
-						nil,
-					),
-					a.adwMonoActionRowFunc(
-						cx,
-						func() string { return locales.SettingsMatrixID(cx) },
-						func() string { return uidStr },
-						a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.SidebarCopyMatrixID(cx) }, nil, func() {
-							cx.SetClipboard(uidStr)
-							a.showToast(locales.SidebarCopiedMatrixID(cx))
-						}),
-						nil,
-					),
-					a.adwMonoActionRowFunc(
-						cx,
-						func() string { return locales.SettingsHomeserver(cx) },
-						func() string { return hsStr },
-						a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.SettingsCopyHomeserver(cx) }, nil, func() {
-							cx.SetClipboard(hsStr)
-							a.showToast(locales.SettingsCopiedHomeserver(cx))
-						}),
-						nil,
-					),
-					a.adwMonoActionRowFunc(
-						cx,
-						func() string { return locales.SettingsCurrentDevice(cx) },
-						func() string { return devStr },
-						a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.SettingsCopyDeviceID(cx) }, nil, func() {
-							cx.SetClipboard(devStr)
-							a.showToast(locales.SettingsCopiedDeviceID(cx))
-						}),
-						nil,
-					),
-				),
+								nil,
+							))
+						}
+						rows = append(rows,
+							a.adwMonoActionRowFunc(
+								cx,
+								func() string { return locales.SettingsMatrixID(cx) },
+								func() string { return uidStr },
+								a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.SidebarCopyMatrixID(cx) }, nil, func() {
+									cx.SetClipboard(uidStr)
+									a.showToast(locales.SidebarCopiedMatrixID(cx))
+								}),
+								nil,
+							),
+							a.adwMonoActionRowFunc(
+								cx,
+								func() string { return locales.SettingsHomeserver(cx) },
+								func() string { return hsStr },
+								a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.SettingsCopyHomeserver(cx) }, nil, func() {
+									cx.SetClipboard(hsStr)
+									a.showToast(locales.SettingsCopiedHomeserver(cx))
+								}),
+								nil,
+							),
+							a.adwMonoActionRowFunc(
+								cx,
+								func() string { return locales.SettingsCurrentDevice(cx) },
+								func() string { return devStr },
+								a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.SettingsCopyDeviceID(cx) }, nil, func() {
+									cx.SetClipboard(devStr)
+									a.showToast(locales.SettingsCopiedDeviceID(cx))
+								}),
+								nil,
+							),
+						)
+						return a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsGroupAccount(cx) }, nil, rows...)
+					})
+				}),
 			},
 		}
 	}

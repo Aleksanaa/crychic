@@ -523,6 +523,7 @@ errAuthNoLoginMethod: "{server} 未提供支持的登录方式"
 errAuthBrowserUnsupported: 主服务器不支持浏览器登录
 errAuthDeviceUnsupported: 此主服务器不支持通过其他设备登录
 errNotLoggedIn: 尚未登录
+errUploadTooLarge: "文件过大（{size}），上限为 {limit}"
 errVerifyInProgress: 已有验证正在进行中
 errVerifyNoRequest: 没有可接受的验证请求
 errVerifyNothingConfirm: 没有可确认的内容
@@ -580,6 +581,7 @@ uploadPreviewEditImage: 预览并编辑图片
 uploadUploadingPct: "正在上传 {pct}%"
 uploadUploading: 正在上传…
 uploadFailed: 上传失败
+uploadTooLarge: "超过 {limit} 上限"
 uploadReadyWithSize: "{size} · 就绪"
 uploadReady: 就绪
 uploadRetry: 重试上传

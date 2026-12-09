@@ -162,6 +162,7 @@ var Parameters = map[string][]string{
 	"ErrCmdRawMsgJSONDetail":            {"err"},
 	"ErrAuthUnreachable":                {"server", "err"},
 	"ErrAuthNoLoginMethod":              {"server"},
+	"ErrUploadTooLarge":                 {"size", "limit"},
 	"AttachTabCount":                    {"label", "count"},
 	"AttachDownloadingProgress":         {"downloaded", "total", "pct"},
 	"AttachSavedWithMeta":               {"meta"},
@@ -173,6 +174,7 @@ var Parameters = map[string][]string{
 	"DlOpenFailed":                      {"err"},
 	"UploadPreviewFile":                 {"file"},
 	"UploadUploadingPct":                {"pct"},
+	"UploadTooLarge":                    {"limit"},
 	"UploadReadyWithSize":               {"size"},
 	"PickerReactWith":                   {"text"},
 	"PickerStickerLabel":                {"name"},
@@ -385,6 +387,7 @@ type Translation struct {
 	ErrCmdRawMsgJSONDetail            func(err string) string
 	ErrAuthUnreachable                func(server string, err string) string
 	ErrAuthNoLoginMethod              func(server string) string
+	ErrUploadTooLarge                 func(size string, limit string) string
 	AttachTabCount                    func(label string, count string) string
 	AttachDownloadingProgress         func(downloaded string, total string, pct string) string
 	AttachSavedWithMeta               func(meta string) string
@@ -396,6 +399,7 @@ type Translation struct {
 	DlOpenFailed                      func(err string) string
 	UploadPreviewFile                 func(file string) string
 	UploadUploadingPct                func(pct string) string
+	UploadTooLarge                    func(limit string) string
 	UploadReadyWithSize               func(size string) string
 	PickerReactWith                   func(text string) string
 	PickerStickerLabel                func(name string) string
@@ -2498,6 +2502,9 @@ func Supply(lang string, t Translation) {
 	if t.ErrAuthNoLoginMethod != nil {
 		s.ErrAuthNoLoginMethod = t.ErrAuthNoLoginMethod
 	}
+	if t.ErrUploadTooLarge != nil {
+		s.ErrUploadTooLarge = t.ErrUploadTooLarge
+	}
 	if t.AttachTabCount != nil {
 		s.AttachTabCount = t.AttachTabCount
 	}
@@ -2530,6 +2537,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.UploadUploadingPct != nil {
 		s.UploadUploadingPct = t.UploadUploadingPct
+	}
+	if t.UploadTooLarge != nil {
+		s.UploadTooLarge = t.UploadTooLarge
 	}
 	if t.UploadReadyWithSize != nil {
 		s.UploadReadyWithSize = t.UploadReadyWithSize
@@ -8438,6 +8448,30 @@ func ErrNotLoggedIn(cx *core.Scope) string { return textFor(cx, textErrNotLogged
 // ErrNotLoggedIn is the package's ErrNotLoggedIn in the language of msgs.
 func (msgs Messages) ErrNotLoggedIn() string { return msgs.text(textErrNotLoggedIn) }
 
+// ErrUploadTooLarge says "File is {size}, over the {limit} upload limit"
+// in the language the app shows under cx.
+func ErrUploadTooLarge(cx *core.Scope, size string, limit string) string {
+	return For(cx).ErrUploadTooLarge(size, limit)
+}
+
+// ErrUploadTooLarge is the package's ErrUploadTooLarge in the language of msgs.
+func (msgs Messages) ErrUploadTooLarge(size string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ErrUploadTooLarge(size, limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ErrUploadTooLarge; f != nil {
+			return f(size, limit)
+		}
+		switch lang {
+		case "", "en":
+			return "File is " + msgs.arg(size) + ", over the " + msgs.arg(limit) + " upload limit"
+		case "zh-Hans":
+			return "文件过大（" + size + "），上限为 " + limit
+		}
+	}
+}
+
 // ErrVerifyInProgress says "A verification is already in progress"
 // in the language the app shows under cx.
 func ErrVerifyInProgress(cx *core.Scope) string { return textFor(cx, textErrVerifyInProgress) }
@@ -8980,6 +9014,28 @@ func UploadFailed(cx *core.Scope) string { return textFor(cx, textUploadFailed) 
 
 // UploadFailed is the package's UploadFailed in the language of msgs.
 func (msgs Messages) UploadFailed() string { return msgs.text(textUploadFailed) }
+
+// UploadTooLarge says "Over the {limit} limit"
+// in the language the app shows under cx.
+func UploadTooLarge(cx *core.Scope, limit string) string { return For(cx).UploadTooLarge(limit) }
+
+// UploadTooLarge is the package's UploadTooLarge in the language of msgs.
+func (msgs Messages) UploadTooLarge(limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UploadTooLarge(limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UploadTooLarge; f != nil {
+			return f(limit)
+		}
+		switch lang {
+		case "", "en":
+			return "Over the " + msgs.arg(limit) + " limit"
+		case "zh-Hans":
+			return "超过 " + limit + " 上限"
+		}
+	}
+}
 
 // UploadReadyWithSize says "{size} · Ready"
 // in the language the app shows under cx.
