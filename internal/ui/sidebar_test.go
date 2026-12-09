@@ -57,3 +57,69 @@ func TestSidebarGroupsRoomsBySubSpace(t *testing.T) {
 		t.Fatalf("expected the group expanded again, prefs = %v", got)
 	}
 }
+
+func TestSidebarUnjoinedSpaceRooms(t *testing.T) {
+	const (
+		spaceID    = id.RoomID("!community:example.org")
+		joinedID   = id.RoomID("!general:example.org")
+		unjoinedID = id.RoomID("!offtopic:example.org")
+	)
+	a, _, app := newInviteTestApp(t, 1200, 720, func(s *state.Store) {
+		s.Rooms[spaceID] = &state.Room{ID: spaceID, Name: "Community", IsSpace: true}
+		s.Rooms[joinedID] = &state.Room{ID: joinedID, Name: "General"}
+		s.SpaceEdges[spaceID] = []id.RoomID{joinedID, unjoinedID}
+		s.SpaceHierarchy[spaceID] = []state.SpaceChildRoom{
+			{ID: joinedID, Name: "General", Abbr: "GE"},
+			{
+				ID:             unjoinedID,
+				CanonicalAlias: "#offtopic:example.org",
+				Name:           "Off-Topic",
+				Abbr:           "OT",
+				Topic:          "Random chat",
+				Via:            []string{"example.org"},
+			},
+		}
+	})
+	a.selectSpace(spaceID)
+	app.Advance(0)
+
+	app.Find("text:Not Joined")
+	if app.Exists("text:Off-Topic") {
+		t.Fatal("expected Not Joined section collapsed by default")
+	}
+
+	// Unfolding reveals unjoined rows; folding hides them again.
+	app.Press("text:Not Joined")
+	app.Advance(0)
+	app.Find("text:Off-Topic")
+	app.Press("text:Not Joined")
+	app.Advance(0)
+	if app.Exists("text:Off-Topic") {
+		t.Fatal("expected unjoined room hidden when Not Joined is collapsed")
+	}
+	app.Press("text:Not Joined")
+	app.Advance(0)
+	app.Find("text:Off-Topic")
+
+	// Right-clicking exposes Join Room, Copy Address, and Copy Room ID.
+	app.RightClick("text:Off-Topic")
+	app.Advance(0)
+	app.Find("label:Join Room")
+	app.Find("label:Copy Address")
+	app.Find("label:Copy Room ID")
+	app.Key("escape")
+	app.Advance(0)
+
+	// Clicking opens the Join Room dialog pre-filled with the canonical alias & via servers.
+	app.Press("text:Off-Topic")
+	app.Advance(0)
+	if !a.joinOpen.Get() {
+		t.Fatal("expected clicking unjoined room to open Join Room dialog")
+	}
+	if got := a.joinTarget.Get(); got != "#offtopic:example.org" {
+		t.Fatalf("joinTarget = %q, want #offtopic:example.org", got)
+	}
+	if !slices.Equal(a.joinVia.servers, []string{"example.org"}) {
+		t.Fatalf("joinVia = %v, want [example.org]", a.joinVia.servers)
+	}
+}

@@ -61,48 +61,52 @@ type Service struct {
 	readSaveWG       sync.WaitGroup
 	readSaveDebounce time.Duration
 
-	mu                  sync.Mutex
-	initialLoaded       bool
-	preferredSpace      id.RoomID
-	preferredRoom       id.RoomID
-	activeSpace         id.RoomID
-	activeRoom          id.RoomID
-	loadedRooms         map[id.RoomID]bool
-	paginating          map[id.RoomID]bool
-	focusedPaginating   map[focusedPaginateKey]bool
-	roomLRU             *roomLRU
-	memberNames         map[id.RoomID]map[id.UserID]memberMeta
-	powerLevels         map[id.RoomID]*event.PowerLevelsEventContent
-	createEvents        map[id.RoomID]*event.Event
-	eventCache          *eventLRU
-	replyFetching       map[id.EventID]bool
-	replyMisses         map[id.EventID]bool
-	presenceFetched     map[id.UserID]time.Time
-	presenceInflight    map[id.UserID]bool
-	presenceUnsupported bool
+	mu                     sync.Mutex
+	initialLoaded          bool
+	preferredSpace         id.RoomID
+	preferredRoom          id.RoomID
+	activeSpace            id.RoomID
+	activeRoom             id.RoomID
+	loadedRooms            map[id.RoomID]bool
+	paginating             map[id.RoomID]bool
+	focusedPaginating      map[focusedPaginateKey]bool
+	roomLRU                *roomLRU
+	memberNames            map[id.RoomID]map[id.UserID]memberMeta
+	powerLevels            map[id.RoomID]*event.PowerLevelsEventContent
+	createEvents           map[id.RoomID]*event.Event
+	eventCache             *eventLRU
+	replyFetching          map[id.EventID]bool
+	replyMisses            map[id.EventID]bool
+	presenceFetched        map[id.UserID]time.Time
+	presenceInflight       map[id.UserID]bool
+	presenceUnsupported    bool
+	spaceHierarchyFetched  map[id.RoomID]time.Time
+	spaceHierarchyInflight map[id.RoomID]bool
 }
 
 // NewService opens the local database and initializes the Matrix client.
 func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheStore *cache.Store, onChange func()) (*Service, error) {
 	svc := &Service{
-		dirs:              dirs,
-		log:               log,
-		store:             store,
-		cache:             cacheStore,
-		onChange:          onChange,
-		notifications:     newNotificationQueue(),
-		loadedRooms:       make(map[id.RoomID]bool),
-		paginating:        make(map[id.RoomID]bool),
-		focusedPaginating: make(map[focusedPaginateKey]bool),
-		roomLRU:           newRoomLRU(maxLoadedRoomsInMemory),
-		memberNames:       make(map[id.RoomID]map[id.UserID]memberMeta),
-		powerLevels:       make(map[id.RoomID]*event.PowerLevelsEventContent),
-		createEvents:      make(map[id.RoomID]*event.Event),
-		eventCache:        newEventLRU(maxCachedEvents),
-		replyFetching:     make(map[id.EventID]bool),
-		replyMisses:       make(map[id.EventID]bool),
-		presenceFetched:   make(map[id.UserID]time.Time),
-		presenceInflight:  make(map[id.UserID]bool),
+		dirs:                   dirs,
+		log:                    log,
+		store:                  store,
+		cache:                  cacheStore,
+		onChange:               onChange,
+		notifications:          newNotificationQueue(),
+		loadedRooms:            make(map[id.RoomID]bool),
+		paginating:             make(map[id.RoomID]bool),
+		focusedPaginating:      make(map[focusedPaginateKey]bool),
+		roomLRU:                newRoomLRU(maxLoadedRoomsInMemory),
+		memberNames:            make(map[id.RoomID]map[id.UserID]memberMeta),
+		powerLevels:            make(map[id.RoomID]*event.PowerLevelsEventContent),
+		createEvents:           make(map[id.RoomID]*event.Event),
+		eventCache:             newEventLRU(maxCachedEvents),
+		replyFetching:          make(map[id.EventID]bool),
+		replyMisses:            make(map[id.EventID]bool),
+		presenceFetched:        make(map[id.UserID]time.Time),
+		presenceInflight:       make(map[id.UserID]bool),
+		spaceHierarchyFetched:  make(map[id.RoomID]time.Time),
+		spaceHierarchyInflight: make(map[id.RoomID]bool),
 	}
 	svc.onSessionState = svc.handleEvent
 	svc.onSessionReload = svc.loadInitialFromDB
@@ -1622,4 +1626,118 @@ func (s *Service) eventsToSearchHits(evts []*database.Event) []state.SearchHit {
 		}
 	})
 	return hits
+}
+
+const spaceHierarchyTTL = 2 * time.Minute
+
+// EnsureSpaceHierarchy fetches the child rooms of a Matrix space in the
+// background so unjoined rooms can be listed in the room sidebar.
+func (s *Service) EnsureSpaceHierarchy(spaceID id.RoomID) {
+	if s == nil || spaceID == "" || spaceID == state.SpaceIDHome || spaceID == state.SpaceIDDMs {
+		return
+	}
+	s.mu.Lock()
+	if s.spaceHierarchyInflight[spaceID] {
+		s.mu.Unlock()
+		return
+	}
+	if last, ok := s.spaceHierarchyFetched[spaceID]; ok && time.Since(last) < spaceHierarchyTTL {
+		s.mu.Unlock()
+		return
+	}
+	s.spaceHierarchyInflight[spaceID] = true
+	s.mu.Unlock()
+
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.spaceHierarchyInflight, spaceID)
+			s.spaceHierarchyFetched[spaceID] = time.Now()
+			s.mu.Unlock()
+		}()
+
+		cli := s.client
+		if cli == nil || !cli.IsLoggedIn() || cli.Client == nil || cli.Client.HomeserverURL == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
+		maxDepth := 2
+		resp, err := cli.Client.Hierarchy(ctx, spaceID, &mautrix.ReqHierarchy{
+			Limit:    100,
+			MaxDepth: &maxDepth,
+		})
+		if err != nil || resp == nil {
+			return
+		}
+
+		viaByRoom := make(map[id.RoomID][]string)
+		for _, ch := range resp.Rooms {
+			if ch == nil {
+				continue
+			}
+			for _, ce := range ch.ChildrenState {
+				if ce == nil || ce.Type != event.StateSpaceChild || ce.StateKey == nil || *ce.StateKey == "" {
+					continue
+				}
+				childID := id.RoomID(*ce.StateKey)
+				if _, exists := viaByRoom[childID]; exists {
+					continue
+				}
+				var via []string
+				if rawVia, ok := ce.Content.Raw["via"].([]any); ok {
+					for _, v := range rawVia {
+						if sv, ok := v.(string); ok && sv != "" {
+							via = append(via, sv)
+						}
+					}
+				}
+				if len(via) > 0 {
+					viaByRoom[childID] = via
+				}
+			}
+		}
+
+		_, fallbackServer, _ := strings.Cut(string(spaceID), ":")
+		out := make([]state.SpaceChildRoom, 0, len(resp.Rooms))
+		seen := make(map[id.RoomID]struct{}, len(resp.Rooms))
+		for _, ch := range resp.Rooms {
+			if ch == nil || ch.RoomID == "" || ch.RoomID == spaceID || ch.RoomType == event.RoomTypeSpace {
+				continue
+			}
+			if _, dup := seen[ch.RoomID]; dup {
+				continue
+			}
+			seen[ch.RoomID] = struct{}{}
+			name := strings.TrimSpace(ch.Name)
+			if name == "" {
+				if ch.CanonicalAlias != "" {
+					name = string(ch.CanonicalAlias)
+				} else {
+					name = string(ch.RoomID)
+				}
+			}
+			via := viaByRoom[ch.RoomID]
+			if len(via) == 0 && fallbackServer != "" {
+				via = []string{fallbackServer}
+			}
+			out = append(out, state.SpaceChildRoom{
+				ID:               ch.RoomID,
+				CanonicalAlias:   ch.CanonicalAlias,
+				Name:             name,
+				Abbr:             state.AbbrFor(name),
+				Topic:            strings.TrimSpace(ch.Topic),
+				AvatarMXC:        ch.AvatarURL,
+				NumJoinedMembers: ch.NumJoinedMembers,
+				ColorIndex:       state.ColorIndexFor(string(ch.RoomID)),
+				Via:              via,
+			})
+		}
+
+		s.store.WithLock(func(st *state.Store) {
+			st.SpaceHierarchy[spaceID] = out
+		})
+		s.notify()
+	}()
 }

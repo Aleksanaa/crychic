@@ -45,15 +45,35 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 		return locales.SpaceHome(cx)
 	}
 
+	isMatrixSpace := func() bool {
+		sid := a.selectedSpace.Get()
+		return sid != "" && sid != state.SpaceIDHome && sid != state.SpaceIDDMs
+	}
+
+	cx.Effect(func() {
+		sid := a.selectedSpace.Get()
+		if a.matrix != nil && !a.unjoinedCollapsed.Get() && sid != "" && sid != state.SpaceIDHome && sid != state.SpaceIDDMs {
+			a.matrix.EnsureSpaceHierarchy(sid)
+		}
+	})
+
 	groups := core.NewMemoFunc(cx, func() sidebarGroups {
 		_ = a.rev.Get()
 		_ = a.selectedSpace.Get()
 		alpha := a.sortAlpha.Get()
 		g := a.store.RoomGroupsForSpace(a.selectedSpace.Get(), a.onlyUnread.Get())
+		unjoined := slices.Clone(g.UnjoinedRooms)
+		if alpha {
+			slices.SortFunc(unjoined, func(x, y state.SpaceChildRoom) int {
+				return cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
+			})
+		}
 		out := sidebarGroups{
-			favourites:  sidebarRoomList(g.Favourites, alpha),
-			rooms:       sidebarRoomList(g.Rooms, alpha),
-			lowPriority: sidebarRoomList(g.LowPriority, alpha),
+			favourites:      sidebarRoomList(g.Favourites, alpha),
+			rooms:           sidebarRoomList(g.Rooms, alpha),
+			unjoined:        unjoined,
+			hierarchyLoaded: g.HierarchyLoaded,
+			lowPriority:     sidebarRoomList(g.LowPriority, alpha),
 		}
 		for _, sg := range g.SubSpaces {
 			out.subSpaces = append(out.subSpaces, sidebarSubSpace{space: sg.Space, rooms: sidebarRoomList(sg.Rooms, alpha)})
@@ -63,6 +83,8 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 	favsFn := func() []state.Room { return groups.Get().favourites }
 	roomsFn := func() []state.Room { return groups.Get().rooms }
 	subSpacesFn := func() []sidebarSubSpace { return groups.Get().subSpaces }
+	unjoinedFn := func() []state.SpaceChildRoom { return groups.Get().unjoined }
+	hierarchyLoadedFn := func() bool { return groups.Get().hierarchyLoaded }
 	lowPrioFn := func() []state.Room { return groups.Get().lowPriority }
 
 	return core.View{
@@ -203,6 +225,68 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 								}
 							}),
 
+							// Not Joined section (always visible in Matrix spaces; hierarchy loads lazily on expand)
+							core.Show{
+								When: func() bool { return isMatrixSpace() && !a.onlyUnread.Get() },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Gap: 2},
+										Children: []core.Node{
+											a.sectionHeader(cx, func() string { return locales.SidebarNotJoined(cx) }, a.unjoinedCollapsed.Get, a.unjoinedCollapsed.Set),
+											core.Show{
+												When: func() bool { return !a.unjoinedCollapsed.Get() },
+												Then: func(cx *core.Scope) core.Node {
+													return core.Show{
+														When: func() bool { return len(unjoinedFn()) > 0 },
+														Then: func(cx *core.Scope) core.Node {
+															return core.Each(unjoinedFn, func(r state.SpaceChildRoom) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.SpaceChildRoom, _ func() int) core.Node {
+																return a.unjoinedRoomRow(cx, item)
+															})
+														},
+														Else: func(cx *core.Scope) core.Node {
+															return core.Show{
+																When: func() bool { return !hierarchyLoadedFn() && a.matrix != nil },
+																Then: func(cx *core.Scope) core.Node {
+																	return core.View{
+																		Style: core.Style{
+																			Direction:  core.Row,
+																			AlignItems: core.AlignCenter,
+																			Gap:        8,
+																			Padding:    edgesXY(10, 6),
+																		},
+																		Children: []core.Node{
+																			nsui.Spinner{Size: 13, LineWidth: 1.8, Tint: func() core.Color { return a.palette().Subtext0 }},
+																			core.Text{
+																				ContentFunc: func() string { return locales.ModalLoading(cx) },
+																				StyleFunc: func() core.Style {
+																					return core.Style{FontSize: 12.5, Color: a.palette().Overlay1}
+																				},
+																			},
+																		},
+																	}
+																},
+																Else: func(cx *core.Scope) core.Node {
+																	return core.Text{
+																		ContentFunc: func() string { return locales.SidebarNotJoinedEmpty(cx) },
+																		StyleFunc: func() core.Style {
+																			return core.Style{
+																				Padding:  edgesXY(10, 6),
+																				FontSize: 12.5,
+																				Color:    a.palette().Overlay1,
+																			}
+																		},
+																	}
+																},
+															}
+														},
+													}
+												},
+											},
+										},
+									}
+								},
+							},
+
 							// Low Priority section
 							core.Show{
 								When: func() bool { return len(lowPrioFn()) > 0 },
@@ -268,10 +352,12 @@ func (a *App) quickNavRow(cx *core.Scope, svg func() *core.SVG, label func() str
 
 // sidebarGroups holds the room sidebar sections of the selected rail entry.
 type sidebarGroups struct {
-	favourites  []state.Room
-	rooms       []state.Room
-	subSpaces   []sidebarSubSpace
-	lowPriority []state.Room
+	favourites      []state.Room
+	rooms           []state.Room
+	subSpaces       []sidebarSubSpace
+	unjoined        []state.SpaceChildRoom
+	hierarchyLoaded bool
+	lowPriority     []state.Room
 }
 
 type sidebarSubSpace struct {
@@ -292,6 +378,94 @@ func sidebarRoomList(rooms []*state.Room, alpha bool) []state.Room {
 		})
 	}
 	return out
+}
+
+func (a *App) unjoinedRoomRow(cx *core.Scope, item func() state.SpaceChildRoom) core.Node {
+	joinTarget := func(r state.SpaceChildRoom) string {
+		if r.CanonicalAlias != "" {
+			return string(r.CanonicalAlias)
+		}
+		return string(r.ID)
+	}
+	openJoin := func() {
+		r := item()
+		if t := joinTarget(r); t != "" {
+			a.openJoinRoom(t, r.Via)
+		}
+	}
+
+	row := core.View{
+		LabelFunc: func() string { return item().Name },
+		Tooltip: a.tooltipFunc(func() string {
+			r := item()
+			if r.Topic != "" {
+				return r.Name + "\n" + r.Topic
+			}
+			if r.CanonicalAlias != "" && string(r.CanonicalAlias) != r.Name {
+				return r.Name + "\n" + string(r.CanonicalAlias)
+			}
+			return ""
+		}),
+		OnPress: func(core.PressEvent) { openJoin() },
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          9,
+				Padding:      edgesXY(10, 5),
+				CornerRadius: 8,
+				Hover:        &core.Style{Background: a.palette().HoverBG},
+			}
+		},
+		Children: []core.Node{
+			a.adwAvatar(
+				cx,
+				func() id.ContentURIString { return item().AvatarMXC },
+				func() string { return item().Abbr },
+				func() int { return item().ColorIndex },
+				22, 999, 10,
+			),
+			core.Text{
+				ContentFunc: func() string { return item().Name },
+				MaxLines:    1,
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FlexGrow:   1,
+						FlexShrink: core.Shrink(1),
+						MinWidth:   core.Pt(0),
+						FontSize:   13,
+						FontWeight: core.FontWeightMedium,
+						Color:      a.palette().Subtext1,
+					}
+				},
+			},
+		},
+	}
+
+	return a.adwContextMenu(
+		core.Style{},
+		nil,
+		row,
+		a.adwContextMenuItemFunc(lucide.Plus, func() string { return locales.RoomJoin(cx) }, openJoin),
+		a.adwContextMenuSeparator(),
+		core.Show{
+			When: func() bool { return item().CanonicalAlias != "" },
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.RoomCopyAddress(menuCx) }, func() {
+					if alias := item().CanonicalAlias; alias != "" {
+						menuCx.SetClipboard(string(alias))
+						a.showToast(locales.RoomCopiedAddress(menuCx))
+					}
+				})
+			},
+		},
+		a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.RoomCopyID(cx) }, func() {
+			if rid := item().ID; rid != "" {
+				cx.SetClipboard(string(rid))
+				a.showToast(locales.RoomCopiedID(cx))
+			}
+		}),
+	)
 }
 
 func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {

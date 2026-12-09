@@ -158,6 +158,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 			for _, rid := range syncEvt.LeftRooms {
 				delete(st.Rooms, rid)
 				delete(st.SpaceEdges, rid)
+				delete(st.SpaceHierarchy, rid)
 				delete(st.Timelines, rid)
 				delete(st.TimelineRev, rid)
 				delete(st.FocusedTimelines, rid)

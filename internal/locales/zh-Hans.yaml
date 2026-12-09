@@ -66,6 +66,8 @@ sidebarJoinRoom: 加入房间
 sidebarSearchMessages: 搜索消息
 sidebarFavourites: 收藏
 sidebarRooms: 房间
+sidebarNotJoined: 未加入
+sidebarNotJoinedEmpty: 没有其他房间
 sidebarLowPriority: 低优先级
 sidebarInvites: 邀请
 inviteRowLabel: "{name} 的邀请"

@@ -105,6 +105,8 @@ sidebarJoinRoom: Join room
 sidebarSearchMessages: Search messages
 sidebarFavourites: Favourites
 sidebarRooms: Rooms
+sidebarNotJoined: Not Joined
+sidebarNotJoinedEmpty: No other rooms
 sidebarLowPriority: Low Priority
 sidebarInvites: Invites
 inviteRowLabel: "Invite to {name}"

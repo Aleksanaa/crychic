@@ -29,6 +29,7 @@ type Store struct {
 
 	Spaces           []Space
 	SpaceEdges       map[id.RoomID][]id.RoomID
+	SpaceHierarchy   map[id.RoomID][]SpaceChildRoom
 	Rooms            map[id.RoomID]*Room
 	Invites          map[id.RoomID]Invite
 	Timelines        map[id.RoomID][]*Message
@@ -55,6 +56,7 @@ type Store struct {
 func NewStore() *Store {
 	s := &Store{
 		SpaceEdges:       make(map[id.RoomID][]id.RoomID),
+		SpaceHierarchy:   make(map[id.RoomID][]SpaceChildRoom),
 		Rooms:            make(map[id.RoomID]*Room),
 		Invites:          make(map[id.RoomID]Invite),
 		Timelines:        make(map[id.RoomID][]*Message),
@@ -121,6 +123,7 @@ func (s *Store) Clear() {
 	s.Typing = make(map[id.RoomID][]string)
 	s.Presence = make(map[id.UserID]PresenceState)
 	s.SpaceEdges = make(map[id.RoomID][]id.RoomID)
+	s.SpaceHierarchy = make(map[id.RoomID][]SpaceChildRoom)
 	s.ReadPositions = make(map[id.RoomID]ReadPosition)
 	s.ReadReceipts = make(map[id.RoomID]map[id.UserID]Receipt)
 	s.PinnedMessages = make(map[id.RoomID][]PinnedMessage)
@@ -317,8 +320,12 @@ type RoomGroups struct {
 	// Matrix space it holds only the rooms the space lists directly.
 	Rooms []*Room
 	// SubSpaces holds the selected space's non-empty first-level sub-spaces.
-	SubSpaces   []SubSpaceGroup
-	LowPriority []*Room
+	SubSpaces []SubSpaceGroup
+	// UnjoinedRooms holds rooms from the selected space's hierarchy that the
+	// user has neither joined nor been invited to.
+	UnjoinedRooms   []SpaceChildRoom
+	HierarchyLoaded bool
+	LowPriority     []*Room
 }
 
 // SubSpaceGroup holds the rooms of a first-level sub-space, including those of
@@ -379,6 +386,19 @@ func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool) RoomGroup
 		}
 		if len(group.Rooms) > 0 {
 			g.SubSpaces = append(g.SubSpaces, group)
+		}
+	}
+	if !onlyUnread {
+		list, loaded := s.SpaceHierarchy[selected]
+		g.HierarchyLoaded = loaded
+		for _, ch := range list {
+			if _, joined := s.Rooms[ch.ID]; joined {
+				continue
+			}
+			if _, invited := s.Invites[ch.ID]; invited {
+				continue
+			}
+			g.UnjoinedRooms = append(g.UnjoinedRooms, ch)
 		}
 	}
 	return g

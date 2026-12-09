@@ -45,6 +45,20 @@ type Space struct {
 	ColorIndex int
 }
 
+// SpaceChildRoom describes a child room returned by a Matrix space hierarchy
+// query, used to surface unjoined rooms under a space in the sidebar.
+type SpaceChildRoom struct {
+	ID               id.RoomID
+	CanonicalAlias   id.RoomAlias
+	Name             string
+	Abbr             string
+	Topic            string
+	AvatarMXC        id.ContentURIString
+	NumJoinedMembers int
+	ColorIndex       int
+	Via              []string
+}
+
 // RoomNotifyLevel is a room's notification setting, kept in the account's push rules.
 type RoomNotifyLevel uint8
 

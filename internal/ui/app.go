@@ -64,6 +64,7 @@ type App struct {
 	sortAlpha             *core.Signal[bool]
 	favCollapsed          *core.Signal[bool]
 	roomCollapsed         *core.Signal[bool]
+	unjoinedCollapsed     *core.Signal[bool]
 	lowPrioCollapsed      *core.Signal[bool]
 	inviteCollapsed       *core.Signal[bool]
 	// collapsedSubSpaces mirrors prefs.CollapsedSubSpaces.
@@ -422,6 +423,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.sortAlpha = core.NewSignal(cx, false)
 	a.favCollapsed = core.NewSignal(cx, false)
 	a.roomCollapsed = core.NewSignal(cx, false)
+	a.unjoinedCollapsed = core.NewSignal(cx, true)
 	a.lowPrioCollapsed = core.NewSignal(cx, false)
 	a.inviteCollapsed = core.NewSignal(cx, false)
 	a.collapsedSubSpaces = core.NewSignalFunc(cx, slices.Clone(prefs.CollapsedSubSpaces), slices.Equal[[]string])
