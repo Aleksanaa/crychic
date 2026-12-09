@@ -987,3 +987,8 @@ authCallbackCancelled: "已取消认证：{reason}"
 authCallbackStateMismatch: 状态校验不匹配，请重试。
 authCallbackMissingCode: 缺少授权码。
 authCallbackMissingToken: 缺少登录令牌。
+
+# Unexpected exit
+lastExitToast: Crychic 上次意外退出
+lastExitSave: 保存报告…
+lastExitSaveFailed: "无法保存报告：{err}"

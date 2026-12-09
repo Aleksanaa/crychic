@@ -4,8 +4,10 @@
 package applog
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -164,6 +166,98 @@ func TestPruneKeepsNewestWithinBudget(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "other.log")); err != nil {
 		t.Fatalf("unrelated file removed: %v", err)
+	}
+}
+
+func TestUnfinishedFindsLaunchWithoutClose(t *testing.T) {
+	dir := t.TempDir()
+	if got, err := Unfinished(dir); got != nil || err != nil {
+		t.Fatalf("Unfinished before any launch = %v, %v", got, err)
+	}
+
+	var clean File
+	if _, err := clean.Open(dir, launch.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := clean.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if got, err := Unfinished(dir); got != nil || err != nil {
+		t.Fatalf("Unfinished after a clean exit = %v, %v", got, err)
+	}
+
+	var crashed File
+	if _, err := crashed.Open(dir, launch); err != nil {
+		t.Fatal(err)
+	}
+	line := append(bytes.Repeat([]byte("x"), 1<<20-1), '\n')
+	for range segmentBytes/len(line) + 1 {
+		crashed.Write(line)
+	}
+	// The process dies here: no Close.
+	got, err := Unfinished(dir)
+	if err != nil {
+		t.Fatalf("Unfinished: %v", err)
+	}
+	want := []string{
+		filepath.Join(dir, "crychic-20261209T100000.000Z-000000.log"),
+		filepath.Join(dir, "crychic-20261209T100000.000Z-000001.log"),
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Unfinished = %v, want %v", got, want)
+	}
+}
+
+func TestUnfinishedRejectsForeignMarker(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, runningName), []byte("../*"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Unfinished(dir); got != nil || err == nil {
+		t.Fatalf("Unfinished = %v, %v, want an error", got, err)
+	}
+}
+
+func TestExitReportWriteZip(t *testing.T) {
+	dir := t.TempDir()
+	seg := filepath.Join(dir, "crychic-20261209T100000.000Z-000000.log")
+	if err := os.WriteFile(seg, []byte("{\"message\":\"last words\"}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report := ExitReport{
+		Crashes: []Crash{{Time: launch, Text: []byte("panic: boom")}},
+		Logs:    []string{seg, filepath.Join(dir, "crychic-pruned-000000.log")},
+	}
+	var buf bytes.Buffer
+	if err := report.WriteZip(&buf); err != nil {
+		t.Fatalf("WriteZip: %v", err)
+	}
+
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		got[f.Name] = string(b)
+	}
+	want := map[string]string{
+		"crash-20261209T100000Z-0.txt":                 "panic: boom",
+		"logs/crychic-20261209T100000.000Z-000000.log": "{\"message\":\"last words\"}\n",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("entries = %v, want %v", got, want)
+	}
+	for name, body := range want {
+		if got[name] != body {
+			t.Fatalf("%s = %q, want %q", name, got[name], body)
+		}
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -120,6 +121,10 @@ func main() {
 			}
 		}
 
+		unfinishedLogs, err := applog.Unfinished(dirs.Logs)
+		if err != nil {
+			log.Warn().Err(err).Msg("Failed to read how the last launch ended")
+		}
 		if err := applog.Prune(dirs.Logs); err != nil {
 			log.Warn().Err(err).Str("dir", dirs.Logs).Msg("Failed to remove old log files")
 		}
@@ -144,7 +149,6 @@ func main() {
 			}
 		}
 
-		var err error
 		cacheStore, err = cache.Open(filepath.Join(dirs.Cache, "cache.db"), int64(prefs.MediaCacheMB)*1024*1024)
 		if err != nil {
 			initErr = fmt.Errorf("open cache database: %w", err)
@@ -155,6 +159,9 @@ func main() {
 		store := state.NewStore()
 		app = ui.NewApp(dirs, prefs, store, cacheStore)
 		app.SetProfiler(prof)
+		if report := lastExitReport(cx, log, unfinishedLogs); len(report.Crashes) > 0 || len(report.Logs) > 0 {
+			app.SetExitReport(report)
+		}
 
 		svc, err = matrix.NewService(dirs, log, store, cacheStore, app.NotifyStateChanged)
 		if err != nil {
@@ -218,4 +225,52 @@ func main() {
 	if initErr != nil {
 		os.Exit(1)
 	}
+}
+
+// lastExitReport gathers what the last launch left when it crashed or was
+// killed: its unfinished log, and the crash traces nsgo kept, which it
+// acknowledges so the next launch does not offer them again. Development
+// builds keep no traces, and the logs directory nsgo reads for them may be
+// another app's.
+func lastExitReport(cx *core.Scope, log zerolog.Logger, logs []string) applog.ExitReport {
+	report := applog.ExitReport{Logs: logs}
+	if len(logs) > 0 {
+		log.Warn().Strs("logs", logs).Msg("Last launch did not exit cleanly")
+	}
+	if core.App().Development {
+		return report
+	}
+	crashes, err := cx.CrashReports()
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to list crash reports")
+	}
+	for _, c := range crashes {
+		text, err := readCrash(c)
+		if err != nil {
+			log.Warn().Err(err).Time("crash_time", c.Time).Msg("Failed to read crash report")
+			continue
+		}
+		log.Warn().Time("crash_time", c.Time).Str("kind", c.Kind).Str("crash_version", c.Version).Msg("Last launch crashed")
+		report.Crashes = append(report.Crashes, applog.Crash{Time: c.Time, Text: text})
+		if err := c.Acknowledge(); err != nil {
+			log.Warn().Err(err).Msg("Failed to remove crash report")
+		}
+	}
+	return report
+}
+
+// maxCrashBytes bounds a trace kept in memory; a trace of every goroutine
+// stays far below it.
+const maxCrashBytes = 4 << 20
+
+func readCrash(c core.CrashReport) ([]byte, error) {
+	rc, err := c.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	header := fmt.Sprintf("Version: %s\nBuild: %s\nPlatform: %s\nKind: %s\nTime: %s\n\n",
+		c.Version, c.Build, c.Platform, c.Kind, c.Time.Format(time.RFC3339))
+	body, err := io.ReadAll(io.LimitReader(rc, maxCrashBytes))
+	return append([]byte(header), body...), err
 }

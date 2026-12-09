@@ -18,6 +18,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/applog"
 	"crychic/internal/cache"
 	"crychic/internal/config"
 	"crychic/internal/locales"
@@ -172,6 +173,12 @@ type App struct {
 
 	toastMu    sync.Mutex
 	toastTimer *time.Timer
+
+	// exitReport is what the last launch left when it crashed or was killed,
+	// until the user saves or dismisses it. Transient toasts cover its toast.
+	exitReport        *core.Signal[*applog.ExitReport]
+	exitReportAtStart *applog.ExitReport
+	exitReportSaving  bool
 
 	chatScroll       *chatScrollController
 	highlightedEvent *core.Signal[id.EventID]
@@ -684,6 +691,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.editingMsg = core.NewSignal[*state.EditRef](cx, nil)
 	a.highlightedEvent = core.NewSignal[id.EventID](cx, "")
 	a.toastText = core.NewSignal(cx, "")
+	a.exitReport = core.NewSignal(cx, a.exitReportAtStart)
 	a.dlRev = core.NewSignal(cx, uint64(0))
 	a.ulRev = core.NewSignal(cx, uint64(0))
 
@@ -1247,9 +1255,29 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 	}
 }
 
-func (a *App) toastOverlay(cx *core.Scope) core.Node {
+func (a *App) toastOverlay(root *core.Scope) core.Node {
+	pill := func(pointer core.PointerEvents, padding core.Edges, children []core.Node) core.Node {
+		return core.View{
+			PointerEvents: pointer,
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				return core.Style{
+					Background:   p.PopoverBG,
+					BorderWidth:  1,
+					BorderColor:  p.CardBorder,
+					CornerRadius: 999,
+					Padding:      padding,
+					Direction:    core.Row,
+					AlignItems:   core.AlignCenter,
+					Gap:          12,
+					Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
+				}
+			},
+			Children: children,
+		}
+	}
 	return core.Show{
-		When: func() bool { return a.toastText.Get() != "" },
+		When: func() bool { return a.toastText.Get() != "" || a.exitReport.Get() != nil },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				PointerEvents: core.PointerEventsNone,
@@ -1262,30 +1290,25 @@ func (a *App) toastOverlay(cx *core.Scope) core.Node {
 					JustifyContent: core.JustifyCenter,
 				},
 				Children: []core.Node{
-					core.View{
-						StyleFunc: func() core.Style {
-							p := a.palette()
-							return core.Style{
-								Background:   p.PopoverBG,
-								BorderWidth:  1,
-								BorderColor:  p.CardBorder,
-								CornerRadius: 999,
-								Padding:      edgesXY(18, 8),
-								Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
-							}
-						},
-						Children: []core.Node{
-							core.Text{
-								ContentFunc: func() string { return a.toastText.Get() },
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									return core.Style{
-										Color:      p.Text,
-										FontSize:   13,
-										FontWeight: core.FontWeightMedium,
-									}
+					core.Show{
+						When: func() bool { return a.toastText.Get() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return pill(core.PointerEventsNone, edgesXY(18, 8), []core.Node{
+								core.Text{
+									ContentFunc: func() string { return a.toastText.Get() },
+									StyleFunc: func() core.Style {
+										p := a.palette()
+										return core.Style{
+											Color:      p.Text,
+											FontSize:   13,
+											FontWeight: core.FontWeightMedium,
+										}
+									},
 								},
-							},
+							})
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return pill(core.PointerEventsOn, core.Edges{Left: 18, Right: 6, Top: 6, Bottom: 6}, a.exitReportToast(root))
 						},
 					},
 				},

@@ -1032,3 +1032,8 @@ authCallbackCancelled: "Authentication cancelled: {reason}"
 authCallbackStateMismatch: State mismatch. Please try again.
 authCallbackMissingCode: Missing authorization code.
 authCallbackMissingToken: Missing login token.
+
+# Unexpected exit
+lastExitToast: Crychic closed unexpectedly last time
+lastExitSave: Save Report…
+lastExitSaveFailed: "Could not save report: {err}"

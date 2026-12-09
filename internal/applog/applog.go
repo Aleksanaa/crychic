@@ -6,8 +6,10 @@
 package applog
 
 import (
+	"archive/zip"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -22,6 +24,11 @@ import (
 const (
 	filePrefix   = "crychic-"
 	fileSuffix   = ".log"
+	launchLayout = "20060102T150405.000Z"
+	// runningName is the marker holding the launch whose log is open; Close
+	// removes it, so a marker left behind names a launch that crashed or
+	// was killed.
+	runningName  = "running"
 	segmentBytes = 8 << 20
 	// budgetBytes caps all segments together, the one being written included.
 	budgetBytes = 64 << 20
@@ -48,8 +55,13 @@ func (w *File) Open(dir string, now time.Time) (string, error) {
 	if w.f != nil {
 		return "", errors.New("applog: log file already open")
 	}
-	w.dir, w.launch, w.seq = dir, now.UTC().Format("20060102T150405.000Z"), 0
+	w.dir, w.launch, w.seq = dir, now.UTC().Format(launchLayout), 0
 	if err := w.openSegment(); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(dir, runningName), []byte(w.launch), 0o600); err != nil {
+		w.f.Close()
+		w.f = nil
 		return "", err
 	}
 	return w.f.Name(), nil
@@ -96,7 +108,8 @@ func (w *File) rotate() error {
 	return errors.Join(closeErr, prune(w.dir, budgetBytes-segmentBytes, filepath.Base(w.f.Name())))
 }
 
-// Close closes the current segment; later writes are dropped.
+// Close closes the current segment and marks the launch as ended cleanly;
+// later writes are dropped.
 func (w *File) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -105,7 +118,27 @@ func (w *File) Close() error {
 	}
 	err := w.f.Close()
 	w.f = nil
-	return err
+	return errors.Join(err, os.Remove(filepath.Join(w.dir, runningName)))
+}
+
+// Unfinished returns the segments of the last launch logged in dir when it
+// ended without Close, oldest first, and nil when it ended cleanly or left
+// none. Call it before Open, which marks the new launch.
+func Unfinished(dir string) ([]string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, runningName))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	launch := string(raw)
+	if _, err := time.Parse(launchLayout, launch); err != nil {
+		return nil, fmt.Errorf("applog: unreadable running marker: %w", err)
+	}
+	segments, err := filepath.Glob(filepath.Join(dir, filePrefix+launch+"-*"+fileSuffix))
+	slices.Sort(segments)
+	return segments, err
 }
 
 // Prune removes the oldest segments in dir to leave room within the budget
@@ -141,6 +174,58 @@ func prune(dir string, keep int64, current string) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// Crash is a crash trace an earlier process left.
+type Crash struct {
+	Time time.Time
+	Text []byte
+}
+
+// ExitReport is what a launch that crashed or was killed left behind.
+type ExitReport struct {
+	Crashes []Crash
+	// Logs are the launch's log segments.
+	Logs []string
+}
+
+// WriteZip writes the report as a zip archive: each crash trace as
+// crash-<time>.txt, and the log segments under logs/, skipping those
+// pruned since.
+func (r ExitReport) WriteZip(w io.Writer) error {
+	zw := zip.NewWriter(w)
+	for i, c := range r.Crashes {
+		f, err := zw.Create(fmt.Sprintf("crash-%s-%d.txt", c.Time.UTC().Format("20060102T150405Z"), i))
+		if err != nil {
+			return err
+		}
+		if _, err := f.Write(c.Text); err != nil {
+			return err
+		}
+	}
+	for _, path := range r.Logs {
+		if err := addFile(zw, "logs/"+filepath.Base(path), path); err != nil {
+			return err
+		}
+	}
+	return zw.Close()
+}
+
+func addFile(zw *zip.Writer, name, path string) error {
+	src, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := zw.Create(name)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, src)
+	return err
 }
 
 // RouteStdlib sends the standard library logger to l. nsgo reports
