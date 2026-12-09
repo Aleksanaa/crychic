@@ -868,7 +868,25 @@ func earliestTimelineRowID(msgs []*state.Message) (database.TimelineRowID, bool)
 	return minID, found
 }
 
-// PaginateOlder loads older messages above the current earliest timeline entry.
+// nextPaginationCursor returns the smallest TimelineRowID among cursor and evts.
+// Events the timeline does not render count too: hicli serves everything below
+// the cursor from its local timeline before asking the server, so a cursor at
+// the oldest rendered message would return the same unrendered events forever.
+func nextPaginationCursor(cursor database.TimelineRowID, evts []*database.Event) database.TimelineRowID {
+	for _, ev := range evts {
+		if ev != nil && ev.TimelineRowID != 0 && (cursor == 0 || ev.TimelineRowID < cursor) {
+			cursor = ev.TimelineRowID
+		}
+	}
+	return cursor
+}
+
+// maxOlderServerPages bounds the homeserver requests one PaginateOlder call
+// makes while every fetched event is unrendered.
+const maxOlderServerPages = 5
+
+// PaginateOlder loads older history until at least one older message is
+// rendered, history is complete, or maxOlderServerPages server pages were read.
 func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
 	if roomID == "" || !s.client.IsLoggedIn() {
 		return
@@ -888,13 +906,13 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
 	}()
 
 	var canPaginate bool
-	var minTimelineID database.TimelineRowID
+	var earliest database.TimelineRowID
 	var hasMin bool
 	s.store.WithRLock(func(st *state.Store) {
 		if r, ok := st.Rooms[roomID]; ok {
 			canPaginate = r.CanPaginate
 		}
-		minTimelineID, hasMin = earliestTimelineRowID(st.Timelines[roomID])
+		earliest, hasMin = earliestTimelineRowID(st.Timelines[roomID])
 	})
 	if hasMin && !canPaginate {
 		return
@@ -916,12 +934,27 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
 		s.notify()
 	}()
 
-	resp, err := s.client.Paginate(ctx, roomID, minTimelineID, 40, false)
-	if err != nil {
-		s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("PaginateOlder failed")
-		return
+	cursor := earliest
+	for serverPages := 0; serverPages < maxOlderServerPages; {
+		resp, err := s.client.Paginate(ctx, roomID, cursor, 40, false)
+		if err != nil {
+			s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("PaginateOlder failed")
+			return
+		}
+		s.ingestPagination(roomID, resp)
+		if resp.FromServer {
+			serverPages++
+		}
+		var newEarliest database.TimelineRowID
+		var newHasMin bool
+		s.store.WithRLock(func(st *state.Store) {
+			newEarliest, newHasMin = earliestTimelineRowID(st.Timelines[roomID])
+		})
+		if !resp.HasMore || (newHasMin && (!hasMin || newEarliest < earliest)) {
+			return
+		}
+		cursor = nextPaginationCursor(cursor, resp.Events)
 	}
-	s.ingestPagination(roomID, resp)
 }
 
 // LoadMessageContext paginates older messages in roomID until targetEventID is
@@ -931,45 +964,47 @@ func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targ
 		return false
 	}
 
+	targetLoaded := func() bool {
+		var found bool
+		s.store.WithRLock(func(st *state.Store) {
+			found = st.MessageIndexLocked(roomID, targetEventID) >= 0
+		})
+		return found
+	}
+	if targetLoaded() {
+		return true
+	}
+	var canPaginate bool
+	var cursor database.TimelineRowID
+	var hasMin bool
+	s.store.WithRLock(func(st *state.Store) {
+		if r, ok := st.Rooms[roomID]; ok {
+			canPaginate = r.CanPaginate
+		}
+		cursor, hasMin = earliestTimelineRowID(st.Timelines[roomID])
+	})
+	if hasMin && !canPaginate {
+		return false
+	}
+
 	const maxPages = 12
 	for page := 0; page < maxPages; page++ {
-		var found bool
-		var canPaginate bool
-		var minTimelineID database.TimelineRowID
-		var hasMin bool
-		s.store.WithRLock(func(st *state.Store) {
-			if st.MessageIndexLocked(roomID, targetEventID) >= 0 {
-				found = true
-				return
-			}
-			if r, ok := st.Rooms[roomID]; ok {
-				canPaginate = r.CanPaginate
-			}
-			minTimelineID, hasMin = earliestTimelineRowID(st.Timelines[roomID])
-		})
-		if found {
-			return true
-		}
-		if hasMin && !canPaginate {
-			return false
-		}
-		resp, err := s.client.Paginate(ctx, roomID, minTimelineID, 50, false)
+		resp, err := s.client.Paginate(ctx, roomID, cursor, 50, false)
 		if err != nil {
 			return false
 		}
 		if s.ingestPagination(roomID, resp) {
 			s.notify()
 		}
-		if resp == nil || len(resp.Events) == 0 {
-			break
+		if targetLoaded() {
+			return true
 		}
+		if !resp.HasMore {
+			return false
+		}
+		cursor = nextPaginationCursor(cursor, resp.Events)
 	}
-
-	var found bool
-	s.store.WithRLock(func(st *state.Store) {
-		found = st.MessageIndexLocked(roomID, targetEventID) >= 0
-	})
-	return found
+	return false
 }
 
 // SendText sends a text/markdown message with optimistic UI insertion.

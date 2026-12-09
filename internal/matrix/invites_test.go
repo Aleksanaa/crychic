@@ -239,6 +239,25 @@ func (f *fakeHomeserver) seen() []string {
 // @bob:example.org to !r:example.org, and points the client at hs.
 func newInviteService(t *testing.T, hs *fakeHomeserver) *Service {
 	t.Helper()
+	hs.bodies = make(map[string][]byte)
+	svc := newHicliTestService(t, hs)
+
+	ctx := context.Background()
+	ir := invitedRoom(t, "!r:example.org", `[{"type":"m.room.member","state_key":"@me:example.org","sender":"@bob:example.org","content":{"membership":"invite"}}]`)
+	if err := svc.client.DB.InvitedRoom.Upsert(ctx, ir); err != nil {
+		t.Fatalf("store invite: %v", err)
+	}
+	svc.store.WithLock(func(st *state.Store) {
+		st.Account.UserID = inviteSelf
+		applyInvitesLocked(st, &jsoncmd.SyncComplete{InvitedRooms: []*database.InvitedRoom{ir}})
+	})
+	return svc
+}
+
+// newHicliTestService opens a real hicli database logged in as inviteSelf and
+// points the client at hs.
+func newHicliTestService(t *testing.T, hs http.Handler) *Service {
+	t.Helper()
 	tmp := t.TempDir()
 	dirs := config.Dirs{
 		Config: filepath.Join(tmp, "config"),
@@ -266,7 +285,6 @@ func newInviteService(t *testing.T, hs *fakeHomeserver) *Service {
 		t.Fatalf("load local: %v", err)
 	}
 
-	hs.bodies = make(map[string][]byte)
 	srv := httptest.NewServer(hs)
 	t.Cleanup(srv.Close)
 	cli, err := mautrix.NewClient(srv.URL, inviteSelf, "token")
@@ -275,15 +293,6 @@ func newInviteService(t *testing.T, hs *fakeHomeserver) *Service {
 	}
 	svc.client.Client = cli
 	svc.client.Account = &database.Account{UserID: inviteSelf}
-
-	ir := invitedRoom(t, "!r:example.org", `[{"type":"m.room.member","state_key":"@me:example.org","sender":"@bob:example.org","content":{"membership":"invite"}}]`)
-	if err := svc.client.DB.InvitedRoom.Upsert(ctx, ir); err != nil {
-		t.Fatalf("store invite: %v", err)
-	}
-	svc.store.WithLock(func(st *state.Store) {
-		st.Account.UserID = inviteSelf
-		applyInvitesLocked(st, &jsoncmd.SyncComplete{InvitedRooms: []*database.InvitedRoom{ir}})
-	})
 	return svc
 }
 
