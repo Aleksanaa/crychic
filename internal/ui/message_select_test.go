@@ -62,18 +62,17 @@ func TestMultiMessageSelectionToolbarAndCopy(t *testing.T) {
 	// Composer is visible before selection mode.
 	app.Find("id:chat-composer")
 
-	// Opening the image lightbox triggers a synthetic mouse-leave on the row;
-	// it must not activate multi-message selection.
-	a.lightbox.Set(&lightboxTarget{EventID: "$m1", RoomID: rid, LocalPath: "/tmp/dummy.png"})
-	a.handleMessageRowMouseLeave(nil, rid, "$m1", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	// A synthetic mouse-leave alone (e.g. clicking an image that opens a modal)
+	// must not activate multi-message selection unless the drag crosses into another row.
+	a.handleMessageRowMouseLeave(rid, "$m1", core.MouseEvent{PressedButton: core.MouseButtonLeft})
 	if a.hasSelectedMessages() {
-		t.Fatal("expected mouse-leave while lightbox is open not to activate selection")
+		t.Fatal("expected mouse-leave alone not to activate selection")
 	}
-	a.lightbox.Set(nil)
+	a.handleMessageRowMouseEnter(nil, rid, "$m1", core.MouseEvent{PressedButton: core.MouseButtonNone})
 
-	// Simulate left-drag leaving $m1's row boundary (even without text selection) and entering $m2.
-	a.handleMessageRowMouseLeave(nil, rid, "$m1", core.MouseEvent{PressedButton: core.MouseButtonLeft})
-	a.handleMessageRowMouseEnter(rid, "$m2", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	// Simulate left-drag leaving $m1's row boundary and entering $m2.
+	a.handleMessageRowMouseLeave(rid, "$m1", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	a.handleMessageRowMouseEnter(nil, rid, "$m2", core.MouseEvent{PressedButton: core.MouseButtonLeft})
 	a.endSelectionDrag()
 	app.Advance(0)
 
@@ -90,7 +89,7 @@ func TestMultiMessageSelectionToolbarAndCopy(t *testing.T) {
 
 	// Drag-to-paint in selection mode: starting on unselected $m3 selects $m3 while keeping $m1/$m2.
 	a.beginSelectionDrag(rid, "$m3")
-	a.handleMessageRowMouseEnter(rid, "$m3", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	a.handleMessageRowMouseEnter(nil, rid, "$m3", core.MouseEvent{PressedButton: core.MouseButtonLeft})
 	a.endSelectionDrag()
 	app.Advance(0)
 	app.Find("text:3 selected")

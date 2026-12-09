@@ -56,6 +56,7 @@ func (a *App) selectedMessageCount() int {
 
 func (a *App) clearMessageSelection() {
 	a.selectAnchor = ""
+	a.selectPendingAnchor = ""
 	a.selectDragActive = false
 	a.selectDragValue = false
 	a.selectDragBase = nil
@@ -121,6 +122,7 @@ func (a *App) beginSelectionDrag(roomID id.RoomID, evID id.EventID) {
 }
 
 func (a *App) endSelectionDrag() {
+	a.selectPendingAnchor = ""
 	a.selectDragActive = false
 	a.selectDragBase = nil
 	a.stopSelectionAutoScroll()
@@ -189,57 +191,45 @@ func (a *App) updateSelectionEdgeScroll(cx *core.Scope, localY, viewportH core.P
 	cx.AfterFunc(16*time.Millisecond, tick)
 }
 
-func (a *App) hasOpenModal() bool {
-	return (a.lightbox != nil && a.lightbox.GetUntracked() != nil) ||
-		(a.exportJob != nil && a.exportJob.GetUntracked() != nil) ||
-		(a.detailsRoom != nil && a.detailsRoom.GetUntracked() != "") ||
-		(a.userDetailsID != nil && a.userDetailsID.GetUntracked() != "") ||
-		(a.deleteTarget != nil && a.deleteTarget.GetUntracked() != nil) ||
-		(a.msgPropsData != nil && a.msgPropsData.GetUntracked() != nil) ||
-		(a.saveEmojiTarget != nil && a.saveEmojiTarget.GetUntracked() != nil) ||
-		(a.settingsOpen != nil && a.settingsOpen.GetUntracked()) ||
-		(a.downloadsOpen != nil && a.downloadsOpen.GetUntracked()) ||
-		(a.pinnedOpen != nil && a.pinnedOpen.GetUntracked()) ||
-		(a.joinOpen != nil && a.joinOpen.GetUntracked()) ||
-		(a.leaveRoomTarget != nil && a.leaveRoomTarget.GetUntracked() != "") ||
-		(a.blockInviteRoom != nil && a.blockInviteRoom.GetUntracked() != "") ||
-		(a.inviteRoomTarget != nil && a.inviteRoomTarget.GetUntracked() != "") ||
-		(a.modActionTarget != nil && a.modActionTarget.GetUntracked() != nil) ||
-		(a.bannedRoomTarget != nil && a.bannedRoomTarget.GetUntracked() != "")
-}
-
-// handleMessageRowMouseLeave activates multi-message selection as soon as a
-// left-button drag leaves a message row's hover boundary, clearing any active
-// text selection in the process.
-func (a *App) handleMessageRowMouseLeave(cx *core.Scope, roomID id.RoomID, evID id.EventID, e core.MouseEvent) {
+// handleMessageRowMouseLeave arms drag-to-select when a left-button drag
+// leaves a message row's hover boundary. Selection mode activates once the
+// pointer actually crosses into another row so synthetic mouse-leave events
+// (such as clicking an image or link that opens a modal) never trigger it.
+func (a *App) handleMessageRowMouseLeave(roomID id.RoomID, evID id.EventID, e core.MouseEvent) {
 	if evID == "" || a.selectedMsgs == nil || a.selectDragActive || e.PressedButton != core.MouseButtonLeft {
 		return
 	}
 	if a.selectionActive != nil && a.selectionActive.GetUntracked() {
 		return
 	}
-	if a.hasOpenModal() {
-		return
-	}
-	if cx != nil {
-		cx.ClearTextSelection()
-	}
-	a.selectAnchor = evID
-	a.selectDragActive = true
-	a.selectDragValue = true
-	a.selectDragBase = nil
-	a.setSelectedMessages(map[id.EventID]bool{evID: true})
+	a.selectPendingAnchor = evID
 }
 
-func (a *App) handleMessageRowMouseEnter(roomID id.RoomID, evID id.EventID, e core.MouseEvent) {
+func (a *App) handleMessageRowMouseEnter(cx *core.Scope, roomID id.RoomID, evID id.EventID, e core.MouseEvent) {
 	if evID == "" {
 		return
 	}
 	if e.PressedButton != core.MouseButtonLeft {
+		a.selectPendingAnchor = ""
 		if a.selectDragActive {
 			a.endSelectionDrag()
 		}
 		return
+	}
+	if !a.selectDragActive && a.selectPendingAnchor != "" && evID != a.selectPendingAnchor {
+		if a.selectionActive == nil || !a.selectionActive.GetUntracked() {
+			if cx != nil {
+				cx.ClearTextSelection()
+			}
+			a.selectAnchor = a.selectPendingAnchor
+			a.selectPendingAnchor = ""
+			a.selectDragActive = true
+			a.selectDragValue = true
+			a.selectDragBase = nil
+			a.applySelectionDragRange(roomID, evID)
+			return
+		}
+		a.selectPendingAnchor = ""
 	}
 	if a.selectDragActive && a.selectAnchor != "" {
 		a.applySelectionDragRange(roomID, evID)

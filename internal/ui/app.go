@@ -68,20 +68,21 @@ type App struct {
 	lowPrioCollapsed      *core.Signal[bool]
 	inviteCollapsed       *core.Signal[bool]
 	// collapsedSubSpaces mirrors prefs.CollapsedSubSpaces.
-	collapsedSubSpaces *core.Signal[[]string]
-	memberQuery        *core.Signal[string]
-	composerText       *core.Signal[string]
-	replyTo            *core.Signal[*state.ReplyRef]
-	editingMsg         *core.Signal[*state.EditRef]
-	selectedMsgs       *core.Signal[map[id.EventID]bool]
-	selectionActive    *core.Signal[bool]
-	selectAnchor       id.EventID
-	selectDragActive   bool
-	selectDragValue    bool
-	selectDragBase     map[id.EventID]bool
-	selectScrollSpeed  core.Points
-	selectScrollGen    uint64
-	exportJob          *core.Signal[*messageExportJob]
+	collapsedSubSpaces  *core.Signal[[]string]
+	memberQuery         *core.Signal[string]
+	composerText        *core.Signal[string]
+	replyTo             *core.Signal[*state.ReplyRef]
+	editingMsg          *core.Signal[*state.EditRef]
+	selectedMsgs        *core.Signal[map[id.EventID]bool]
+	selectionActive     *core.Signal[bool]
+	selectAnchor        id.EventID
+	selectPendingAnchor id.EventID
+	selectDragActive    bool
+	selectDragValue     bool
+	selectDragBase      map[id.EventID]bool
+	selectScrollSpeed   core.Points
+	selectScrollGen     uint64
+	exportJob           *core.Signal[*messageExportJob]
 
 	dismissedPinMu  sync.Mutex
 	dismissedPin    map[id.RoomID]id.EventID

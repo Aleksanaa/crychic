@@ -1920,12 +1920,12 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 
 	rowMouseEnter := func(e core.MouseEvent) {
 		if m := msgAt(); m != nil && m.EventID != "" {
-			a.handleMessageRowMouseEnter(m.RoomID, m.EventID, e)
+			a.handleMessageRowMouseEnter(cx, m.RoomID, m.EventID, e)
 		}
 	}
 	rowMouseLeave := func(e core.MouseEvent) {
 		if m := msgAt(); m != nil && m.EventID != "" {
-			a.handleMessageRowMouseLeave(cx, m.RoomID, m.EventID, e)
+			a.handleMessageRowMouseLeave(m.RoomID, m.EventID, e)
 		}
 	}
 
