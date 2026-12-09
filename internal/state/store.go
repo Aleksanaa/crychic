@@ -147,12 +147,7 @@ func (s *Store) RebuildSpacesLocked() {
 
 	homeUnread := false
 	dmUnread := false
-	inAnySpace := make(map[id.RoomID]struct{})
-	for _, children := range s.SpaceEdges {
-		for _, cid := range children {
-			inAnySpace[cid] = struct{}{}
-		}
-	}
+	inAnySpace := s.roomsInAnySpaceLocked()
 
 	for _, r := range s.Rooms {
 		if r.IsSpace {
@@ -186,20 +181,9 @@ func (s *Store) RebuildSpacesLocked() {
 		Space{ID: SpaceIDDMs, Kind: SpaceDMs, HasUnread: dmUnread},
 	)
 
-	var matrixSpaces []*Room
-	for _, r := range s.Rooms {
-		if r.IsSpace {
-			matrixSpaces = append(matrixSpaces, r)
-		}
-	}
-	slices.SortFunc(matrixSpaces, func(a, b *Room) int {
-		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-	})
-
-	for _, sp := range matrixSpaces {
-		children := s.SpaceEdges[sp.ID]
+	for _, sp := range s.topLevelSpacesLocked() {
 		unread := false
-		for _, cid := range children {
+		for cid := range s.spaceRoomsLocked(sp.ID) {
 			if cr, ok := s.Rooms[cid]; ok && (cr.UnreadMessages > 0 || cr.UnreadNotifs > 0 || cr.MarkedUnread) {
 				unread = true
 				break
@@ -219,24 +203,121 @@ func (s *Store) RebuildSpacesLocked() {
 	s.Spaces = spaces
 }
 
+// joinedSpaceLocked reports whether roomID is a space the user has joined.
+func (s *Store) joinedSpaceLocked(roomID id.RoomID) bool {
+	r, ok := s.Rooms[roomID]
+	return ok && r.IsSpace
+}
+
+// roomsInAnySpaceLocked returns the IDs listed as children of any joined space.
+func (s *Store) roomsInAnySpaceLocked() map[id.RoomID]struct{} {
+	in := make(map[id.RoomID]struct{})
+	for spaceID, children := range s.SpaceEdges {
+		if !s.joinedSpaceLocked(spaceID) {
+			continue
+		}
+		for _, cid := range children {
+			in[cid] = struct{}{}
+		}
+	}
+	return in
+}
+
+// topLevelSpacesLocked returns the joined spaces that no other joined space
+// lists as a child, sorted by name. A space reachable only through a cycle of
+// sub-spaces is also returned, so every joined space stays reachable.
+func (s *Store) topLevelSpacesLocked() []*Room {
+	var spaces []*Room
+	for _, r := range s.Rooms {
+		if r.IsSpace {
+			spaces = append(spaces, r)
+		}
+	}
+	slices.SortFunc(spaces, func(a, b *Room) int {
+		if c := cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	hasParent := make(map[id.RoomID]struct{})
+	for spaceID, children := range s.SpaceEdges {
+		if !s.joinedSpaceLocked(spaceID) {
+			continue
+		}
+		for _, cid := range children {
+			if cid != spaceID && s.joinedSpaceLocked(cid) {
+				hasParent[cid] = struct{}{}
+			}
+		}
+	}
+
+	roots := make(map[id.RoomID]struct{})
+	reached := make(map[id.RoomID]struct{})
+	addRoot := func(sp *Room) {
+		roots[sp.ID] = struct{}{}
+		reached[sp.ID] = struct{}{}
+		stack := []id.RoomID{sp.ID}
+		for len(stack) > 0 {
+			cur := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for _, cid := range s.SpaceEdges[cur] {
+				if _, seen := reached[cid]; !seen && s.joinedSpaceLocked(cid) {
+					reached[cid] = struct{}{}
+					stack = append(stack, cid)
+				}
+			}
+		}
+	}
+	for _, sp := range spaces {
+		if _, ok := hasParent[sp.ID]; !ok {
+			addRoot(sp)
+		}
+	}
+	for _, sp := range spaces {
+		if _, ok := reached[sp.ID]; !ok {
+			addRoot(sp)
+		}
+	}
+	return slices.DeleteFunc(spaces, func(sp *Room) bool {
+		_, ok := roots[sp.ID]
+		return !ok
+	})
+}
+
+// spaceRoomsLocked returns the IDs of the non-space children of spaceID and of
+// all its joined sub-spaces, however deeply nested.
+func (s *Store) spaceRoomsLocked(spaceID id.RoomID) map[id.RoomID]struct{} {
+	rooms := make(map[id.RoomID]struct{})
+	visited := map[id.RoomID]struct{}{spaceID: {}}
+	stack := []id.RoomID{spaceID}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, cid := range s.SpaceEdges[cur] {
+			if !s.joinedSpaceLocked(cid) {
+				rooms[cid] = struct{}{}
+				continue
+			}
+			if _, seen := visited[cid]; !seen {
+				visited[cid] = struct{}{}
+				stack = append(stack, cid)
+			}
+		}
+	}
+	return rooms
+}
+
 // RoomsForSelectedSpace returns favourites and regular rooms sorted by latest activity.
 func (s *Store) RoomsForSelectedSpace(onlyUnread bool) (favourites []*Room, rooms []*Room) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	inAnySpace := make(map[id.RoomID]struct{})
-	for _, children := range s.SpaceEdges {
-		for _, cid := range children {
-			inAnySpace[cid] = struct{}{}
-		}
-	}
+	inAnySpace := s.roomsInAnySpaceLocked()
 
 	var allowed map[id.RoomID]struct{}
 	if s.SelectedSpace != SpaceIDHome && s.SelectedSpace != SpaceIDDMs {
-		allowed = make(map[id.RoomID]struct{})
-		for _, cid := range s.SpaceEdges[s.SelectedSpace] {
-			allowed[cid] = struct{}{}
-		}
+		allowed = s.spaceRoomsLocked(s.SelectedSpace)
 	}
 
 	for _, r := range s.Rooms {

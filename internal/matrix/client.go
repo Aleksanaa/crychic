@@ -13,6 +13,7 @@ import (
 	"html"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -591,12 +592,8 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 	// Restore last selected space & room if still present, else fall back to most recent room.
 	var firstRoom id.RoomID
 	s.store.WithLock(func(st *state.Store) {
-		if prefSpace == state.SpaceIDHome || prefSpace == state.SpaceIDDMs {
+		if slices.ContainsFunc(st.Spaces, func(sp state.Space) bool { return sp.ID == prefSpace }) {
 			st.SelectedSpace = prefSpace
-		} else if prefSpace != "" {
-			if r, ok := st.Rooms[prefSpace]; ok && r.IsSpace {
-				st.SelectedSpace = prefSpace
-			}
 		}
 
 		if st.SelectedRoom == "" && prefRoom != "" {

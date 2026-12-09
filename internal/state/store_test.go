@@ -259,3 +259,114 @@ func TestRebuildSpacesUnreadFromInvites(t *testing.T) {
 			spaceUnread(state.SpaceIDHome), spaceUnread(state.SpaceIDDMs))
 	}
 }
+
+func TestNestedSpaces(t *testing.T) {
+	const (
+		parent = id.RoomID("!parent:example.org")
+		sub    = id.RoomID("!sub:example.org")
+		subsub = id.RoomID("!subsub:example.org")
+		direct = id.RoomID("!direct:example.org")
+		deep   = id.RoomID("!deep:example.org")
+		deeper = id.RoomID("!deeper:example.org")
+		loner  = id.RoomID("!loner:example.org")
+	)
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[parent] = &state.Room{ID: parent, Name: "Parent", IsSpace: true}
+		s.Rooms[sub] = &state.Room{ID: sub, Name: "Sub", IsSpace: true}
+		s.Rooms[subsub] = &state.Room{ID: subsub, Name: "SubSub", IsSpace: true}
+		s.Rooms[direct] = &state.Room{ID: direct, Name: "Direct"}
+		s.Rooms[deep] = &state.Room{ID: deep, Name: "Deep"}
+		s.Rooms[deeper] = &state.Room{ID: deeper, Name: "Deeper", UnreadMessages: 1}
+		s.Rooms[loner] = &state.Room{ID: loner, Name: "Loner"}
+		s.SpaceEdges[parent] = []id.RoomID{sub, direct}
+		s.SpaceEdges[sub] = []id.RoomID{subsub, deep}
+		s.SpaceEdges[subsub] = []id.RoomID{deeper}
+		s.RebuildSpacesLocked()
+	})
+
+	railSpaces := func() (ids []id.RoomID, unread map[id.RoomID]bool) {
+		unread = make(map[id.RoomID]bool)
+		st.WithRLock(func(s *state.Store) {
+			for _, sp := range s.Spaces {
+				if sp.Kind == state.SpaceMatrix {
+					ids = append(ids, sp.ID)
+					unread[sp.ID] = sp.HasUnread
+				}
+			}
+		})
+		return ids, unread
+	}
+	roomIDs := func(space id.RoomID) []id.RoomID {
+		st.WithLock(func(s *state.Store) { s.SelectedSpace = space })
+		favs, rooms := st.RoomsForSelectedSpace(false)
+		var out []id.RoomID
+		for _, r := range append(favs, rooms...) {
+			out = append(out, r.ID)
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	ids, unread := railSpaces()
+	if !slices.Equal(ids, []id.RoomID{parent}) {
+		t.Fatalf("rail spaces = %v, want only the top-level space", ids)
+	}
+	if !unread[parent] {
+		t.Fatal("parent space should be unread when a room in a nested sub-space is unread")
+	}
+	if got, want := roomIDs(parent), []id.RoomID{deep, deeper, direct}; !slices.Equal(got, want) {
+		t.Fatalf("parent rooms = %v, want %v", got, want)
+	}
+	if got, want := roomIDs(sub), []id.RoomID{deep, deeper}; !slices.Equal(got, want) {
+		t.Fatalf("sub-space rooms = %v, want %v", got, want)
+	}
+	if got, want := roomIDs(state.SpaceIDHome), []id.RoomID{loner}; !slices.Equal(got, want) {
+		t.Fatalf("home rooms = %v, want %v", got, want)
+	}
+
+	// A sub-space whose parent was left, while stale edges remain, is top level again
+	// and its parent's former rooms return to Home.
+	st.WithLock(func(s *state.Store) {
+		delete(s.Rooms, parent)
+		s.RebuildSpacesLocked()
+	})
+	if ids, _ := railSpaces(); !slices.Equal(ids, []id.RoomID{sub}) {
+		t.Fatalf("rail spaces after leaving parent = %v, want [%s]", ids, sub)
+	}
+	if got, want := roomIDs(state.SpaceIDHome), []id.RoomID{direct, loner}; !slices.Equal(got, want) {
+		t.Fatalf("home rooms after leaving parent = %v, want %v", got, want)
+	}
+}
+
+func TestSpaceCycleStaysReachable(t *testing.T) {
+	const (
+		a    = id.RoomID("!a:example.org")
+		b    = id.RoomID("!b:example.org")
+		room = id.RoomID("!room:example.org")
+	)
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[a] = &state.Room{ID: a, Name: "A", IsSpace: true}
+		s.Rooms[b] = &state.Room{ID: b, Name: "B", IsSpace: true}
+		s.Rooms[room] = &state.Room{ID: room, Name: "Room"}
+		s.SpaceEdges[a] = []id.RoomID{b}
+		s.SpaceEdges[b] = []id.RoomID{a, room}
+		s.RebuildSpacesLocked()
+		s.SelectedSpace = a
+	})
+	var ids []id.RoomID
+	st.WithRLock(func(s *state.Store) {
+		for _, sp := range s.Spaces {
+			if sp.Kind == state.SpaceMatrix {
+				ids = append(ids, sp.ID)
+			}
+		}
+	})
+	if !slices.Equal(ids, []id.RoomID{a}) {
+		t.Fatalf("rail spaces = %v, want exactly one entry for the cycle", ids)
+	}
+	if _, rooms := st.RoomsForSelectedSpace(false); len(rooms) != 1 || rooms[0].ID != room {
+		t.Fatalf("rooms in cyclic space = %v, want [%s]", rooms, room)
+	}
+}
