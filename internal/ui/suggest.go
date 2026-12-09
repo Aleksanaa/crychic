@@ -350,7 +350,8 @@ func (a *App) composerSuggestPopup(
 				},
 				Children: []core.Node{
 					core.Scroll{
-						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+						Behavior: core.ScrollBehavior{KeyboardShouldPersistTaps: core.KeyboardTapsHandled},
 						Children: []core.Node{
 							core.Each(
 								itemsMemo.Get,
@@ -362,13 +363,24 @@ func (a *App) composerSuggestPopup(
 											rowRef.Reveal(core.RevealOptions{Vertical: core.ScrollAlignNearest})
 										}
 									})
+									desktop := core.Untracked(rowCx, rowCx.Env().Desktop)
+									downed := false
 									return core.View{
 										Ref:       &rowRef,
 										LabelFunc: func() string { return itemFn().Label },
 										Role:      core.RoleOption,
 										NoFocus:   true,
+										OnPressDown: func(core.PressEvent) {
+											if desktop {
+												downed = true
+												acceptAt(idxFn())
+											}
+										},
 										OnPress: func(core.PressEvent) {
-											acceptAt(idxFn())
+											if !downed {
+												acceptAt(idxFn())
+											}
+											downed = false
 										},
 										StyleFunc: func() core.Style {
 											p := a.palette()
