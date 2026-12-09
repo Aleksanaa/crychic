@@ -1020,3 +1020,110 @@ func (a *App) adwAvatarStack(
 		Children: children,
 	}
 }
+
+const (
+	adwSwitchWidth  core.Points = 46
+	adwSwitchHeight core.Points = 26
+	adwSwitchPad    core.Points = 3
+	adwSwitchKnob   core.Points = adwSwitchHeight - 2*adwSwitchPad
+	adwSwitchTravel core.Points = adwSwitchWidth - 2*adwSwitchPad - adwSwitchKnob
+)
+
+var adwSwitchTiming = core.TimingConfig{
+	Duration: 200 * time.Millisecond,
+	Easing:   core.Easing{Kind: core.EasingCubic, Mode: core.EaseModeInOut},
+}
+
+// adwSwitch renders a Libadwaita-style pill toggle switch with a circular
+// shadowed knob and Catppuccin palette track colors.
+func (a *App) adwSwitch(cx *core.Scope, label func() string, checked, disabled func() bool, onChange func(bool)) core.Node {
+	start := 0.0
+	shown := checked != nil && core.Untracked(cx, checked)
+	if shown {
+		start = 1
+	}
+	t := core.NewAnimatedValue(cx, start)
+	x := core.Interpolate(t, core.Interpolation{
+		Input:  []float64{0, 1},
+		Output: []float64{0, float64(adwSwitchTravel)},
+	})
+	env := cx.Env()
+	value := core.NewMemo(cx, func() bool {
+		return checked != nil && checked()
+	})
+	cx.Effect(func() {
+		next := value.Get()
+		if next == shown {
+			return
+		}
+		shown = next
+		to := 0.0
+		if next {
+			to = 1
+		}
+		if env.ReduceMotion() {
+			t.Set(to)
+		} else {
+			cx.StartAnimation(core.Timing(t, to, adwSwitchTiming), nil)
+		}
+	})
+
+	return base.Switch{
+		LabelFunc: label,
+		Checked:   checked,
+		Disabled:  disabled,
+		OnChange:  onChange,
+		HitSlop:   core.All(6),
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			st := core.Style{
+				FlexShrink:   core.NoShrink,
+				CornerRadius: adwSwitchHeight / 2,
+				FocusVisible: &core.Style{OutlineWidth: 2, OutlineColor: p.FocusRing, OutlineOffset: 2},
+			}
+			if disabled != nil && disabled() {
+				st.Opacity = core.Alpha(0.5)
+			} else {
+				st.Hover = &core.Style{Opacity: core.Alpha(0.92)}
+				st.Active = &core.Style{Opacity: core.Alpha(0.85)}
+			}
+			return st
+		},
+		TrackStyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Width:        core.Pt(adwSwitchWidth),
+				Height:       core.Pt(adwSwitchHeight),
+				CornerRadius: adwSwitchHeight / 2,
+				Padding:      core.All(adwSwitchPad),
+				Background:   p.Surface1,
+				Animated: &core.AnimatedStyle{
+					Background: core.Interpolate(t, core.Interpolation{
+						Input:  []float64{0, 1},
+						Colors: []core.Color{p.Surface1, p.Blue},
+					}),
+				},
+			}
+		},
+		ThumbStyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Width:        core.Pt(adwSwitchKnob),
+				Height:       core.Pt(adwSwitchKnob),
+				CornerRadius: adwSwitchKnob / 2,
+				Background:   core.RGB(0xffffff),
+				Shadows: []core.BoxShadow{
+					{Offset: core.Point{X: 0, Y: 1}, Blur: 3, Color: p.ShadowColor},
+				},
+				Animated: &core.AnimatedStyle{
+					TranslateX: x,
+				},
+			}
+		},
+	}
+}
+
+// adwSwitchRowFunc renders a GNOME HIG AdwSwitchRow inside a boxed list.
+func (a *App) adwSwitchRowFunc(cx *core.Scope, title, subtitle func() string, checked, disabled func() bool, onChange func(bool)) core.Node {
+	return a.adwActionRowFunc(cx, title, subtitle, a.adwSwitch(cx, title, checked, disabled, onChange), nil)
+}

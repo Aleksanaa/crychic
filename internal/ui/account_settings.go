@@ -1007,15 +1007,10 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			a.setNotificationPrefs(next)
 		}
 		notificationSwitch := func(title func() string, checked func() bool, isDisabled func() bool, onChange func(bool)) core.Node {
-			return nsui.Switch{
-				LabelFunc: title,
-				Checked:   checked,
-				Disabled:  isDisabled,
-				OnChange:  onChange,
-			}
+			return a.adwSwitch(cx, title, checked, isDisabled, onChange)
 		}
 		switchRow := func(title func() string, subtitle func() string, checked func() bool, isDisabled func() bool, onChange func(bool)) core.Node {
-			return a.adwActionRowFunc(cx, title, subtitle, notificationSwitch(title, checked, isDisabled, onChange), nil)
+			return a.adwSwitchRowFunc(cx, title, subtitle, checked, isDisabled, onChange)
 		}
 		openSystemSettings := func() {
 			cx.OpenPermissionSettings(core.PermissionNotifications, func(opened bool) {

@@ -9,7 +9,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	nsui "github.com/nsgo-dev/nsgo/ui"
 
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
@@ -54,12 +53,7 @@ func (a *App) accountNotifyGroups(cx *core.Scope) []core.Node {
 		}()
 	}
 	switchRow := func(title func() string, checked func() bool, disabled func() bool, onChange func(bool)) core.Node {
-		return a.adwActionRowFunc(cx, title, nil, nsui.Switch{
-			LabelFunc: title,
-			Checked:   checked,
-			Disabled:  disabled,
-			OnChange:  onChange,
-		}, nil)
+		return a.adwSwitchRowFunc(cx, title, nil, checked, disabled, onChange)
 	}
 	levelRow := func(title func() string, all func(matrix.AccountNotifySettings) bool, set func(*matrix.AccountNotifySettings, bool)) core.Node {
 		option := func(label func() string, wantAll bool) adwToggleOption {
