@@ -1472,8 +1472,8 @@ func (s *Service) SetTyping(ctx context.Context, roomID id.RoomID, typing bool) 
 
 // SearchLocal runs a fast local search across synced messages.
 func (s *Service) SearchLocal(ctx context.Context, query string, roomID id.RoomID) ([]state.SearchHit, error) {
-	query = strings.TrimSpace(query)
-	if query == "" {
+	match := matchWords(query)
+	if match == "" {
 		return nil, nil
 	}
 
@@ -1482,7 +1482,7 @@ func (s *Service) SearchLocal(ctx context.Context, query string, roomID id.RoomI
 		roomIDs = []id.RoomID{roomID}
 	}
 	resp, err := s.client.SearchLocal(ctx, &jsoncmd.SearchParams{
-		SearchTerm: query,
+		SearchTerm: match,
 		RoomIDs:    roomIDs,
 		Limit:      50,
 	})
@@ -1541,7 +1541,7 @@ func (s *Service) GetRecentMentions(ctx context.Context) ([]state.SearchHit, err
 	var hits []state.SearchHit
 	for _, term := range terms {
 		resp, err := s.client.SearchLocal(ctx, &jsoncmd.SearchParams{
-			SearchTerm: term,
+			SearchTerm: matchWords(term),
 			Limit:      40,
 		})
 		if err != nil {
