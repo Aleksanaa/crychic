@@ -377,6 +377,12 @@ type MediaRef struct {
 	Use      MediaUse
 	// Size bounds the picture's longer side in pixels.
 	Size int
+	// ThumbMXC and ThumbFile name the thumbnail an encrypted picture's
+	// event carries, which MediaInline shows instead of downloading and
+	// decrypting the whole upload: the homeserver cannot thumbnail
+	// ciphertext.
+	ThumbMXC  id.ContentURIString
+	ThumbFile *event.EncryptedFileInfo
 }
 
 func animatableMIME(mimeType string) bool {
@@ -410,6 +416,9 @@ func (ref MediaRef) request() mediaRequest {
 	}
 	if animated || vectorMIME(ref.MIME) {
 		return uploadRequest(ref.MXC, ref.File, ref.Size)
+	}
+	if ref.File != nil && ref.ThumbMXC != "" {
+		return imageRequest(ref.ThumbMXC, ref.ThumbFile, ref.Size, true)
 	}
 	return imageRequest(ref.MXC, ref.File, ref.Size, true)
 }

@@ -259,7 +259,10 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 		case isVideoMessage(m):
 			return videoThumbRef(m, size)
 		}
-		return matrix.MediaRef{MXC: m.MediaMXC, File: m.MediaFile, Use: matrix.MediaInline, Size: size}
+		return matrix.MediaRef{
+			MXC: m.MediaMXC, File: m.MediaFile, Use: matrix.MediaInline, Size: size,
+			ThumbMXC: m.MediaThumbMXC, ThumbFile: m.MediaThumbFile,
+		}
 	}
 	// The timeline's picture is good enough for a tile, so a cached one is
 	// shown instead of fetching the tile's size.

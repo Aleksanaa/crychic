@@ -300,6 +300,23 @@ func TestMediaRefChoosesSourceAndRetention(t *testing.T) {
 			t.Errorf("%s: source=%d animated=%v keep=%v, want %d %v %v", tc.name, req.source, req.animated, req.keep, tc.source, tc.animated, tc.keep)
 		}
 	}
+
+	const thumb = id.ContentURIString("mxc://example.org/t")
+	enc := &event.EncryptedFileInfo{}
+	withThumb := MediaRef{MXC: mxc, File: enc, MIME: "image/jpeg", Use: MediaInline, Size: 720, ThumbMXC: thumb, ThumbFile: enc}
+	if req := withThumb.request(); req.mxc != thumb {
+		t.Errorf("encrypted inline with a thumbnail fetches %q, want the thumbnail", req.mxc)
+	}
+	animated := withThumb
+	animated.MIME = "image/gif"
+	if req := animated.request(); req.mxc != mxc {
+		t.Errorf("animated encrypted inline fetches %q, want the upload, as thumbnails drop animation", req.mxc)
+	}
+	preview := withThumb
+	preview.Use = MediaPreview
+	if req := preview.request(); req.mxc != mxc {
+		t.Errorf("encrypted preview fetches %q, want the upload", req.mxc)
+	}
 }
 
 func TestDecodeRefusesPicturesOverTheAreaLimit(t *testing.T) {

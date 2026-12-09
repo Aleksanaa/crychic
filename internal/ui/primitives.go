@@ -37,7 +37,8 @@ type lightboxTarget struct {
 	MIME      string
 	IsSticker bool
 	IsVideo   bool
-	// Thumb names a video's thumbnail, shown while the video loads.
+	// Thumb names the picture the timeline shows for the message, which
+	// stands in while the viewer loads its own.
 	Thumb           matrix.MediaRef
 	Size            int64
 	Width           int
@@ -64,7 +65,7 @@ func lightboxTargetFromMessage(m *state.Message) *lightboxTarget {
 		MIME:            m.MediaMime,
 		IsSticker:       m.IsSticker,
 		IsVideo:         isVideoMessage(m),
-		Thumb:           videoThumbRef(m, inlineImageMaxEdge),
+		Thumb:           messageMediaRef(m, inlineImageMaxEdge),
 		Size:            m.MediaSize,
 		Width:           m.MediaWidth,
 		Height:          m.MediaHeight,

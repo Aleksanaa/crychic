@@ -628,8 +628,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			return p.img, 1
 		}
 		// Fallback to already-decoded inline preview while high-res loads.
-		inline := matrix.MediaRef{MXC: t.MXC, File: t.EncFile, Use: matrix.MediaInline, Size: inlineImageMaxEdge}
-		if mi := a.matrix.Media().Peek(inline); mi != nil && mi.RGBA != nil {
+		if mi := a.matrix.Media().Peek(t.Thumb); mi != nil && mi.RGBA != nil {
 			return mi.RGBA, 1
 		}
 		return nil, 0
@@ -654,8 +653,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		if a.matrix == nil {
 			return nil
 		}
-		inline := matrix.MediaRef{MXC: t.MXC, File: t.EncFile, MIME: t.MIME, Use: matrix.MediaInline, Size: inlineImageMaxEdge}
-		if mi := a.matrix.Media().Peek(inline); mi != nil && mi.SVG != nil {
+		if mi := a.matrix.Media().Peek(t.Thumb); mi != nil && mi.SVG != nil {
 			doc, _ := a.vectors.peek(mi)
 			return doc
 		}

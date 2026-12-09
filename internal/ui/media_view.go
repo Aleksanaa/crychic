@@ -40,7 +40,10 @@ func messageMediaRef(m *state.Message, size int) matrix.MediaRef {
 	if m.IsSticker {
 		use = matrix.MediaEmoji
 	}
-	return matrix.MediaRef{MXC: m.MediaMXC, File: m.MediaFile, MIME: m.MediaMime, Animated: m.MediaAnimated, Use: use, Size: size}
+	return matrix.MediaRef{
+		MXC: m.MediaMXC, File: m.MediaFile, MIME: m.MediaMime, Animated: m.MediaAnimated, Use: use, Size: size,
+		ThumbMXC: m.MediaThumbMXC, ThumbFile: m.MediaThumbFile,
+	}
 }
 
 // videoThumbRef names the thumbnail a video message carries; its MXC is
