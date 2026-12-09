@@ -54,24 +54,43 @@ const (
 	permanentBackoff = 15 * time.Minute
 )
 
-// MediaImage holds either raw animated image bytes (animated GIF or WebP) for
-// native playback, or a decoded static RGBA bitmap.
+// MediaImage is decoded media ready to show: the bytes of an animated GIF,
+// WebP or APNG for native playback, or a static RGBA bitmap.
 type MediaImage struct {
 	Animated []byte
 	RGBA     *image.RGBA
 }
 
-type inflightFetch struct {
-	done chan struct{}
-	img  *image.RGBA
-	anim []byte
-	err  error
+// memBytes is what mi holds in memory, counted against the L1 byte budget.
+func (mi *MediaImage) memBytes() int64 {
+	switch {
+	case mi == nil:
+		return 0
+	case mi.RGBA != nil:
+		return int64(len(mi.RGBA.Pix))
+	default:
+		return int64(len(mi.Animated))
+	}
 }
 
-type memAvatarEntry struct {
+type inflightFetch struct {
+	done  chan struct{}
+	media *MediaImage
+	err   error
+}
+
+func (c *inflightFetch) wait(ctx context.Context) (*MediaImage, error) {
+	select {
+	case <-c.done:
+		return c.media, c.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+type memEntry struct {
 	key   string
-	img   *image.RGBA
-	anim  []byte
+	media *MediaImage
 	bytes int64
 }
 
@@ -194,286 +213,150 @@ func isAnimatedImage(data []byte) bool {
 	return false
 }
 
-// PeekMediaImage returns an already-cached animated or static MediaImage from
-// L1 memory without I/O.
-func (m *MediaManager) PeekMediaImage(mxc id.ContentURIString, maxEdge int) *MediaImage {
-	if m == nil || mxc == "" {
+var (
+	errNoMedia      = errors.New("missing media URI")
+	errMediaBackoff = errors.New("media fetch in backoff")
+)
+
+// mediaSource is the homeserver endpoint a fetch downloads from.
+type mediaSource uint8
+
+const (
+	// sourceThumbnailCrop and sourceThumbnailScale ask /thumbnail for a
+	// server-side thumbnail and fall back to /download when the server cannot
+	// thumbnail the file.
+	sourceThumbnailCrop mediaSource = iota
+	sourceThumbnailScale
+	// sourceOriginal downloads the uploaded file itself.
+	sourceOriginal
+)
+
+// mediaRequest is one fetch through the shared pipeline: L1 memory, then the
+// disk cache, then the homeserver.
+type mediaRequest struct {
+	mxc     id.ContentURIString
+	encFile *event.EncryptedFileInfo
+	// memKey names the result in L1, the in-flight table and the negative cache.
+	memKey  string
+	diskKey string
+	source  mediaSource
+	// maxEdge bounds the decoded bitmap and the thumbnail asked for; 0 keeps
+	// the full size.
+	maxEdge int
+	// animated keeps animated images as bytes for native playback.
+	animated bool
+	// keep stores the result in L1.
+	keep bool
+	// small sends the download through the short-timeout avatar client.
+	small    bool
+	maxBytes int64
+	// maxDiskBytes skips the disk cache for larger files; 0 stores any size.
+	maxDiskBytes int64
+	timeout      time.Duration
+}
+
+func avatarRequest(mxc id.ContentURIString, size int) mediaRequest {
+	if size <= 0 {
+		size = 96
+	}
+	key := avatarCacheKey(mxc, size)
+	return mediaRequest{
+		mxc: mxc, memKey: key, diskKey: key, source: sourceThumbnailCrop, maxEdge: size,
+		keep: true, small: true, maxBytes: maxAvatarDownloadBytes, timeout: 20 * time.Second,
+	}
+}
+
+func imageRequest(mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int, keep bool) mediaRequest {
+	if maxEdge <= 0 {
+		maxEdge = 720
+	}
+	source := sourceThumbnailScale
+	if encFile != nil {
+		// The homeserver cannot thumbnail ciphertext.
+		source = sourceOriginal
+	}
+	return mediaRequest{
+		mxc: mxc, encFile: encFile, memKey: imageMemKey(mxc, maxEdge), diskKey: imageDiskKey(mxc, encFile != nil, maxEdge),
+		source: source, maxEdge: maxEdge, keep: keep, maxBytes: maxImageDownloadBytes, timeout: 30 * time.Second,
+	}
+}
+
+// animatedRequest fetches the original upload, since thumbnails drop
+// animation.
+func animatedRequest(mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) mediaRequest {
+	if maxEdge <= 0 {
+		maxEdge = 720
+	}
+	return mediaRequest{
+		mxc: mxc, encFile: encFile, memKey: mediaMemKey(mxc, maxEdge), diskKey: mediaOrigDiskKey(mxc, encFile != nil),
+		source: sourceOriginal, maxEdge: maxEdge, animated: true, keep: true, maxBytes: maxImageDownloadBytes, timeout: 30 * time.Second,
+	}
+}
+
+func originalRequest(mxc id.ContentURIString, encFile *event.EncryptedFileInfo) mediaRequest {
+	return mediaRequest{
+		mxc: mxc, encFile: encFile, memKey: "img:orig:" + string(mxc), diskKey: mediaOrigDiskKey(mxc, encFile != nil),
+		source: sourceOriginal, maxBytes: maxAttachmentDownloadBytes, maxDiskBytes: maxAttachmentCacheBytes, timeout: 45 * time.Second,
+	}
+}
+
+func stillPixels(mi *MediaImage, err error) (*image.RGBA, error) {
+	if err != nil || mi == nil {
+		return nil, err
+	}
+	return mi.RGBA, nil
+}
+
+// peek returns the L1 entry under key without I/O and promotes it.
+func (m *MediaManager) peek(key string) *MediaImage {
+	if m == nil {
 		return nil
 	}
-	key := mediaMemKey(mxc, maxEdge)
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	el, ok := m.mem[key]
 	if !ok {
-		m.mu.Unlock()
 		return nil
 	}
 	m.lru.MoveToFront(el)
-	entry := el.Value.(*memAvatarEntry)
-	out := &MediaImage{Animated: entry.anim, RGBA: entry.img}
-	m.mu.Unlock()
-	if len(out.Animated) == 0 && out.RGBA == nil {
+	return el.Value.(*memEntry).media
+}
+
+// PeekMediaImage returns an already-cached animated or static MediaImage from
+// L1 memory without I/O.
+func (m *MediaManager) PeekMediaImage(mxc id.ContentURIString, maxEdge int) *MediaImage {
+	if mxc == "" {
 		return nil
 	}
-	return out
+	return m.peek(animatedRequest(mxc, nil, maxEdge).memKey)
 }
 
 // FetchMediaImage downloads original media (preserving GIF/WebP animation) and
 // returns either raw animated bytes for native playback or a bounded RGBA bitmap.
 func (m *MediaManager) FetchMediaImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) (*MediaImage, error) {
-	if m == nil || mxc == "" {
-		return nil, errors.New("empty media URI")
-	}
-	if maxEdge <= 0 {
-		maxEdge = 720
-	}
-	memKey := mediaMemKey(mxc, maxEdge)
-
-	m.mu.Lock()
-	if el, ok := m.mem[memKey]; ok {
-		m.lru.MoveToFront(el)
-		entry := el.Value.(*memAvatarEntry)
-		out := &MediaImage{Animated: entry.anim, RGBA: entry.img}
-		m.mu.Unlock()
-		return out, nil
-	}
-	if f, ok := m.failed[memKey]; ok && time.Now().Before(f.retryAfter) {
-		m.mu.Unlock()
-		return nil, errors.New("media fetch recently failed")
-	}
-	if call, ok := m.inFlight[memKey]; ok {
-		m.mu.Unlock()
-		return waitMediaImageFetch(ctx, call)
-	}
-	call := &inflightFetch{done: make(chan struct{})}
-	m.inFlight[memKey] = call
-	m.mu.Unlock()
-
-	go m.runMediaImageFetch(memKey, mxc, encFile, maxEdge, call)
-	return waitMediaImageFetch(ctx, call)
-}
-
-func waitMediaImageFetch(ctx context.Context, call *inflightFetch) (*MediaImage, error) {
-	select {
-	case <-call.done:
-		if call.err != nil {
-			return nil, call.err
-		}
-		return &MediaImage{Animated: call.anim, RGBA: call.img}, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (m *MediaManager) runMediaImageFetch(memKey string, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int, call *inflightFetch) {
-	defer func() {
-		m.mu.Lock()
-		delete(m.inFlight, memKey)
-		m.mu.Unlock()
-		close(call.done)
-	}()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	diskKey := mediaOrigDiskKey(mxc, encFile != nil)
-
-	// 1. Check local disk cache for original bytes.
-	if m.cache != nil {
-		if data, _, ok, err := m.cache.GetMedia(ctx, diskKey); err == nil && ok && len(data) > 0 {
-			if len(data) <= maxAnimatedImageBytes && isAnimatedImage(data) {
-				m.storeMemAnim(memKey, data)
-				call.anim = data
-				return
-			}
-			if rgba, err := m.decodeImageBounded(ctx, data, maxEdge); err == nil {
-				m.storeMem(memKey, rgba)
-				call.img = rgba
-				return
-			}
-		}
-	}
-
-	// 2. Download original media (not /thumbnail/, which strips animation).
-	if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
-		call.err = ErrNotLoggedIn
-		return
-	}
-	parsed, err := mxc.Parse()
-	if err != nil || parsed.IsEmpty() {
-		m.markFailed(memKey, permanentBackoff)
-		call.err = err
-		return
-	}
-
-	select {
-	case m.sem <- struct{}{}:
-		defer func() { <-m.sem }()
-	case <-ctx.Done():
-		call.err = ctx.Err()
-		return
-	}
-
-	res := m.downloadFullMedia(ctx, parsed, maxImageDownloadBytes)
-	if len(res.data) == 0 {
-		m.markFailed(memKey, res.backoff)
-		call.err = errors.New("empty image response")
-		return
-	}
-
-	if encFile != nil {
-		if err := encFile.DecryptInPlace(res.data); err != nil {
-			m.markFailed(memKey, permanentBackoff)
-			call.err = fmt.Errorf("decrypt image: %w", err)
-			return
-		}
-	}
-
-	if len(res.data) <= maxAnimatedImageBytes && isAnimatedImage(res.data) {
-		if m.cache != nil && !res.noStore {
-			_ = m.cache.PutMedia(ctx, diskKey, res.mimeType, res.data)
-		}
-		m.storeMemAnim(memKey, res.data)
-		call.anim = res.data
-		return
-	}
-
-	rgba, err := m.decodeImageBounded(ctx, res.data, maxEdge)
-	if err != nil {
-		m.markFailed(memKey, permanentBackoff)
-		call.err = err
-		return
-	}
-
-	if m.cache != nil && !res.noStore {
-		_ = m.cache.PutMedia(ctx, diskKey, res.mimeType, res.data)
-	}
-	m.storeMem(memKey, rgba)
-	call.img = rgba
+	return m.fetch(ctx, animatedRequest(mxc, encFile, maxEdge))
 }
 
 // PeekImage returns already-decoded inline image RGBA pixels from L1 memory without I/O.
 func (m *MediaManager) PeekImage(mxc id.ContentURIString, maxEdge int) *image.RGBA {
-	if m == nil || mxc == "" {
+	if mxc == "" {
 		return nil
 	}
-	key := imageMemKey(mxc, maxEdge)
-	m.mu.Lock()
-	el, ok := m.mem[key]
-	if !ok {
-		m.mu.Unlock()
-		return nil
-	}
-	m.lru.MoveToFront(el)
-	img := el.Value.(*memAvatarEntry).img
-	m.mu.Unlock()
-	return img
+	pixels, _ := stillPixels(m.peek(imageRequest(mxc, nil, maxEdge, true).memKey), nil)
+	return pixels
 }
 
 // FetchOriginalImage downloads (or loads from disk cache) the full unscaled
 // original image without thumbnailing or downscaling. Like LoadImage, it
 // leaves the pixels out of L1 memory.
 func (m *MediaManager) FetchOriginalImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo) (*image.RGBA, error) {
-	if m == nil || mxc == "" {
-		return nil, nil
-	}
-	memKey := "img:orig:" + string(mxc)
-
-	m.mu.Lock()
-	if fail, ok := m.failed[memKey]; ok {
-		if time.Now().Before(fail.retryAfter) {
-			m.mu.Unlock()
-			return nil, errors.New("image fetch in backoff")
-		}
-		delete(m.failed, memKey)
-	}
-	if existing := m.inFlight[memKey]; existing != nil {
-		m.mu.Unlock()
-		return waitFetch(ctx, existing)
-	}
-	call := &inflightFetch{done: make(chan struct{})}
-	m.inFlight[memKey] = call
-	m.mu.Unlock()
-
-	go m.runOriginalImageFetch(memKey, mxc, encFile, call)
-	return waitFetch(ctx, call)
-}
-
-func (m *MediaManager) runOriginalImageFetch(memKey string, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, call *inflightFetch) {
-	defer func() {
-		m.mu.Lock()
-		delete(m.inFlight, memKey)
-		m.mu.Unlock()
-		close(call.done)
-	}()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-
-	diskKey := "img:orig:" + string(mxc)
-	if encFile != nil {
-		diskKey = "img:enc:" + string(mxc)
-	}
-
-	if m.cache != nil {
-		if data, _, ok, err := m.cache.GetMedia(ctx, diskKey); err == nil && ok && len(data) > 0 {
-			if rgba, err := decodeAndScaleToRGBA(data, 0); err == nil {
-				call.img = rgba
-				return
-			}
-		}
-	}
-
-	if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
-		call.err = ErrNotLoggedIn
-		return
-	}
-	parsed, err := mxc.Parse()
-	if err != nil || parsed.IsEmpty() {
-		m.markFailed(memKey, permanentBackoff)
-		call.err = err
-		return
-	}
-
-	select {
-	case m.sem <- struct{}{}:
-		defer func() { <-m.sem }()
-	case <-ctx.Done():
-		call.err = ctx.Err()
-		return
-	}
-
-	res := m.downloadFullMedia(ctx, parsed, maxAttachmentDownloadBytes)
-	if len(res.data) == 0 {
-		m.markFailed(memKey, res.backoff)
-		call.err = errors.New("empty image response")
-		return
-	}
-
-	if encFile != nil {
-		if err := encFile.DecryptInPlace(res.data); err != nil {
-			m.markFailed(memKey, permanentBackoff)
-			call.err = fmt.Errorf("decrypt image: %w", err)
-			return
-		}
-	}
-
-	rgba, err := decodeAndScaleToRGBA(res.data, 0)
-	if err != nil {
-		m.markFailed(memKey, permanentBackoff)
-		call.err = err
-		return
-	}
-
-	if m.cache != nil && !res.noStore && int64(len(res.data)) <= maxAttachmentCacheBytes {
-		_ = m.cache.PutMedia(ctx, diskKey, res.mimeType, res.data)
-	}
-	call.img = rgba
+	return stillPixels(m.fetch(ctx, originalRequest(mxc, encFile)))
 }
 
 // FetchImage resolves a Matrix image or sticker (unencrypted MXC or E2EE EncryptedFileInfo),
 // caching compressed bytes in cache.db and downscaled RGBA pixels in L1 RAM.
 func (m *MediaManager) FetchImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) (*image.RGBA, error) {
-	return m.fetchImage(ctx, mxc, encFile, maxEdge, true)
+	return stillPixels(m.fetch(ctx, imageRequest(mxc, encFile, maxEdge, true)))
 }
 
 // LoadImage is FetchImage for pixels shown one at a time, such as in the
@@ -481,171 +364,193 @@ func (m *MediaManager) FetchImage(ctx context.Context, mxc id.ContentURIString, 
 // L1 memory, so a large image does not evict the timeline's thumbnails and
 // avatars. The caller holds the pixels for as long as it shows them.
 func (m *MediaManager) LoadImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) (*image.RGBA, error) {
-	return m.fetchImage(ctx, mxc, encFile, maxEdge, false)
+	return stillPixels(m.fetch(ctx, imageRequest(mxc, encFile, maxEdge, false)))
 }
 
-func (m *MediaManager) fetchImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int, keep bool) (*image.RGBA, error) {
-	if m == nil || mxc == "" {
-		return nil, nil
+// PeekAvatar returns already-decoded RGBA pixels from L1 memory without I/O
+// and promotes the entry in the LRU.
+func (m *MediaManager) PeekAvatar(mxc id.ContentURIString, size int) *image.RGBA {
+	if mxc == "" {
+		return nil
 	}
-	if maxEdge <= 0 {
-		maxEdge = 720
-	}
-	memKey := imageMemKey(mxc, maxEdge)
+	pixels, _ := stillPixels(m.peek(avatarRequest(mxc, size).memKey), nil)
+	return pixels
+}
 
-	m.mu.Lock()
-	if el, ok := m.mem[memKey]; ok {
-		m.lru.MoveToFront(el)
-		img := el.Value.(*memAvatarEntry).img
-		m.mu.Unlock()
-		return img, nil
+// FetchAvatar resolves an MXC avatar asynchronously (intended to be called
+// from NSGo core.NewResource fetchers). Concurrent callers for the same avatar
+// share a single in-flight fetch.
+func (m *MediaManager) FetchAvatar(ctx context.Context, mxc id.ContentURIString, size int) (*image.RGBA, error) {
+	return stillPixels(m.fetch(ctx, avatarRequest(mxc, size)))
+}
+
+// fetch resolves req, sharing one in-flight fetch among concurrent callers
+// and refusing keys in negative-cache backoff.
+func (m *MediaManager) fetch(ctx context.Context, req mediaRequest) (*MediaImage, error) {
+	if m == nil || req.mxc == "" {
+		return nil, errNoMedia
 	}
-	if fail, ok := m.failed[memKey]; ok {
+	m.mu.Lock()
+	if el, ok := m.mem[req.memKey]; ok {
+		m.lru.MoveToFront(el)
+		mi := el.Value.(*memEntry).media
+		m.mu.Unlock()
+		return mi, nil
+	}
+	if fail, ok := m.failed[req.memKey]; ok {
 		if time.Now().Before(fail.retryAfter) {
 			m.mu.Unlock()
-			return nil, errors.New("image fetch in backoff")
+			return nil, errMediaBackoff
 		}
-		delete(m.failed, memKey)
+		delete(m.failed, req.memKey)
 	}
-	if existing := m.inFlight[memKey]; existing != nil {
+	if call := m.inFlight[req.memKey]; call != nil {
 		m.mu.Unlock()
-		return waitFetch(ctx, existing)
+		return call.wait(ctx)
 	}
 	call := &inflightFetch{done: make(chan struct{})}
-	m.inFlight[memKey] = call
+	m.inFlight[req.memKey] = call
 	m.mu.Unlock()
 
-	go m.runImageFetch(memKey, mxc, encFile, maxEdge, keep, call)
-	return waitFetch(ctx, call)
+	go m.runFetch(req, call)
+	return call.wait(ctx)
 }
 
-func (m *MediaManager) runImageFetch(memKey string, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int, keep bool, call *inflightFetch) {
+func (m *MediaManager) runFetch(req mediaRequest, call *inflightFetch) {
 	defer func() {
 		m.mu.Lock()
-		delete(m.inFlight, memKey)
+		delete(m.inFlight, req.memKey)
 		m.mu.Unlock()
 		close(call.done)
 	}()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), req.timeout)
 	defer cancel()
+	call.media, call.err = m.load(ctx, req)
+	if call.err == nil && req.keep {
+		m.storeMem(req.memKey, call.media)
+	}
+}
 
-	diskKey := imageDiskKey(mxc, encFile != nil, maxEdge)
-
-	// 1. Check local disk cache (bounded decode concurrency so opening large
-	// sticker/emoji packs never saturates all CPU cores).
+// load resolves req from the disk cache, else from the homeserver, and
+// caches downloaded bytes on disk.
+func (m *MediaManager) load(ctx context.Context, req mediaRequest) (*MediaImage, error) {
 	if m.cache != nil {
-		if data, _, ok, err := m.cache.GetMedia(ctx, diskKey); err == nil && ok && len(data) > 0 {
-			if rgba, err := m.decodeImageBounded(ctx, data, maxEdge); err == nil {
-				if keep {
-					m.storeMem(memKey, rgba)
-				}
-				call.img = rgba
-				return
+		if data, _, ok, err := m.cache.GetMedia(ctx, req.diskKey); err == nil && ok && len(data) > 0 {
+			if mi, err := m.decodeBounded(ctx, data, req); err == nil {
+				return mi, nil
 			}
 		}
 	}
 
-	// 2. Download from Matrix homeserver with bounded concurrency.
-	if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
-		call.err = ErrNotLoggedIn
-		return
+	baseURL, token, ok := m.session()
+	if !ok {
+		return nil, ErrNotLoggedIn
 	}
-	parsed, err := mxc.Parse()
+	parsed, err := req.mxc.Parse()
 	if err != nil || parsed.IsEmpty() {
-		m.markFailed(memKey, permanentBackoff)
-		call.err = err
-		return
+		m.markFailed(req.memKey, permanentBackoff)
+		return nil, fmt.Errorf("invalid media URI %q", req.mxc)
 	}
 
 	select {
 	case m.sem <- struct{}{}:
 		defer func() { <-m.sem }()
 	case <-ctx.Done():
-		call.err = ctx.Err()
-		return
+		return nil, ctx.Err()
 	}
 
-	var res mediaFetchResult
-	if encFile != nil {
-		res = m.downloadFullMedia(ctx, parsed, maxImageDownloadBytes)
-	} else {
-		res = m.downloadScaledOrFull(ctx, parsed, maxEdge, maxImageDownloadBytes)
-	}
+	res := m.download(ctx, baseURL, token, parsed, req)
 	if len(res.data) == 0 {
-		m.markFailed(memKey, res.backoff)
-		call.err = errors.New("empty image response")
-		return
+		m.markFailed(req.memKey, res.backoff)
+		return nil, fmt.Errorf("empty media response (HTTP %d)", res.status)
 	}
-
-	if encFile != nil {
-		if err := encFile.DecryptInPlace(res.data); err != nil {
-			m.markFailed(memKey, permanentBackoff)
-			call.err = fmt.Errorf("decrypt image: %w", err)
-			return
+	if req.encFile != nil {
+		if err := req.encFile.DecryptInPlace(res.data); err != nil {
+			m.markFailed(req.memKey, permanentBackoff)
+			return nil, fmt.Errorf("decrypt media: %w", err)
 		}
 	}
-
-	rgba, err := m.decodeImageBounded(ctx, res.data, maxEdge)
+	mi, err := m.decodeBounded(ctx, res.data, req)
 	if err != nil {
-		m.markFailed(memKey, permanentBackoff)
-		call.err = err
-		return
-	}
-
-	if m.cache != nil && !res.noStore {
-		_ = m.cache.PutMedia(ctx, diskKey, res.mimeType, res.data)
-	}
-	if keep {
-		m.storeMem(memKey, rgba)
-	}
-	call.img = rgba
-}
-
-func (m *MediaManager) decodeImageBounded(ctx context.Context, data []byte, maxEdge int) (*image.RGBA, error) {
-	if m.decodeSem != nil {
-		select {
-		case m.decodeSem <- struct{}{}:
-			defer func() { <-m.decodeSem }()
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		if ctx.Err() == nil {
+			m.markFailed(req.memKey, permanentBackoff)
 		}
+		return nil, err
 	}
-	return decodeAndScaleToRGBA(data, maxEdge)
+	if m.cache != nil && !res.noStore && (req.maxDiskBytes == 0 || int64(len(res.data)) <= req.maxDiskBytes) {
+		_ = m.cache.PutMedia(ctx, req.diskKey, res.mimeType, res.data)
+	}
+	return mi, nil
 }
 
-func (m *MediaManager) downloadScaledOrFull(ctx context.Context, parsed id.ContentURI, maxEdge int, maxBytes int64) mediaFetchResult {
-	cli := m.client.Client
-	if cli == nil || cli.HomeserverURL == nil || cli.AccessToken == "" {
-		return mediaFetchResult{backoff: transientBackoff}
+// decodeBounded decodes in one of decodeSem's slots, so opening large
+// sticker or emoji packs never saturates every CPU core.
+func (m *MediaManager) decodeBounded(ctx context.Context, data []byte, req mediaRequest) (*MediaImage, error) {
+	select {
+	case m.decodeSem <- struct{}{}:
+		defer func() { <-m.decodeSem }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	baseURL := strings.TrimRight(cli.HomeserverURL.String(), "/")
-	server := url.PathEscape(parsed.Homeserver)
-	fileID := url.PathEscape(parsed.FileID)
+	return decodeMedia(data, req.maxEdge, req.animated)
+}
 
-	thumbURL := fmt.Sprintf("%s/_matrix/client/v1/media/thumbnail/%s/%s?width=%d&height=%d&method=scale",
-		baseURL, server, fileID, maxEdge, maxEdge)
-	res := m.fetchMediaURLWithClient(ctx, m.imageClient, thumbURL, cli.AccessToken, maxBytes)
+// decodeMedia turns fetched bytes into a MediaImage. With animated set, an
+// animated image stays as bytes for native playback; anything else decodes
+// to a bitmap within maxEdge (0 keeps the full size).
+func decodeMedia(data []byte, maxEdge int, animated bool) (*MediaImage, error) {
+	if animated && len(data) <= maxAnimatedImageBytes && isAnimatedImage(data) {
+		return &MediaImage{Animated: data}, nil
+	}
+	rgba, err := decodeAndScaleToRGBA(data, maxEdge)
+	if err != nil {
+		return nil, err
+	}
+	return &MediaImage{RGBA: rgba}, nil
+}
+
+// session returns the homeserver base URL and access token media requests
+// authenticate with.
+func (m *MediaManager) session() (baseURL, token string, ok bool) {
+	if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
+		return "", "", false
+	}
+	cli := m.client.Client
+	if cli.HomeserverURL == nil || cli.AccessToken == "" {
+		return "", "", false
+	}
+	return strings.TrimRight(cli.HomeserverURL.String(), "/"), cli.AccessToken, true
+}
+
+func mediaEndpoint(baseURL, endpoint string, parsed id.ContentURI) string {
+	return fmt.Sprintf("%s/_matrix/client/v1/media/%s/%s/%s", baseURL, endpoint,
+		url.PathEscape(parsed.Homeserver), url.PathEscape(parsed.FileID))
+}
+
+func (m *MediaManager) download(ctx context.Context, baseURL, token string, parsed id.ContentURI, req mediaRequest) mediaFetchResult {
+	client := m.imageClient
+	if req.small {
+		client = m.httpClient
+	}
+	dlURL := mediaEndpoint(baseURL, "download", parsed)
+	if req.source == sourceOriginal {
+		return m.fetchMediaURL(ctx, client, dlURL, token, req.maxBytes)
+	}
+	method := "scale"
+	if req.source == sourceThumbnailCrop {
+		method = "crop"
+	}
+	thumbURL := fmt.Sprintf("%s?width=%d&height=%d&method=%s", mediaEndpoint(baseURL, "thumbnail", parsed), req.maxEdge, req.maxEdge, method)
+	res := m.fetchMediaURL(ctx, client, thumbURL, token, req.maxBytes)
 	if len(res.data) > 0 {
 		return res
 	}
+	// Dead/unreachable remote server, rate-limited, forbidden, or missing media: don't waste a second request.
 	if res.status >= 500 || res.status == http.StatusNotFound || res.status == http.StatusGone ||
 		res.status == http.StatusForbidden || res.status == http.StatusTooManyRequests {
 		return res
 	}
-	return m.downloadFullMedia(ctx, parsed, maxBytes)
-}
-
-func (m *MediaManager) downloadFullMedia(ctx context.Context, parsed id.ContentURI, maxBytes int64) mediaFetchResult {
-	cli := m.client.Client
-	if cli == nil || cli.HomeserverURL == nil || cli.AccessToken == "" {
-		return mediaFetchResult{backoff: transientBackoff}
-	}
-	baseURL := strings.TrimRight(cli.HomeserverURL.String(), "/")
-	server := url.PathEscape(parsed.Homeserver)
-	fileID := url.PathEscape(parsed.FileID)
-	dlURL := fmt.Sprintf("%s/_matrix/client/v1/media/download/%s/%s", baseURL, server, fileID)
-	return m.fetchMediaURLWithClient(ctx, m.imageClient, dlURL, cli.AccessToken, maxBytes)
+	return m.fetchMediaURL(ctx, client, dlURL, token, req.maxBytes)
 }
 
 // DownloadAttachment fetches (and decrypts if E2EE) a Matrix file/audio/video
@@ -679,14 +584,15 @@ func (m *MediaManager) DownloadAttachment(
 	}
 
 	if len(data) == 0 {
-		if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
+		baseURL, token, ok := m.session()
+		if !ok {
 			return "", ErrNotLoggedIn
 		}
 		parsed, err := mxc.Parse()
 		if err != nil || parsed.IsEmpty() {
-			return "", fmt.Errorf("invalid media URI: %w", err)
+			return "", fmt.Errorf("invalid media URI %q", mxc)
 		}
-		res := m.downloadFullMediaWithProgress(ctx, parsed, maxAttachmentDownloadBytes, expectedSize, onProgress)
+		res := m.downloadFullMediaWithProgress(ctx, mediaEndpoint(baseURL, "download", parsed), token, maxAttachmentDownloadBytes, expectedSize, onProgress)
 		if len(res.data) == 0 {
 			if res.status > 0 {
 				return "", fmt.Errorf("download failed (HTTP %d)", res.status)
@@ -727,24 +633,15 @@ func (m *MediaManager) DownloadAttachment(
 
 func (m *MediaManager) downloadFullMediaWithProgress(
 	ctx context.Context,
-	parsed id.ContentURI,
+	dlURL, token string,
 	maxBytes, expectedSize int64,
 	onProgress func(downloaded, total int64),
 ) mediaFetchResult {
-	cli := m.client.Client
-	if cli == nil || cli.HomeserverURL == nil || cli.AccessToken == "" {
-		return mediaFetchResult{backoff: transientBackoff}
-	}
-	baseURL := strings.TrimRight(cli.HomeserverURL.String(), "/")
-	server := url.PathEscape(parsed.Homeserver)
-	fileID := url.PathEscape(parsed.FileID)
-	dlURL := fmt.Sprintf("%s/_matrix/client/v1/media/download/%s/%s", baseURL, server, fileID)
-
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
 	if err != nil {
 		return mediaFetchResult{backoff: transientBackoff}
 	}
-	req.Header.Set("Authorization", "Bearer "+cli.AccessToken)
+	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := m.imageClient.Do(req)
 	if err != nil || resp == nil {
@@ -892,151 +789,20 @@ func (m *MediaManager) PrewarmFromDisk(ctx context.Context, mxcs []id.ContentURI
 	sem := make(chan struct{}, 4)
 	for _, u := range unique {
 		uri := u
-		key := avatarCacheKey(uri, size)
+		key := avatarRequest(uri, size).diskKey
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			if data, _, ok, err := m.cache.GetMedia(ctx, key); err == nil && ok && len(data) > 0 {
-				if rgba, err := decodeAndScaleToRGBA(data, size); err == nil {
-					m.storeMem(key, rgba)
+				if mi, err := decodeMedia(data, size, false); err == nil {
+					m.storeMem(key, mi)
 				}
 			}
 		}()
 	}
 	wg.Wait()
-}
-
-// PeekAvatar returns already-decoded RGBA pixels from L1 memory without I/O
-// and promotes the entry in the LRU.
-func (m *MediaManager) PeekAvatar(mxc id.ContentURIString, size int) *image.RGBA {
-	if m == nil || mxc == "" {
-		return nil
-	}
-	key := avatarCacheKey(mxc, size)
-	m.mu.Lock()
-	el, ok := m.mem[key]
-	if !ok {
-		m.mu.Unlock()
-		return nil
-	}
-	m.lru.MoveToFront(el)
-	img := el.Value.(*memAvatarEntry).img
-	m.mu.Unlock()
-	return img
-}
-
-// FetchAvatar resolves an MXC avatar asynchronously (intended to be called
-// from NSGo core.NewResource fetchers). Concurrent callers for the same avatar
-// share a single in-flight fetch.
-func (m *MediaManager) FetchAvatar(ctx context.Context, mxc id.ContentURIString, size int) (*image.RGBA, error) {
-	if m == nil || mxc == "" {
-		return nil, nil
-	}
-	if size <= 0 {
-		size = 96
-	}
-	key := avatarCacheKey(mxc, size)
-
-	m.mu.Lock()
-	if el, ok := m.mem[key]; ok {
-		m.lru.MoveToFront(el)
-		img := el.Value.(*memAvatarEntry).img
-		m.mu.Unlock()
-		return img, nil
-	}
-	if fail, ok := m.failed[key]; ok {
-		if time.Now().Before(fail.retryAfter) {
-			m.mu.Unlock()
-			return nil, errors.New("avatar fetch in backoff")
-		}
-		delete(m.failed, key)
-	}
-	if existing := m.inFlight[key]; existing != nil {
-		m.mu.Unlock()
-		return waitFetch(ctx, existing)
-	}
-	call := &inflightFetch{done: make(chan struct{})}
-	m.inFlight[key] = call
-	m.mu.Unlock()
-
-	go m.runFetch(key, mxc, size, call)
-	return waitFetch(ctx, call)
-}
-
-func waitFetch(ctx context.Context, call *inflightFetch) (*image.RGBA, error) {
-	select {
-	case <-call.done:
-		return call.img, call.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (m *MediaManager) runFetch(key string, mxc id.ContentURIString, size int, call *inflightFetch) {
-	defer func() {
-		m.mu.Lock()
-		delete(m.inFlight, key)
-		m.mu.Unlock()
-		close(call.done)
-	}()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
-	// 1. Check local disk cache (fast, no network semaphore needed).
-	if m.cache != nil {
-		if data, _, ok, err := m.cache.GetMedia(ctx, key); err == nil && ok && len(data) > 0 {
-			if rgba, err := decodeAndScaleToRGBA(data, size); err == nil {
-				m.storeMem(key, rgba)
-				call.img = rgba
-				return
-			}
-		}
-	}
-
-	// 2. Download from Matrix homeserver with bounded concurrency.
-	if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
-		call.err = ErrNotLoggedIn
-		return
-	}
-	parsed, err := mxc.Parse()
-	if err != nil || parsed.IsEmpty() {
-		m.markFailed(key, permanentBackoff)
-		call.err = err
-		return
-	}
-
-	select {
-	case m.sem <- struct{}{}:
-		defer func() { <-m.sem }()
-	case <-ctx.Done():
-		call.err = ctx.Err()
-		return
-	}
-
-	res := m.downloadThumbnailOrFull(ctx, parsed, size)
-	if len(res.data) == 0 {
-		m.markFailed(key, res.backoff)
-		call.err = errors.New("empty avatar response")
-		return
-	}
-
-	// The server may answer with a larger thumbnail or, failing that, the
-	// original upload; keep only the requested size.
-	rgba, err := decodeAndScaleToRGBA(res.data, size)
-	if err != nil {
-		m.markFailed(key, permanentBackoff)
-		call.err = err
-		return
-	}
-
-	if m.cache != nil && !res.noStore {
-		_ = m.cache.PutMedia(ctx, key, res.mimeType, res.data)
-	}
-	m.storeMem(key, rgba)
-	call.img = rgba
 }
 
 type mediaFetchResult struct {
@@ -1047,38 +813,7 @@ type mediaFetchResult struct {
 	backoff  time.Duration
 }
 
-func (m *MediaManager) downloadThumbnailOrFull(ctx context.Context, parsed id.ContentURI, size int) mediaFetchResult {
-	cli := m.client.Client
-	if cli == nil || cli.HomeserverURL == nil || cli.AccessToken == "" {
-		return mediaFetchResult{backoff: transientBackoff}
-	}
-	baseURL := strings.TrimRight(cli.HomeserverURL.String(), "/")
-	server := url.PathEscape(parsed.Homeserver)
-	fileID := url.PathEscape(parsed.FileID)
-
-	// Try Matrix v1.11 authenticated thumbnail endpoint first (no retries on 502/404).
-	thumbURL := fmt.Sprintf("%s/_matrix/client/v1/media/thumbnail/%s/%s?width=%d&height=%d&method=crop",
-		baseURL, server, fileID, size, size)
-	res := m.fetchMediaURL(ctx, thumbURL, cli.AccessToken)
-	if len(res.data) > 0 {
-		return res
-	}
-	// Dead/unreachable remote server, rate-limited, forbidden, or missing media: don't waste a second request.
-	if res.status >= 500 || res.status == http.StatusNotFound || res.status == http.StatusGone ||
-		res.status == http.StatusForbidden || res.status == http.StatusTooManyRequests {
-		return res
-	}
-
-	// Fallback to authenticated full download if thumbnailing isn't supported for this asset.
-	dlURL := fmt.Sprintf("%s/_matrix/client/v1/media/download/%s/%s", baseURL, server, fileID)
-	return m.fetchMediaURL(ctx, dlURL, cli.AccessToken)
-}
-
-func (m *MediaManager) fetchMediaURL(ctx context.Context, reqURL, token string) mediaFetchResult {
-	return m.fetchMediaURLWithClient(ctx, m.httpClient, reqURL, token, maxAvatarDownloadBytes)
-}
-
-func (m *MediaManager) fetchMediaURLWithClient(ctx context.Context, client *http.Client, reqURL, token string, maxBytes int64) mediaFetchResult {
+func (m *MediaManager) fetchMediaURL(ctx context.Context, client *http.Client, reqURL, token string, maxBytes int64) mediaFetchResult {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return mediaFetchResult{backoff: transientBackoff}
@@ -1166,13 +901,10 @@ func decodeAndScaleToRGBA(data []byte, maxEdge int) (*image.RGBA, error) {
 	return rgba, nil
 }
 
-func (m *MediaManager) storeMem(key string, img *image.RGBA) {
-	if img == nil {
+func (m *MediaManager) storeMem(key string, mi *MediaImage) {
+	size := mi.memBytes()
+	if size <= 0 {
 		return
-	}
-	sizeBytes := int64(len(img.Pix))
-	if sizeBytes <= 0 {
-		sizeBytes = int64(img.Bounds().Dx() * img.Bounds().Dy() * 4)
 	}
 
 	m.mu.Lock()
@@ -1181,47 +913,16 @@ func (m *MediaManager) storeMem(key string, img *image.RGBA) {
 	delete(m.failed, key)
 
 	if el, ok := m.mem[key]; ok {
-		entry := el.Value.(*memAvatarEntry)
+		entry := el.Value.(*memEntry)
 		m.memBytes -= entry.bytes
-		entry.img = img
-		entry.anim = nil
-		entry.bytes = sizeBytes
-		m.memBytes += sizeBytes
+		entry.media = mi
+		entry.bytes = size
+		m.memBytes += size
 		m.lru.MoveToFront(el)
 	} else {
-		entry := &memAvatarEntry{key: key, img: img, bytes: sizeBytes}
-		el := m.lru.PushFront(entry)
+		el := m.lru.PushFront(&memEntry{key: key, media: mi, bytes: size})
 		m.mem[key] = el
-		m.memBytes += sizeBytes
-	}
-
-	m.evictMemLocked()
-}
-
-func (m *MediaManager) storeMemAnim(key string, data []byte) {
-	if len(data) == 0 {
-		return
-	}
-	sizeBytes := int64(len(data))
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	delete(m.failed, key)
-
-	if el, ok := m.mem[key]; ok {
-		entry := el.Value.(*memAvatarEntry)
-		m.memBytes -= entry.bytes
-		entry.img = nil
-		entry.anim = data
-		entry.bytes = sizeBytes
-		m.memBytes += sizeBytes
-		m.lru.MoveToFront(el)
-	} else {
-		entry := &memAvatarEntry{key: key, anim: data, bytes: sizeBytes}
-		el := m.lru.PushFront(entry)
-		m.mem[key] = el
-		m.memBytes += sizeBytes
+		m.memBytes += size
 	}
 
 	m.evictMemLocked()
@@ -1233,7 +934,7 @@ func (m *MediaManager) evictMemLocked() {
 		if tail == nil {
 			break
 		}
-		evicted := tail.Value.(*memAvatarEntry)
+		evicted := tail.Value.(*memEntry)
 		m.lru.Remove(tail)
 		delete(m.mem, evicted.key)
 		m.memBytes -= evicted.bytes
@@ -1490,8 +1191,8 @@ func (m *MediaManager) UploadMedia(
 			if m.cache != nil && int64(len(raw)) <= maxAttachmentCacheBytes {
 				_ = m.cache.PutMedia(context.Background(), imageDiskKey(mxc, encrypt, 720), mimeType, raw)
 			}
-			if rgba, err := decodeAndScaleToRGBA(raw, 720); err == nil {
-				m.storeMem(imageMemKey(mxc, 720), rgba)
+			if mi, err := decodeMedia(raw, 720, false); err == nil {
+				m.storeMem(imageMemKey(mxc, 720), mi)
 			}
 		}
 	}

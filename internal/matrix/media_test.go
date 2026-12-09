@@ -5,13 +5,25 @@ package matrix
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/gif"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
+	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/id"
+
+	"go.mau.fi/gomuks/pkg/hicli"
+	"go.mau.fi/gomuks/pkg/hicli/database"
 )
 
 func makeTestGIF(t *testing.T, frames int) []byte {
@@ -89,10 +101,127 @@ func TestMediaManagerPeekAnimatedAndStatic(t *testing.T) {
 	mm := NewMediaManager(nil, nil)
 	mxc := id.ContentURIString("mxc://example.org/anim1")
 	raw := makeTestGIF(t, 2)
-	mm.storeMemAnim(mediaMemKey(mxc, 64), raw)
+	mm.storeMem(mediaMemKey(mxc, 64), &MediaImage{Animated: raw})
 
 	got := mm.PeekMediaImage(mxc, 64)
 	if got == nil || !bytes.Equal(got.Animated, raw) || got.RGBA != nil {
 		t.Fatalf("PeekMediaImage = %+v, want animated bytes", got)
+	}
+}
+
+// newServedMediaManager returns a logged-in MediaManager whose homeserver is
+// handler.
+func newServedMediaManager(t *testing.T, handler http.HandlerFunc) *MediaManager {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	cli, err := mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewMediaManager(&hicli.HiClient{Client: cli, Account: &database.Account{}}, nil)
+}
+
+func encodeTestPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestFetchFallsBackToDownloadWhenThumbnailUnsupported(t *testing.T) {
+	raw := encodeTestPNG(t, 200, 100)
+	var paths []string
+	var mu sync.Mutex
+	mm := newServedMediaManager(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if strings.Contains(r.URL.Path, "/thumbnail/") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write(raw)
+	})
+
+	img, err := mm.FetchAvatar(context.Background(), "mxc://example.org/a", 96)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 96 || b.Dy() != 48 {
+		t.Fatalf("avatar size = %dx%d, want 96x48", b.Dx(), b.Dy())
+	}
+	want := []string{"/_matrix/client/v1/media/thumbnail/example.org/a", "/_matrix/client/v1/media/download/example.org/a"}
+	if strings.Join(paths, ",") != strings.Join(want, ",") {
+		t.Fatalf("requests = %v, want %v", paths, want)
+	}
+	if mm.PeekAvatar("mxc://example.org/a", 96) != img {
+		t.Fatal("FetchAvatar did not keep the avatar in L1")
+	}
+}
+
+func TestFetchMissingMediaBacksOffWithoutDownload(t *testing.T) {
+	var requests atomic.Int32
+	mm := newServedMediaManager(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	})
+	ctx := context.Background()
+	if _, err := mm.FetchImage(ctx, "mxc://example.org/gone", nil, 720); err == nil {
+		t.Fatal("FetchImage of missing media succeeded")
+	}
+	if n := requests.Load(); n != 1 {
+		t.Fatalf("requests = %d, want 1 (no download after a 404 thumbnail)", n)
+	}
+	if _, err := mm.FetchImage(ctx, "mxc://example.org/gone", nil, 720); !errors.Is(err, errMediaBackoff) {
+		t.Fatalf("second FetchImage err = %v, want backoff", err)
+	}
+	if n := requests.Load(); n != 1 {
+		t.Fatalf("requests = %d after backoff, want 1", n)
+	}
+}
+
+func TestFetchMediaImageKeepsAnimationAndSharesOneDownload(t *testing.T) {
+	raw := makeTestGIF(t, 2)
+	var requests atomic.Int32
+	release := make(chan struct{})
+	mm := newServedMediaManager(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if !strings.Contains(r.URL.Path, "/download/") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		<-release
+		_, _ = w.Write(raw)
+	})
+
+	const callers = 4
+	results := make(chan *MediaImage, callers)
+	for range callers {
+		go func() {
+			mi, err := mm.FetchMediaImage(context.Background(), "mxc://example.org/anim", nil, 64)
+			if err != nil {
+				t.Error(err)
+			}
+			results <- mi
+		}()
+	}
+	close(release)
+	for range callers {
+		if mi := <-results; mi == nil || !bytes.Equal(mi.Animated, raw) {
+			t.Fatalf("FetchMediaImage = %+v, want the animated bytes", mi)
+		}
+	}
+	if n := requests.Load(); n != 1 {
+		t.Fatalf("requests = %d, want 1 shared download", n)
+	}
+	if mm.PeekMediaImage("mxc://example.org/anim", 64) == nil {
+		t.Fatal("FetchMediaImage did not keep the result in L1")
 	}
 }

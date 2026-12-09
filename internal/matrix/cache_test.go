@@ -37,14 +37,14 @@ func TestMediaManagerLRUAndByteBound(t *testing.T) {
 	u2 := id.ContentURIString("mxc://example.org/2")
 	u3 := id.ContentURIString("mxc://example.org/3")
 
-	mm.storeMem(avatarCacheKey(u1, 96), img1)
-	mm.storeMem(avatarCacheKey(u2, 96), img2)
+	mm.storeMem(avatarCacheKey(u1, 96), &MediaImage{RGBA: img1})
+	mm.storeMem(avatarCacheKey(u2, 96), &MediaImage{RGBA: img2})
 	// Promote u1 so u2 becomes LRU.
 	if got := mm.PeekAvatar(u1, 96); got != img1 {
 		t.Fatalf("expected img1 hit")
 	}
 	// Adding u3 pushes total bytes to 1200 > 1024, so LRU (u2) must be evicted while u1 stays.
-	mm.storeMem(avatarCacheKey(u3, 96), img3)
+	mm.storeMem(avatarCacheKey(u3, 96), &MediaImage{RGBA: img3})
 
 	if mm.PeekAvatar(u2, 96) != nil {
 		t.Fatal("expected LRU entry u2 to be evicted")
