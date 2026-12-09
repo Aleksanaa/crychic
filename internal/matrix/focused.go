@@ -461,3 +461,41 @@ func (s *Service) PaginateFocusedNewer(ctx context.Context, roomID id.RoomID) er
 		token = resp.NextBatch
 	}
 }
+
+// ClearFocusedTimeline removes any focused context for roomID without
+// emitting a separate state-change notification.
+func (s *Service) ClearFocusedTimeline(roomID id.RoomID) bool {
+	if s == nil || s.store == nil || roomID == "" {
+		return false
+	}
+	var cleared bool
+	s.store.WithLock(func(st *state.Store) {
+		cleared = st.ClearFocusedTimelineLocked(roomID)
+	})
+	return cleared
+}
+
+// PromoteFocusedToLive atomically clears roomID's focused timeline once it has
+// reached the live history end and topID is present in the live timeline.
+func (s *Service) PromoteFocusedToLive(roomID id.RoomID, topID id.EventID) (switched, caughtUp bool) {
+	if s == nil || s.store == nil || roomID == "" || topID == "" {
+		return false, false
+	}
+	s.store.WithLock(func(st *state.Store) {
+		ft := st.FocusedTimelines[roomID]
+		if ft == nil || ft.HistoryEnd != state.HistoryReached {
+			return
+		}
+		live := st.Timelines[roomID]
+		if len(live) == 0 || state.MessageIndexInSlice(live, topID) < 0 {
+			return
+		}
+		latest := live[len(live)-1]
+		if len(ft.Messages) > 0 && ft.Messages[len(ft.Messages)-1] != nil && latest != nil {
+			caughtUp = ft.Messages[len(ft.Messages)-1].EventID == latest.EventID
+		}
+		st.ClearFocusedTimelineLocked(roomID)
+		switched = true
+	})
+	return switched, caughtUp
+}

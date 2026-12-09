@@ -223,6 +223,93 @@ func (s *Service) writeReadPositionBatch(batch map[id.RoomID]state.ReadPosition)
 	}
 }
 
+// SetScrollAnchor updates roomID's viewport scroll anchor in state and queues
+// SQLite persistence when it changes.
+func (s *Service) SetScrollAnchor(roomID id.RoomID, anchorID id.EventID, offset float32, immediate bool) bool {
+	if s == nil || s.store == nil || roomID == "" {
+		return false
+	}
+	var pos state.ReadPosition
+	var changed bool
+	s.store.WithLock(func(st *state.Store) {
+		if st.SetScrollAnchorLocked(roomID, anchorID, offset) {
+			pos, changed = st.ReadPositions[roomID], true
+		}
+	})
+	if !changed {
+		return false
+	}
+	s.QueueReadPosition(roomID, pos, immediate)
+	return true
+}
+
+// AdvanceReadPosition advances roomID's read position up to msg, clears room
+// unread counters and anchor when atBottom, queues SQLite persistence, and
+// sends a Matrix read receipt when caught up.
+func (s *Service) AdvanceReadPosition(ctx context.Context, roomID id.RoomID, msg *state.Message, atBottom bool) bool {
+	if s == nil || s.store == nil || roomID == "" || msg == nil || msg.EventID == "" || msg.IsPending {
+		return false
+	}
+	var advanced, anchorCleared, clearedUnread bool
+	var pos state.ReadPosition
+	s.store.WithLock(func(st *state.Store) {
+		advanced = st.AdvanceReadPositionLocked(roomID, msg)
+		if atBottom {
+			anchorCleared = st.SetScrollAnchorLocked(roomID, "", 0)
+			if r, ok := st.Rooms[roomID]; ok && (r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread) {
+				r.UnreadMessages, r.UnreadNotifs, r.MarkedUnread = 0, 0, false
+				clearedUnread = true
+				st.RebuildSpacesLocked()
+			}
+		}
+		pos = st.ReadPositions[roomID]
+	})
+	if advanced || anchorCleared {
+		s.QueueReadPosition(roomID, pos, atBottom)
+	}
+	if atBottom && (advanced || clearedUnread) {
+		s.MarkRead(ctx, roomID, msg.EventID)
+	}
+	if advanced || anchorCleared || clearedUnread {
+		s.notify()
+		return true
+	}
+	return false
+}
+
+// MarkRoomEnteredRead clears unread badges when entering a room that is
+// already caught up without a saved scroll anchor and dispatches a read receipt.
+func (s *Service) MarkRoomEnteredRead(ctx context.Context, roomID id.RoomID) {
+	if s == nil || s.store == nil || roomID == "" {
+		return
+	}
+	var latestEvtID id.EventID
+	var cleared bool
+	s.store.WithLock(func(st *state.Store) {
+		hasScrollAnchor := st.ReadPositions[roomID].ScrollAnchorID != ""
+		unreadAfterRead, _ := st.UnreadCountAfterReadLocked(roomID)
+		if unreadAfterRead == 0 && !hasScrollAnchor {
+			if r, ok := st.Rooms[roomID]; ok {
+				r.UnreadMessages = 0
+				r.UnreadNotifs = 0
+				r.UnreadHighlights = 0
+				r.MarkedUnread = false
+				cleared = true
+			}
+			if tl := st.Timelines[roomID]; len(tl) > 0 {
+				latestEvtID = tl[len(tl)-1].EventID
+			}
+			st.RebuildSpacesLocked()
+		}
+	})
+	if cleared {
+		s.notify()
+	}
+	if latestEvtID != "" {
+		s.MarkRead(ctx, roomID, latestEvtID)
+	}
+}
+
 // SaveReadPosition persists a room's last read event and viewport anchor to SQLite.
 func (s *Service) SaveReadPosition(ctx context.Context, roomID id.RoomID, pos state.ReadPosition) error {
 	if s == nil || s.sqlDB == nil || roomID == "" || (pos.EventID == "" && pos.ScrollAnchorID == "") {

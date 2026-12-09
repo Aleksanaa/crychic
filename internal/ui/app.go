@@ -540,26 +540,22 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	a.chatView.SnapshotAndLeaveRoom(prev, roomID)
 
 	var nextDraft string
-	var latestEvtID id.EventID
-	var unreadAfterRead int
-	var hasScrollAnchor bool
 	a.store.WithLock(func(st *state.Store) {
 		st.SelectedRoom = roomID
 		nextDraft = st.Drafts[roomID]
-		hasScrollAnchor = st.ReadPositions[roomID].ScrollAnchorID != ""
-		unreadAfterRead, _ = st.UnreadCountAfterReadLocked(roomID)
-		if unreadAfterRead == 0 && !hasScrollAnchor {
-			if r, ok := st.Rooms[roomID]; ok {
-				r.UnreadMessages = 0
-				r.UnreadNotifs = 0
-				r.UnreadHighlights = 0
-				r.MarkedUnread = false
-			}
-			if tl := st.Timelines[roomID]; len(tl) > 0 {
-				latestEvtID = tl[len(tl)-1].EventID
+		if a.matrix == nil {
+			hasScrollAnchor := st.ReadPositions[roomID].ScrollAnchorID != ""
+			unreadAfterRead, _ := st.UnreadCountAfterReadLocked(roomID)
+			if unreadAfterRead == 0 && !hasScrollAnchor {
+				if r, ok := st.Rooms[roomID]; ok {
+					r.UnreadMessages = 0
+					r.UnreadNotifs = 0
+					r.UnreadHighlights = 0
+					r.MarkedUnread = false
+				}
+				st.RebuildSpacesLocked()
 			}
 		}
-		st.RebuildSpacesLocked()
 	})
 
 	a.selectedRoom.Set(roomID)
@@ -588,10 +584,8 @@ func (a *App) selectRoom(roomID id.RoomID) {
 
 	if a.matrix != nil {
 		a.matrix.SetActiveRoom(roomID)
+		a.matrix.MarkRoomEnteredRead(context.Background(), roomID)
 		go a.matrix.EnsureRoomLoaded(context.Background(), roomID)
-		if unreadAfterRead == 0 && latestEvtID != "" {
-			a.matrix.MarkRead(context.Background(), roomID, latestEvtID)
-		}
 	}
 }
 

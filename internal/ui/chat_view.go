@@ -887,11 +887,7 @@ func (v *chatView) SnapshotAndLeaveRoom(prevRoomID, nextRoomID id.RoomID) {
 	if prevRoomID != "" {
 		v.snapshotRoomAnchor(prevRoomID, false)
 		v.FlushAsync()
-		if v.app != nil && v.app.store != nil {
-			v.app.store.WithLock(func(st *state.Store) {
-				st.ClearFocusedTimelineLocked(prevRoomID)
-			})
-		}
+		v.clearFocusedTimeline(prevRoomID)
 	}
 	v.ResetForRoom(nextRoomID)
 }
@@ -918,20 +914,12 @@ func (v *chatView) snapshotRoomAnchor(roomID id.RoomID, queueOnly bool) {
 	if v.app == nil || v.app.store == nil {
 		return
 	}
-	var pos state.ReadPosition
-	var changed bool
-	v.app.store.WithLock(func(st *state.Store) {
-		if st.SetScrollAnchorLocked(roomID, anchorID, anchorOff) {
-			pos, changed = st.ReadPositions[roomID], true
-		}
-	})
-	if !changed {
+	if !v.setScrollAnchor(roomID, anchorID, anchorOff, !queueOnly) {
 		return
 	}
 	v.prof.Record(uiprof.ActorUI, "anchor.snapshot", string(roomID), map[string]any{
 		"anchor_id": string(anchorID), "anchor_offset": anchorOff, "at_bottom": atBottom, "queue_only": queueOnly,
 	})
-	v.queueSave(roomID, pos, !queueOnly)
 }
 
 func readRoomSourceLocked(st *state.Store, rid id.RoomID) (chatTimelineSource, chatSourceStamp) {
@@ -1752,16 +1740,7 @@ func (v *chatView) OnScroll(cx *core.Scope, ev core.ScrollEvent) {
 
 	if !follow && roomID != "" && v.app != nil && v.app.store != nil {
 		if _, evID, off, ok := v.TopPosition(); ok && evID != "" {
-			var pos state.ReadPosition
-			var changed bool
-			v.app.store.WithLock(func(st *state.Store) {
-				if st.SetScrollAnchorLocked(roomID, evID, float32(off)) {
-					pos, changed = st.ReadPositions[roomID], true
-				}
-			})
-			if changed {
-				v.queueSave(roomID, pos, false)
-			}
+			v.setScrollAnchor(roomID, evID, float32(off), false)
 		}
 	}
 
@@ -2084,29 +2063,15 @@ func (v *chatView) trySeamlessReturnToLive(roomID id.RoomID) bool {
 	if !ok || topID == "" {
 		return false
 	}
-	var liveSrc chatTimelineSource
-	var caughtUp, switched bool
-	v.app.store.WithLock(func(st *state.Store) {
-		ft := st.FocusedTimelines[roomID]
-		if ft == nil || ft.HistoryEnd != state.HistoryReached {
-			return
-		}
-		live := st.Timelines[roomID]
-		if len(live) == 0 || state.MessageIndexInSlice(live, topID) < 0 {
-			return
-		}
-		latest := live[len(live)-1]
-		if len(ft.Messages) > 0 && ft.Messages[len(ft.Messages)-1] != nil && latest != nil {
-			caughtUp = ft.Messages[len(ft.Messages)-1].EventID == latest.EventID
-		}
-		st.ClearFocusedTimelineLocked(roomID)
-		liveSrc, _ = readRoomSourceLocked(st, roomID)
-		liveSrc.Raw = slices.Clone(live)
-		switched = true
-	})
+	switched, caughtUp := v.promoteFocusedToLive(roomID, topID)
 	if !switched {
 		return false
 	}
+	var liveSrc chatTimelineSource
+	v.app.store.WithRLock(func(st *state.Store) {
+		liveSrc, _ = readRoomSourceLocked(st, roomID)
+		liveSrc.Raw = slices.Clone(st.Timelines[roomID])
+	})
 
 	liveModel := buildChatTimelineModel(liveSrc)
 	liveTopIdx := liveModel.IndexByEventID(topID)
@@ -2154,8 +2119,8 @@ func (v *chatView) ScrollToBottomAndMarkRead(cx *core.Scope, roomID id.RoomID, a
 	var liveSrc chatTimelineSource
 	var latest *state.Message
 	if v.app != nil && v.app.store != nil {
-		v.app.store.WithLock(func(st *state.Store) {
-			exitedFocused = st.ClearFocusedTimelineLocked(roomID)
+		exitedFocused = v.clearFocusedTimeline(roomID)
+		v.app.store.WithRLock(func(st *state.Store) {
 			if tl := st.Timelines[roomID]; len(tl) > 0 {
 				latest = tl[len(tl)-1]
 				if exitedFocused {
@@ -2228,7 +2193,8 @@ func (v *chatView) JumpToMessage(roomID id.RoomID, eventID id.EventID) {
 		var found bool
 		var switchedFromFocused bool
 
-		v.app.store.WithLock(func(st *state.Store) {
+		var needClearFocused bool
+		v.app.store.WithRLock(func(st *state.Store) {
 			if ft := st.FocusedTimelines[roomID]; ft != nil {
 				if state.MessageIndexInSlice(ft.Messages, target) >= 0 {
 					session = ft.Session
@@ -2240,13 +2206,20 @@ func (v *chatView) JumpToMessage(roomID id.RoomID, eventID id.EventID) {
 			}
 			live := st.Timelines[roomID]
 			if state.MessageIndexInSlice(live, target) >= 0 {
-				switchedFromFocused = st.ClearFocusedTimelineLocked(roomID)
+				needClearFocused = st.FocusedTimelines[roomID] != nil
 				session = 0
 				src, _ = readRoomSourceLocked(st, roomID)
 				src.Raw = slices.Clone(live)
 				found = true
 			}
 		})
+		if needClearFocused {
+			switchedFromFocused = v.clearFocusedTimeline(roomID)
+			v.app.store.WithRLock(func(st *state.Store) {
+				src, _ = readRoomSourceLocked(st, roomID)
+				src.Raw = slices.Clone(st.Timelines[roomID])
+			})
+		}
 		if !found {
 			return false
 		}
@@ -2347,10 +2320,14 @@ func (v *chatView) markRoomReadUpTo(roomID id.RoomID, msg *state.Message, atBott
 	if v.app == nil || v.app.store == nil || roomID == "" || msg == nil || msg.EventID == "" {
 		return
 	}
-	var advanced, anchorCleared, clearedUnread bool
-	var pos state.ReadPosition
+	if v.app.matrix != nil {
+		v.app.matrix.AdvanceReadPosition(context.Background(), roomID, msg, atBottom)
+		return
+	}
+	var changed bool
 	v.app.store.WithLock(func(st *state.Store) {
-		advanced = st.AdvanceReadPositionLocked(roomID, msg)
+		advanced := st.AdvanceReadPositionLocked(roomID, msg)
+		var anchorCleared, clearedUnread bool
 		if atBottom {
 			anchorCleared = st.SetScrollAnchorLocked(roomID, "", 0)
 			if r, ok := st.Rooms[roomID]; ok && (r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread) {
@@ -2359,24 +2336,74 @@ func (v *chatView) markRoomReadUpTo(roomID id.RoomID, msg *state.Message, atBott
 				st.RebuildSpacesLocked()
 			}
 		}
-		pos = st.ReadPositions[roomID]
+		changed = advanced || anchorCleared || clearedUnread
 	})
-	if (advanced || anchorCleared || clearedUnread) && v.app.rev != nil {
+	if changed && v.app.rev != nil {
 		v.app.rev.Update(func(n uint64) uint64 { return n + 1 })
-	}
-	if advanced || anchorCleared {
-		v.queueSave(roomID, pos, atBottom)
-	}
-	if atBottom && (advanced || clearedUnread) && v.app.matrix != nil {
-		v.app.matrix.MarkRead(context.Background(), roomID, msg.EventID)
 	}
 }
 
-func (v *chatView) queueSave(roomID id.RoomID, pos state.ReadPosition, immediate bool) {
-	if v.app == nil || v.app.matrix == nil {
-		return
+func (v *chatView) setScrollAnchor(roomID id.RoomID, anchorID id.EventID, offset float32, immediate bool) bool {
+	if v.app == nil || roomID == "" {
+		return false
 	}
-	v.app.matrix.QueueReadPosition(roomID, pos, immediate)
+	if v.app.matrix != nil {
+		return v.app.matrix.SetScrollAnchor(roomID, anchorID, offset, immediate)
+	}
+	if v.app.store == nil {
+		return false
+	}
+	var changed bool
+	v.app.store.WithLock(func(st *state.Store) {
+		changed = st.SetScrollAnchorLocked(roomID, anchorID, offset)
+	})
+	return changed
+}
+
+func (v *chatView) clearFocusedTimeline(roomID id.RoomID) bool {
+	if v.app == nil || roomID == "" {
+		return false
+	}
+	if v.app.matrix != nil {
+		return v.app.matrix.ClearFocusedTimeline(roomID)
+	}
+	if v.app.store == nil {
+		return false
+	}
+	var cleared bool
+	v.app.store.WithLock(func(st *state.Store) {
+		cleared = st.ClearFocusedTimelineLocked(roomID)
+	})
+	return cleared
+}
+
+func (v *chatView) promoteFocusedToLive(roomID id.RoomID, topID id.EventID) (switched, caughtUp bool) {
+	if v.app == nil || roomID == "" || topID == "" {
+		return false, false
+	}
+	if v.app.matrix != nil {
+		return v.app.matrix.PromoteFocusedToLive(roomID, topID)
+	}
+	if v.app.store == nil {
+		return false, false
+	}
+	v.app.store.WithLock(func(st *state.Store) {
+		ft := st.FocusedTimelines[roomID]
+		if ft == nil || ft.HistoryEnd != state.HistoryReached {
+			return
+		}
+		live := st.Timelines[roomID]
+		if len(live) == 0 || state.MessageIndexInSlice(live, topID) < 0 {
+			return
+		}
+		latest := live[len(live)-1]
+		if len(ft.Messages) > 0 && ft.Messages[len(ft.Messages)-1] != nil && latest != nil {
+			caughtUp = ft.Messages[len(ft.Messages)-1].EventID == latest.EventID
+		}
+		st.ClearFocusedTimelineLocked(roomID)
+		switched = true
+	})
+	return switched, caughtUp
 }
 
 func (v *chatView) FlushAsync() {
