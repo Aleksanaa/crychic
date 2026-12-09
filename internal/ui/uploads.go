@@ -40,7 +40,7 @@ type pendingUpload struct {
 	Size      int64
 	Temporary bool
 	IsImage   bool
-	Thumb     *image.RGBA
+	Thumb     *matrix.MediaImage
 	Status    uploadStatus
 	Sent      int64
 	Total     int64
@@ -70,13 +70,14 @@ func (a *App) bumpUploadRev(cx *core.Scope) {
 }
 
 // localThumbnail decodes the composer preview of a local picture, or
-// returns nil when the file is not one it can draw.
-func localThumbnail(path string) *image.RGBA {
+// returns nil when the file is not one it can draw. It blocks, so callers
+// run it off the UI thread.
+func (a *App) localThumbnail(path string) *matrix.MediaImage {
 	mi, err := matrix.DecodeLocalMedia(path, 88)
-	if err != nil {
+	if err != nil || mi.SVG != nil && a.vectors.parse(mi) == nil {
 		return nil
 	}
-	return mi.RGBA
+	return mi
 }
 
 func (a *App) pickAndUploadFiles(cx *core.Scope) {
@@ -351,7 +352,7 @@ func (a *App) startUpload(cx *core.Scope, uploadID int) {
 
 		// Decode a lightweight preview thumbnail for image files right away.
 		if needThumb {
-			if thumb := localThumbnail(filePath); thumb != nil {
+			if thumb := a.localThumbnail(filePath); thumb != nil {
 				a.ulMu.Lock()
 				for _, u := range a.uploads {
 					if u.ID == uploadID {
@@ -454,7 +455,7 @@ func (a *App) replaceUploadWithEditedImage(cx *core.Scope, uploadID int, edited 
 		return "", err
 	}
 
-	thumb := localThumbnail(tmpPath)
+	thumb := a.localThumbnail(tmpPath)
 
 	var oldTempPath string
 	var found bool
@@ -724,28 +725,17 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 							}
 						},
 						Children: []core.Node{
-							core.Show{
-								When: func() bool { return snap().Thumb != nil },
-								Then: func(cx *core.Scope) core.Node {
-									return core.Image{
-										SourceFunc: func() core.ImageSource {
-											t := snap().Thumb
-											if t == nil {
-												return core.ImageSource{}
-											}
-											return core.ImageSource{Pixels: t, Version: 1}
-										},
-										ResizeMode: core.Cover,
-										Style: core.Style{
-											Position: core.Absolute,
-											Top:      core.Pt(0),
-											Left:     core.Pt(0),
-											Right:    core.Pt(0),
-											Bottom:   core.Pt(0),
-										},
-									}
+							a.pictureView(func() *matrix.MediaImage { return snap().Thumb }, mediaViewSpec{
+								Fit: core.Cover,
+								Style: core.Style{
+									Position: core.Absolute,
+									Top:      core.Pt(0),
+									Left:     core.Pt(0),
+									Right:    core.Pt(0),
+									Bottom:   core.Pt(0),
 								},
-							},
+								Backdrop: func() bool { return true },
+							}, nil),
 							core.Show{
 								When: func() bool { return snap().Status == uploadActive },
 								Then: func(cx *core.Scope) core.Node {

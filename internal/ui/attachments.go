@@ -297,8 +297,9 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 				},
 				Children: []core.Node{
 					picture.View(mediaViewSpec{
-						Fit:   core.Cover,
-						Style: fillBox,
+						Fit:      core.Cover,
+						Style:    fillBox,
+						Backdrop: func() bool { return true },
 						Placeholder: func(*core.Scope) core.Node {
 							return nsui.Spinner{
 								Size:      18,

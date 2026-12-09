@@ -33,6 +33,7 @@ type lightboxTarget struct {
 	Caption         string
 	Filename        string
 	MIME            string
+	IsSticker       bool
 	Size            int64
 	Width           int
 	Height          int
@@ -56,6 +57,7 @@ func lightboxTargetFromMessage(m *state.Message) *lightboxTarget {
 		Caption:         m.Body,
 		Filename:        m.MediaFilename,
 		MIME:            m.MediaMime,
+		IsSticker:       m.IsSticker,
 		Size:            m.MediaSize,
 		Width:           m.MediaWidth,
 		Height:          m.MediaHeight,

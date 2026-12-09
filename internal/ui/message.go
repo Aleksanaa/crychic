@@ -1498,6 +1498,10 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						picture.View(mediaViewSpec{
 							Fit:   core.Contain,
 							Style: fillBox,
+							Backdrop: func() bool {
+								m := msgAt()
+								return m != nil && !m.IsSticker
+							},
 							Loading: func(*core.Scope) core.Node {
 								return nsui.Spinner{
 									Size:      20,

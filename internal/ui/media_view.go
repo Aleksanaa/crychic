@@ -4,7 +4,9 @@
 package ui
 
 import (
+	"container/list"
 	"context"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
 
@@ -50,13 +52,16 @@ func (a *App) trackMedia(cx *core.Scope, ref, fallback func() matrix.MediaRef) *
 		cx,
 		func() (matrix.MediaRef, bool) {
 			r := ref()
-			if r.MXC == "" || a.matrix == nil || h.cached() != nil {
+			if r.MXC == "" || a.matrix == nil || a.vectors.ready(h.cached()) {
 				return matrix.MediaRef{}, false
 			}
 			return r, true
 		},
 		func(ctx context.Context, r matrix.MediaRef, _ core.ResourceInfo) (fetchedMedia, error) {
 			mi, err := a.matrix.Media().Fetch(ctx, r)
+			if err == nil && mi != nil && mi.SVG != nil {
+				a.vectors.parse(mi)
+			}
 			return fetchedMedia{ref: r, media: mi}, err
 		},
 	)
@@ -79,7 +84,7 @@ func (h *mediaHandle) cached() *matrix.MediaImage {
 
 // Current returns the picture to show, or nil while there is none.
 func (h *mediaHandle) Current() *matrix.MediaImage {
-	if mi := h.cached(); mi != nil {
+	if mi := h.cached(); h.a.vectors.ready(mi) {
 		return mi
 	}
 	if got, ok := h.res.Get(); ok && got.media != nil && got.ref == h.ref() {
@@ -91,10 +96,15 @@ func (h *mediaHandle) Current() *matrix.MediaImage {
 // Loading reports whether the picture is being fetched.
 func (h *mediaHandle) Loading() bool { return h.res.Loading() }
 
-// mediaViewSpec says how a tracked picture is drawn.
+// mediaViewSpec says how a picture is drawn.
 type mediaViewSpec struct {
 	Fit   core.ResizeMode
 	Style core.Style
+	// Backdrop, when it reports true, draws an SVG picture on a light board
+	// in dark ink: documents are mostly drawn for white paper and vanish on
+	// a dark theme. Without it an SVG draws on what is behind it, and
+	// currentColor follows the theme's text.
+	Backdrop func() bool
 	// Loading shows while the picture is fetched; Placeholder shows when
 	// there is no picture and, without Loading, while it is fetched.
 	Loading     func(*core.Scope) core.Node
@@ -109,16 +119,85 @@ func (h *mediaHandle) View(spec mediaViewSpec) core.Node {
 			return core.Show{When: h.Loading, Then: spec.Loading, Else: spec.Placeholder}
 		}
 	}
+	return h.a.pictureView(h.Current, spec, empty)
+}
+
+// pictureView draws the picture current returns, or empty while there is
+// none: an SVG as vectors, sharp at any size, anything else as an image.
+func (a *App) pictureView(current func() *matrix.MediaImage, spec mediaViewSpec, empty func(*core.Scope) core.Node) core.Node {
+	vector := func() *core.SVG {
+		mi := current()
+		if mi == nil || mi.SVG == nil {
+			return nil
+		}
+		doc, _ := a.vectors.peek(mi)
+		return doc
+	}
 	return core.Show{
-		When: func() bool { return h.Current() != nil },
+		When: func() bool {
+			mi := current()
+			return mi != nil && (mi.SVG == nil || vector() != nil)
+		},
 		Then: func(*core.Scope) core.Node {
-			return core.Image{
-				SourceFunc: func() core.ImageSource { return mediaImageSource(h.Current()) },
-				ResizeMode: spec.Fit,
-				Style:      spec.Style,
+			return core.Show{
+				When: func() bool { return vector() != nil },
+				Then: func(*core.Scope) core.Node { return a.vectorView(vector, spec) },
+				Else: func(*core.Scope) core.Node {
+					return core.Image{
+						SourceFunc: func() core.ImageSource { return mediaImageSource(current()) },
+						ResizeMode: spec.Fit,
+						Style:      spec.Style,
+					}
+				},
 			}
 		},
 		Else: empty,
+	}
+}
+
+// Colors of the board SVG pictures with a backdrop draw on: Catppuccin
+// Latte's base and text, whichever theme is shown.
+var (
+	vectorBoard = core.RGB(0xeff1f5)
+	vectorInk   = core.RGB(0x4c4f69)
+)
+
+// vectorView draws doc fitted to spec.Style's box: within it for Contain,
+// covering it for Cover.
+func (a *App) vectorView(doc func() *core.SVG, spec mediaViewSpec) core.Node {
+	backdrop := func() bool { return spec.Backdrop != nil && spec.Backdrop() }
+	ink := func() core.Color {
+		if backdrop() {
+			return vectorInk
+		}
+		return a.palette().Text
+	}
+	style := func() core.Style {
+		st := spec.Style
+		st.Color = ink()
+		if backdrop() {
+			st.Background = vectorBoard
+		}
+		return st
+	}
+	if spec.Fit != core.Cover {
+		return core.SVGView{SVGFunc: doc, StyleFunc: style}
+	}
+	return core.Canvas{
+		StyleFunc: style,
+		Draw: func(d *core.Drawing, size core.Size) {
+			svg := doc()
+			w, h := float32(size.Width), float32(size.Height)
+			x, y, dw, dh := float32(0), float32(0), w, h
+			if sw, sh := svg.Size(); sw > 0 && sh > 0 {
+				scale := max(w/float32(sw), h/float32(sh))
+				dw, dh = float32(sw)*scale, float32(sh)*scale
+				x, y = (w-dw)/2, (h-dh)/2
+			}
+			d.Save().BeginPath().Rect(0, 0, w, h).Clip()
+			d.SetFillColor(ink()).DrawSVGIn(svg, x, y, dw, dh)
+			d.Restore()
+		},
 	}
 }
 
@@ -136,3 +215,86 @@ func mediaImageSource(mi *matrix.MediaImage) core.ImageSource {
 
 // fillBox is the style of a picture filling its container.
 var fillBox = core.Style{Width: core.Pct(100), Height: core.Pct(100)}
+
+// maxVectorDocs bounds the parsed SVG documents kept for display.
+const maxVectorDocs = 128
+
+// mediaState holds what pictures share across views.
+type mediaState struct {
+	vectors vectorDocs
+}
+
+// vectorDocs keeps the parsed documents of SVG pictures, keyed by the
+// picture holding the source, so each parses once and off the UI thread.
+type vectorDocs struct {
+	mu    sync.Mutex
+	order list.List
+	docs  map[*matrix.MediaImage]*list.Element
+}
+
+type vectorDoc struct {
+	media *matrix.MediaImage
+	svg   *core.SVG // nil when the document does not parse
+}
+
+// peek returns mi's parsed document and whether mi was parsed at all.
+func (v *vectorDocs) peek(mi *matrix.MediaImage) (*core.SVG, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	el, ok := v.docs[mi]
+	if !ok {
+		return nil, false
+	}
+	v.order.MoveToFront(el)
+	return el.Value.(*vectorDoc).svg, true
+}
+
+// ready reports whether mi can be drawn now: a bitmap or animation, or an
+// SVG already parsed.
+func (v *vectorDocs) ready(mi *matrix.MediaImage) bool {
+	if mi == nil {
+		return false
+	}
+	if mi.SVG == nil {
+		return true
+	}
+	_, ok := v.peek(mi)
+	return ok
+}
+
+// parse returns mi's parsed document, parsing it unless that was done
+// before. It blocks, so callers run it off the UI thread.
+func (v *vectorDocs) parse(mi *matrix.MediaImage) *core.SVG {
+	if doc, ok := v.peek(mi); ok {
+		return doc
+	}
+	doc := parseVector(mi.SVG)
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.docs == nil {
+		v.docs = make(map[*matrix.MediaImage]*list.Element)
+	}
+	if _, ok := v.docs[mi]; !ok {
+		v.docs[mi] = v.order.PushFront(&vectorDoc{media: mi, svg: doc})
+	}
+	for v.order.Len() > maxVectorDocs {
+		delete(v.docs, v.order.Remove(v.order.Back()).(*vectorDoc).media)
+	}
+	return doc
+}
+
+// parseVector parses an SVG document from the network. A document the
+// parser cannot handle shows as a missing picture rather than taking the
+// app down.
+func parseVector(src []byte) (doc *core.SVG) {
+	defer func() {
+		if recover() != nil {
+			doc = nil
+		}
+	}()
+	doc, err := core.ParseSVG(src)
+	if err != nil {
+		return nil
+	}
+	return doc
+}

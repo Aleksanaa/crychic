@@ -91,6 +91,7 @@ type App struct {
 	transferState
 	diagState
 	feedbackState
+	mediaState
 }
 
 // NewApp constructs the UI controller.

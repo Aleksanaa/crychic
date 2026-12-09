@@ -469,10 +469,21 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 	}
 }
 
-// lightboxPixels are decoded lightbox pixels with the image they show.
+// lightboxPixels are a decoded lightbox picture with the image they show,
+// keyed by its MXC URI or local path: pixels, or an SVG document.
 type lightboxPixels struct {
-	mxc id.ContentURIString
-	img *image.RGBA
+	key    string
+	img    *image.RGBA
+	vector *core.SVG
+}
+
+// lightboxPicture turns mi into what the lightbox shows, parsing an SVG.
+// It blocks, so callers run it off the UI thread.
+func (a *App) lightboxPicture(key string, mi *matrix.MediaImage) lightboxPixels {
+	if mi.SVG != nil {
+		return lightboxPixels{key: key, vector: a.vectors.parse(mi)}
+	}
+	return lightboxPixels{key: key, img: mi.RGBA}
 }
 
 func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
@@ -532,12 +543,12 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			}
 			return t.LocalPath, true
 		},
-		func(_ context.Context, path string, _ core.ResourceInfo) (*image.RGBA, error) {
+		func(_ context.Context, path string, _ core.ResourceInfo) (lightboxPixels, error) {
 			mi, err := matrix.DecodeLocalMedia(path, 0)
 			if err != nil {
-				return nil, err
+				return lightboxPixels{}, err
 			}
-			return mi.RGBA, nil
+			return a.lightboxPicture(path, mi), nil
 		},
 	)
 
@@ -546,14 +557,14 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		if t == nil || t.LocalPath != "" || t.MXC == "" || a.matrix == nil {
 			return matrix.MediaRef{}, false
 		}
-		return matrix.MediaRef{MXC: t.MXC, File: t.EncFile, Use: use, Size: size}, true
+		return matrix.MediaRef{MXC: t.MXC, File: t.EncFile, MIME: t.MIME, Use: use, Size: size}, true
 	}
 	fetchPixels := func(ctx context.Context, ref matrix.MediaRef, _ core.ResourceInfo) (lightboxPixels, error) {
 		mi, err := a.matrix.Media().Fetch(ctx, ref)
 		if err != nil || mi == nil {
 			return lightboxPixels{}, err
 		}
-		return lightboxPixels{mxc: ref.MXC, img: mi.RGBA}, nil
+		return a.lightboxPicture(string(ref.MXC), mi), nil
 	}
 	previewRes := core.NewResource(cx, func() (matrix.MediaRef, bool) {
 		return lightboxRef(matrix.MediaPreview, lightboxMaxEdge)
@@ -579,12 +590,12 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			return nil, 0
 		}
 		if t.LocalPath != "" {
-			if rgba, ok := localRes.Get(); ok && rgba != nil {
-				return rgba, 3
+			if p, ok := localRes.Get(); ok && p.key == t.LocalPath && p.img != nil {
+				return p.img, 3
 			}
 			if t.UploadID > 0 {
-				if u, ok := a.getUploadSnapshot(t.UploadID); ok && u.Thumb != nil {
-					return u.Thumb, 1
+				if u, ok := a.getUploadSnapshot(t.UploadID); ok && u.Thumb != nil && u.Thumb.RGBA != nil {
+					return u.Thumb.RGBA, 1
 				}
 			}
 			return nil, 0
@@ -593,12 +604,12 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			return nil, 0
 		}
 		if showOriginal.Get() {
-			if p, ok := origRes.Get(); ok && p.mxc == t.MXC && p.img != nil {
+			if p, ok := origRes.Get(); ok && p.key == string(t.MXC) && p.img != nil {
 				return p.img, 2
 			}
 		}
 		// The previous image's pixels stay in the resource while the next loads.
-		if p, ok := previewRes.Get(); ok && p.mxc == t.MXC && p.img != nil {
+		if p, ok := previewRes.Get(); ok && p.key == string(t.MXC) && p.img != nil {
 			return p.img, 1
 		}
 		// Fallback to already-decoded inline preview while high-res loads.
@@ -607,6 +618,33 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			return mi.RGBA, 1
 		}
 		return nil, 0
+	}
+
+	// currentVector is the SVG document the lightbox shows, drawn as
+	// vectors so it stays sharp at every zoom; nil for other pictures.
+	currentVector := func() *core.SVG {
+		t := a.lightbox.Get()
+		if t == nil {
+			return nil
+		}
+		if t.LocalPath != "" {
+			if p, ok := localRes.Get(); ok && p.key == t.LocalPath {
+				return p.vector
+			}
+			return nil
+		}
+		if p, ok := previewRes.Get(); ok && p.key == string(t.MXC) && p.vector != nil {
+			return p.vector
+		}
+		if a.matrix == nil {
+			return nil
+		}
+		inline := matrix.MediaRef{MXC: t.MXC, File: t.EncFile, MIME: t.MIME, Use: matrix.MediaInline, Size: inlineImageMaxEdge}
+		if mi := a.matrix.Media().Peek(inline); mi != nil && mi.SVG != nil {
+			doc, _ := a.vectors.peek(mi)
+			return doc
+		}
+		return nil
 	}
 
 	currentPixels := func() (*image.RGBA, uint64) {
@@ -1002,11 +1040,11 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			a.adwIconButtonFunc(cx, lucide.ZoomIn, func() string { return locales.ModalZoomIn(cx) }, nil, func() {
 				setZoom(zoomScale.Get()*1.35, nil, true)
 			}),
-			// Original resolution toggle (remote images only, hidden while editing)
+			// Original resolution toggle (remote raster images only, hidden while editing)
 			core.Show{
 				When: func() bool {
 					t := a.lightbox.Get()
-					return !editing.Get() && t != nil && t.LocalPath == "" && t.MXC != ""
+					return !editing.Get() && t != nil && t.LocalPath == "" && t.MXC != "" && currentVector() == nil
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
@@ -1587,31 +1625,46 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 									},
 									Children: []core.Node{
 										core.Show{
-											When: func() bool {
-												px, _ := currentPixels()
-												return px != nil
-											},
+											When: func() bool { return currentVector() != nil },
 											Then: func(cx *core.Scope) core.Node {
-												return core.Image{
-													SourceFunc: func() core.ImageSource {
-														rgba, ver := currentPixels()
-														if rgba == nil {
-															return core.ImageSource{}
-														}
-														return core.ImageSource{Pixels: rgba, Version: ver}
+												return a.vectorView(currentVector, mediaViewSpec{
+													Fit:   core.Contain,
+													Style: fillBox,
+													Backdrop: func() bool {
+														t := a.lightbox.Get()
+														return t != nil && !t.IsSticker
 													},
-													ResizeMode: core.Contain,
-													Style: core.Style{
-														Width:  core.Pct(100),
-														Height: core.Pct(100),
-													},
-												}
+												})
 											},
 											Else: func(cx *core.Scope) core.Node {
-												return nsui.Spinner{
-													Size:      28,
-													LineWidth: 2.5,
-													Tint:      func() core.Color { return a.palette().Blue },
+												return core.Show{
+													When: func() bool {
+														px, _ := currentPixels()
+														return px != nil
+													},
+													Then: func(cx *core.Scope) core.Node {
+														return core.Image{
+															SourceFunc: func() core.ImageSource {
+																rgba, ver := currentPixels()
+																if rgba == nil {
+																	return core.ImageSource{}
+																}
+																return core.ImageSource{Pixels: rgba, Version: ver}
+															},
+															ResizeMode: core.Contain,
+															Style: core.Style{
+																Width:  core.Pct(100),
+																Height: core.Pct(100),
+															},
+														}
+													},
+													Else: func(cx *core.Scope) core.Node {
+														return nsui.Spinner{
+															Size:      28,
+															LineWidth: 2.5,
+															Tint:      func() core.Color { return a.palette().Blue },
+														}
+													},
 												}
 											},
 										},
