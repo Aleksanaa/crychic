@@ -1729,7 +1729,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 				MaxLines:    1,
 				StyleFunc: func() core.Style {
 					return core.Style{
-						FontSize:   11,
+						// The label's baseline, not the spinner's bottom, lines the badge up with the header timestamp.
+						AlignSelf:  core.AlignBaseline,
+						FontSize:   11.5,
 						Color:      a.palette().Overlay1,
 						FlexShrink: core.NoShrink,
 					}
@@ -1931,7 +1933,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		return locales.MsgEdited(cx)
 	}
 
-	editedBadge := func(showTime bool) core.Node {
+	editedBadge := func() core.Node {
 		children := []core.Node{
 			core.Icon{
 				SVG: lucide.Pencil(),
@@ -1943,9 +1945,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 					}
 				},
 			},
-		}
-		if showTime {
-			children = append(children, core.Show{
+			core.Show{
 				When: func() bool {
 					m := msgAt()
 					return m != nil && !m.EditedAt.IsZero()
@@ -1961,14 +1961,16 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 						MaxLines: 1,
 						StyleFunc: func() core.Style {
 							return core.Style{
-								FontSize:   11,
+								// The time's baseline, not the icon's bottom, lines the badge up with the header timestamp.
+								AlignSelf:  core.AlignBaseline,
+								FontSize:   11.5,
 								Color:      a.palette().Overlay1,
 								FlexShrink: core.NoShrink,
 							}
 						},
 					}
 				},
-			})
+			},
 		}
 		return core.View{
 			LabelFunc: func() string { return locales.MsgEdited(cx) },
@@ -3018,7 +3020,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 													return m != nil && m.IsEdited && !m.IsRedacted
 												},
 												Then: func(*core.Scope) core.Node {
-													return editedBadge(true)
+													return editedBadge()
 												},
 											},
 										},
@@ -3178,7 +3180,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 											return m != nil && m.IsEdited && !m.IsRedacted && isCompact()
 										},
 										Then: func(*core.Scope) core.Node {
-											return editedBadge(true)
+											return editedBadge()
 										},
 									},
 									receiptsRow,

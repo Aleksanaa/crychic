@@ -2707,9 +2707,9 @@ func TestHeaderTimestampStaysBesideStatusBadges(t *testing.T) {
 	app.Advance(0)
 
 	en := locales.In("en")
-	cases := []struct{ sender, ts, badge string }{
-		{"Alice", en.TimeShort(t0.Local()), "label:Edited"},
-		{"Pending Sender", en.TimeShort(t0.Add(10 * time.Minute).Local()), "label:Sending"},
+	cases := []struct{ sender, ts, badge, badgeText string }{
+		{"Alice", en.TimeShort(t0.Local()), "label:Edited", "text:" + en.TimeShort(t0.Add(20*time.Minute).Local())},
+		{"Pending Sender", en.TimeShort(t0.Add(10 * time.Minute).Local()), "label:Sending", "text:Sending"},
 	}
 	for _, c := range cases {
 		name := app.Find("text:" + c.sender).WindowFrame()
@@ -2717,6 +2717,10 @@ func TestHeaderTimestampStaysBesideStatusBadges(t *testing.T) {
 		badge := app.Find(c.badge).WindowFrame()
 		if gap := badge.Origin.X - (ts.Origin.X + ts.Size.Width); gap < 0 || gap > 8.5 {
 			t.Fatalf("%s: badge should sit right after the timestamp, gap=%.1f ts=%+v badge=%+v", c.badge, gap, ts, badge)
+		}
+		badgeText := app.Find(c.badgeText).WindowFrame()
+		if math.Abs(float64(badgeText.Origin.Y-ts.Origin.Y)) > 0.5 || badgeText.Size.Height != ts.Size.Height {
+			t.Fatalf("%s: badge text should share the timestamp's line, ts=%+v badgeText=%+v", c.badge, ts, badgeText)
 		}
 		if ts.Origin.X-(name.Origin.X+name.Size.Width) < 200 {
 			t.Fatalf("%s: timestamp should stay right-aligned, name=%+v ts=%+v", c.badge, name, ts)
