@@ -19,6 +19,7 @@ import (
 // closes it. Call it before the root view mounts.
 func (a *App) SetExitReport(r applog.ExitReport) {
 	a.exitReportAtStart = &r
+	a.startupCrashes = append([]applog.Crash(nil), r.Crashes...)
 }
 
 // saveExitReport zips the report off the engine goroutine, then asks where

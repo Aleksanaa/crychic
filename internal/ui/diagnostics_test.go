@@ -1,0 +1,148 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package ui
+
+import (
+	"archive/zip"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+
+	"crychic"
+	"crychic/internal/applog"
+	"crychic/internal/config"
+)
+
+func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
+	logsDir := t.TempDir()
+	seg1 := filepath.Join(logsDir, "crychic-20261209T090000.000Z-000000.log")
+	seg2 := filepath.Join(logsDir, "crychic-20261209T100000.000Z-000000.log")
+	if err := os.WriteFile(seg1, []byte(`{"message":"first"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(seg2, []byte(`{"message":"second"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	prefs := config.DefaultPreferences()
+	prefs.Language = "en"
+	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir}, prefs, loggedInStoreForI18nTest(), nil)
+	a.SetExitReport(applog.ExitReport{
+		Crashes: []applog.Crash{{Time: time.Date(2026, 12, 9, 9, 30, 0, 0, time.UTC), Text: []byte("panic: crash")}},
+		Logs:    []string{seg1},
+	})
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "en-US"}))
+
+	// Dismiss the startup crash toast first; diagnostics export must still include the crash trace.
+	app.Find(lastExitText)
+	app.Press("label:Close")
+	app.Advance(0)
+	if app.Exists(lastExitText) {
+		t.Fatal("exit report toast still shown after Close")
+	}
+
+	a.openSettingsTab("about")
+	app.Advance(0)
+	app.Find("text:" + crychic.Version)
+	app.Find("text:Export Diagnostics…")
+	app.Find("text:Open Logs Folder")
+
+	out := filepath.Join(t.TempDir(), "diag.zip")
+	var suggested string
+	app.SaveFile = func(r nsgotest.FileSave) string {
+		suggested = r.Name
+		return out
+	}
+
+	app.Press("text:Export Diagnostics…")
+	app.WaitFor("text:Saved diag.zip", 5*time.Second)
+
+	if !strings.HasPrefix(suggested, "crychic-diagnostics-") || !strings.HasSuffix(suggested, ".zip") {
+		t.Fatalf("suggested name = %q", suggested)
+	}
+
+	zr, err := zip.OpenReader(out)
+	if err != nil {
+		t.Fatalf("saved file is not a zip: %v", err)
+	}
+	defer zr.Close()
+
+	got := map[string]string{}
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		got[f.Name] = string(b)
+	}
+
+	var info applog.DiagnosticsInfo
+	if err := json.Unmarshal([]byte(got["info.json"]), &info); err != nil {
+		t.Fatalf("unmarshal info.json: %v", err)
+	}
+	if info.Version != crychic.Version {
+		t.Fatalf("info.Version = %q, want %q", info.Version, crychic.Version)
+	}
+	if want := runtime.GOOS + "/" + runtime.GOARCH; info.Platform != want {
+		t.Fatalf("info.Platform = %q, want %q", info.Platform, want)
+	}
+	if info.Language != "en" || info.Locale != "en" {
+		t.Fatalf("info locales = %q / %q", info.Language, info.Locale)
+	}
+	if _, err := time.Parse(time.RFC3339, info.ExportedAt); err != nil {
+		t.Fatalf("info.ExportedAt = %q: %v", info.ExportedAt, err)
+	}
+	if got["crash-20261209T093000Z-0.txt"] != "panic: crash" {
+		t.Fatalf("crash entry = %q", got["crash-20261209T093000Z-0.txt"])
+	}
+	if got["logs/"+filepath.Base(seg1)] != `{"message":"first"}`+"\n" {
+		t.Fatalf("seg1 = %q", got["logs/"+filepath.Base(seg1)])
+	}
+	if got["logs/"+filepath.Base(seg2)] != `{"message":"second"}`+"\n" {
+		t.Fatalf("seg2 = %q", got["logs/"+filepath.Base(seg2)])
+	}
+}
+
+func TestAboutOpenLogsFolder(t *testing.T) {
+	logsDir := t.TempDir()
+	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir}, config.DefaultPreferences(), loggedInStoreForI18nTest(), nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{OS: core.OSLinux}))
+
+	a.openSettingsTab("about")
+	app.Advance(0)
+	app.Press("text:Open Logs Folder")
+	app.Settle()
+
+	if len(app.OpenedFiles) != 1 {
+		t.Fatalf("OpenedFiles = %v, want 1 entry", app.OpenedFiles)
+	}
+	if app.OpenedFiles[0].Path != logsDir || app.OpenedFiles[0].MIME != "inode/directory" {
+		t.Fatalf("opened = %+v, want dir %q", app.OpenedFiles[0], logsDir)
+	}
+}
+
+func TestAboutOpenLogsFolderUnavailable(t *testing.T) {
+	a := NewApp(config.Dirs{Config: t.TempDir()}, config.DefaultPreferences(), loggedInStoreForI18nTest(), nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
+
+	a.openSettingsTab("about")
+	app.Advance(0)
+	app.Press("text:Open Logs Folder")
+	app.WaitFor("text:Logs folder is unavailable", 5*time.Second)
+
+	if len(app.OpenedFiles) != 0 {
+		t.Fatalf("OpenedFiles = %v, want empty", app.OpenedFiles)
+	}
+}

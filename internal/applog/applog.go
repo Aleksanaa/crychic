@@ -7,6 +7,7 @@ package applog
 
 import (
 	"archive/zip"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -176,6 +177,29 @@ func prune(dir string, keep int64, current string) error {
 	return errors.Join(errs...)
 }
 
+// Segments returns the log segments in dir, oldest first, or nil when dir
+// is empty or does not exist.
+func Segments(dir string) ([]string, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, e := range entries {
+		if n := e.Name(); e.Type().IsRegular() && strings.HasPrefix(n, filePrefix) && strings.HasSuffix(n, fileSuffix) {
+			paths = append(paths, filepath.Join(dir, n))
+		}
+	}
+	slices.Sort(paths)
+	return paths, nil
+}
+
 // Crash is a crash trace an earlier process left.
 type Crash struct {
 	Time time.Time
@@ -194,7 +218,52 @@ type ExitReport struct {
 // pruned since.
 func (r ExitReport) WriteZip(w io.Writer) error {
 	zw := zip.NewWriter(w)
-	for i, c := range r.Crashes {
+	if err := writeReportEntries(zw, r.Crashes, r.Logs); err != nil {
+		return err
+	}
+	return zw.Close()
+}
+
+// DiagnosticsInfo is the metadata written to info.json inside a diagnostics archive.
+type DiagnosticsInfo struct {
+	Version    string `json:"version"`
+	Platform   string `json:"platform"`
+	Language   string `json:"language,omitempty"`
+	Locale     string `json:"locale,omitempty"`
+	ExportedAt string `json:"exported_at"`
+}
+
+// Diagnostics is a snapshot of app metadata, crash traces, and log segments
+// exported by the user.
+type Diagnostics struct {
+	Info    DiagnosticsInfo
+	Crashes []Crash
+	Logs    []string
+}
+
+// WriteZip writes the diagnostics snapshot as a zip archive: info.json,
+// each crash trace as crash-<time>.txt, and log segments under logs/.
+func (d Diagnostics) WriteZip(w io.Writer) error {
+	zw := zip.NewWriter(w)
+	raw, err := json.MarshalIndent(d.Info, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := zw.Create("info.json")
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(append(raw, '\n')); err != nil {
+		return err
+	}
+	if err := writeReportEntries(zw, d.Crashes, d.Logs); err != nil {
+		return err
+	}
+	return zw.Close()
+}
+
+func writeReportEntries(zw *zip.Writer, crashes []Crash, logs []string) error {
+	for i, c := range crashes {
 		f, err := zw.Create(fmt.Sprintf("crash-%s-%d.txt", c.Time.UTC().Format("20060102T150405Z"), i))
 		if err != nil {
 			return err
@@ -203,12 +272,12 @@ func (r ExitReport) WriteZip(w io.Writer) error {
 			return err
 		}
 	}
-	for _, path := range r.Logs {
+	for _, path := range logs {
 		if err := addFile(zw, "logs/"+filepath.Base(path), path); err != nil {
 			return err
 		}
 	}
-	return zw.Close()
+	return nil
 }
 
 func addFile(zw *zip.Writer, name, path string) error {

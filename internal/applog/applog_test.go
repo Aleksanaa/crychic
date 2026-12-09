@@ -261,6 +261,98 @@ func TestExitReportWriteZip(t *testing.T) {
 	}
 }
 
+func TestSegmentsListsOldestFirst(t *testing.T) {
+	if got, err := Segments(""); got != nil || err != nil {
+		t.Fatalf("Segments empty = %v, %v", got, err)
+	}
+	if got, err := Segments(filepath.Join(t.TempDir(), "missing")); got != nil || err != nil {
+		t.Fatalf("Segments missing = %v, %v", got, err)
+	}
+
+	dir := t.TempDir()
+	for _, name := range []string{
+		"crychic-20261209T100000.000Z-000001.log",
+		"crychic-20261201T100000.000Z-000000.log",
+		"crychic-20261209T100000.000Z-000000.log",
+		"other.log",
+		runningName,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "crychic-dir.log"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Segments(dir)
+	if err != nil {
+		t.Fatalf("Segments: %v", err)
+	}
+	want := []string{
+		filepath.Join(dir, "crychic-20261201T100000.000Z-000000.log"),
+		filepath.Join(dir, "crychic-20261209T100000.000Z-000000.log"),
+		filepath.Join(dir, "crychic-20261209T100000.000Z-000001.log"),
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Segments = %v, want %v", got, want)
+	}
+}
+
+func TestDiagnosticsWriteZip(t *testing.T) {
+	dir := t.TempDir()
+	seg := filepath.Join(dir, "crychic-20261209T100000.000Z-000000.log")
+	if err := os.WriteFile(seg, []byte("{\"message\":\"hello\"}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	diag := Diagnostics{
+		Info: DiagnosticsInfo{
+			Version:    "0.1.0",
+			Platform:   "linux/amd64",
+			Language:   "zh-Hans",
+			Locale:     "zh-Hans",
+			ExportedAt: "2026-12-09T10:00:00Z",
+		},
+		Crashes: []Crash{{Time: launch, Text: []byte("panic: boom")}},
+		Logs:    []string{seg, filepath.Join(dir, "crychic-pruned-000000.log")},
+	}
+	var buf bytes.Buffer
+	if err := diag.WriteZip(&buf); err != nil {
+		t.Fatalf("WriteZip: %v", err)
+	}
+
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		got[f.Name] = string(b)
+	}
+	if len(got) != 3 {
+		t.Fatalf("got %d entries: %v", len(got), got)
+	}
+	var info DiagnosticsInfo
+	if err := json.Unmarshal([]byte(got["info.json"]), &info); err != nil {
+		t.Fatalf("unmarshal info.json: %v", err)
+	}
+	if info != diag.Info {
+		t.Fatalf("info = %+v, want %+v", info, diag.Info)
+	}
+	if got["crash-20261209T100000Z-0.txt"] != "panic: boom" {
+		t.Fatalf("crash = %q", got["crash-20261209T100000Z-0.txt"])
+	}
+	if got["logs/crychic-20261209T100000.000Z-000000.log"] != "{\"message\":\"hello\"}\n" {
+		t.Fatalf("log = %q", got["logs/crychic-20261209T100000.000Z-000000.log"])
+	}
+}
+
 func TestRouteStdlib(t *testing.T) {
 	prevOut, prevFlags := log.Writer(), log.Flags()
 	t.Cleanup(func() { log.SetOutput(prevOut); log.SetFlags(prevFlags) })

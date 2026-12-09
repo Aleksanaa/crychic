@@ -176,9 +176,11 @@ type App struct {
 
 	// exitReport is what the last launch left when it crashed or was killed,
 	// until the user saves or dismisses it. Transient toasts cover its toast.
-	exitReport        *core.Signal[*applog.ExitReport]
-	exitReportAtStart *applog.ExitReport
-	exitReportSaving  bool
+	exitReport           *core.Signal[*applog.ExitReport]
+	exitReportAtStart    *applog.ExitReport
+	exitReportSaving     bool
+	startupCrashes       []applog.Crash
+	diagnosticsExporting *core.Signal[bool]
 
 	chatScroll       *chatScrollController
 	highlightedEvent *core.Signal[id.EventID]
@@ -692,6 +694,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.highlightedEvent = core.NewSignal[id.EventID](cx, "")
 	a.toastText = core.NewSignal(cx, "")
 	a.exitReport = core.NewSignal(cx, a.exitReportAtStart)
+	a.diagnosticsExporting = core.NewSignal(cx, false)
 	a.dlRev = core.NewSignal(cx, uint64(0))
 	a.ulRev = core.NewSignal(cx, uint64(0))
 

@@ -219,6 +219,7 @@ settingsTabAppearance: 外观
 settingsTabNotifications: 通知
 settingsTabStorage: 存储
 settingsTabDevices: 设备
+settingsTabAbout: 关于
 settingsConfirmLogOut: 确认退出登录
 settingsCancelLogOut: 取消退出登录
 settingsSyncConnected: 已连接
@@ -279,6 +280,17 @@ settingsDevicesRefresh: 刷新设备列表
 settingsDevicesEmpty: 未找到设备。
 settingsDevicesThisDevice: 当前设备
 settingsDevicesGroup: 已登录设备
+settingsAboutVersion: 版本
+settingsAboutCopyVersion: 复制版本号
+settingsAboutCopiedVersion: 已复制版本号
+settingsAboutGroupDiagnostics: 诊断
+settingsAboutExportDiagnostics: 导出诊断信息…
+settingsAboutExportDiagnosticsDesc: 保存近期日志和崩溃报告
+settingsAboutExportFailed: "无法导出诊断信息：{err}"
+settingsAboutOpenLogs: 打开日志文件夹
+settingsAboutOpenLogsDesc: 查看日志文件和崩溃报告
+settingsAboutOpenLogsFailed: "无法打开日志文件夹：{err}"
+settingsAboutOpenLogsUnavailable: 日志文件夹不可用
 
 # Room status events
 statusMemberJoined: "{actor} 加入了房间"

@@ -14,6 +14,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic"
 	"crychic/internal/config"
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
@@ -78,7 +79,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	activeSection := func() string {
 		sec := a.settingsTab.Get()
 		switch sec {
-		case "profile", "appearance", "notifications", "storage", "devices":
+		case "profile", "appearance", "notifications", "storage", "devices", "about":
 			return sec
 		case "general":
 			return "appearance"
@@ -270,6 +271,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		{key: "notifications", label: locales.SettingsTabNotifications, icon: lucide.Bell},
 		{key: "storage", label: locales.SettingsTabStorage, icon: lucide.HardDrive},
 		{key: "devices", label: locales.SettingsTabDevices, icon: lucide.Laptop},
+		{key: "about", label: locales.SettingsTabAbout, icon: lucide.Info},
 	}
 
 	buildSidebar := func(cx *core.Scope, compact bool) core.Node {
@@ -1278,6 +1280,60 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		}
 	}
 
+	buildAboutPage := func(pageCx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
+			Children: []core.Node{
+				a.adwPreferencesGroupFunc(pageCx, func() string { return locales.AppName(pageCx) }, nil,
+					a.adwMonoActionRowFunc(
+						pageCx,
+						func() string { return locales.SettingsAboutVersion(pageCx) },
+						func() string { return crychic.Version },
+						a.adwIconButtonFunc(pageCx, lucide.Copy, func() string { return locales.SettingsAboutCopyVersion(pageCx) }, nil, func() {
+							pageCx.SetClipboard(crychic.Version)
+							a.showToast(locales.SettingsAboutCopiedVersion(pageCx))
+						}),
+						nil,
+					),
+				),
+				a.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsAboutGroupDiagnostics(pageCx) }, nil,
+					a.adwActionRowFunc(
+						pageCx,
+						func() string { return locales.SettingsAboutExportDiagnostics(pageCx) },
+						func() string { return locales.SettingsAboutExportDiagnosticsDesc(pageCx) },
+						core.Show{
+							When: a.diagnosticsExporting.Get,
+							Then: func(pageCx *core.Scope) core.Node {
+								return adwRowTrailingIcon(nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }})
+							},
+							Else: func(pageCx *core.Scope) core.Node {
+								return adwRowTrailingIcon(core.Icon{
+									SVG: lucide.ChevronRight(),
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 15, Color: a.palette().Subtext1}
+									},
+								})
+							},
+						},
+						func() { a.exportDiagnostics(cx) },
+					),
+					a.adwActionRowFunc(
+						pageCx,
+						func() string { return locales.SettingsAboutOpenLogs(pageCx) },
+						func() string { return locales.SettingsAboutOpenLogsDesc(pageCx) },
+						adwRowTrailingIcon(core.Icon{
+							SVG: lucide.FolderOpen(),
+							StyleFunc: func() core.Style {
+								return core.Style{FontSize: 15, Color: a.palette().Subtext1}
+							},
+						}),
+						func() { a.openLogsFolder(cx) },
+					),
+				),
+			},
+		}
+	}
+
 	sectionTitle := func(cx *core.Scope, sec string) string {
 		switch sec {
 		case "appearance":
@@ -1288,6 +1344,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			return locales.SettingsTabStorage(cx)
 		case "devices":
 			return locales.SettingsTabDevices(cx)
+		case "about":
+			return locales.SettingsTabAbout(cx)
 		default:
 			return locales.SettingsTabProfile(cx)
 		}
@@ -1374,6 +1432,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								return buildStoragePage(cx)
 							case "devices":
 								return buildDevicesPage(cx)
+							case "about":
+								return buildAboutPage(cx)
 							default:
 								return buildProfilePage(cx)
 							}

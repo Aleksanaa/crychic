@@ -262,6 +262,7 @@ settingsTabAppearance: Appearance
 settingsTabNotifications: Notifications
 settingsTabStorage: Storage
 settingsTabDevices: Devices
+settingsTabAbout: About
 settingsConfirmLogOut: Confirm Log Out
 settingsCancelLogOut: Cancel log out
 settingsSyncConnected: Connected
@@ -324,6 +325,17 @@ settingsDevicesRefresh: Refresh devices
 settingsDevicesEmpty: No devices found.
 settingsDevicesThisDevice: This device
 settingsDevicesGroup: Signed-in Devices
+settingsAboutVersion: Version
+settingsAboutCopyVersion: Copy version
+settingsAboutCopiedVersion: Copied version
+settingsAboutGroupDiagnostics: Diagnostics
+settingsAboutExportDiagnostics: Export Diagnostics…
+settingsAboutExportDiagnosticsDesc: Save recent logs and crash reports
+settingsAboutExportFailed: "Could not export diagnostics: {err}"
+settingsAboutOpenLogs: Open Logs Folder
+settingsAboutOpenLogsDesc: View log files and crash reports
+settingsAboutOpenLogsFailed: "Could not open logs folder: {err}"
+settingsAboutOpenLogsUnavailable: Logs folder is unavailable
 
 # Room status events ({actor} and {target} may be replaced with interactive user pills)
 statusMemberJoined: "{actor} joined the room"
