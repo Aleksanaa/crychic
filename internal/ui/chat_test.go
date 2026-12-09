@@ -3517,14 +3517,17 @@ func TestBareMatrixURIsRenderAsPills(t *testing.T) {
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
 
-	if len(app.Query("label:Room General")) != 1 {
-		t.Fatalf("expected matrix:r/ URI in plain body to render as Room General pill")
+	roomPill := app.Find("label:Room General")
+	userPill := app.Find("label:Mention @bob:foo.bar")
+	spacePill := app.Find("label:Space Community")
+	if roomPill.Style.CornerRadius != entityPillCapsuleRadius {
+		t.Fatalf("expected room pill CornerRadius=%v, got %v", entityPillCapsuleRadius, roomPill.Style.CornerRadius)
 	}
-	if len(app.Query("label:Mention @bob:foo.bar")) != 1 {
-		t.Fatalf("expected matrix:u/ URI in plain body to render as a user pill")
+	if userPill.Style.CornerRadius != entityPillCapsuleRadius {
+		t.Fatalf("expected user pill CornerRadius=%v, got %v", entityPillCapsuleRadius, userPill.Style.CornerRadius)
 	}
-	if len(app.Query("label:Space Community")) != 1 {
-		t.Fatalf("expected matrix:roomid/ URI in HTML text to render as Space Community pill")
+	if spacePill.Style.CornerRadius != entityPillSpaceRadius {
+		t.Fatalf("expected space pill CornerRadius=%v, got %v", entityPillSpaceRadius, spacePill.Style.CornerRadius)
 	}
 
 	app.Press("label:Room General")

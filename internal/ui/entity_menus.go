@@ -452,6 +452,80 @@ type adwUserPillOptions struct {
 	TestID        string
 }
 
+const (
+	entityPillMaxWidth      = core.Points(160)
+	entityPillTextMaxWidth  = core.Points(130)
+	entityPillAvatarSize    = core.Points(16)
+	entityPillCapsuleRadius = core.Points(999)
+	entityPillSpaceRadius   = core.Points(6) // concentric with 16pt space icon (radius 4)
+	spacePillAvatarRadius   = core.Points(4)
+)
+
+type adwEntityPillOptions struct {
+	TestID      string
+	LabelFunc   func() string
+	Tooltip     func() string
+	OnPress     func()
+	TextFunc    func() string
+	RoundedRect func() bool // rounded rectangle matching small space icon instead of capsule
+	Leading     core.Node
+}
+
+// adwEntityPill renders the shared interactive pill chrome used by user, room,
+// and space pills (16pt leading avatar/icon + truncated label, 160pt max).
+func (a *App) adwEntityPill(opts adwEntityPillOptions) core.Node {
+	return core.View{
+		TestID:    opts.TestID,
+		LabelFunc: opts.LabelFunc,
+		Tooltip:   a.tooltipFunc(opts.Tooltip),
+		Role:      core.RoleButton,
+		OnPress: func(core.PressEvent) {
+			if opts.OnPress != nil {
+				opts.OnPress()
+			}
+		},
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			radius := entityPillCapsuleRadius
+			if opts.RoundedRect != nil && opts.RoundedRect() {
+				radius = entityPillSpaceRadius
+			}
+			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          4,
+				MaxWidth:     core.Pt(entityPillMaxWidth),
+				Padding:      core.Edges{Left: 3, Top: 1, Right: 7, Bottom: 1},
+				CornerRadius: radius,
+				Overflow:     core.Hidden,
+				Background:   p.Surface0,
+				Cursor:       core.CursorPointer,
+				Hover:        &core.Style{Background: p.Surface1},
+			}
+		},
+		Children: []core.Node{
+			core.View{
+				Style:    core.Style{FlexShrink: core.NoShrink},
+				Children: []core.Node{opts.Leading},
+			},
+			core.Text{
+				ContentFunc: opts.TextFunc,
+				MaxLines:    1,
+				StyleFunc: func() core.Style {
+					return core.Style{
+						FlexShrink: core.Shrink(1),
+						MinWidth:   core.Pt(0),
+						MaxWidth:   core.Pt(entityPillTextMaxWidth),
+						FontSize:   13,
+						FontWeight: core.FontWeightSemibold,
+						Color:      a.palette().Text,
+					}
+				},
+			},
+		},
+	}
+}
+
 // adwUserPill renders a unified interactive user pill with a 16pt avatar and
 // display name. Left-click opens User Details; right-click opens the shared
 // user context menu (User Details, Direct Chat, Mention, Copy User ID).
@@ -564,12 +638,7 @@ func (a *App) adwUserPill(cx *core.Scope, opts adwUserPillOptions) core.Node {
 		return uid, name, abbr, mxc, colorIdx
 	}
 
-	const (
-		userPillMaxWidth     = core.Points(160)
-		userPillTextMaxWidth = core.Points(130)
-	)
-
-	pill := core.View{
+	pill := a.adwEntityPill(adwEntityPillOptions{
 		TestID: opts.TestID,
 		LabelFunc: func() string {
 			_, name, _, _, _ := resolveUser()
@@ -578,71 +647,35 @@ func (a *App) adwUserPill(cx *core.Scope, opts adwUserPillOptions) core.Node {
 			}
 			return name
 		},
-		Tooltip: a.tooltipFunc(func() string {
+		Tooltip: func() string {
 			uid, name, _, _, _ := resolveUser()
 			if name != "" && uid != "" && name != string(uid) {
 				return name + "\n" + string(uid)
 			}
 			return string(uid)
-		}),
-		Role: core.RoleButton,
-		OnPress: func(core.PressEvent) {
+		},
+		OnPress: func() {
 			if uid := userIDFn(); uid != "" {
 				a.openUserDetails(cx, uid, roomIDFn())
 			}
 		},
-		StyleFunc: func() core.Style {
-			p := a.palette()
-			return core.Style{
-				Direction:    core.Row,
-				AlignItems:   core.AlignCenter,
-				Gap:          4,
-				MaxWidth:     core.Pt(userPillMaxWidth),
-				Padding:      core.Edges{Left: 3, Top: 1, Right: 7, Bottom: 1},
-				CornerRadius: 999,
-				Overflow:     core.Hidden,
-				Background:   p.Surface0,
-				Cursor:       core.CursorPointer,
-				Hover:        &core.Style{Background: p.Surface1},
-			}
+		TextFunc: func() string {
+			_, name, _, _, _ := resolveUser()
+			return name
 		},
-		Children: []core.Node{
-			core.View{
-				Style: core.Style{FlexShrink: core.NoShrink},
-				Children: []core.Node{
-					a.adwAvatar(
-						cx,
-						func() id.ContentURIString { _, _, _, mxc, _ := resolveUser(); return mxc },
-						func() string { _, _, abbr, _, _ := resolveUser(); return abbr },
-						func() int { _, _, _, _, idx := resolveUser(); return idx },
-						16,
-						999,
-						8,
-					),
-				},
-			},
-			core.Text{
-				ContentFunc: func() string {
-					_, name, _, _, _ := resolveUser()
-					return name
-				},
-				MaxLines: 1,
-				StyleFunc: func() core.Style {
-					return core.Style{
-						FlexShrink: core.Shrink(1),
-						MinWidth:   core.Pt(0),
-						MaxWidth:   core.Pt(userPillTextMaxWidth),
-						FontSize:   13,
-						FontWeight: core.FontWeightSemibold,
-						Color:      a.palette().Text,
-					}
-				},
-			},
-		},
-	}
+		Leading: a.adwAvatar(
+			cx,
+			func() id.ContentURIString { _, _, _, mxc, _ := resolveUser(); return mxc },
+			func() string { _, _, abbr, _, _ := resolveUser(); return abbr },
+			func() int { _, _, _, _, idx := resolveUser(); return idx },
+			entityPillAvatarSize,
+			entityPillCapsuleRadius,
+			8,
+		),
+	})
 	return a.adwUserContextMenu(
 		cx,
-		core.Style{MaxWidth: core.Pt(userPillMaxWidth), FlexShrink: core.NoShrink},
+		core.Style{MaxWidth: core.Pt(entityPillMaxWidth), FlexShrink: core.NoShrink},
 		userIDFn,
 		roomIDFn,
 		pill,
@@ -771,12 +804,7 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 		return r.name
 	}
 
-	const (
-		roomPillMaxWidth     = core.Points(160)
-		roomPillTextMaxWidth = core.Points(130)
-	)
-
-	pill := core.View{
+	pill := a.adwEntityPill(adwEntityPillOptions{
 		TestID: opts.TestID,
 		LabelFunc: func() string {
 			r := resolveRoom()
@@ -791,7 +819,7 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 			}
 			return locales.RoomLabel(cx, r.name)
 		},
-		Tooltip: a.tooltipFunc(func() string {
+		Tooltip: func() string {
 			r := resolveRoom()
 			if r.joined {
 				idLine := string(r.alias)
@@ -811,101 +839,69 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 				return locales.RoomClickToJoin(cx, r.target)
 			}
 			return r.name
-		}),
-		Role:    core.RoleButton,
-		OnPress: func(core.PressEvent) { openTarget(true) },
-		StyleFunc: func() core.Style {
-			p := a.palette()
-			return core.Style{
-				Direction:    core.Row,
-				AlignItems:   core.AlignCenter,
-				Gap:          4,
-				MaxWidth:     core.Pt(roomPillMaxWidth),
-				Padding:      core.Edges{Left: 3, Top: 1, Right: 7, Bottom: 1},
-				CornerRadius: 999,
-				Overflow:     core.Hidden,
-				Background:   p.Surface0,
-				Cursor:       core.CursorPointer,
-				Hover:        &core.Style{Background: p.Surface1},
-			}
 		},
-		Children: []core.Node{
-			core.View{
-				Style: core.Style{FlexShrink: core.NoShrink},
-				Children: []core.Node{
-					core.Show{
-						When: func() bool { return resolveRoom().joined },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Show{
-								When: func() bool { return resolveRoom().isSpace },
-								Then: func(cx *core.Scope) core.Node {
-									return a.adwAvatar(
-										cx,
-										func() id.ContentURIString { return resolveRoom().mxc },
-										func() string { return resolveRoom().abbr },
-										func() int { return resolveRoom().colorIdx },
-										16,
-										4,
-										8,
-									)
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return a.adwAvatar(
-										cx,
-										func() id.ContentURIString { return resolveRoom().mxc },
-										func() string { return resolveRoom().abbr },
-										func() int { return resolveRoom().colorIdx },
-										16,
-										999,
-										8,
-									)
-								},
-							}
-						},
-						Else: func(*core.Scope) core.Node {
-							return core.View{
-								StyleFunc: func() core.Style {
-									return core.Style{
-										Width:          core.Pt(16),
-										Height:         core.Pt(16),
-										CornerRadius:   999,
-										Background:     a.palette().Surface1,
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
-									}
-								},
-								Children: []core.Node{
-									core.Icon{
-										SVG: lucide.Hash(),
-										StyleFunc: func() core.Style {
-											return core.Style{FontSize: 10, Color: a.palette().Subtext1}
-										},
-									},
-								},
-							}
+		OnPress:  func() { openTarget(true) },
+		TextFunc: func() string { return displayName(resolveRoom()) },
+		RoundedRect: func() bool {
+			r := resolveRoom()
+			return r.joined && r.isSpace
+		},
+		Leading: core.Show{
+			When: func() bool { return resolveRoom().joined },
+			Then: func(cx *core.Scope) core.Node {
+				return core.Show{
+					When: func() bool { return resolveRoom().isSpace },
+					Then: func(cx *core.Scope) core.Node {
+						return a.adwAvatar(
+							cx,
+							func() id.ContentURIString { return resolveRoom().mxc },
+							func() string { return resolveRoom().abbr },
+							func() int { return resolveRoom().colorIdx },
+							entityPillAvatarSize,
+							spacePillAvatarRadius,
+							8,
+						)
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return a.adwAvatar(
+							cx,
+							func() id.ContentURIString { return resolveRoom().mxc },
+							func() string { return resolveRoom().abbr },
+							func() int { return resolveRoom().colorIdx },
+							entityPillAvatarSize,
+							entityPillCapsuleRadius,
+							8,
+						)
+					},
+				}
+			},
+			Else: func(*core.Scope) core.Node {
+				return core.View{
+					StyleFunc: func() core.Style {
+						return core.Style{
+							Width:          core.Pt(entityPillAvatarSize),
+							Height:         core.Pt(entityPillAvatarSize),
+							CornerRadius:   entityPillCapsuleRadius,
+							Background:     a.palette().Surface1,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+						}
+					},
+					Children: []core.Node{
+						core.Icon{
+							SVG: lucide.Hash(),
+							StyleFunc: func() core.Style {
+								return core.Style{FontSize: 10, Color: a.palette().Subtext1}
+							},
 						},
 					},
-				},
-			},
-			core.Text{
-				ContentFunc: func() string { return displayName(resolveRoom()) },
-				MaxLines:    1,
-				StyleFunc: func() core.Style {
-					return core.Style{
-						FlexShrink: core.Shrink(1),
-						MinWidth:   core.Pt(0),
-						MaxWidth:   core.Pt(roomPillTextMaxWidth),
-						FontSize:   13,
-						FontWeight: core.FontWeightSemibold,
-						Color:      a.palette().Text,
-					}
-				},
+				}
 			},
 		},
-	}
+	})
 
 	return a.adwContextMenu(
-		core.Style{MaxWidth: core.Pt(roomPillMaxWidth), FlexShrink: core.NoShrink},
+		core.Style{MaxWidth: core.Pt(entityPillMaxWidth), FlexShrink: core.NoShrink},
 		nil,
 		pill,
 		core.Show{
