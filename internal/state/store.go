@@ -732,6 +732,18 @@ func (s *Store) UnreadCountAfterReadLocked(roomID id.RoomID) (count int, lastRea
 	return 0, len(tl) - 1
 }
 
+// UnreadSummaryLocked returns the unread count after the room's effective last
+// read message along with that message's EventID (empty if older than the
+// currently loaded timeline window).
+func (s *Store) UnreadSummaryLocked(roomID id.RoomID) (count int, lastReadEventID id.EventID) {
+	count, idx := s.UnreadCountAfterReadLocked(roomID)
+	tl := s.Timelines[roomID]
+	if idx >= 0 && idx < len(tl) && tl[idx] != nil {
+		return count, tl[idx].EventID
+	}
+	return count, ""
+}
+
 // AdvanceReadPositionLocked monotonically moves the room's last read position forward
 // to msg. It ignores pending local echoes and never moves backward when scrolling up.
 func (s *Store) AdvanceReadPositionLocked(roomID id.RoomID, msg *Message) bool {

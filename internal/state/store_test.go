@@ -67,6 +67,9 @@ func TestReadPositionTracking(t *testing.T) {
 		if cnt, idx := s.UnreadCountAfterReadLocked(rid); cnt != 2 || idx != 1 {
 			t.Fatalf("UnreadCountAfterReadLocked = (%d, %d), want (2, 1)", cnt, idx)
 		}
+		if cnt, evID := s.UnreadSummaryLocked(rid); cnt != 2 || evID != "$2" {
+			t.Fatalf("UnreadSummaryLocked = (%d, %q), want (2, $2)", cnt, evID)
+		}
 
 		// Scrolling up to an older message must NOT move the read marker backward.
 		if s.AdvanceReadPositionLocked(rid, m1) {
@@ -88,6 +91,9 @@ func TestReadPositionTracking(t *testing.T) {
 		s.ReadPositions[rid] = state.ReadPosition{EventID: "$older", Timestamp: base.Add(500 * time.Millisecond)}
 		if cnt, idx := s.UnreadCountAfterReadLocked(rid); cnt != 3 || idx != 0 {
 			t.Fatalf("timestamp fallback: got (%d, %d), want (3, 0)", cnt, idx)
+		}
+		if cnt, evID := s.UnreadSummaryLocked(rid); cnt != 3 || evID != "$1" {
+			t.Fatalf("UnreadSummaryLocked timestamp fallback = (%d, %q), want (3, $1)", cnt, evID)
 		}
 
 		// Own messages and pending local echoes must never count as unread.

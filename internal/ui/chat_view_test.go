@@ -1,0 +1,502 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package ui
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/config"
+	"crychic/internal/state"
+)
+
+func TestChatViewAsyncAnchorRestoreWithCollapsedStatusGroupStaysAligned(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 11, 50, 0, 0, time.UTC)
+	rid := id.RoomID("!collapsed-anchor:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test"}
+		s.SelectedRoom = rid
+		// Initially only the latest message is loaded; saved anchor "$target" is older.
+		s.Timelines[rid] = []*state.Message{
+			{EventID: "$latest", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", SenderAbbr: "A", Timestamp: t0.Add(10 * time.Minute), Body: "latest"},
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:            "$latest",
+			Timestamp:          t0.Add(10 * time.Minute),
+			ScrollAnchorID:     "$target",
+			ScrollAnchorOffset: 6,
+		}
+		s.TimelineRev[rid] = 1
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	cv := newChatView(a)
+	cv.loadMessageContextFn = func(_ context.Context, roomID id.RoomID, target id.EventID) bool {
+		if target != "$target" {
+			return false
+		}
+		st.WithLock(func(s *state.Store) {
+			// Prepend 4 consecutive status events (collapses 4 -> 1, delta K=3)
+			// followed by a multi-message group containing "$target".
+			loaded := []*state.Message{
+				{EventID: "$s1", RoomID: roomID, Sender: "@a:example.org", Timestamp: t0, IsStatus: true, StatusKind: state.StatusRoomCreated},
+				{EventID: "$s2", RoomID: roomID, Sender: "@a:example.org", Timestamp: t0.Add(time.Second), IsStatus: true, StatusKind: state.StatusEncryptionEnabled},
+				{EventID: "$s3", RoomID: roomID, Sender: "@a:example.org", Timestamp: t0.Add(2 * time.Second), IsStatus: true, StatusKind: state.StatusMemberJoined},
+				{EventID: "$s4", RoomID: roomID, Sender: "@a:example.org", Timestamp: t0.Add(3 * time.Second), IsStatus: true, StatusKind: state.StatusTopicChanged},
+				{EventID: "$target", RoomID: roomID, Sender: "@aleksana:example.org", SenderName: "aleksana", SenderAbbr: "a", Timestamp: t0.Add(time.Minute), Body: "HTMX"},
+				{EventID: "$g1", RoomID: roomID, Sender: "@aleksana:example.org", SenderName: "aleksana", SenderAbbr: "a", Timestamp: t0.Add(time.Minute + time.Second), Body: "compact follow-up"},
+				{EventID: "$g2", RoomID: roomID, Sender: "@nil:example.org", SenderName: "Nil", SenderAbbr: "N", Timestamp: t0.Add(2 * time.Minute), Body: "next sender"},
+			}
+			// Add enough trailing messages so content exceeds the 600pt viewport and scrolling to row 1 does not clamp to 0.
+			for i := 0; i < 20; i++ {
+				loaded = append(loaded, &state.Message{
+					EventID:    id.EventID(fmt.Sprintf("$tail%d", i)),
+					RoomID:     roomID,
+					Sender:     "@carol:example.org",
+					SenderName: "Carol",
+					SenderAbbr: "C",
+					Timestamp:  t0.Add(time.Duration(3+i) * 3 * time.Minute),
+					Body:       fmt.Sprintf("tail %d", i),
+				})
+			}
+			s.Timelines[roomID] = append(loaded, s.Timelines[roomID]...)
+			s.TimelineRev[roomID]++
+		})
+		return true
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a.scopeMu.Lock()
+		a.rootCx = cx
+		a.scopeMu.Unlock()
+		a.rev = core.NewSignal(cx, uint64(0))
+		a.selectedRoom = core.NewSignal(cx, rid)
+		cv.BindSignals(cx)
+		cv.OnLayout(cx, core.Bounds{Size: core.Size{Width: 800, Height: 600}})
+		cx.Effect(func() {
+			cv.SyncFromStore(cx)
+		})
+		return core.View{}
+	}, nsgotest.Size(800, 600))
+
+	// Advance until async loader finishes and posts back to UI thread.
+	deadline := time.Now().Add(2 * time.Second)
+	for !cv.IsRestored() && time.Now().Before(deadline) {
+		app.Advance(10 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !cv.IsRestored() {
+		t.Fatal("expected chatView to finish async anchor restore")
+	}
+
+	// Compiled model must have 25 rows: [status-group($s1..$s4), $target, $g1(compact), $g2, 20 tails, $latest].
+	cv.mu.Lock()
+	rowCount := cv.model.Len()
+	cv.mu.Unlock()
+	if rowCount != 25 {
+		t.Fatalf("compiled model rows = %d, want 25 (4 status collapsed to 1 + 24 msgs)", rowCount)
+	}
+
+	// TopPosition must land on row 1 ($target), NOT row 4 (raw index offset by K=3).
+	idx, evID, _, ok := cv.TopPosition()
+	if !ok || idx != 1 || evID != "$target" {
+		t.Fatalf("TopPosition() = (%d, %q, ok=%v), want (1, $target, true)", idx, evID, ok)
+	}
+
+	// Leading groups published to UI must match compiled model exactly:
+	// 1 status group (HasAvatar=false) + aleksana [2 rows] + Nil [1 row].
+	groups := cv.groupsSig.GetUntracked()
+	wantPrefix := []chatGroupItem{
+		{Key: "status-group:$s1", HasAvatar: false},
+		{Key: "$target", HasAvatar: true},
+		{Key: "$g2", HasAvatar: true},
+	}
+	if len(groups) < len(wantPrefix) || !slices.Equal(groups[:len(wantPrefix)], wantPrefix) {
+		t.Fatalf("groupsSig prefix = %+v, want %+v", groups, wantPrefix)
+	}
+	if keys := cv.groupSlots["$target"].rowKeysSig.GetUntracked(); !slices.Equal(keys, []string{"$target", "$g1"}) {
+		t.Fatalf("$target group rows = %v, want [$target $g1]", keys)
+	}
+	if head := cv.groupSlots["$target"].headSig.GetUntracked(); head.Sender != "@aleksana:example.org" || head.Abbr != "a" {
+		t.Fatalf("$target head snapshot = %+v, want aleksana", head)
+	}
+	if snap := cv.rowSlots["$g1"].sig.GetUntracked(); !snap.Compact || snap.Msg == nil || snap.Msg.Body != "compact follow-up" {
+		t.Fatalf("$g1 snapshot = %+v, want compact follow-up", snap)
+	}
+}
+
+func TestChatViewFineGrainedRowSignalsIsolateSingleRowUpdate(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!finegrain:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Fine"}
+		s.SelectedRoom = rid
+		for i := 0; i < 6; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
+				RoomID:     rid,
+				Sender:     id.UserID(fmt.Sprintf("@u%d:example.org", i)),
+				SenderName: fmt.Sprintf("User%d", i),
+				Timestamp:  t0.Add(time.Duration(i) * time.Minute),
+				Body:       fmt.Sprintf("body %d", i),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{EventID: "$m5", Timestamp: t0.Add(5 * time.Minute)}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	cv := newChatView(a)
+	runs := make(map[string]int)
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a.scopeMu.Lock()
+		a.rootCx = cx
+		a.scopeMu.Unlock()
+		a.rev = core.NewSignal(cx, uint64(0))
+		a.selectedRoom = core.NewSignal(cx, rid)
+		cv.BindSignals(cx)
+		cv.OnLayout(cx, core.Bounds{Size: core.Size{Width: 800, Height: 600}})
+		cx.Effect(func() {
+			cv.SyncFromStore(cx)
+		})
+		return core.View{
+			Children: []core.Node{
+				core.Each(
+					func() []chatGroupItem { return cv.groupsSig.Get() },
+					func(g chatGroupItem) string { return g.Key },
+					func(groupCx *core.Scope, item func() chatGroupItem, _ func() int) core.Node {
+						slot := cv.BindGroupSlot(groupCx, item().Key)
+						return core.View{
+							Children: []core.Node{
+								core.Each(
+									func() []string { return slot.rowKeysSig.Get() },
+									func(k string) string { return k },
+									func(rowCx *core.Scope, keyFn func() string, _ func() int) core.Node {
+										rkey := keyFn()
+										rslot := cv.BindRowSlot(rowCx, rkey)
+										return core.Text{
+											ContentFunc: func() string {
+												runs[rkey]++
+												snap := rslot.sig.Get()
+												if snap.Msg != nil {
+													return snap.Msg.Body
+												}
+												return ""
+											},
+										}
+									},
+								),
+							},
+						}
+					},
+				),
+			},
+		}
+	}, nsgotest.Size(800, 600))
+	app.Advance(0)
+
+	before := make(map[string]int, len(runs))
+	for k, c := range runs {
+		before[k] = c
+	}
+
+	// Mutate ONLY $m2 in place (just like matrix/state reaction & edit updates do) and bump TimelineRev.
+	st.WithLock(func(s *state.Store) {
+		s.Timelines[rid][2].Body = "edited body 2"
+		s.TimelineRev[rid]++
+	})
+	a.rev.Update(func(n uint64) uint64 { return n + 1 })
+	app.Advance(0)
+
+	if runs["$m2"] <= before["$m2"] {
+		t.Fatalf("expected $m2 binding to re-run on edit, before=%d after=%d", before["$m2"], runs["$m2"])
+	}
+	for i := 0; i < 6; i++ {
+		k := fmt.Sprintf("$m%d", i)
+		if k == "$m2" {
+			continue
+		}
+		if runs[k] != before[k] {
+			t.Fatalf("untouched sibling row %s re-ran on $m2 edit: before=%d after=%d", k, before[k], runs[k])
+		}
+	}
+
+	// Unrelated App.rev update (e.g. typing indicator in another room) must trigger 0 row updates.
+	a.rev.Update(func(n uint64) uint64 { return n + 1 })
+	app.Advance(0)
+	for i := 0; i < 6; i++ {
+		k := fmt.Sprintf("$m%d", i)
+		want := before[k]
+		if k == "$m2" {
+			want = runs["$m2"]
+		}
+		if runs[k] != want {
+			t.Fatalf("unrelated rev bump re-ran row %s: got %d want %d", k, runs[k], want)
+		}
+	}
+}
+
+func TestChatViewUnreadAutoFollowMapsLastReadThroughCollapsedStatusGroup(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!unread-collapsed:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Unread"}
+		s.SelectedRoom = rid
+		// 5 consecutive status events (collapses 5 -> 1 row at index 0), followed by $read (row 1),
+		// then 10 unread messages ($u0..$u9 -> rows 2..11).
+		msgs := []*state.Message{
+			{EventID: "$s1", RoomID: rid, Sender: "@a:example.org", Timestamp: t0, IsStatus: true, StatusKind: state.StatusRoomCreated},
+			{EventID: "$s2", RoomID: rid, Sender: "@a:example.org", Timestamp: t0.Add(time.Second), IsStatus: true, StatusKind: state.StatusEncryptionEnabled},
+			{EventID: "$s3", RoomID: rid, Sender: "@a:example.org", Timestamp: t0.Add(2 * time.Second), IsStatus: true, StatusKind: state.StatusMemberJoined},
+			{EventID: "$s4", RoomID: rid, Sender: "@a:example.org", Timestamp: t0.Add(3 * time.Second), IsStatus: true, StatusKind: state.StatusTopicChanged},
+			{EventID: "$s5", RoomID: rid, Sender: "@a:example.org", Timestamp: t0.Add(4 * time.Second), IsStatus: true, StatusKind: state.StatusRoomNameChanged},
+			{EventID: "$read", RoomID: rid, Sender: "@bob:example.org", SenderName: "Bob", Timestamp: t0.Add(time.Minute), Body: "last read"},
+		}
+		for i := 0; i < 10; i++ {
+			msgs = append(msgs, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$u%d", i)),
+				RoomID:     rid,
+				Sender:     "@bob:example.org",
+				SenderName: "Bob",
+				Timestamp:  t0.Add(time.Duration(2+i) * time.Minute),
+				Body:       fmt.Sprintf("unread %d", i),
+			})
+		}
+		s.Timelines[rid] = msgs
+		s.ReadPositions[rid] = state.ReadPosition{EventID: "$read", Timestamp: t0.Add(time.Minute)}
+		s.TimelineRev[rid] = 1
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	cv := newChatView(a)
+	cv.OnLayout(nil, core.Bounds{Size: core.Size{Width: 800, Height: 200}})
+	cv.SyncFromStore(nil)
+
+	// $read is at raw index 5, but compiled display index 1.
+	// ScrollToIndexAt(1, 1.0, 0) must pin key "$read" (rowHint=1), not raw index 5.
+	cv.mu.Lock()
+	gotMode := cv.mode
+	gotKey := cv.pin.key
+	gotHint := cv.pin.rowHint
+	cv.mu.Unlock()
+	if gotMode != chatModePinned || gotKey != "$read" || gotHint != 1 {
+		t.Fatalf("after >=8 unread restore: mode=%d key=%q hint=%d, want (Pinned, $read, 1)", gotMode, gotKey, gotHint)
+	}
+	if cv.IsFollowingBottom() {
+		t.Fatal("expected IsFollowingBottom()=false after >=8 unread restore")
+	}
+
+	// Verify that real EventID is also used when TopPosition lands on the collapsed status group.
+	cv.OnScroll(nil, core.ScrollEvent{
+		Offset:      core.Point{Y: 0},
+		ContentSize: core.Size{Width: 800, Height: 2000},
+		Size:        core.Size{Width: 800, Height: 200},
+	})
+	idx, evID, _, ok := cv.TopPosition()
+	if !ok || idx != 0 || evID != "$s1" {
+		t.Fatalf("TopPosition at top status group = (%d, %q, ok=%v), want (0, $s1, true) with real Matrix EventID", idx, evID, ok)
+	}
+}
+
+func TestChatViewAnimatedJumpStateMachineAndPageScroll(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!sm:example.org")
+	raw := make([]*state.Message, 80)
+	for i := range raw {
+		raw[i] = &state.Message{
+			EventID:   id.EventID(fmt.Sprintf("$m%d", i)),
+			RoomID:    rid,
+			Sender:    "@alice:example.org",
+			Timestamp: t0.Add(time.Duration(i) * 5 * time.Minute),
+			Body:      fmt.Sprintf("message %d", i),
+		}
+	}
+	m := buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: raw})
+	cv := newChatView(nil)
+	cv.OnLayout(nil, core.Bounds{Size: core.Size{Width: 600, Height: 400}})
+	cv.installModel(m, false)
+	cv.mu.Lock()
+	cv.restored = true
+	cv.mu.Unlock()
+
+	_, contentH, vpH := cv.Metrics()
+	maxY := contentH - vpH
+	// Start ~1.2 viewports above bottom so ScrollToEnd(animated=true) stays animated.
+	startY := maxY - vpH*1.2
+	cv.OnScroll(nil, core.ScrollEvent{
+		Offset:      core.Point{Y: startY},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+	if cv.Mode() != chatModeFreeScroll {
+		t.Fatalf("mode = %d, want FreeScroll", cv.Mode())
+	}
+
+	cv.ScrollToEnd(true, true)
+	if cv.Mode() != chatModeAnimatingJump || !cv.IsFollowingBottom() {
+		t.Fatalf("after animated ScrollToEnd: mode=%d follow=%v, want AnimatingJump & true", cv.Mode(), cv.IsFollowingBottom())
+	}
+
+	// Mid-animation progress frame stays AnimatingJump.
+	cv.OnScroll(nil, core.ScrollEvent{
+		Offset:      core.Point{Y: startY + vpH*0.5},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+	if cv.Mode() != chatModeAnimatingJump {
+		t.Fatalf("mid-animation mode = %d, want AnimatingJump", cv.Mode())
+	}
+
+	// Reverse wheel scroll interrupts immediately.
+	cv.OnScroll(nil, core.ScrollEvent{
+		Offset:      core.Point{Y: startY + vpH*0.2},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+	if cv.Mode() != chatModeFreeScroll || cv.IsFollowingBottom() {
+		t.Fatalf("after reverse interrupt: mode=%d follow=%v, want FreeScroll & false", cv.Mode(), cv.IsFollowingBottom())
+	}
+
+	// Far jump (> 2 viewports) downgrades to instant Pinned.
+	cv.OnScroll(nil, core.ScrollEvent{
+		Offset:      core.Point{Y: 0},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+	cv.ScrollToEnd(true, true)
+	if cv.Mode() == chatModeAnimatingJump {
+		t.Fatal("expected >2-viewport ScrollToEnd to downgrade from AnimatingJump to instant")
+	}
+
+	// PageUp repeated mid-flight steps from previous target.
+	cv.OnScroll(nil, core.ScrollEvent{
+		Offset:      core.Point{Y: 2000},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+	page := vpH * chatPageFraction
+	cv.PageScroll(nil, -1)
+	cv.mu.Lock()
+	t1 := cv.page.toY
+	cv.mu.Unlock()
+	if math.Abs(float64(t1-(2000-page))) > 0.5 {
+		t.Fatalf("first PageScroll target = %.1f, want %.1f", t1, 2000-page)
+	}
+	cv.OnScroll(nil, core.ScrollEvent{
+		Offset:      core.Point{Y: 1850},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+	cv.PageScroll(nil, -1)
+	cv.mu.Lock()
+	t2 := cv.page.toY
+	cv.mu.Unlock()
+	if math.Abs(float64(t2-(2000-2*page))) > 0.5 {
+		t.Fatalf("repeated PageScroll target = %.1f, want %.1f", t2, 2000-2*page)
+	}
+}
+
+func TestChatViewLegacySyntheticAnchorNormalizesAndReadWatermarkUsesRealEventID(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!legacy-anchor:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Legacy"}
+		s.SelectedRoom = rid
+		s.Timelines[rid] = []*state.Message{
+			{EventID: "$m9", RoomID: rid, Sender: "@a:example.org", Timestamp: t0.Add(time.Hour), Body: "latest"},
+		}
+		// Legacy persisted anchor using synthetic "status-group:$s1" ID.
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:        "$s1",
+			Timestamp:      t0,
+			ScrollAnchorID: "status-group:$s1",
+		}
+		s.TimelineRev[rid] = 1
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	cv := newChatView(a)
+	var requestedTarget id.EventID
+	cv.loadMessageContextFn = func(_ context.Context, roomID id.RoomID, target id.EventID) bool {
+		requestedTarget = target
+		st.WithLock(func(s *state.Store) {
+			older := []*state.Message{
+				{EventID: "$s1", RoomID: roomID, Sender: "@a:example.org", Timestamp: t0, IsStatus: true, StatusKind: state.StatusRoomCreated},
+				{EventID: "$s2", RoomID: roomID, Sender: "@a:example.org", Timestamp: t0.Add(time.Second), IsStatus: true, StatusKind: state.StatusEncryptionEnabled},
+				{EventID: "$s3", RoomID: roomID, Sender: "@a:example.org", Timestamp: t0.Add(2 * time.Second), IsStatus: true, StatusKind: state.StatusMemberJoined},
+				{EventID: "$s4", RoomID: roomID, Sender: "@a:example.org", Timestamp: t0.Add(3 * time.Second), IsStatus: true, StatusKind: state.StatusTopicChanged},
+			}
+			s.Timelines[roomID] = append(older, s.Timelines[roomID]...)
+			s.TimelineRev[roomID]++
+		})
+		return true
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a.scopeMu.Lock()
+		a.rootCx = cx
+		a.scopeMu.Unlock()
+		a.rev = core.NewSignal(cx, uint64(0))
+		a.selectedRoom = core.NewSignal(cx, rid)
+		cv.BindSignals(cx)
+		cv.OnLayout(cx, core.Bounds{Size: core.Size{Width: 800, Height: 600}})
+		cx.Effect(func() { cv.SyncFromStore(cx) })
+		return core.View{}
+	}, nsgotest.Size(800, 600))
+
+	deadline := time.Now().Add(2 * time.Second)
+	for !cv.IsRestored() && time.Now().Before(deadline) {
+		app.Advance(10 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if requestedTarget != "$s1" {
+		t.Fatalf("loadMessageContext target = %q, want normalized real EventID $s1", requestedTarget)
+	}
+
+	// Scrolling over a collapsed status group must advance ReadPosition to the real last status event ($s4), never "status-group:$s1".
+	st.WithLock(func(s *state.Store) {
+		s.Timelines[rid] = s.Timelines[rid][:4] // only the collapsed status group
+		s.TimelineRev[rid]++
+	})
+	a.rev.Update(func(n uint64) uint64 { return n + 1 })
+	app.Advance(0)
+	_, contentH, vpH := cv.Metrics()
+	// First event delivers the platform echo of the restore ScrollTo(0); second is user scroll.
+	ev := core.ScrollEvent{
+		Offset:      core.Point{Y: 0},
+		ContentSize: core.Size{Width: 800, Height: contentH},
+		Size:        core.Size{Width: 800, Height: vpH},
+	}
+	cv.OnScroll(nil, ev)
+	cv.OnScroll(nil, ev)
+	st.WithRLock(func(s *state.Store) {
+		if got := s.ReadPositions[rid].EventID; got != "$s4" {
+			t.Fatalf("ReadPosition.EventID after viewing status group = %q, want real event $s4", got)
+		}
+	})
+}
