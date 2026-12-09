@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/base/textview/highlight"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -961,24 +962,12 @@ func (a *App) chatTimeline(
 								},
 							},
 							core.Each(
-								func() []visibleRow { return a.chatScroll.vlist.visibleItemsSig.Get() },
-								func(r visibleRow) string { return r.key },
-								func(rowCx *core.Scope, itemFn func() visibleRow, _ func() int) core.Node {
-									return core.View{
-										OnLayout: func(b core.Bounds) {
-											a.chatScroll.OnRowMeasured(itemFn().key, b.Origin.Y, b.Size.Height)
-										},
-										Style: core.Style{
-											Width:      core.Pct(100),
-											FlexShrink: core.NoShrink,
-										},
-										Children: []core.Node{
-											a.messageRow(rowCx, messagesFn, func() int { return itemFn().index }, highlighter),
-										},
-									}
+								func() []visibleGroup { return a.chatScroll.vlist.visibleGroupsSig.Get() },
+								func(g visibleGroup) string { return g.key },
+								func(groupCx *core.Scope, group func() visibleGroup, _ func() int) core.Node {
+									return a.chatMessageGroup(groupCx, messagesFn, group, highlighter)
 								},
 							),
-							a.chatStickyAvatars(cx, messagesFn),
 						},
 					},
 				},
@@ -988,40 +977,66 @@ func (a *App) chatTimeline(
 	}
 }
 
-// chatStickyAvatars draws each message group's avatar over the row gutter, in
-// a box spanning the group, so the avatar pins to the viewport top while the
-// group's later messages are still in view.
-func (a *App) chatStickyAvatars(cx *core.Scope, messagesFn func() []*state.Message) core.Node {
+// chatMessageGroup renders a message group's mounted rows in one box. The
+// sender avatar sits in that box's gutter as a sticky view, so the core pins
+// it to the viewport top while any of the group shows and the group's end
+// pushes it out.
+func (a *App) chatMessageGroup(cx *core.Scope, messagesFn func() []*state.Message, group func() visibleGroup, highlighter textview.Highlighter) core.Node {
+	// avatarTop is where the head row shows its avatar, below any reply
+	// preview. Until the head row lays out, the group's head is above the
+	// mounted window, where the avatar pins anyway.
+	avatarTop := core.NewSignal(cx, messageRowPadTop+messageAvatarMarginTop)
+	headAt := func() *state.Message {
+		list, idx := messagesFn(), group().head
+		if idx < 0 || idx >= len(list) {
+			return nil
+		}
+		return list[idx]
+	}
 	return core.View{
 		Style: core.Style{
-			Position:      core.Absolute,
-			Top:           core.Pt(0),
-			Bottom:        core.Pt(0),
-			Left:          core.Pt(0),
-			Width:         core.Pt(messageRowPadLeft + messageAvatarSize),
-			PointerEvents: core.PointerEventsBoxNone,
+			Width:      core.Pct(100),
+			FlexShrink: core.NoShrink,
+			Position:   core.Relative,
 		},
 		Children: []core.Node{
 			core.Each(
-				func() []avatarGroup { return a.chatScroll.vlist.avatarGroupsSig.Get() },
-				func(g avatarGroup) string { return g.key },
-				func(groupCx *core.Scope, group func() avatarGroup, _ func() int) core.Node {
-					msgAt := func() *state.Message {
-						list, idx := messagesFn(), group().index
-						if idx < 0 || idx >= len(list) {
-							return nil
+				func() []visibleRow { return group().rows },
+				func(r visibleRow) string { return r.key },
+				func(rowCx *core.Scope, itemFn func() visibleRow, _ func() int) core.Node {
+					onHeadBodyLayout := func(y core.Points) {
+						if itemFn().index != group().head {
+							return
 						}
-						return list[idx]
+						if top := y + messageAvatarMarginTop; avatarTop.GetUntracked() != top {
+							avatarTop.Set(top)
+						}
 					}
 					return core.View{
+						OnLayout: func(b core.Bounds) {
+							a.chatScroll.OnRowMeasured(itemFn().key, b.Origin.Y, b.Size.Height)
+						},
+						Style: core.Style{
+							Width:      core.Pct(100),
+							FlexShrink: core.NoShrink,
+						},
+						Children: []core.Node{
+							a.messageRow(rowCx, messagesFn, func() int { return itemFn().index }, highlighter, onHeadBodyLayout),
+						},
+					}
+				},
+			),
+			core.Show{
+				When: func() bool { return group().head >= 0 },
+				Then: func(avatarCx *core.Scope) core.Node {
+					return core.View{
 						StyleFunc: func() core.Style {
-							g := group()
 							return core.Style{
 								Position:      core.Absolute,
-								Top:           core.Pt(g.top),
+								Top:           core.Pt(avatarTop.Get()),
+								Bottom:        core.Pt(messageRowPadBottom),
 								Left:          core.Pt(messageRowPadLeft),
 								Width:         core.Pt(messageAvatarSize),
-								Height:        core.Pt(g.bottom - g.top),
 								PointerEvents: core.PointerEventsBoxNone,
 							}
 						},
@@ -1032,12 +1047,12 @@ func (a *App) chatStickyAvatars(cx *core.Scope, messagesFn func() []*state.Messa
 									Position: core.Sticky,
 									Top:      core.Pt(avatarStickyInset),
 								},
-								Children: []core.Node{a.messageSenderAvatar(groupCx, msgAt)},
+								Children: []core.Node{a.messageSenderAvatar(avatarCx, headAt)},
 							},
 						},
 					}
 				},
-			),
+			},
 		},
 	}
 }

@@ -1655,7 +1655,7 @@ func TestWindowHysteresisAvoidsScrollChurn(t *testing.T) {
 			ContentSize: core.Size{Width: 800, Height: v.totalH},
 		})
 		top, _, rows := v.computeWindowLocked()
-		if top != top0 || !visibleRowsEqual(rows, rows0) {
+		if top != top0 || !slices.Equal(rows, rows0) {
 			t.Fatalf("scroll by dy=%.0f churned window: topSpacer %.1f->%.1f, rows %d->%d", dy, top0, top, len(rows0), len(rows))
 		}
 	}
@@ -1721,14 +1721,17 @@ func TestStickyAvatarSkipsStatusRows(t *testing.T) {
 	v.publishWindow()
 
 	v.mu.Lock()
-	groups := v.avatarGroupsLocked()
+	_, _, rows := v.computeWindowLocked()
+	groups := v.groupRowsLocked(rows)
 	v.mu.Unlock()
-	var keys []string
+	var avatarKeys []string
 	for _, g := range groups {
-		keys = append(keys, g.key)
+		if g.head >= 0 {
+			avatarKeys = append(avatarKeys, g.key)
+		}
 	}
-	if want := []string{"$m0", "$m1"}; !slices.Equal(keys, want) {
-		t.Fatalf("avatar groups = %v, want %v", keys, want)
+	if want := []string{"$m0", "$m1"}; len(groups) != 3 || !slices.Equal(avatarKeys, want) {
+		t.Fatalf("groups = %+v, want 3 with avatars %v", groups, want)
 	}
 }
 
@@ -1769,17 +1772,20 @@ func TestStickyAvatarFollowsGroupThenLeavesWithIt(t *testing.T) {
 	settle()
 
 	v := a.chatScroll.vlist
-	groupSpan := func() (top, bottom core.Points) {
-		v.mu.Lock()
-		defer v.mu.Unlock()
-		head, end := v.keyIndex["$a0"], v.keyIndex[fmt.Sprintf("$a%d", groupLen-1)]
-		return v.offsets[head] + v.avatarTopInRowLocked(head), v.offsets[end] + v.rowH[end] - messageRowPadBottom
-	}
 	scrollTo := func(y core.Points) {
 		app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: y})
 		settle()
 	}
 	viewportTop := app.Find("id:chat-timeline-scroll").WindowFrame().Origin.Y
+	// groupSpan is where the head row shows the avatar, beside the sender
+	// name, and the group's last text edge, in scroll content coordinates.
+	groupSpan := func() (top, bottom core.Points) {
+		scrollY, _, _ := v.Metrics()
+		name := app.FindMounted("text:Alice").WindowFrame()
+		last := app.FindMounted(fmt.Sprintf("text:$a%d", groupLen-1)).WindowFrame()
+		return name.Origin.Y - viewportTop + scrollY + messageAvatarMarginTop,
+			last.Origin.Y + last.Size.Height - viewportTop + scrollY
+	}
 	// WindowFrame leaves out the sticky shift the platform applies on scroll.
 	avatarY := func() core.Points {
 		avatar := app.Find("id:sticky-avatar:$a0")
@@ -1809,93 +1815,92 @@ func TestStickyAvatarFollowsGroupThenLeavesWithIt(t *testing.T) {
 	}
 }
 
-func TestStickyAvatarStaysAlignedUnderSubEpsilonHeightDrift(t *testing.T) {
-	t0 := time.Date(2026, 12, 8, 21, 0, 0, 0, time.UTC)
-	rid := id.RoomID("!stickydrift:example.org")
-	alice, bob := id.UserID("@alice:example.org"), id.UserID("@bob:example.org")
-
-	// Build 60 messages from Alice (1 head + 59 compact) followed by a new group
-	// from Bob at the bottom.
-	msgs := make([]*state.Message, 0, 62)
-	for i := 0; i < 60; i++ {
-		msgs = append(msgs, &state.Message{
-			EventID:   id.EventID(fmt.Sprintf("$a%d", i)),
-			RoomID:    rid,
-			Sender:    alice,
-			Timestamp: t0.Add(time.Duration(i) * time.Second),
-			Body:      "short",
-		})
+// History prepended to a group joins the group's box instead of making a new
+// one, so the rows already shown are not remounted.
+func TestMessageGroupKeepsBoxWhenHistoryIsPrepended(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!groupkey:example.org")
+	alice := id.UserID("@alice:example.org")
+	msg := func(evID id.EventID, at time.Duration) *state.Message {
+		return &state.Message{EventID: evID, RoomID: rid, Sender: alice, Timestamp: t0.Add(at), Body: string(evID)}
 	}
-	msgs = append(msgs,
-		&state.Message{
-			EventID:   "$b0",
-			RoomID:    rid,
-			Sender:    bob,
-			Timestamp: t0.Add(61 * time.Second),
-			Body:      "bottom head",
-		},
-		&state.Message{
-			EventID:   "$b1",
-			RoomID:    rid,
-			Sender:    bob,
-			Timestamp: t0.Add(62 * time.Second),
-			Body:      "bottom compact",
-		},
-	)
-
 	v := newChatVirtualList(nil)
-	v.OnViewportLayout(900, 1200, true)
-	v.SetMessages(rid, msgs, true)
-	v.publishWindow()
-
-	// Simulate layout where each row's actual height is 0.4pt taller than its
-	// initial estimate (below vlistHeightEpsilon=0.5pt). Each individual row
-	// passes OnRowMeasured with its exact laid-out originY, accumulating 24pt
-	// of vertical shift by the time we reach $b0 near the bottom.
-	v.mu.Lock()
-	y := vlistPadTop
-	measured := make([]struct {
-		key     string
-		originY core.Points
-		h       core.Points
-	}, len(msgs))
-	for i := range msgs {
-		h := v.rowH[i] + 0.4
-		measured[i] = struct {
-			key     string
-			originY core.Points
-			h       core.Points
-		}{key: v.keys[i], originY: y, h: h}
-		y += h
-	}
-	v.mu.Unlock()
-
-	for _, m := range measured {
-		v.OnRowMeasured(m.key, m.originY, m.h, true)
+	v.OnViewportLayout(800, 600, false)
+	groupsOf := func() []visibleGroup {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		_, _, rows := v.computeWindowLocked()
+		return v.groupRowsLocked(rows)
 	}
 
-	v.mu.Lock()
-	groups := v.avatarGroupsLocked()
-	v.mu.Unlock()
+	v.SetMessages(rid, []*state.Message{msg("$a0", time.Minute), msg("$a1", time.Minute+time.Second)}, false)
+	if g := groupsOf(); len(g) != 1 || g[0].key != "$a0" {
+		t.Fatalf("groups = %+v, want one keyed $a0", g)
+	}
 
-	var bobGroup *avatarGroup
-	for i := range groups {
-		if groups[i].key == "$b0" {
-			bobGroup = &groups[i]
-			break
+	v.SetMessages(rid, []*state.Message{msg("$p0", 0), msg("$a0", time.Minute), msg("$a1", time.Minute+time.Second)}, false)
+	g := groupsOf()
+	if len(g) != 1 || g[0].key != "$a0" || g[0].head != 0 || len(g[0].rows) != 3 {
+		t.Fatalf("groups after prepend = %+v, want box $a0 headed by row 0 with 3 rows", g)
+	}
+}
+
+// Opening the Members pane narrows the timeline. Rows short enough not to
+// rewrap keep their frames, so they report no new layout (issue #62): each
+// avatar still sits beside its group's sender name.
+func TestStickyAvatarStaysBesideSenderWhenMembersPaneNarrowsTimeline(t *testing.T) {
+	t0 := time.Date(2026, 12, 8, 21, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!stickynarrow:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Narrow"}
+		s.SelectedRoom = rid
+		add := func(evID id.EventID, sender id.UserID, name, body string, at time.Time) {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID: evID, RoomID: rid, Sender: sender, SenderName: name, SenderAbbr: name[:1],
+				Body: body, Timestamp: at,
+			})
+		}
+		for i := 0; i < 30; i++ {
+			add(id.EventID(fmt.Sprintf("$z%d", i)), "@zed:example.org", "Zed", fmt.Sprintf("zed %d", i), t0.Add(time.Duration(i)*time.Second))
+		}
+		add("$h0", "@huig:example.org", "Huig", "你说是猜", t0.Add(time.Hour))
+		add("$h1", "@huig:example.org", "Huig", "我到时候试试", t0.Add(time.Hour+time.Second))
+		add("$m0", "@me:example.org", "Mine", "不是", t0.Add(time.Hour+2*time.Minute))
+		add("$m1", "@me:example.org", "Mine", "是存法有差别", t0.Add(time.Hour+2*time.Minute+time.Second))
+		s.ReadPositions[rid] = state.ReadPosition{EventID: "$m1", Timestamp: t0.Add(time.Hour + 3*time.Minute)}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1100, 700))
+	settle := func() {
+		for i := 0; i < 4; i++ {
+			app.Advance(0)
 		}
 	}
-	if bobGroup == nil {
-		t.Fatalf("missing avatar group for $b0")
+	a.rightPane.Set("")
+	settle()
+
+	scroll := app.Find("id:chat-timeline-scroll")
+	check := func(when string) {
+		t.Helper()
+		for _, g := range []struct{ key, name string }{{"$h0", "Huig"}, {"$m0", "Mine"}} {
+			avatar := app.FindMounted("id:sticky-avatar:" + g.key)
+			y := avatar.WindowFrame().Origin.Y + scroll.StickyShift(avatar.ID)
+			want := app.Find("text:"+g.name).WindowFrame().Origin.Y + messageAvatarMarginTop
+			if math.Abs(float64(y-want)) > 1 {
+				t.Errorf("%s: %s avatar at y=%.1f, want beside its sender name at %.1f", when, g.key, y, want)
+			}
+		}
 	}
-	wantTop := measured[60].originY + messageRowPadTop + messageAvatarMarginTop
-	if diff := math.Abs(float64(bobGroup.top - wantTop)); diff > 1 {
-		t.Fatalf("$b0 avatar top = %.2f, want %.2f (drifted by %.2fpt)", bobGroup.top, wantTop, bobGroup.top-wantTop)
-	}
-	wantBottom := max(wantTop+messageAvatarSize, measured[61].originY+measured[61].h-messageRowPadBottom)
-	if diff := math.Abs(float64(bobGroup.bottom - wantBottom)); diff > 1 {
-		t.Fatalf("$b0 avatar bottom = %.2f, want %.2f (drifted by %.2fpt)", bobGroup.bottom, wantBottom, bobGroup.bottom-wantBottom)
-	}
+	check("before opening Members")
+
+	a.rightPane.Set("members")
+	settle()
+	check("after opening Members")
 }
 
 func TestCompactMessageRenderingAndNoInlineActionButtons(t *testing.T) {

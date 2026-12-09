@@ -1630,7 +1630,9 @@ func (a *App) statusMessageRow(cx *core.Scope, msgAt func() *state.Message) core
 	}
 }
 
-func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn func() int, highlighter textview.Highlighter) core.Node {
+// messageRow renders one timeline row. onHeadBodyLayout hears where a group
+// head row's body, which its avatar aligns to, starts below any reply preview.
+func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn func() int, highlighter textview.Highlighter, onHeadBodyLayout func(core.Points)) core.Node {
 	msgAt := func() *state.Message {
 		list := listFn()
 		idx := indexFn()
@@ -2909,11 +2911,9 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		Children: []core.Node{
 			replyNode,
 			core.View{
-				// Report where a group head's avatar sits in the row; the sticky
-				// avatar layer draws it there over the empty gutter.
 				OnLayout: func(b core.Bounds) {
 					if !isCompact() {
-						a.chatScroll.vlist.OnAvatarLayout(messageRowKey(msgAt()), b.Origin.Y+messageAvatarMarginTop)
+						onHeadBodyLayout(b.Origin.Y)
 					}
 				},
 				Style: core.Style{

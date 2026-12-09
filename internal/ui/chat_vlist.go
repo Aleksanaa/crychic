@@ -37,22 +37,28 @@ const (
 	avatarStickyInset = core.Points(8)
 )
 
-// avatarGroup places one message group's sender avatar in scroll content
-// coordinates: top is where the head row shows it and bottom is the group's
-// last content edge, so the avatar can pin to the viewport top in between.
-type avatarGroup struct {
-	key    string
-	index  int
-	top    core.Points
-	bottom core.Points
-}
-
 // visibleRow is rendered by core.Each in normal flex flow between topSpacer
 // and bottomSpacer so core.Scroll{AnchorContent: true} keeps the first visible
 // message anchored via ItemScrollBy without interrupting wheel/touchpad glide.
 type visibleRow struct {
 	key   string
 	index int
+}
+
+// visibleGroup is a message group's mounted rows, rendered in one box so its
+// sender avatar pins by sticky layout. head is the group's head row index,
+// which may be above the mounted window, or -1 for a status row, which has no
+// avatar.
+type visibleGroup struct {
+	key  string
+	head int
+	rows []visibleRow
+}
+
+func visibleGroupsEqual(a, b []visibleGroup) bool {
+	return slices.EqualFunc(a, b, func(x, y visibleGroup) bool {
+		return x.key == y.key && x.head == y.head && slices.Equal(x.rows, y.rows)
+	})
 }
 
 // vlistPin holds a programmatic scroll target (ScrollToIndexAt or ScrollToEnd)
@@ -79,14 +85,14 @@ type chatVirtualList struct {
 	keyIndex   map[string]int
 	heights    map[string]core.Points
 	rowCompact map[string]bool
-	avatarTop  map[string]core.Points
-	rowOrigins map[string]core.Points
-	offsets    []core.Points
-	rowH       []core.Points
-	totalH     core.Points
-	viewportW  core.Points
-	viewportH  core.Points
-	scrollY    core.Points
+	// rowGroup maps each mounted row to the key of the group box it is in.
+	rowGroup  map[string]string
+	offsets   []core.Points
+	rowH      []core.Points
+	totalH    core.Points
+	viewportW core.Points
+	viewportH core.Points
+	scrollY   core.Points
 
 	pin *vlistPin
 
@@ -105,16 +111,15 @@ type chatVirtualList struct {
 	lastLoadStartKey string
 	onLoadMoreAtTop  func(id.RoomID)
 
-	topSpacerSig    *core.Signal[core.Points]
-	totalHSig       *core.Signal[core.Points]
-	visibleItemsSig *core.Signal[[]visibleRow]
-	avatarGroupsSig *core.Signal[[]avatarGroup]
-	postFn          func(func())
-	syncSeq         uint64
-	needsSync       bool
-	targetTopSpacer core.Points
-	winFirst        int
-	winLast         int
+	topSpacerSig     *core.Signal[core.Points]
+	totalHSig        *core.Signal[core.Points]
+	visibleGroupsSig *core.Signal[[]visibleGroup]
+	postFn           func(func())
+	syncSeq          uint64
+	needsSync        bool
+	targetTopSpacer  core.Points
+	winFirst         int
+	winLast          int
 }
 
 func newChatVirtualList(ref *core.Ref) *chatVirtualList {
@@ -123,8 +128,7 @@ func newChatVirtualList(ref *core.Ref) *chatVirtualList {
 		keyIndex:   make(map[string]int),
 		heights:    make(map[string]core.Points),
 		rowCompact: make(map[string]bool),
-		avatarTop:  make(map[string]core.Points),
-		rowOrigins: make(map[string]core.Points),
+		rowGroup:   make(map[string]string),
 		winFirst:   -1,
 		winLast:    -1,
 	}
@@ -134,8 +138,7 @@ func (v *chatVirtualList) BindSignals(cx *core.Scope) {
 	v.mu.Lock()
 	v.topSpacerSig = core.NewSignal(cx, core.Points(0))
 	v.totalHSig = core.NewSignal(cx, core.Points(0))
-	v.visibleItemsSig = core.NewSignalFunc(cx, []visibleRow(nil), visibleRowsEqual)
-	v.avatarGroupsSig = core.NewSignalFunc(cx, []avatarGroup(nil), slices.Equal[[]avatarGroup])
+	v.visibleGroupsSig = core.NewSignalFunc(cx, []visibleGroup(nil), visibleGroupsEqual)
 	v.postFn = cx.Post
 	v.mu.Unlock()
 	v.publishWindow()
@@ -302,79 +305,64 @@ func (v *chatVirtualList) compactAtLocked(i int) bool {
 	return v.rowCompact[v.keys[i]]
 }
 
-// avatarGroupsLocked returns the avatar placement of every group with a row
-// in the mounted window, including a group whose head scrolled out above it.
-// Status rows are neither compact nor group heads: they render without an
-// avatar gutter.
-func (v *chatVirtualList) avatarGroupsLocked() []avatarGroup {
-	first, last := v.winFirst, v.winLast
-	if first < 0 || last < first || last >= len(v.msgs) {
-		return nil
-	}
-	for first > 0 && v.compactAtLocked(first) {
-		first--
-	}
-	var groups []avatarGroup
-	for i := first; i <= last; i++ {
-		if m := v.msgs[i]; m == nil || m.IsStatus || v.compactAtLocked(i) {
+// groupRowsLocked splits the mounted rows into message groups: a head row and
+// the compact rows after it, or a lone status row.
+//
+// A group keeps the key of the box its first already mounted row was in, so
+// a regroup moves as few rows as possible to another box: moving a row
+// remounts it, and AnchorContent passes over views made in the same commit.
+// History prepended to a group would otherwise remount the whole group under
+// a new head while the reader is on it.
+func (v *chatVirtualList) groupRowsLocked(rows []visibleRow) []visibleGroup {
+	var groups []visibleGroup
+	for _, r := range rows {
+		m := v.msgs[r.index]
+		status := m == nil || m.IsStatus
+		if n := len(groups); n > 0 && !status && groups[n-1].head >= 0 && v.compactAtLocked(r.index) {
+			groups[n-1].rows = append(groups[n-1].rows, r)
 			continue
 		}
-		end := i
-		for end+1 < len(v.msgs) && v.compactAtLocked(end+1) {
-			end++
+		head := -1
+		if !status {
+			head = r.index
+			for head > 0 && v.compactAtLocked(head) {
+				head--
+			}
 		}
-		top := v.rowOriginLocked(i) + v.avatarTopInRowLocked(i)
-		bottom := max(top+messageAvatarSize, v.rowBottomLocked(end)-messageRowPadBottom)
-		groups = append(groups, avatarGroup{key: v.keys[i], index: i, top: top, bottom: bottom})
+		groups = append(groups, visibleGroup{head: head, rows: []visibleRow{r}})
 	}
+
+	prev := v.rowGroup
+	next := make(map[string]string, len(rows))
+	taken := make(map[string]bool, len(groups))
+	for gi := range groups {
+		g := &groups[gi]
+		candidates := make([]string, 0, len(g.rows)+2)
+		for _, r := range g.rows {
+			if k, ok := prev[r.key]; ok {
+				candidates = append(candidates, k)
+				break
+			}
+		}
+		if g.head >= 0 {
+			candidates = append(candidates, v.keys[g.head])
+		}
+		for _, r := range g.rows {
+			candidates = append(candidates, r.key)
+		}
+		for _, k := range candidates {
+			if k != "" && !taken[k] {
+				g.key = k
+				break
+			}
+		}
+		taken[g.key] = true
+		for _, r := range g.rows {
+			next[r.key] = g.key
+		}
+	}
+	v.rowGroup = next
 	return groups
-}
-
-// rowOriginLocked returns a mounted row's last laid-out Y in the scroll
-// content wrapper, falling back to the accumulated offset when unmounted.
-func (v *chatVirtualList) rowOriginLocked(i int) core.Points {
-	if i >= v.winFirst && i <= v.winLast {
-		if y, ok := v.rowOrigins[v.keys[i]]; ok {
-			return y
-		}
-	}
-	return v.offsets[i]
-}
-
-func (v *chatVirtualList) rowBottomLocked(i int) core.Points {
-	h := v.rowH[i]
-	if mh, ok := v.heights[v.keys[i]]; ok && mh > 0 {
-		h = mh
-	}
-	return v.rowOriginLocked(i) + h
-}
-
-// avatarTopInRowLocked falls back to a head row without a reply preview until
-// the row is measured; an unmeasured head row is far above the viewport, where
-// its avatar is pinned anyway.
-func (v *chatVirtualList) avatarTopInRowLocked(i int) core.Points {
-	if y, ok := v.avatarTop[v.keys[i]]; ok {
-		return y
-	}
-	return messageRowPadTop + messageAvatarMarginTop
-}
-
-// OnAvatarLayout records where a group head row shows its avatar, measured
-// from the row's top.
-func (v *chatVirtualList) OnAvatarLayout(key string, y core.Points) {
-	if key == "" {
-		return
-	}
-	v.mu.Lock()
-	prev, ok := v.avatarTop[key]
-	changed := !ok || math.Abs(float64(y-prev)) >= float64(vlistHeightEpsilon)
-	if changed {
-		v.avatarTop[key] = y
-	}
-	v.mu.Unlock()
-	if changed {
-		v.publishWindow()
-	}
 }
 
 func (v *chatVirtualList) indexAtYLocked(y core.Points) int {
@@ -459,7 +447,6 @@ func (v *chatVirtualList) computeWindowLocked() (topSpacer, bottomSpacer core.Po
 	n := len(v.msgs)
 	if n == 0 {
 		v.winFirst, v.winLast = -1, -1
-		clear(v.rowOrigins)
 		return 0, 0, nil
 	}
 	vpH := v.viewportH
@@ -477,15 +464,9 @@ func (v *chatVirtualList) computeWindowLocked() (topSpacer, bottomSpacer core.Po
 		last = min(n-1, v.indexAtYLocked(v.scrollY+vpH+overscan))
 		if first < 0 {
 			v.winFirst, v.winLast = -1, -1
-			clear(v.rowOrigins)
 			return 0, 0, nil
 		}
 		v.winFirst, v.winLast = first, last
-		for k := range v.rowOrigins {
-			if idx, ok := v.keyIndex[k]; !ok || idx < first || idx > last {
-				delete(v.rowOrigins, k)
-			}
-		}
 	}
 	topSpacer = max(core.Points(0), v.offsets[first]-vlistPadTop)
 	bottomSpacer = max(core.Points(0), v.totalH-(v.offsets[last]+v.rowH[last]))
@@ -496,25 +477,12 @@ func (v *chatVirtualList) computeWindowLocked() (topSpacer, bottomSpacer core.Po
 	return topSpacer, bottomSpacer, rows
 }
 
-func visibleRowsEqual(a, b []visibleRow) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func (v *chatVirtualList) publishWindow() {
 	v.mu.Lock()
 	topH, botH, rows := v.computeWindowLocked()
-	groups := v.avatarGroupsLocked()
+	groups := v.groupRowsLocked(rows)
 	v.targetTopSpacer = topH
-	scrollY, totalH, topSig, totalSig, vSig, prof := v.scrollY, v.totalH, v.topSpacerSig, v.totalHSig, v.visibleItemsSig, v.prof
-	groupsSig := v.avatarGroupsSig
+	scrollY, totalH, topSig, totalSig, groupsSig, prof := v.scrollY, v.totalH, v.topSpacerSig, v.totalHSig, v.visibleGroupsSig, v.prof
 	v.mu.Unlock()
 
 	if prof != nil {
@@ -532,10 +500,7 @@ func (v *chatVirtualList) publishWindow() {
 	if totalSig != nil && totalSig.GetUntracked() != totalH {
 		totalSig.Set(totalH)
 	}
-	if vSig != nil && !visibleRowsEqual(vSig.GetUntracked(), rows) {
-		vSig.Set(rows)
-	}
-	if groupsSig != nil && !slices.Equal(groupsSig.GetUntracked(), groups) {
+	if groupsSig != nil && !visibleGroupsEqual(groupsSig.GetUntracked(), groups) {
 		groupsSig.Set(groups)
 	}
 }
@@ -586,8 +551,7 @@ func (v *chatVirtualList) resetRoomStateLocked(nextRoomID id.RoomID) {
 	v.roomID = nextRoomID
 	v.heights = make(map[string]core.Points)
 	v.rowCompact = make(map[string]bool)
-	v.avatarTop = make(map[string]core.Points)
-	v.rowOrigins = make(map[string]core.Points)
+	v.rowGroup = make(map[string]string)
 	v.scrollY, v.expectedY, v.lastPlatformY, v.targetTopSpacer = 0, 0, 0, 0
 	v.hasExpectedY, v.hasPlatformScroll, v.needsSync, v.userMoved, v.hasPageScroll = false, false, false, false, false
 	v.pin, v.lastLoadStartKey = nil, ""
@@ -611,7 +575,6 @@ func (v *chatVirtualList) InvalidateHeights(keepBottom bool) {
 		anchorKey, anchorScreenY, hasAnchor = v.topAnchorLocked()
 	}
 	clear(v.heights)
-	clear(v.avatarTop)
 	v.rebuildLayoutLocked()
 	if v.pin != nil {
 		if target, ok := v.targetForPinLocked(v.pin); ok {
@@ -782,7 +745,6 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 	v.viewportW, v.viewportH = w, h
 	if widthChanged {
 		clear(v.heights)
-		clear(v.rowOrigins)
 	}
 	if sizeChanged && len(v.msgs) > 0 {
 		v.rebuildLayoutLocked()
@@ -852,14 +814,6 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 		v.mu.Unlock()
 		return
 	}
-	originChanged := false
-	if originY > 0 {
-		prevOrigin, hadOrigin := v.rowOrigins[key]
-		if !hadOrigin || math.Abs(float64(originY-prevOrigin)) >= float64(vlistHeightEpsilon) {
-			v.rowOrigins[key] = originY
-			originChanged = true
-		}
-	}
 	prevH := v.rowH[idx]
 	v.heights[key] = h
 	if math.Abs(float64(h-prevH)) < float64(vlistHeightEpsilon) {
@@ -868,9 +822,6 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 		}
 		v.mu.Unlock()
 		prof.NoteRowLayout(string(roomID), key, idx, float32(originY), float32(h), float32(prevH))
-		if originChanged {
-			v.publishWindow()
-		}
 		return
 	}
 
