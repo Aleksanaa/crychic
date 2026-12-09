@@ -25,6 +25,7 @@
   libpulseaudio,
   alsa-lib,
   icu,
+  gst_all_1,
 }:
 
 stdenvNoCC.mkDerivation (finalAttrs: {
@@ -60,7 +61,10 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     install -Dm644 assets/logo/linux/hicolor/symbolic/apps/crychic-symbolic.svg \
       $out/share/icons/hicolor/symbolic/apps/${finalAttrs.passthru.unwrapped.appID}-symbolic.svg
     makeWrapper ${lib.getExe finalAttrs.passthru.unwrapped} $out/bin/crychic \
-      --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath finalAttrs.passthru.runtimeLibs}"
+      --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath finalAttrs.passthru.runtimeLibs}" \
+      --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "${
+        lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" finalAttrs.passthru.gstPlugins
+      }"
   ''
   + lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
     mkdir -p $out/Applications $out/bin
@@ -101,6 +105,21 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       libpulseaudio
       alsa-lib
       icu
+      # Video playback: GStreamer core, its app and video libraries, and
+      # GstPlay from the bad plug-ins.
+      gst_all_1.gstreamer
+      gst_all_1.gst-plugins-base
+      gst_all_1.gst-plugins-bad
+    ];
+    # GStreamer plug-ins that demux and decode video; gst-libav decodes
+    # H.264 and AAC. Setting the plug-in path replaces GStreamer's default,
+    # so it lists GStreamer's own core elements (filesrc, typefind) too.
+    gstPlugins = lib.optionals stdenvNoCC.hostPlatform.isLinux [
+      gst_all_1.gstreamer
+      gst_all_1.gst-plugins-base
+      gst_all_1.gst-plugins-good
+      gst_all_1.gst-plugins-bad
+      gst_all_1.gst-libav
     ];
   };
 

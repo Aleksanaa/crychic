@@ -55,6 +55,9 @@
         ''
         + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
           export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath crychic.runtimeLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export GST_PLUGIN_SYSTEM_PATH_1_0="${
+            pkgs.lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" crychic.gstPlugins
+          }''${GST_PLUGIN_SYSTEM_PATH_1_0:+:$GST_PLUGIN_SYSTEM_PATH_1_0}"
         '';
       };
     };
