@@ -21,8 +21,6 @@ import (
 	"maunium.net/go/mautrix/oauth"
 
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
-
-	"crychic/internal/locales"
 )
 
 // LoginInfo describes the resolved homeserver and its supported authentication methods.
@@ -158,21 +156,81 @@ func (s *Service) DiscoverAndGetFlows(ctx context.Context, raw string) (*LoginIn
 	return info, nil
 }
 
+// AuthCallbackCopy holds localized copy for the localhost OAuth/SSO callback page.
+type AuthCallbackCopy struct {
+	Lang          string
+	SignedInTitle string
+	FailedTitle   string
+	Success       string
+	Cancelled     func(reason string) string
+	StateMismatch string
+	MissingCode   string
+	MissingToken  string
+}
+
+func defaultAuthCallbackCopy() AuthCallbackCopy {
+	return AuthCallbackCopy{
+		Lang:          "en",
+		SignedInTitle: "Signed in",
+		FailedTitle:   "Sign-in failed",
+		Success:       "You can close this tab and return to Crychic.",
+		Cancelled: func(reason string) string {
+			return fmt.Sprintf("Sign-in cancelled: %s", reason)
+		},
+		StateMismatch: "Invalid login state. Please try again.",
+		MissingCode:   "Missing authorization code.",
+		MissingToken:  "Missing login token.",
+	}
+}
+
+func resolveAuthCallbackCopy(copyFn func(acceptLang string) AuthCallbackCopy, r *http.Request) AuthCallbackCopy {
+	def := defaultAuthCallbackCopy()
+	if copyFn == nil {
+		return def
+	}
+	c := copyFn(acceptLanguageTag(r))
+	if c.Lang == "" {
+		c.Lang = def.Lang
+	}
+	if c.SignedInTitle == "" {
+		c.SignedInTitle = def.SignedInTitle
+	}
+	if c.FailedTitle == "" {
+		c.FailedTitle = def.FailedTitle
+	}
+	if c.Success == "" {
+		c.Success = def.Success
+	}
+	if c.Cancelled == nil {
+		c.Cancelled = def.Cancelled
+	}
+	if c.StateMismatch == "" {
+		c.StateMismatch = def.StateMismatch
+	}
+	if c.MissingCode == "" {
+		c.MissingCode = def.MissingCode
+	}
+	if c.MissingToken == "" {
+		c.MissingToken = def.MissingToken
+	}
+	return c
+}
+
 // LoginBrowser performs browser-based authentication (preferring OAuth 2.0, falling back to SSO).
-func (s *Service) LoginBrowser(ctx context.Context, info *LoginInfo, lang string, openURL func(string)) error {
+func (s *Service) LoginBrowser(ctx context.Context, info *LoginInfo, copyFn func(acceptLang string) AuthCallbackCopy, openURL func(string)) error {
 	if info == nil {
 		return errors.New("missing homeserver info")
 	}
 	if info.SupportsOAuth {
-		return s.loginOAuthBrowser(ctx, info, lang, openURL)
+		return s.loginOAuthBrowser(ctx, info, copyFn, openURL)
 	}
 	if info.SupportsSSO {
-		return s.loginSSOBrowser(ctx, info, lang, openURL)
+		return s.loginSSOBrowser(ctx, info, copyFn, openURL)
 	}
 	return ErrAuthBrowserUnsupported
 }
 
-func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, lang string, openURL func(string)) error {
+func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, copyFn func(acceptLang string) AuthCallbackCopy, openURL func(string)) error {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return fmt.Errorf("start local callback server: %w", err)
@@ -219,14 +277,14 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, lang s
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
-		msgs, htmlLang := callbackLocale(lang, r)
+		cb := resolveAuthCallbackCopy(copyFn, r)
 		q := r.URL.Query()
 		if errStr := q.Get("error"); errStr != "" {
 			desc := q.Get("error_description")
 			if desc == "" {
 				desc = errStr
 			}
-			writeCallbackHTML(w, htmlLang, msgs, false, msgs.AuthCallbackCancelled(desc))
+			writeCallbackHTML(w, cb, false, cb.Cancelled(desc))
 			select {
 			case resCh <- callbackResult{err: errors.New(desc)}:
 			default:
@@ -234,7 +292,7 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, lang s
 			return
 		}
 		if q.Get("state") != authResp.State {
-			writeCallbackHTML(w, htmlLang, msgs, false, msgs.AuthCallbackStateMismatch())
+			writeCallbackHTML(w, cb, false, cb.StateMismatch)
 			select {
 			case resCh <- callbackResult{err: errors.New("state mismatch")}:
 			default:
@@ -243,14 +301,14 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, lang s
 		}
 		code := q.Get("code")
 		if code == "" {
-			writeCallbackHTML(w, htmlLang, msgs, false, msgs.AuthCallbackMissingCode())
+			writeCallbackHTML(w, cb, false, cb.MissingCode)
 			select {
 			case resCh <- callbackResult{err: errors.New("missing authorization code")}:
 			default:
 			}
 			return
 		}
-		writeCallbackHTML(w, htmlLang, msgs, true, msgs.AuthCallbackSuccess())
+		writeCallbackHTML(w, cb, true, cb.Success)
 		select {
 		case resCh <- callbackResult{code: code}:
 		default:
@@ -300,7 +358,7 @@ func (s *Service) loginOAuthBrowser(ctx context.Context, info *LoginInfo, lang s
 	}
 }
 
-func (s *Service) loginSSOBrowser(ctx context.Context, info *LoginInfo, lang string, openURL func(string)) error {
+func (s *Service) loginSSOBrowser(ctx context.Context, info *LoginInfo, copyFn func(acceptLang string) AuthCallbackCopy, openURL func(string)) error {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return fmt.Errorf("start local callback server: %w", err)
@@ -322,17 +380,17 @@ func (s *Service) loginSSOBrowser(ctx context.Context, info *LoginInfo, lang str
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
-		msgs, htmlLang := callbackLocale(lang, r)
+		cb := resolveAuthCallbackCopy(copyFn, r)
 		token := r.URL.Query().Get("loginToken")
 		if token == "" {
-			writeCallbackHTML(w, htmlLang, msgs, false, msgs.AuthCallbackMissingToken())
+			writeCallbackHTML(w, cb, false, cb.MissingToken)
 			select {
 			case resCh <- callbackResult{err: errors.New("missing login token")}:
 			default:
 			}
 			return
 		}
-		writeCallbackHTML(w, htmlLang, msgs, true, msgs.AuthCallbackSuccess())
+		writeCallbackHTML(w, cb, true, cb.Success)
 		select {
 		case resCh <- callbackResult{token: token}:
 		default:
@@ -376,33 +434,31 @@ func (s *Service) loginSSOBrowser(ctx context.Context, info *LoginInfo, lang str
 	}
 }
 
-func callbackLocale(lang string, r *http.Request) (locales.Messages, string) {
-	candidate := strings.TrimSpace(lang)
-	if candidate == "" && r != nil {
-		if raw := strings.TrimSpace(r.Header.Get("Accept-Language")); raw != "" {
-			first, _, _ := strings.Cut(raw, ",")
-			tag, _, _ := strings.Cut(first, ";")
-			candidate = strings.TrimSpace(tag)
-		}
+func acceptLanguageTag(r *http.Request) string {
+	if r == nil {
+		return ""
 	}
-	matched := locales.Catalog.Match(candidate)
-	if matched == "" {
-		matched = locales.Source
+	raw := strings.TrimSpace(r.Header.Get("Accept-Language"))
+	if raw == "" {
+		return ""
 	}
-	return locales.In(matched), matched
+	first, _, _ := strings.Cut(raw, ",")
+	tag, _, _ := strings.Cut(first, ";")
+	return strings.TrimSpace(tag)
 }
 
-func writeCallbackHTML(w http.ResponseWriter, htmlLang string, msgs locales.Messages, ok bool, message string) {
+func writeCallbackHTML(w http.ResponseWriter, cb AuthCallbackCopy, ok bool, message string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Connection", "close")
-	title := msgs.AuthCallbackFailedTitle()
+	title := cb.FailedTitle
 	statusIcon := `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><line x1="12" y1="8" x2="12" y2="12.5"/><circle cx="12" cy="16" r="0.6" fill="currentColor"/></svg>`
 	if ok {
-		title = msgs.AuthCallbackSignedInTitle()
+		title = cb.SignedInTitle
 		statusIcon = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`
 	}
+	htmlLang := cb.Lang
 	if htmlLang == "" {
-		htmlLang = locales.Source
+		htmlLang = "en"
 	}
 
 	backdrop := callbackBackdropHTML()

@@ -1046,3 +1046,14 @@ func TestPseudoLocaleCoversInvitesAndNotificationSettings(t *testing.T) {
 	app.Advance(0)
 	audit("room details")
 }
+
+func TestAuthCallbackCopyLocalized(t *testing.T) {
+	zh := authCallbackCopyFor("zh-Hans", "")
+	if zh.Lang != "zh-Hans" || zh.SignedInTitle != "已登录" || zh.Success == "" {
+		t.Fatalf("explicit zh-Hans copy mismatch: %+v", zh)
+	}
+	fallback := authCallbackCopyFor("", "zh-CN")
+	if fallback.Lang != "zh-Hans" || fallback.FailedTitle != "登录失败" || fallback.StateMismatch == "" {
+		t.Fatalf("Accept-Language fallback copy mismatch: %+v", fallback)
+	}
+}

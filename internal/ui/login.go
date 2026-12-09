@@ -6,6 +6,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -146,7 +147,9 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 		}
 		lang := i18n.Language(cx)
 		startLoginWait(waitingBrowser, func(ctx context.Context, _ int) error {
-			return a.matrix.LoginBrowser(ctx, info, lang, func(authURL string) {
+			return a.matrix.LoginBrowser(ctx, info, func(acceptLang string) matrix.AuthCallbackCopy {
+				return authCallbackCopyFor(lang, acceptLang)
+			}, func(authURL string) {
 				cx.Post(func() {
 					cx.OpenURL(authURL, nil)
 				})
@@ -666,5 +669,27 @@ func (a *App) loginMethodButton(label, waitingLabel func() string, waiting func(
 				},
 			},
 		},
+	}
+}
+
+func authCallbackCopyFor(lang, acceptLang string) matrix.AuthCallbackCopy {
+	candidate := strings.TrimSpace(lang)
+	if candidate == "" {
+		candidate = strings.TrimSpace(acceptLang)
+	}
+	matched := locales.Catalog.Match(candidate)
+	if matched == "" {
+		matched = locales.Source
+	}
+	msgs := locales.In(matched)
+	return matrix.AuthCallbackCopy{
+		Lang:          matched,
+		SignedInTitle: msgs.AuthCallbackSignedInTitle(),
+		FailedTitle:   msgs.AuthCallbackFailedTitle(),
+		Success:       msgs.AuthCallbackSuccess(),
+		Cancelled:     msgs.AuthCallbackCancelled,
+		StateMismatch: msgs.AuthCallbackStateMismatch(),
+		MissingCode:   msgs.AuthCallbackMissingCode(),
+		MissingToken:  msgs.AuthCallbackMissingToken(),
 	}
 }
