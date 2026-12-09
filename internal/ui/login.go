@@ -28,8 +28,8 @@ type presetHomeserver struct {
 var commonHomeservers = []presetHomeserver{
 	{Domain: "matrix.org", Description: locales.LoginPresetMatrixOrg},
 	{Domain: "mozilla.org", Description: locales.LoginPresetMozilla},
-	{Domain: "nixos.org", Description: locales.LoginPresetNixOS},
-	{Domain: "kde.org", Description: locales.LoginPresetKDE},
+	{Domain: "catgirl.cloud", Description: locales.LoginPresetCatgirlCloud},
+	{Domain: "unredacted.org", Description: locales.LoginPresetUnredactedOrg},
 }
 
 func (a *App) loginView(cx *core.Scope) core.Node {

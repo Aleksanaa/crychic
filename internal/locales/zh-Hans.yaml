@@ -145,9 +145,9 @@ userKickFromRoom: 移出房间
 userBanFromRoom: 封禁成员
 
 loginPresetMatrixOrg: 主要公共 Matrix 主服务器
-loginPresetMozilla: Mozilla 社区
-loginPresetNixOS: NixOS 社区
-loginPresetKDE: KDE 社区
+loginPresetMozilla: 由 Mozilla 运营的主服务器
+loginPresetCatgirlCloud: 注重隐私的公共主服务器
+loginPresetUnredactedOrg: 非营利隐私主服务器
 loginErrEnterHomeserver: 请输入主服务器地址。
 loginSignedIn: 已登录
 loginDeviceCodeExpired: 验证码已过期，请重试。

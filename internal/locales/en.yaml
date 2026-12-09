@@ -186,9 +186,9 @@ userBanFromRoom: Ban from Room
 
 # Login & device-code auth
 loginPresetMatrixOrg: The main public Matrix homeserver
-loginPresetMozilla: Mozilla community
-loginPresetNixOS: NixOS community
-loginPresetKDE: KDE community
+loginPresetMozilla: Homeserver run by Mozilla
+loginPresetCatgirlCloud: Privacy-respecting public homeserver
+loginPresetUnredactedOrg: Non-profit privacy homeserver
 loginErrEnterHomeserver: Enter a homeserver address.
 loginSignedIn: Signed in
 loginDeviceCodeExpired: The code expired. Try again.
