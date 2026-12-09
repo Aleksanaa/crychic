@@ -1061,6 +1061,26 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		}
 		return ""
 	}
+	senderPowerLevel := core.NewMemo(cx, func() int {
+		m := msgAt()
+		if m == nil || m.RoomID == "" || m.Sender == "" {
+			return 0
+		}
+		_ = a.rev.Get()
+		var pl int
+		a.store.WithRLock(func(st *state.Store) {
+			if r := st.Rooms[m.RoomID]; r == nil || r.DMUserID != "" {
+				return
+			}
+			for _, mem := range st.Members[m.RoomID] {
+				if mem.UserID == m.Sender {
+					pl = mem.PowerLevel
+					return
+				}
+			}
+		})
+		return pl
+	})
 
 	const maxReceipts = 3
 
@@ -1949,52 +1969,64 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 											Gap:        8,
 										},
 										Children: []core.Node{
-											a.adwUserContextMenu(
-												cx,
-												core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-												senderIDFn,
-												msgRoomIDFn,
-												core.View{
-													LabelFunc: func() string { return locales.MsgViewUserDetails(cx) },
-													OnPress: func(core.PressEvent) {
-														if m := msgAt(); m != nil && m.Sender != "" {
-															a.openUserDetails(cx, m.Sender, m.RoomID)
-														}
-													},
-													Style: core.Style{
-														FlexShrink:   core.Shrink(1),
-														MinWidth:     core.Pt(0),
-														MaxWidth:     core.Pct(100),
-														CornerRadius: 4,
-														Hover:        &core.Style{Opacity: core.Alpha(0.82)},
-													},
-													Children: []core.Node{
-														core.Text{
-															ContentFunc: func() string {
-																if m := msgAt(); m != nil {
-																	return m.SenderName
+											core.View{
+												Style: core.Style{
+													Direction:  core.Row,
+													AlignItems: core.AlignCenter,
+													Gap:        5,
+													FlexShrink: core.Shrink(1),
+													MinWidth:   core.Pt(0),
+												},
+												Children: []core.Node{
+													a.adwUserContextMenu(
+														cx,
+														core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+														senderIDFn,
+														msgRoomIDFn,
+														core.View{
+															LabelFunc: func() string { return locales.MsgViewUserDetails(cx) },
+															OnPress: func(core.PressEvent) {
+																if m := msgAt(); m != nil && m.Sender != "" {
+																	a.openUserDetails(cx, m.Sender, m.RoomID)
 																}
-																return ""
 															},
-															MaxLines:      1,
-															EllipsizeMode: core.EllipsizeTail,
-															StyleFunc: func() core.Style {
-																idx := 0
-																if m := msgAt(); m != nil {
-																	idx = m.SenderColorIdx
-																}
-																return core.Style{
-																	FlexShrink: core.Shrink(1),
-																	MinWidth:   core.Pt(0),
-																	FontSize:   14,
-																	FontWeight: core.FontWeightBold,
-																	Color:      a.palette().UserColor(idx),
-																}
+															Style: core.Style{
+																FlexShrink:   core.Shrink(1),
+																MinWidth:     core.Pt(0),
+																MaxWidth:     core.Pct(100),
+																CornerRadius: 4,
+																Hover:        &core.Style{Opacity: core.Alpha(0.82)},
+															},
+															Children: []core.Node{
+																core.Text{
+																	ContentFunc: func() string {
+																		if m := msgAt(); m != nil {
+																			return m.SenderName
+																		}
+																		return ""
+																	},
+																	MaxLines:      1,
+																	EllipsizeMode: core.EllipsizeTail,
+																	StyleFunc: func() core.Style {
+																		idx := 0
+																		if m := msgAt(); m != nil {
+																			idx = m.SenderColorIdx
+																		}
+																		return core.Style{
+																			FlexShrink: core.Shrink(1),
+																			MinWidth:   core.Pt(0),
+																			FontSize:   14,
+																			FontWeight: core.FontWeightBold,
+																			Color:      a.palette().UserColor(idx),
+																		}
+																	},
+																},
 															},
 														},
-													},
+													),
+													a.adwRoleShieldBadge(cx, senderPowerLevel.Get),
 												},
-											),
+											},
 											core.Text{
 												ContentFunc: func() string {
 													if m := msgAt(); m != nil {

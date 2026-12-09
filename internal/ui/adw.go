@@ -1127,3 +1127,38 @@ func (a *App) adwSwitch(cx *core.Scope, label func() string, checked, disabled f
 func (a *App) adwSwitchRowFunc(cx *core.Scope, title, subtitle func() string, checked, disabled func() bool, onChange func(bool)) core.Node {
 	return a.adwActionRowFunc(cx, title, subtitle, a.adwSwitch(cx, title, checked, disabled, onChange), nil)
 }
+
+// adwRoleShieldBadge renders a compact monochrome shield icon for room admins
+// (>= 100) and moderators (50–99), differentiated via its localized tooltip.
+func (a *App) adwRoleShieldBadge(cx *core.Scope, levelFn func() int) core.Node {
+	roleLabel := func() string {
+		return formatPowerLevelRole(locales.For(cx), levelFn())
+	}
+	return core.Show{
+		When: func() bool { return levelFn() >= 50 },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				LabelFunc: roleLabel,
+				Tooltip:   a.tooltipFunc(roleLabel),
+				Style: core.Style{
+					AlignSelf:      core.AlignCenter,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					FlexShrink:     core.NoShrink,
+				},
+				Children: []core.Node{
+					core.Icon{
+						SVG: lucide.Shield(),
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:   12,
+								Color:      a.palette().Subtext0,
+								FlexShrink: core.NoShrink,
+							}
+						},
+					},
+				},
+			}
+		},
+	}
+}
