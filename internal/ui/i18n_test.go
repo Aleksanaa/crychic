@@ -563,38 +563,38 @@ func TestVlistInvalidateHeightsPreservesScrollAnchor(t *testing.T) {
 			Body:    "Hello world",
 		}
 	}
-	v := newChatVirtualList(nil)
-	v.OnViewportLayout(600, 400, false)
-	v.SetMessages(rid, msgs, false)
-	v.ScrollToIndexAt(12, 0, -15, false)
+	v := newChatView(nil)
+	v.OnLayout(nil, core.Bounds{Size: core.Size{Width: 600, Height: 400}})
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs}), false)
+	v.ScrollToIndexAt(12, 0, -15, false, false)
 	v.ClearPin()
 
 	// Record measured heights that differ from the estimate, one in the
 	// mounted window and one far below it, then invalidate.
 	v.publishWindow()
-	mounted, unmounted := messageRowKey(msgs[12]), messageRowKey(msgs[190])
-	v.OnRowMeasured(mounted, 0, 120, false)
-	v.OnRowMeasured(unmounted, 0, 120, false)
+	mounted, unmounted := chatMessageKey(msgs[12]), chatMessageKey(msgs[190])
+	v.OnRowMeasured(mounted, 0, 120)
+	v.OnRowMeasured(unmounted, 0, 120)
 	v.mu.Lock()
-	anchorKey, anchorScreenY, ok := v.topAnchorLocked()
+	anchorKey, anchorScreenY, ok := v.layout.TopAnchor(v.scrollY)
 	if !ok {
 		v.mu.Unlock()
-		t.Fatal("expected valid top anchor before InvalidateHeights")
+		t.Fatal("expected valid top anchor before OnLanguageChanged")
 	}
 	v.mu.Unlock()
 
-	v.InvalidateHeights(false)
+	v.OnLanguageChanged()
 
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if _, ok := v.heights[mounted]; !ok {
+	if _, ok := v.layout.heights[mounted]; !ok {
 		t.Fatal("mounted row lost its measured height; it reports again only if its frame changes")
 	}
-	if _, ok := v.heights[unmounted]; ok {
+	if _, ok := v.layout.heights[unmounted]; ok {
 		t.Fatal("unmounted row kept a height measured before the switch")
 	}
-	idx := v.keyIndex[anchorKey]
-	gotScreenY := v.offsets[idx] - v.scrollY
+	idx := v.model.IndexByKey(anchorKey)
+	gotScreenY := v.layout.OffsetAt(idx) - v.scrollY
 	if diff := gotScreenY - anchorScreenY; diff < -1 || diff > 1 {
 		t.Fatalf("anchor screen Y shifted: before=%.1f after=%.1f", anchorScreenY, gotScreenY)
 	}

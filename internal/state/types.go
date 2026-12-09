@@ -309,7 +309,6 @@ type Message struct {
 	StatusValue      string
 	StatusPrevValue  string
 	StatusReason     string
-	StatusGroup      []*Message
 }
 
 // StatusKind classifies a Matrix room state event shown inline in the timeline.

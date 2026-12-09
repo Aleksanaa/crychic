@@ -2521,3 +2521,36 @@ func (v *chatView) Mode() chatScrollMode {
 	defer v.mu.Unlock()
 	return v.mode
 }
+
+func (a *App) highlightMessage(eventID id.EventID) {
+	if eventID == "" || a.highlightedEvent == nil {
+		return
+	}
+	a.scopeMu.RLock()
+	cx := a.rootCx
+	a.scopeMu.RUnlock()
+
+	a.highlightedEvent.Set(eventID)
+	a.highlightMu.Lock()
+	if a.highlightTimer != nil {
+		a.highlightTimer.Stop()
+	}
+	a.highlightTimer = time.AfterFunc(1800*time.Millisecond, func() {
+		if cx != nil {
+			cx.Post(func() {
+				if a.highlightedEvent != nil && a.highlightedEvent.Get() == eventID {
+					a.highlightedEvent.Set("")
+				}
+			})
+		}
+	})
+	a.highlightMu.Unlock()
+}
+
+func (a *App) jumpToMessage(roomID id.RoomID, eventID id.EventID) {
+	a.chatView.JumpToMessage(roomID, eventID)
+}
+
+func (a *App) FlushReadPositions() {
+	a.chatView.FlushSync()
+}

@@ -183,7 +183,7 @@ type App struct {
 	startupCrashes       []applog.Crash
 	diagnosticsExporting *core.Signal[bool]
 
-	chatScroll       *chatScrollController
+	chatView         *chatView
 	highlightedEvent *core.Signal[id.EventID]
 	highlightMu      sync.Mutex
 	highlightTimer   *time.Timer
@@ -210,7 +210,7 @@ func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store, cach
 		store: store,
 		cache: cacheStore,
 	}
-	a.chatScroll = newChatScrollController(a)
+	a.chatView = newChatView(a)
 	rooms := prefs.Notifications.Rooms
 	a.notifyRooms.Store(&rooms)
 	return a
@@ -219,11 +219,8 @@ func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store, cach
 // SetProfiler attaches an optional UI flight recorder (nil disables tracing).
 func (a *App) SetProfiler(p *uiprof.Recorder) {
 	a.prof = p
-	if a.chatScroll != nil {
-		a.chatScroll.prof = p
-		if a.chatScroll.vlist != nil {
-			a.chatScroll.vlist.prof = p
-		}
+	if a.chatView != nil {
+		a.chatView.prof = p
 	}
 }
 
@@ -555,7 +552,7 @@ func (a *App) selectRoom(roomID id.RoomID) {
 			st.Drafts[prev] = draft
 		})
 	}
-	a.chatScroll.SnapshotAndLeaveRoom(prev, roomID)
+	a.chatView.SnapshotAndLeaveRoom(prev, roomID)
 
 	var nextDraft string
 	var latestEvtID id.EventID

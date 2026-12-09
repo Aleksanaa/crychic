@@ -389,9 +389,10 @@ func TestScrolledUpDoesNotAutoFollow(t *testing.T) {
 	app.Advance(0)
 
 	// Simulate user scrolled up reading history.
-	a.chatScroll.mu.Lock()
-	a.chatScroll.followBottom = false
-	a.chatScroll.mu.Unlock()
+	a.chatView.mu.Lock()
+	a.chatView.mode = chatModeFreeScroll
+	a.chatView.pin = chatPinTarget{}
+	a.chatView.mu.Unlock()
 
 	// Two new messages arrive while scrolled up.
 	st.WithLock(func(s *state.Store) {
@@ -485,7 +486,7 @@ func TestUserScrollYieldsAutoTransitions(t *testing.T) {
 	a := NewApp(config.Dirs{}, prefs, st, nil)
 
 	// User begins scrolling before restore runs -> restore must not override user.
-	a.chatScroll.OnDragStart(rid)
+	a.chatView.OnDragStart(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
 
@@ -503,36 +504,30 @@ func TestUpwardWheelScrollCancelsAutoFollow(t *testing.T) {
 	rid := id.RoomID("!test:example.org")
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
 
-	a.chatScroll.mu.Lock()
-	a.chatScroll.roomID = rid
-	a.chatScroll.roomGen = 1
-	a.chatScroll.restored = true
-	a.chatScroll.followBottom = true
-	a.chatScroll.mu.Unlock()
+	a.chatView.mu.Lock()
+	a.chatView.roomID = rid
+	a.chatView.roomGen = 1
+	a.chatView.restored = true
+	a.chatView.mode = chatModeFollowBottom
+	a.chatView.mu.Unlock()
 
 	// Start at bottom of a 2000pt list in a 600pt viewport (maxOffset = 1400).
-	a.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
+	a.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 1400},
 		ContentSize: core.Size{Width: 600, Height: 2000},
 		Size:        core.Size{Width: 600, Height: 600},
 	})
-	a.chatScroll.mu.Lock()
-	followAtBottom := a.chatScroll.followBottom
-	a.chatScroll.mu.Unlock()
-	if !followAtBottom {
+	if !a.chatView.IsFollowingBottom() {
 		t.Fatal("expected followBottom=true at y=1400")
 	}
 
 	// Single upward wheel tick (even a small 20pt move) must immediately disable followBottom.
-	a.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
+	a.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 1380},
 		ContentSize: core.Size{Width: 600, Height: 2000},
 		Size:        core.Size{Width: 600, Height: 600},
 	})
-	a.chatScroll.mu.Lock()
-	followAfterUp := a.chatScroll.followBottom
-	a.chatScroll.mu.Unlock()
-	if followAfterUp {
+	if a.chatView.IsFollowingBottom() {
 		t.Fatal("expected followBottom=false immediately after upward wheel scroll")
 	}
 }
@@ -542,15 +537,15 @@ func TestMeasurementShrinkDoesNotTriggerScrolledUp(t *testing.T) {
 	rid := id.RoomID("!measure:example.org")
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
 
-	a.chatScroll.mu.Lock()
-	a.chatScroll.roomID = rid
-	a.chatScroll.roomGen = 1
-	a.chatScroll.restored = true
-	a.chatScroll.followBottom = true
-	a.chatScroll.mu.Unlock()
+	a.chatView.mu.Lock()
+	a.chatView.roomID = rid
+	a.chatView.roomGen = 1
+	a.chatView.restored = true
+	a.chatView.mode = chatModeFollowBottom
+	a.chatView.mu.Unlock()
 
 	// Start at bottom: contentH=2000, viewportH=600, offsetY=1400 (distFromBottom=0).
-	a.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
+	a.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 1400},
 		ContentSize: core.Size{Width: 600, Height: 2000},
 		Size:        core.Size{Width: 600, Height: 600},
@@ -558,15 +553,13 @@ func TestMeasurementShrinkDoesNotTriggerScrolledUp(t *testing.T) {
 
 	// A row above the viewport measures 36pt shorter than estimate:
 	// both contentH and offsetY shift down by 36pt (distFromBottom stays 0).
-	a.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
+	a.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 1364},
 		ContentSize: core.Size{Width: 600, Height: 1964},
 		Size:        core.Size{Width: 600, Height: 600},
 	})
 
-	a.chatScroll.mu.Lock()
-	follow := a.chatScroll.followBottom
-	a.chatScroll.mu.Unlock()
+	follow := a.chatView.IsFollowingBottom()
 	if !follow {
 		t.Fatal("row measurement shrink falsely flipped followBottom to false")
 	}
@@ -616,10 +609,8 @@ func TestScrollAnchorRestoredAcrossRoomSwitch(t *testing.T) {
 	app.Advance(0)
 
 	// Room A must restore scrolled up at $a10 (not jump to bottom).
-	a.chatScroll.mu.Lock()
-	restoredA := a.chatScroll.restored
-	followA := a.chatScroll.followBottom
-	a.chatScroll.mu.Unlock()
+	restoredA := a.chatView.IsRestored()
+	followA := a.chatView.IsFollowingBottom()
 	if !restoredA || followA {
 		t.Fatalf("room A restored=%v followBottom=%v, want true and false for saved ScrollAnchorID", restoredA, followA)
 	}
@@ -671,9 +662,7 @@ func TestHydrationWaitsForSavedAnchor(t *testing.T) {
 	app.Advance(0)
 
 	// Controller must wait for hydration instead of prematurely restoring on 1-msg stub.
-	a.chatScroll.mu.Lock()
-	restoredBefore := a.chatScroll.restored
-	a.chatScroll.mu.Unlock()
+	restoredBefore := a.chatView.IsRestored()
 	if restoredBefore {
 		t.Fatal("expected controller to stay unrestored during hydration")
 	}
@@ -694,10 +683,8 @@ func TestHydrationWaitsForSavedAnchor(t *testing.T) {
 	a.NotifyStateChanged()
 	app.Advance(0)
 
-	a.chatScroll.mu.Lock()
-	restoredAfter := a.chatScroll.restored
-	followAfter := a.chatScroll.followBottom
-	a.chatScroll.mu.Unlock()
+	restoredAfter := a.chatView.IsRestored()
+	followAfter := a.chatView.IsFollowingBottom()
 	if !restoredAfter || followAfter {
 		t.Fatalf("after hydration: restored=%v followBottom=%v, want true and false", restoredAfter, followAfter)
 	}
@@ -741,12 +728,12 @@ func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 	app.Advance(0) // let initial room restore settle
 
 	// Scroll up to message $m45 (index 5).
-	a.chatScroll.OnDragStart(rid)
-	a.chatScroll.vlist.ScrollToIndexAt(5, 0, 0, false)
+	a.chatView.OnDragStart(rid)
+	a.chatView.ScrollToIndexAt(5, 0, 0, false, false)
 	app.Advance(0)
-	a.chatScroll.OnScrollEnd()
+	a.chatView.OnScrollEnd()
 
-	idxBefore, keyBefore, _, ok := a.chatScroll.vlist.TopPosition()
+	idxBefore, keyBefore, _, ok := a.chatView.TopPosition()
 	if !ok {
 		t.Fatal("expected valid TopPosition before pagination")
 	}
@@ -768,7 +755,7 @@ func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 	a.NotifyStateChanged()
 	app.Advance(0)
 
-	idxAfter, keyAfter, _, ok := a.chatScroll.vlist.TopPosition()
+	idxAfter, keyAfter, _, ok := a.chatView.TopPosition()
 	if !ok {
 		t.Fatal("expected valid TopPosition after pagination")
 	}
@@ -779,10 +766,10 @@ func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 	// Simulate 3 subsequent history loads while scrolling up with varied row heights.
 	for page := 1; page <= 3; page++ {
 		// Scroll up near the top of the currently loaded list.
-		a.chatScroll.vlist.ScrollToIndexAt(4, 0, 0, false)
+		a.chatView.ScrollToIndexAt(4, 0, 0, false, false)
 		app.Advance(0)
 
-		pbIdx, kb, _, ok := a.chatScroll.vlist.TopPosition()
+		pbIdx, kb, _, ok := a.chatView.TopPosition()
 		if !ok {
 			t.Fatalf("page %d: expected valid TopPosition before", page)
 		}
@@ -812,7 +799,7 @@ func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 		a.NotifyStateChanged()
 		app.Advance(0)
 
-		paIdx, ka, _, ok := a.chatScroll.vlist.TopPosition()
+		paIdx, ka, _, ok := a.chatView.TopPosition()
 		if !ok {
 			t.Fatalf("page %d: expected valid TopPosition after", page)
 		}
@@ -846,16 +833,17 @@ func TestFlushSyncPreservesAnchorAfterRefTeardown(t *testing.T) {
 	})
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
 
-	// Populate vlist while UI Tree is unmounted (a.chatScroll.ref is zero).
-	a.chatScroll.vlist.OnViewportLayout(600, 400, false)
-	a.chatScroll.vlist.SetMessages(rid, msgs, false)
-	a.chatScroll.vlist.ScrollToIndexAt(12, 0, -17.5, false)
-	a.chatScroll.mu.Lock()
-	a.chatScroll.roomID = rid
-	a.chatScroll.roomGen = 1
-	a.chatScroll.restored = true
-	a.chatScroll.followBottom = false
-	a.chatScroll.mu.Unlock()
+	// Populate chatView while UI Tree is unmounted (a.chatView.ref is zero).
+	a.chatView.OnLayout(nil, core.Bounds{Size: core.Size{Width: 600, Height: 400}})
+	a.chatView.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs}), false)
+	a.chatView.ScrollToIndexAt(12, 0, -17.5, false, false)
+	a.chatView.mu.Lock()
+	a.chatView.roomID = rid
+	a.chatView.roomGen = 1
+	a.chatView.restored = true
+	a.chatView.mode = chatModeFreeScroll
+	a.chatView.pin = chatPinTarget{}
+	a.chatView.mu.Unlock()
 
 	a.FlushReadPositions()
 
@@ -909,27 +897,24 @@ func TestPositionPreservedAcrossAppRestart(t *testing.T) {
 	app1.Advance(0)
 
 	// User scrolls up via mouse wheel / touchpad (no OnDragStart!) to message $m12.
-	_, contentH1, vpH1 := a1.chatScroll.vlist.Metrics()
-	a1.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
+	_, contentH1, vpH1 := a1.chatView.Metrics()
+	a1.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: contentH1 - vpH1},
 		ContentSize: core.Size{Width: 600, Height: contentH1},
 		Size:        core.Size{Width: 600, Height: vpH1},
 	})
-	a1.chatScroll.mu.Lock()
-	a1.chatScroll.followBottom = false
-	a1.chatScroll.mu.Unlock()
-	a1.chatScroll.vlist.ScrollToIndexAt(12, 0, -14, false)
+	a1.chatView.ScrollToIndexAt(12, 0, -14, false, false)
 	app1.Advance(0)
-	y1, contentH1, vpH1 := a1.chatScroll.vlist.Metrics()
-	a1.chatScroll.OnScroll(nil, rid, nil, core.ScrollEvent{
+	y1, contentH1, vpH1 := a1.chatView.Metrics()
+	a1.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: y1},
 		ContentSize: core.Size{Width: 600, Height: contentH1},
 		Size:        core.Size{Width: 600, Height: vpH1},
 	})
-	a1.chatScroll.OnScrollEnd()
+	a1.chatView.OnScrollEnd()
 	app1.Advance(0)
 
-	idx1, ev1, _, ok := a1.chatScroll.vlist.TopPosition()
+	idx1, ev1, _, ok := a1.chatView.TopPosition()
 	if !ok {
 		t.Fatal("launch 1: TopPosition() returned ok=false")
 	}
@@ -977,7 +962,7 @@ func TestPositionPreservedAcrossAppRestart(t *testing.T) {
 		appN.Advance(0)
 		appN.Advance(50 * time.Millisecond)
 
-		idxN, evN, offN, ok := aN.chatScroll.vlist.TopPosition()
+		idxN, evN, offN, ok := aN.chatView.TopPosition()
 		if !ok {
 			t.Fatalf("launch %d: TopPosition() returned ok=false", launch)
 		}
@@ -1008,24 +993,24 @@ func TestStraddlingRowMeasurementCausesZeroJump(t *testing.T) {
 		}
 	}
 
-	v := newChatVirtualList(nil)
-	v.OnViewportLayout(600, 500, false)
-	v.SetMessages(rid, msgs, false)
+	v := newChatView(nil)
+	v.OnLayout(nil, core.Bounds{Size: core.Size{Width: 600, Height: 500}})
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs}), false)
 
 	// Position viewport so row 10 straddles the top edge (20pt scrolled into row 10).
-	v.ScrollToIndexAt(10, 0, -20, false)
+	v.ScrollToIndexAt(10, 0, -20, false, false)
 	v.ClearPin()
 
 	// Record screen Y of row 11 (first fully visible row below the straddling row).
 	v.mu.Lock()
-	screenYBefore := v.offsets[11] - v.scrollY
+	screenYBefore := v.layout.OffsetAt(11) - v.scrollY
 	v.mu.Unlock()
 
 	// Row 10 (straddling the top edge!) now measures much taller (180pt).
-	v.OnRowMeasured("$s10", 0, 180, false)
+	v.OnRowMeasured("$s10", 0, 180)
 
 	v.mu.Lock()
-	screenYAfter := v.offsets[11] - v.scrollY
+	screenYAfter := v.layout.OffsetAt(11) - v.scrollY
 	v.mu.Unlock()
 
 	if diff := screenYAfter - screenYBefore; diff < -0.5 || diff > 0.5 {
@@ -1046,12 +1031,12 @@ func TestRestorePinSurvivesConcurrentTimelineUpdates(t *testing.T) {
 		}
 	}
 
-	v := newChatVirtualList(nil)
-	v.OnViewportLayout(600, 500, false)
-	v.SetMessages(rid, msgs, false)
+	v := newChatView(nil)
+	v.OnLayout(nil, core.Bounds{Size: core.Size{Width: 600, Height: 500}})
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs}), false)
 
 	// Restore pin to $m30 (index 10) with 12pt sub-row offset.
-	v.ScrollToIndexAt(10, 0, -12, false)
+	v.ScrollToIndexAt(10, 0, -12, false, false)
 
 	// Concurrent older history prepend (20 messages) arrives while pin is active.
 	older := make([]*state.Message, 20)
@@ -1064,7 +1049,7 @@ func TestRestorePinSurvivesConcurrentTimelineUpdates(t *testing.T) {
 		}
 	}
 	combined := append(older, msgs...)
-	v.SetMessages(rid, combined, false)
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: combined}), false)
 
 	// Pin must have tracked $m30 to its new index (30) and preserved its offset!
 	idx, evID, off, ok := v.TopPosition()
@@ -1118,16 +1103,16 @@ func TestStartupShowsMessagesAtBottomNotBlankTopSpacer(t *testing.T) {
 	app.Advance(0)
 	app.Advance(20 * time.Millisecond)
 
-	cb, ok := a.chatScroll.ref.ContentBounds()
+	cb, ok := a.chatView.ref.ContentBounds()
 	if !ok {
 		t.Fatal("expected valid ContentBounds on chat scroll view")
 	}
-	vb, ok := a.chatScroll.ref.Bounds()
+	vb, ok := a.chatView.ref.Bounds()
 	if !ok {
 		t.Fatal("expected valid Bounds on chat scroll view")
 	}
 	scrollOffsetY := vb.Origin.Y - cb.Origin.Y
-	topSpacer := a.chatScroll.vlist.topSpacerSig.Get()
+	topSpacer := a.chatView.topSpacerSig.Get()
 	if scrollOffsetY < topSpacer {
 		t.Fatalf("platform scroll offset Y=%.1f is inside blank topSpacer (%.1f)!", scrollOffsetY, topSpacer)
 	}
@@ -1188,13 +1173,13 @@ func TestTopHistoryStatusHeader(t *testing.T) {
 
 func TestPublishWindowDoesNotSubscribeTimelineEffect(t *testing.T) {
 	rid := id.RoomID("!nosub:example.org")
-	var v *chatVirtualList
+	var v *chatView
 	effectRuns := 0
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		v = newChatVirtualList(nil)
+		v = newChatView(nil)
 		v.BindSignals(cx)
-		v.OnViewportLayout(600, 500, false)
+		v.OnLayout(cx, core.Bounds{Size: core.Size{Width: 600, Height: 500}})
 
 		msgs := make([]*state.Message, 40)
 		for i := range msgs {
@@ -1204,10 +1189,11 @@ func TestPublishWindowDoesNotSubscribeTimelineEffect(t *testing.T) {
 				Body:    fmt.Sprintf("Row %d", i),
 			}
 		}
+		m := buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs})
 
 		cx.Effect(func() {
 			effectRuns++
-			v.SetMessages(rid, msgs, false)
+			v.installModel(m, false)
 		})
 		return core.View{}
 	}, nsgotest.Size(600, 500))
@@ -1217,11 +1203,12 @@ func TestPublishWindowDoesNotSubscribeTimelineEffect(t *testing.T) {
 		t.Fatalf("expected effect to run once initially, got %d", effectRuns)
 	}
 
-	// Scrolling changes topSpacerSig, bottomSpacerSig, and visibleItemsSig.
+	// Scrolling changes topSpacerSig, totalHSig, and groupsSig.
 	// The effect MUST NOT re-run!
-	v.OnPlatformScroll(core.ScrollEvent{
+	_, totalH, _ := v.Metrics()
+	v.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 1200},
-		ContentSize: core.Size{Width: 600, Height: v.totalH},
+		ContentSize: core.Size{Width: 600, Height: totalH},
 		Size:        core.Size{Width: 600, Height: 500},
 	})
 	app.Advance(0)
@@ -1265,7 +1252,7 @@ func TestPaginateOlderAtExactZeroDoesNotBlankViewport(t *testing.T) {
 	app.Advance(20 * time.Millisecond)
 
 	// Confirm topSpacer is 0 at scrollY=0 so AnchorContent anchors on row 0, not topSpacer.
-	if ts := a.chatScroll.vlist.topSpacerSig.GetUntracked(); ts != 0 {
+	if ts := a.chatView.topSpacerSig.GetUntracked(); ts != 0 {
 		t.Fatalf("expected topSpacer=0 when at first message, got %.1f", ts)
 	}
 
@@ -1286,16 +1273,16 @@ func TestPaginateOlderAtExactZeroDoesNotBlankViewport(t *testing.T) {
 	app.Advance(0)
 	app.Advance(20 * time.Millisecond)
 
-	cb, ok := a.chatScroll.ref.ContentBounds()
+	cb, ok := a.chatView.ref.ContentBounds()
 	if !ok {
 		t.Fatal("expected valid ContentBounds")
 	}
-	vb, ok := a.chatScroll.ref.Bounds()
+	vb, ok := a.chatView.ref.Bounds()
 	if !ok {
 		t.Fatal("expected valid Bounds")
 	}
 	scrollOffsetY := vb.Origin.Y - cb.Origin.Y
-	topSpacer := a.chatScroll.vlist.topSpacerSig.GetUntracked()
+	topSpacer := a.chatView.topSpacerSig.GetUntracked()
 	if scrollOffsetY < topSpacer {
 		t.Fatalf("paginating at Y=0 left platform scroll offset Y=%.1f inside blank topSpacer (%.1f)!", scrollOffsetY, topSpacer)
 	}
@@ -1371,20 +1358,20 @@ func TestFastScrollbarDragDownDoesNotChaseBottomSpacer(t *testing.T) {
 	// Jump 5,000px downward in a single scrollbar drag step (far past the
 	// currently mounted overscan rows!). Without bottomSpacer, AnchorContent
 	// must NOT push the viewport past the newly mounted rows into blank space.
-	_, contentH, _ := a.chatScroll.vlist.Metrics()
+	_, contentH, _ := a.chatView.Metrics()
 	jumpY := core.Points(5000)
 	if jumpY > contentH-700 {
 		jumpY = contentH - 700
 	}
-	a.chatScroll.ref.ScrollTo(core.Point{Y: jumpY}, false)
+	a.chatView.ref.ScrollTo(core.Point{Y: jumpY}, false)
 	app.Advance(0)
 	app.Advance(20 * time.Millisecond)
 
-	cb, ok := a.chatScroll.ref.ContentBounds()
+	cb, ok := a.chatView.ref.ContentBounds()
 	if !ok {
 		t.Fatal("expected valid ContentBounds")
 	}
-	vb, ok := a.chatScroll.ref.Bounds()
+	vb, ok := a.chatView.ref.Bounds()
 	if !ok {
 		t.Fatal("expected valid Bounds")
 	}
@@ -1392,7 +1379,7 @@ func TestFastScrollbarDragDownDoesNotChaseBottomSpacer(t *testing.T) {
 	if diff := actualY - jumpY; diff < -100 || diff > 100 {
 		t.Fatalf("fast scrollbar drag chased spacer: landed at Y=%.1f, want ~%.1f", actualY, jumpY)
 	}
-	topSpacer := a.chatScroll.vlist.topSpacerSig.GetUntracked()
+	topSpacer := a.chatView.topSpacerSig.GetUntracked()
 	if actualY < topSpacer {
 		t.Fatalf("fast scrollbar drag left viewport inside blank topSpacer: actualY=%.1f topSpacer=%.1f", actualY, topSpacer)
 	}
@@ -1400,8 +1387,7 @@ func TestFastScrollbarDragDownDoesNotChaseBottomSpacer(t *testing.T) {
 
 func TestPrependAtTopZeroOffsetIssuesScrollTo(t *testing.T) {
 	rid := id.RoomID("!prepend0:example.org")
-	var ref core.Ref
-	v := newChatVirtualList(&ref)
+	v := newChatView(nil)
 	makeMsgs := func(prefix string, start, count int) []*state.Message {
 		out := make([]*state.Message, count)
 		for i := 0; i < count; i++ {
@@ -1411,20 +1397,20 @@ func TestPrependAtTopZeroOffsetIssuesScrollTo(t *testing.T) {
 	}
 
 	initial := makeMsgs("m", 100, 50)
-	v.OnViewportLayout(800, 600, false)
-	v.SetMessages(rid, initial, false)
+	v.OnLayout(nil, core.Bounds{Size: core.Size{Width: 800, Height: 600}})
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: initial}), false)
 
 	// User drags to Y = 0 (top edge, topSpacer = 0).
-	v.OnPlatformScroll(core.ScrollEvent{
+	_, totalH, _ := v.Metrics()
+	v.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 0},
 		Size:        core.Size{Width: 800, Height: 600},
-		ContentSize: core.Size{Width: 800, Height: v.totalH},
+		ContentSize: core.Size{Width: 800, Height: totalH},
 	})
 
-	// Prepending older messages at Y = 0 must issue an explicit ScrollTo
-	// (needsSync = true) instead of relying on AnchorContent.
+	// Prepending older messages at Y = 0 relies on AnchorContent rather than ScrollTo.
 	prepended := append(makeMsgs("old", 0, 35), initial...)
-	v.SetMessages(rid, prepended, false)
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: prepended}), false)
 	v.mu.Lock()
 	gotSyncAtZero := v.needsSync
 	gotScrollAtZero := v.scrollY
@@ -1438,13 +1424,14 @@ func TestPrependAtTopZeroOffsetIssuesScrollTo(t *testing.T) {
 
 	// Mid-list prepends also rely on AnchorContent (with NoScrollAnchor on the
 	// top header and topSpacer) so active glides and drags are never interrupted.
-	v.OnPlatformScroll(core.ScrollEvent{
+	_, totalH, _ = v.Metrics()
+	v.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 2000},
 		Size:        core.Size{Width: 800, Height: 600},
-		ContentSize: core.Size{Width: 800, Height: v.totalH},
+		ContentSize: core.Size{Width: 800, Height: totalH},
 	})
 	moreOld := append(makeMsgs("older", 0, 20), prepended...)
-	v.SetMessages(rid, moreOld, false)
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: moreOld}), false)
 	v.mu.Lock()
 	gotSyncMid := v.needsSync
 	gotScrollMid := v.scrollY
@@ -1468,87 +1455,95 @@ func TestStaleScrollEventPreservesAnchorAndWindow(t *testing.T) {
 		return out
 	}
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
-	c := a.chatScroll
+	c := a.chatView
 
 	initial := makeMsgs("m", 100, 60)
-	c.vlist.OnViewportLayout(800, 600, false)
-	c.vlist.SetMessages(rid, initial, false)
+	c.OnLayout(nil, core.Bounds{Size: core.Size{Width: 800, Height: 600}})
+	c.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: initial}), false)
 	c.mu.Lock()
-	c.roomID, c.restored, c.followBottom = rid, true, false
+	c.roomID, c.restored, c.mode = rid, true, chatModeFreeScroll
 	c.mu.Unlock()
 
 	// Scroll to Y = 800, then prepend 40 older messages (topSpacer grows > 0, no pin).
-	_, totalBefore, _ := c.vlist.Metrics()
-	c.OnScroll(nil, rid, initial, core.ScrollEvent{
+	_, totalBefore, _ := c.Metrics()
+	c.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 800},
 		Size:        core.Size{Width: 800, Height: 600},
 		ContentSize: core.Size{Width: 800, Height: totalBefore},
 	})
 	prepended := append(makeMsgs("old", 0, 40), initial...)
-	c.vlist.SetMessages(rid, prepended, false)
-	shiftedY, totalAfter, _ := c.vlist.Metrics()
-	shiftedSpacer := c.vlist.targetTopSpacer
+	c.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: prepended}), false)
+	shiftedY, totalAfter, _ := c.Metrics()
+	c.mu.Lock()
+	shiftedSpacer := c.targetTopSpacer
+	c.mu.Unlock()
 	if shiftedSpacer <= 0 {
 		t.Fatalf("expected non-zero targetTopSpacer after prepend, got %v", shiftedSpacer)
 	}
 
 	// Simulate an in-flight pre-ItemScrollBy platform scroll event (ev.Stale == true)
 	// arriving with the old pre-shift offset before AnchorContent's ItemScrollBy lands.
-	c.OnScroll(nil, rid, prepended, core.ScrollEvent{
+	c.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 760},
 		Size:        core.Size{Width: 800, Height: 600},
 		ContentSize: core.Size{Width: 800, Height: totalAfter},
 		Stale:       true,
 	})
 
-	scrollY, _, _ := c.vlist.Metrics()
-	if scrollY != shiftedY || c.vlist.targetTopSpacer != shiftedSpacer {
+	scrollY, _, _ := c.Metrics()
+	c.mu.Lock()
+	curSpacer := c.targetTopSpacer
+	c.mu.Unlock()
+	if scrollY != shiftedY || curSpacer != shiftedSpacer {
 		t.Fatalf("stale pre-ItemScrollBy event corrupted window: scrollY=%.1f (want %.1f) targetTopSpacer=%.1f (want %.1f)",
-			scrollY, shiftedY, c.vlist.targetTopSpacer, shiftedSpacer)
+			scrollY, shiftedY, curSpacer, shiftedSpacer)
 	}
 
-	// Once the settled (Stale: false) scroll event arrives, vlist updates normally.
-	c.OnScroll(nil, rid, prepended, core.ScrollEvent{
+	// Once the settled (Stale: false) scroll event arrives, chatView updates normally.
+	c.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 0},
 		Size:        core.Size{Width: 800, Height: 600},
 		ContentSize: core.Size{Width: 800, Height: totalAfter},
 		Stale:       false,
 	})
-	settledY, _, _ := c.vlist.Metrics()
-	if settledY != 0 || c.vlist.targetTopSpacer != 0 {
-		t.Fatalf("settled scroll event did not update window: scrollY=%.1f targetTopSpacer=%.1f", settledY, c.vlist.targetTopSpacer)
+	settledY, _, _ := c.Metrics()
+	c.mu.Lock()
+	settledSpacer := c.targetTopSpacer
+	c.mu.Unlock()
+	if settledY != 0 || settledSpacer != 0 {
+		t.Fatalf("settled scroll event did not update window: scrollY=%.1f targetTopSpacer=%.1f", settledY, settledSpacer)
 	}
 }
 
 func TestStaleScrollDoesNotTriggerLoadMoreAtTop(t *testing.T) {
 	rid := id.RoomID("!staleload:example.org")
-	v := newChatVirtualList(nil)
+	v := newChatView(nil)
 	loadCount := 0
 	v.SetOnLoadMoreAtStart(func(id.RoomID) { loadCount++ })
-	v.OnViewportLayout(800, 600, false)
+	v.OnLayout(nil, core.Bounds{Size: core.Size{Width: 800, Height: 600}})
 
 	msgs := make([]*state.Message, 40)
 	for i := range msgs {
 		msgs[i] = &state.Message{EventID: id.EventID(fmt.Sprintf("$sl%d", i)), RoomID: rid, Body: "msg"}
 	}
-	v.SetMessages(rid, msgs, true)
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs}), true)
 
 	// Mark userMoved via a real user scroll far from top.
-	v.OnPlatformScroll(core.ScrollEvent{
-		Offset:      core.Point{Y: v.maxScrollYLocked() - 10},
+	_, totalH, vpH := v.Metrics()
+	v.OnScroll(nil, core.ScrollEvent{
+		Offset:      core.Point{Y: max(core.Points(0), totalH-vpH) - 10},
 		Size:        core.Size{Width: 800, Height: 600},
-		ContentSize: core.Size{Width: 800, Height: v.totalH},
+		ContentSize: core.Size{Width: 800, Height: totalH},
 	})
 	if loadCount != 0 {
 		t.Fatalf("unexpected loadMore at bottom: %d", loadCount)
 	}
 
-	// A stale scroll event near the top must re-window vlist without
-	// triggering a duplicate PaginateOlder call.
-	v.OnPlatformScroll(core.ScrollEvent{
+	// A stale scroll event near the top must not trigger a duplicate PaginateOlder call.
+	v.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 100},
 		Size:        core.Size{Width: 800, Height: 600},
-		ContentSize: core.Size{Width: 800, Height: v.totalH},
+		ContentSize: core.Size{Width: 800, Height: totalH},
 		Stale:       true,
 	})
 	if loadCount != 0 {
@@ -1560,26 +1555,26 @@ func TestStaleScrollDoesNotTriggerLoadMoreAtTop(t *testing.T) {
 // it must load older history on its own until it fills the viewport.
 func TestLoadMoreAtTopWhenRowsFitViewport(t *testing.T) {
 	rid := id.RoomID("!fitload:example.org")
-	v := newChatVirtualList(nil)
+	v := newChatView(nil)
 	var loads []id.RoomID
 	v.SetOnLoadMoreAtStart(func(r id.RoomID) { loads = append(loads, r) })
-	v.OnViewportLayout(800, 600, false)
+	v.OnLayout(nil, core.Bounds{Size: core.Size{Width: 800, Height: 600}})
 
 	msgs := []*state.Message{
 		{EventID: "$fit1", RoomID: rid, Body: "msg"},
 		{EventID: "$fit2", RoomID: rid, Body: "msg"},
 	}
-	v.SetMessages(rid, msgs, true)
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs}), true)
 	if len(loads) != 1 || loads[0] != rid {
 		t.Fatalf("loads = %v, want one load for %s", loads, rid)
 	}
-	v.SetMessages(rid, msgs, true)
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs}), true)
 	if len(loads) != 1 {
 		t.Fatalf("same earliest row loaded again: %d loads", len(loads))
 	}
 
 	older := append([]*state.Message{{EventID: "$fit0", RoomID: rid, Body: "msg"}}, msgs...)
-	v.SetMessages(rid, older, true)
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: older}), true)
 	if len(loads) != 2 {
 		t.Fatalf("new earliest row of a short timeline did not load: %d loads, want 2", len(loads))
 	}
@@ -1588,7 +1583,7 @@ func TestLoadMoreAtTopWhenRowsFitViewport(t *testing.T) {
 	for i := range full {
 		full[i] = &state.Message{EventID: id.EventID(fmt.Sprintf("$full%d", i)), RoomID: rid, Body: "msg"}
 	}
-	v.SetMessages(rid, full, true)
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: full}), true)
 	if len(loads) != 2 {
 		t.Fatalf("timeline filling the viewport loaded without a scroll: %d loads, want 2", len(loads))
 	}
@@ -1596,21 +1591,22 @@ func TestLoadMoreAtTopWhenRowsFitViewport(t *testing.T) {
 
 func TestRearmLoadMoreAtStartRetriesOnNextScroll(t *testing.T) {
 	rid := id.RoomID("!rearm:example.org")
-	v := newChatVirtualList(nil)
+	v := newChatView(nil)
 	loadCount := 0
 	v.SetOnLoadMoreAtStart(func(id.RoomID) { loadCount++ })
-	v.OnViewportLayout(800, 600, false)
+	v.OnLayout(nil, core.Bounds{Size: core.Size{Width: 800, Height: 600}})
 
 	msgs := make([]*state.Message, 40)
 	for i := range msgs {
 		msgs[i] = &state.Message{EventID: id.EventID(fmt.Sprintf("$ra%d", i)), RoomID: rid, Body: "msg"}
 	}
-	v.SetMessages(rid, msgs, true)
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs}), true)
+	_, totalH, _ := v.Metrics()
 	scrollTo := func(y core.Points) {
-		v.OnPlatformScroll(core.ScrollEvent{
+		v.OnScroll(nil, core.ScrollEvent{
 			Offset:      core.Point{Y: y},
 			Size:        core.Size{Width: 800, Height: 600},
-			ContentSize: core.Size{Width: 800, Height: v.totalH},
+			ContentSize: core.Size{Width: 800, Height: totalH},
 		})
 	}
 	scrollTo(100)
@@ -1634,8 +1630,8 @@ func TestRearmLoadMoreAtStartRetriesOnNextScroll(t *testing.T) {
 
 func TestWindowHysteresisAvoidsScrollChurn(t *testing.T) {
 	rid := id.RoomID("!hysteresis:example.org")
-	v := newChatVirtualList(nil)
-	v.OnViewportLayout(800, 600, false)
+	v := newChatView(nil)
+	v.OnLayout(nil, core.Bounds{Size: core.Size{Width: 800, Height: 600}})
 
 	msgs := make([]*state.Message, 200)
 	for i := range msgs {
@@ -1645,28 +1641,33 @@ func TestWindowHysteresisAvoidsScrollChurn(t *testing.T) {
 			Body:    fmt.Sprintf("Message %d", i),
 		}
 	}
-	v.SetMessages(rid, msgs, false)
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs}), false)
 
 	// Start in the middle of a 200-message room.
+	_, totalH, _ := v.Metrics()
 	startY := core.Points(5000)
-	v.OnPlatformScroll(core.ScrollEvent{
+	v.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: startY},
 		Size:        core.Size{Width: 800, Height: 600},
-		ContentSize: core.Size{Width: 800, Height: v.totalH},
+		ContentSize: core.Size{Width: 800, Height: totalH},
 	})
-	top0, _, rows0 := v.computeWindowLocked()
+	v.mu.Lock()
+	w0 := v.layout.ComputeWindow(v.scrollY)
+	v.mu.Unlock()
 
 	// Scroll 300px down and 300px back up in 30px steps (well within the overscan band).
 	// Window hysteresis must keep topSpacer and mounted rows identical across every step.
 	for _, dy := range []core.Points{30, 60, 120, 200, 300, 150, 0, -150, -300, 0} {
-		v.OnPlatformScroll(core.ScrollEvent{
+		v.OnScroll(nil, core.ScrollEvent{
 			Offset:      core.Point{Y: startY + dy},
 			Size:        core.Size{Width: 800, Height: 600},
-			ContentSize: core.Size{Width: 800, Height: v.totalH},
+			ContentSize: core.Size{Width: 800, Height: totalH},
 		})
-		top, _, rows := v.computeWindowLocked()
-		if top != top0 || !slices.Equal(rows, rows0) {
-			t.Fatalf("scroll by dy=%.0f churned window: topSpacer %.1f->%.1f, rows %d->%d", dy, top0, top, len(rows0), len(rows))
+		v.mu.Lock()
+		w := v.layout.ComputeWindow(v.scrollY)
+		v.mu.Unlock()
+		if w.TopSpacer != w0.TopSpacer || w.First != w0.First || w.Last != w0.Last {
+			t.Fatalf("scroll by dy=%.0f churned window: topSpacer %.1f->%.1f, range [%d..%d]->[%d..%d]", dy, w0.TopSpacer, w.TopSpacer, w0.First, w0.Last, w.First, w.Last)
 		}
 	}
 }
@@ -1695,24 +1696,17 @@ func TestCompactMessageGrouping(t *testing.T) {
 	}
 
 	want := []bool{false, true, true, false, true, false, true, false, true}
+	m := buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs})
+	l := newChatLayout()
+	l.SetViewport(800, 600)
+	l.SetModel(m, true)
 	for i, w := range want {
-		if got := isCompactMessage(msgs, i); got != w {
-			t.Errorf("isCompactMessage(msgs, %d) = %v, want %v", i, got, w)
+		if got := m.Rows[i].Compact; got != w {
+			t.Errorf("model.Rows[%d].Compact = %v, want %v", i, got, w)
 		}
 	}
-
-	// Verify virtual list's linear pass matches isCompactMessage for every row.
-	v := newChatVirtualList(nil)
-	v.OnViewportLayout(800, 600, false)
-	v.SetMessages(rid, msgs, false)
-	for i, w := range want {
-		key := messageRowKey(msgs[i])
-		if got := v.rowCompact[key]; got != w {
-			t.Errorf("v.rowCompact[%s] = %v, want %v", key, got, w)
-		}
-	}
-	if v.rowH[1] >= v.rowH[0] {
-		t.Errorf("expected compact row estimated height (%.1f) < head row height (%.1f)", v.rowH[1], v.rowH[0])
+	if l.RowHeight(1) >= l.RowHeight(0) {
+		t.Errorf("expected compact row estimated height (%.1f) < head row height (%.1f)", l.RowHeight(1), l.RowHeight(0))
 	}
 }
 
@@ -1725,23 +1719,19 @@ func TestStickyAvatarSkipsStatusRows(t *testing.T) {
 		{EventID: "$s0", RoomID: rid, Sender: bob, SenderName: "Bob", Timestamp: t0.Add(time.Second), IsStatus: true, StatusKind: state.StatusMemberJoined},
 		{EventID: "$m1", RoomID: rid, Sender: bob, Timestamp: t0.Add(2 * time.Second), Body: "b0"},
 	}
-	v := newChatVirtualList(nil)
-	v.OnViewportLayout(800, 600, false)
-	v.SetMessages(rid, msgs, false)
-	v.publishWindow()
-
-	v.mu.Lock()
-	_, _, rows := v.computeWindowLocked()
-	groups := v.groupRowsLocked(rows)
-	v.mu.Unlock()
+	m := buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs})
+	l := newChatLayout()
+	l.SetViewport(800, 600)
+	l.SetModel(m, true)
+	win := l.ComputeWindow(0)
 	var avatarKeys []string
-	for _, g := range groups {
-		if g.head >= 0 {
-			avatarKeys = append(avatarKeys, g.key)
+	for _, g := range win.Groups {
+		if g.HeadIdx >= 0 {
+			avatarKeys = append(avatarKeys, g.Key)
 		}
 	}
-	if want := []string{"$m0", "$m1"}; len(groups) != 3 || !slices.Equal(avatarKeys, want) {
-		t.Fatalf("groups = %+v, want 3 with avatars %v", groups, want)
+	if want := []string{"$m0", "$m1"}; len(win.Groups) != 3 || !slices.Equal(avatarKeys, want) {
+		t.Fatalf("groups = %+v, want 3 with avatars %v", win.Groups, want)
 	}
 }
 
@@ -1781,7 +1771,7 @@ func TestStickyAvatarFollowsGroupThenLeavesWithIt(t *testing.T) {
 	}
 	settle()
 
-	v := a.chatScroll.vlist
+	v := a.chatView
 	scrollTo := func(y core.Points) {
 		app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: y})
 		settle()
@@ -1812,7 +1802,7 @@ func TestStickyAvatarFollowsGroupThenLeavesWithIt(t *testing.T) {
 	// Head row scrolled out while the group still fills the viewport: the
 	// avatar pins to the viewport top.
 	scrollTo(top + 200)
-	if got, want := avatarY(), viewportTop+avatarStickyInset; math.Abs(float64(got-want)) > 3 {
+	if got, want := avatarY(), viewportTop+chatAvatarStickyInset; math.Abs(float64(got-want)) > 3 {
 		t.Fatalf("avatar after head row left at y=%.1f, want pinned near %.1f", got, want)
 	}
 
@@ -1834,23 +1824,17 @@ func TestMessageGroupKeepsBoxWhenHistoryIsPrepended(t *testing.T) {
 	msg := func(evID id.EventID, at time.Duration) *state.Message {
 		return &state.Message{EventID: evID, RoomID: rid, Sender: alice, Timestamp: t0.Add(at), Body: string(evID)}
 	}
-	v := newChatVirtualList(nil)
-	v.OnViewportLayout(800, 600, false)
-	groupsOf := func() []visibleGroup {
-		v.mu.Lock()
-		defer v.mu.Unlock()
-		_, _, rows := v.computeWindowLocked()
-		return v.groupRowsLocked(rows)
-	}
+	l := newChatLayout()
+	l.SetViewport(800, 600)
 
-	v.SetMessages(rid, []*state.Message{msg("$a0", time.Minute), msg("$a1", time.Minute+time.Second)}, false)
-	if g := groupsOf(); len(g) != 1 || g[0].key != "$a0" {
+	l.SetModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: []*state.Message{msg("$a0", time.Minute), msg("$a1", time.Minute+time.Second)}}), true)
+	if g := l.ComputeWindow(0).Groups; len(g) != 1 || g[0].Key != "$a0" {
 		t.Fatalf("groups = %+v, want one keyed $a0", g)
 	}
 
-	v.SetMessages(rid, []*state.Message{msg("$p0", 0), msg("$a0", time.Minute), msg("$a1", time.Minute+time.Second)}, false)
-	g := groupsOf()
-	if len(g) != 1 || g[0].key != "$a0" || g[0].head != 0 || len(g[0].rows) != 3 {
+	l.SetModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: []*state.Message{msg("$p0", 0), msg("$a0", time.Minute), msg("$a1", time.Minute+time.Second)}}), false)
+	g := l.ComputeWindow(0).Groups
+	if len(g) != 1 || g[0].Key != "$a0" || g[0].HeadIdx != 0 || len(g[0].RowIndices) != 3 {
 		t.Fatalf("groups after prepend = %+v, want box $a0 headed by row 0 with 3 rows", g)
 	}
 }
@@ -1896,7 +1880,7 @@ func TestTimelineStaysAlignedWhenMembersPaneNarrowsIt(t *testing.T) {
 	settle()
 
 	scroll := app.Find("id:chat-timeline-scroll")
-	v := a.chatScroll.vlist
+	v := a.chatView
 	check := func(when string) {
 		t.Helper()
 		viewportTop := scroll.WindowFrame().Origin.Y
@@ -1909,7 +1893,7 @@ func TestTimelineStaysAlignedWhenMembersPaneNarrowsIt(t *testing.T) {
 				t.Errorf("%s: %s avatar at y=%.1f, want beside its sender name at %.1f", when, g.key, y, want)
 			}
 			v.mu.Lock()
-			offset := v.offsets[v.keyIndex[g.key]]
+			offset := v.layout.OffsetAt(v.model.IndexByKey(g.key))
 			v.mu.Unlock()
 			if laidOut := nameY - viewportTop + scrollY - messageRowPadTop; math.Abs(float64(offset-laidOut)) > 1 {
 				t.Errorf("%s: list places %s at %.1f, laid out at %.1f", when, g.key, offset, laidOut)
@@ -3932,7 +3916,8 @@ func TestInlineStatusMessageRendersPillsAndWraps(t *testing.T) {
 	// Status message must break sender grouping for $m2.
 	var tl []*state.Message
 	st.WithRLock(func(s *state.Store) { tl = s.Timelines[rid] })
-	if isCompactMessage(tl, 3) {
+	compiled := buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: tl})
+	if compiled.Rows[3].Compact {
 		t.Fatalf("expected message after status event not to be compacted into previous sender group")
 	}
 
@@ -4430,16 +4415,14 @@ func TestPageKeysScrollTimeline(t *testing.T) {
 	}
 	settle()
 	following := func() bool {
-		a.chatScroll.mu.Lock()
-		defer a.chatScroll.mu.Unlock()
-		return a.chatScroll.followBottom
+		return a.chatView.IsFollowingBottom()
 	}
-	y0, contentH, vpH := a.chatScroll.vlist.Metrics()
+	y0, contentH, vpH := a.chatView.Metrics()
 	if maxY := contentH - vpH; maxY < 3*vpH || math.Abs(float64(y0-maxY)) > 2 || !following() {
 		t.Fatalf("want restore at bottom of a long timeline: y=%.1f max=%.1f vpH=%.1f follow=%v", y0, maxY, vpH, following())
 	}
-	page := vpH * vlistPageFraction
-	v := a.chatScroll.vlist
+	page := vpH * chatPageFraction
+	v := a.chatView
 	// pageUp presses Page Up and returns how far the content moved, measured
 	// at the row that was on top, since rows above it may measure meanwhile.
 	pageUp := func() core.Points {
@@ -4449,7 +4432,7 @@ func TestPageKeysScrollTimeline(t *testing.T) {
 		y, _, _ := v.Metrics()
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		return v.offsets[idx] + off - y
+		return v.layout.OffsetAt(idx) + off - y
 	}
 
 	// Page Up pages the timeline from the focused composer.
@@ -4464,7 +4447,7 @@ func TestPageKeysScrollTimeline(t *testing.T) {
 	settle()
 	app.Key("pagedown")
 	settle()
-	y3, contentH, vpH := a.chatScroll.vlist.Metrics()
+	y3, contentH, vpH := a.chatView.Metrics()
 	if math.Abs(float64(contentH-vpH-y3)) > 2 || !following() {
 		t.Fatalf("Page Down back: y=%.1f, want bottom %.1f, follow=%v", y3, contentH-vpH, following())
 	}
@@ -4475,7 +4458,7 @@ func TestPageKeysScrollTimeline(t *testing.T) {
 	app.Focus("text:Search members")
 	app.Key("pageup")
 	settle()
-	if y4, _, _ := a.chatScroll.vlist.Metrics(); math.Abs(float64(y4-y3)) > 2 {
+	if y4, _, _ := a.chatView.Metrics(); math.Abs(float64(y4-y3)) > 2 {
 		t.Fatalf("Page Up in member search scrolled the timeline: y=%.1f, want %.1f", y4, y3)
 	}
 }
@@ -4486,36 +4469,36 @@ func TestRepeatedPageScrollStepsFromInFlightTarget(t *testing.T) {
 	for i := range msgs {
 		msgs[i] = &state.Message{EventID: id.EventID(fmt.Sprintf("$r%d", i)), RoomID: rid, Body: "x"}
 	}
-	v := newChatVirtualList(new(core.Ref))
-	v.OnViewportLayout(600, 400, false)
-	v.SetMessages(rid, msgs, false)
+	v := newChatView(nil)
+	v.OnLayout(nil, core.Bounds{Size: core.Size{Width: 600, Height: 400}})
+	v.installModel(buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs}), false)
 	_, contentH, _ := v.Metrics()
 	at := func(y core.Points) {
-		v.OnPlatformScroll(core.ScrollEvent{
+		v.OnScroll(nil, core.ScrollEvent{
 			Offset: core.Point{Y: y}, ContentSize: core.Size{Width: 600, Height: contentH}, Size: core.Size{Width: 600, Height: 400},
 		})
 	}
 	target := func() core.Points {
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		return v.pageToY
+		return v.page.toY
 	}
-	page := 400 * vlistPageFraction
+	page := 400 * chatPageFraction
 
 	at(4000)
-	v.ScrollByPage(-1, true)
+	v.PageScroll(nil, -1)
 	if got := target(); got != 4000-page {
 		t.Fatalf("first page target %.1f, want %.1f", got, 4000-page)
 	}
 	// Midway through the animation a second press steps on from the target.
 	at(3800)
-	v.ScrollByPage(-1, true)
+	v.PageScroll(nil, -1)
 	if got := target(); got != 4000-2*page {
 		t.Fatalf("repeated page target %.1f, want %.1f", got, 4000-2*page)
 	}
 	// A wheel scroll that leaves the page's path starts the next page afresh.
 	at(3900)
-	v.ScrollByPage(-1, true)
+	v.PageScroll(nil, -1)
 	if got := target(); got != 3900-page {
 		t.Fatalf("page after wheel target %.1f, want %.1f", got, 3900-page)
 	}
@@ -4586,7 +4569,7 @@ func TestFocusedTimelinePillFooterAndReadIsolation(t *testing.T) {
 	}
 
 	// Scrolling inside focused mode must not overwrite the room's read position or scroll anchor.
-	a.chatScroll.OnScroll(nil, rid, st.ActiveTimelineLocked(rid), core.ScrollEvent{
+	a.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: 20},
 		ContentSize: core.Size{Width: 600, Height: 1200},
 		Size:        core.Size{Width: 600, Height: 400},
@@ -4662,8 +4645,8 @@ func TestFocusedTimelineSeamlessReturnToLivePreservesUnread(t *testing.T) {
 	app.Advance(0)
 
 	// Scroll to the bottom of the focused slice ($m49), where top visible message is already in live.
-	_, contentH, vpH := a.chatScroll.vlist.Metrics()
-	a.chatScroll.OnScroll(nil, rid, st.ActiveTimelineLocked(rid), core.ScrollEvent{
+	_, contentH, vpH := a.chatView.Metrics()
+	a.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: max(core.Points(0), contentH-vpH)},
 		ContentSize: core.Size{Width: 600, Height: contentH},
 		Size:        core.Size{Width: 600, Height: vpH},
@@ -4711,33 +4694,29 @@ func TestGoToBottomAnimatedDoesNotFlashWindowOrPill(t *testing.T) {
 		app.Advance(0)
 	}
 
-	_, contentH, vpH := a.chatScroll.vlist.Metrics()
+	_, contentH, vpH := a.chatView.Metrics()
 	maxY := max(core.Points(0), contentH-vpH)
 	app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: max(core.Points(0), maxY-vpH)})
 	app.Advance(0)
-	startY, contentH, vpH := a.chatScroll.vlist.Metrics()
+	startY, contentH, vpH := a.chatView.Metrics()
 	maxY = max(core.Points(0), contentH-vpH)
 
-	if !a.chatScroll.IsAwayFromBottom() {
+	if !a.chatView.IsAwayFromBottom() {
 		t.Fatal("expected awayFromBottom=true when scrolled 1 screen up")
 	}
-	beforeGroups := append([]visibleGroup(nil), a.chatScroll.vlist.visibleGroupsSig.GetUntracked()...)
-	var msgs []*state.Message
-	st.WithRLock(func(s *state.Store) {
-		msgs = append([]*state.Message(nil), s.Timelines[rid]...)
-	})
+	beforeGroups := slices.Clone(a.chatView.groupsSig.GetUntracked())
 
 	// Launch animated scroll to bottom (before nsgotest commits the ScrollTo).
-	a.chatScroll.ScrollToBottomAndMarkRead(nil, rid, true)
+	a.chatView.ScrollToBottomAndMarkRead(nil, rid, true)
 
-	scrollYAfterLaunch, _, _ := a.chatScroll.vlist.Metrics()
+	scrollYAfterLaunch, _, _ := a.chatView.Metrics()
 	if math.Abs(float64(scrollYAfterLaunch-startY)) > 1 {
 		t.Fatalf("animated launch jumped scrollY from %.1f to %.1f (causes blank window flash)", startY, scrollYAfterLaunch)
 	}
-	if afterGroups := a.chatScroll.vlist.visibleGroupsSig.GetUntracked(); !visibleGroupsEqual(beforeGroups, afterGroups) {
+	if afterGroups := a.chatView.groupsSig.GetUntracked(); !slices.Equal(beforeGroups, afterGroups) {
 		t.Fatal("animated launch unmounted/changed visible rows before platform started animating")
 	}
-	if a.chatScroll.IsAwayFromBottom() {
+	if a.chatView.IsAwayFromBottom() {
 		t.Fatal("expected Go to bottom pill hidden immediately on click")
 	}
 
@@ -4748,21 +4727,18 @@ func TestGoToBottomAnimatedDoesNotFlashWindowOrPill(t *testing.T) {
 		startY + (maxY-startY)*0.75,
 	}
 	for _, y := range steps {
-		a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+		a.chatView.OnScroll(nil, core.ScrollEvent{
 			Offset:      core.Point{Y: y},
 			ContentSize: core.Size{Width: 600, Height: contentH},
 			Size:        core.Size{Width: 600, Height: vpH},
 		})
-		if a.chatScroll.IsAwayFromBottom() {
+		if a.chatView.IsAwayFromBottom() {
 			t.Fatalf("Go to bottom pill flashed back at intermediate frame y=%.1f", y)
 		}
-		a.chatScroll.mu.Lock()
-		follow := a.chatScroll.followBottom
-		a.chatScroll.mu.Unlock()
-		if !follow {
+		if !a.chatView.IsFollowingBottom() {
 			t.Fatalf("followBottom flipped false at intermediate frame y=%.1f", y)
 		}
-		if !a.chatScroll.vlist.HasPin() {
+		if !a.chatView.HasPin() {
 			t.Fatalf("pin cleared prematurely at intermediate frame y=%.1f", y)
 		}
 		st.WithRLock(func(s *state.Store) {
@@ -4773,19 +4749,16 @@ func TestGoToBottomAnimatedDoesNotFlashWindowOrPill(t *testing.T) {
 	}
 
 	// Final animation frame arrives at maxY, followed by EventScrollEnd.
-	a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+	a.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: maxY},
 		ContentSize: core.Size{Width: 600, Height: contentH},
 		Size:        core.Size{Width: 600, Height: vpH},
 	})
-	a.chatScroll.OnScrollEnd()
-	if a.chatScroll.IsAwayFromBottom() {
+	a.chatView.OnScrollEnd()
+	if a.chatView.IsAwayFromBottom() {
 		t.Fatal("expected awayFromBottom=false after animation landed at bottom")
 	}
-	a.chatScroll.mu.Lock()
-	follow := a.chatScroll.followBottom
-	a.chatScroll.mu.Unlock()
-	if !follow {
+	if !a.chatView.IsFollowingBottom() {
 		t.Fatal("expected followBottom=true after animation landed at bottom")
 	}
 
@@ -4885,11 +4858,11 @@ func TestGoToBottomAnimatedYieldsToUserInterrupt(t *testing.T) {
 		for i := 0; i < 4; i++ {
 			app.Advance(0)
 		}
-		_, contentH, vpH := a.chatScroll.vlist.Metrics()
+		_, contentH, vpH := a.chatView.Metrics()
 		maxY := max(core.Points(0), contentH-vpH)
 		app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: max(core.Points(0), maxY-vpH)})
 		app.Advance(0)
-		startY, contentH, vpH := a.chatScroll.vlist.Metrics()
+		startY, contentH, vpH := a.chatView.Metrics()
 		var msgs []*state.Message
 		st.WithRLock(func(s *state.Store) {
 			msgs = append([]*state.Message(nil), s.Timelines[rid]...)
@@ -4898,85 +4871,76 @@ func TestGoToBottomAnimatedYieldsToUserInterrupt(t *testing.T) {
 	}
 
 	t.Run("reverse_wheel_immediately_cancels", func(t *testing.T) {
-		a, _, rid, msgs, startY, contentH, vpH := setup(t)
-		a.chatScroll.ScrollToBottomAndMarkRead(nil, rid, true)
+		a, _, rid, _, startY, contentH, vpH := setup(t)
+		a.chatView.ScrollToBottomAndMarkRead(nil, rid, true)
 
 		// Frame 1 advances toward bottom.
-		a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+		a.chatView.OnScroll(nil, core.ScrollEvent{
 			Offset:      core.Point{Y: startY + 120},
 			ContentSize: core.Size{Width: 600, Height: contentH},
 			Size:        core.Size{Width: 600, Height: vpH},
 		})
-		if a.chatScroll.IsAwayFromBottom() || !a.chatScroll.vlist.HasPin() {
+		if a.chatView.IsAwayFromBottom() || !a.chatView.HasPin() {
 			t.Fatal("expected animation active on frame 1")
 		}
 
 		// User scrolls back up (reverse direction): must yield control immediately.
-		a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+		a.chatView.OnScroll(nil, core.ScrollEvent{
 			Offset:      core.Point{Y: startY + 60},
 			ContentSize: core.Size{Width: 600, Height: contentH},
 			Size:        core.Size{Width: 600, Height: vpH},
 		})
-		if a.chatScroll.vlist.HasPin() {
+		if a.chatView.HasPin() {
 			t.Fatal("expected reverse user scroll to clear animated pin")
 		}
-		a.chatScroll.mu.Lock()
-		follow := a.chatScroll.followBottom
-		a.chatScroll.mu.Unlock()
-		if follow {
+		if a.chatView.IsFollowingBottom() {
 			t.Fatal("expected reverse user scroll to set followBottom=false")
 		}
-		if !a.chatScroll.IsAwayFromBottom() {
+		if !a.chatView.IsAwayFromBottom() {
 			t.Fatal("expected Go to bottom pill to reappear after reverse user scroll")
 		}
 	})
 
 	t.Run("scroll_end_partway_cancels", func(t *testing.T) {
-		a, _, rid, msgs, startY, contentH, vpH := setup(t)
-		a.chatScroll.ScrollToBottomAndMarkRead(nil, rid, true)
+		a, _, rid, _, startY, contentH, vpH := setup(t)
+		a.chatView.ScrollToBottomAndMarkRead(nil, rid, true)
 
-		a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+		a.chatView.OnScroll(nil, core.ScrollEvent{
 			Offset:      core.Point{Y: startY + 120},
 			ContentSize: core.Size{Width: 600, Height: contentH},
 			Size:        core.Size{Width: 600, Height: vpH},
 		})
 		// Scroll comes to rest partway (e.g. interrupted by same-direction wheel).
-		a.chatScroll.OnScrollEnd()
-		if a.chatScroll.vlist.HasPin() {
+		a.chatView.OnScrollEnd()
+		if a.chatView.HasPin() {
 			t.Fatal("expected OnScrollEnd partway to clear animated pin")
 		}
-		a.chatScroll.mu.Lock()
-		follow := a.chatScroll.followBottom
-		a.chatScroll.mu.Unlock()
-		if follow {
+		if a.chatView.IsFollowingBottom() {
 			t.Fatal("expected OnScrollEnd partway to set followBottom=false")
 		}
-		if !a.chatScroll.IsAwayFromBottom() {
+		if !a.chatView.IsAwayFromBottom() {
 			t.Fatal("expected Go to bottom pill to reappear when scroll rests partway")
 		}
 	})
 
 	t.Run("glide_drift_before_first_frame_does_not_abort", func(t *testing.T) {
-		a, _, rid, msgs, startY, contentH, vpH := setup(t)
+		a, _, rid, _, startY, contentH, vpH := setup(t)
 		maxY := max(core.Points(0), contentH-vpH)
-		a.chatScroll.ScrollToBottomAndMarkRead(nil, rid, true)
+		a.chatView.ScrollToBottomAndMarkRead(nil, rid, true)
 
 		// Touchpad upward glide drifted 30pt before platform applied ItemScrollTo.
 		for _, y := range []core.Points{startY - 30, startY + 100, maxY} {
-			a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+			a.chatView.OnScroll(nil, core.ScrollEvent{
 				Offset:      core.Point{Y: y},
 				ContentSize: core.Size{Width: 600, Height: contentH},
 				Size:        core.Size{Width: 600, Height: vpH},
 			})
-			if a.chatScroll.IsAwayFromBottom() {
+			if a.chatView.IsAwayFromBottom() {
 				t.Fatalf("pill flashed back at y=%.1f after glide handoff", y)
 			}
 		}
-		a.chatScroll.OnScrollEnd()
-		a.chatScroll.mu.Lock()
-		follow := a.chatScroll.followBottom
-		a.chatScroll.mu.Unlock()
-		if !follow {
+		a.chatView.OnScrollEnd()
+		if !a.chatView.IsFollowingBottom() {
 			t.Fatal("expected followBottom=true after glide handoff reached bottom")
 		}
 	})
@@ -5014,7 +4978,7 @@ func TestJumpToMessageAnimatedPreservesWindowAndSyncsPill(t *testing.T) {
 		app.Advance(0)
 	}
 
-	startY, contentH, vpH := a.chatScroll.vlist.Metrics()
+	startY, contentH, vpH := a.chatView.Metrics()
 	var msgs []*state.Message
 	st.WithRLock(func(s *state.Store) {
 		msgs = append([]*state.Message(nil), s.Timelines[rid]...)
@@ -5022,49 +4986,49 @@ func TestJumpToMessageAnimatedPreservesWindowAndSyncsPill(t *testing.T) {
 
 	// Jump to a nearby message (~1 screen up): animates without blanking launch frame.
 	targetIdx := 65
-	a.chatScroll.JumpToMessage(rid, msgs[targetIdx].EventID)
+	a.chatView.JumpToMessage(rid, msgs[targetIdx].EventID)
 
-	afterLaunchY, _, _ := a.chatScroll.vlist.Metrics()
+	afterLaunchY, _, _ := a.chatView.Metrics()
 	if math.Abs(float64(afterLaunchY-startY)) > 1 {
 		t.Fatalf("animated JumpToMessage jumped scrollY from %.1f to %.1f on launch", startY, afterLaunchY)
 	}
-	a.chatScroll.vlist.mu.Lock()
-	targetY := a.chatScroll.vlist.pin.animTargetY
-	animating := a.chatScroll.vlist.pin.animating
-	a.chatScroll.vlist.mu.Unlock()
+	a.chatView.mu.Lock()
+	targetY := a.chatView.anim.targetY
+	animating := a.chatView.mode == chatModeAnimatingJump
+	a.chatView.mu.Unlock()
 	if !animating {
 		t.Fatal("expected nearby JumpToMessage to animate")
 	}
 
 	// Mid-flight upward frames keep pin active and show the Go to bottom pill once away from bottom.
 	midY := (startY + targetY) / 2
-	a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+	a.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: midY},
 		ContentSize: core.Size{Width: 600, Height: contentH},
 		Size:        core.Size{Width: 600, Height: vpH},
 	})
-	if !a.chatScroll.vlist.HasPin() {
+	if !a.chatView.HasPin() {
 		t.Fatal("expected JumpToMessage pin to stay active during upward animation")
 	}
-	if !a.chatScroll.IsAwayFromBottom() {
+	if !a.chatView.IsAwayFromBottom() {
 		t.Fatal("expected Go to bottom pill to show once JumpToMessage scrolls away from bottom")
 	}
 
 	// Landing clears animating state and keeps Go to bottom pill visible.
-	a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+	a.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: targetY},
 		ContentSize: core.Size{Width: 600, Height: contentH},
 		Size:        core.Size{Width: 600, Height: vpH},
 	})
-	a.chatScroll.OnScrollEnd()
-	if !a.chatScroll.IsAwayFromBottom() {
+	a.chatView.OnScrollEnd()
+	if !a.chatView.IsAwayFromBottom() {
 		t.Fatal("expected Go to bottom pill visible after JumpToMessage landed away from bottom")
 	}
 	app.Advance(0)
 
 	// Jump to a far message (> 2 screens away): downgrades to instant non-animated jump.
 	prevScrolls := len(app.Find("id:chat-timeline-scroll").Scrolls)
-	a.chatScroll.JumpToMessage(rid, msgs[5].EventID)
+	a.chatView.JumpToMessage(rid, msgs[5].EventID)
 	app.Advance(0)
 	scrolls := app.Find("id:chat-timeline-scroll").Scrolls
 	if len(scrolls) <= prevScrolls {
@@ -5109,50 +5073,50 @@ func TestGoToBottomAnimatedRowMeasurementRebasesAndRetargetsSmoothly(t *testing.
 		app.Advance(0)
 	}
 
-	_, contentH, vpH := a.chatScroll.vlist.Metrics()
+	_, contentH, vpH := a.chatView.Metrics()
 	maxY := max(core.Points(0), contentH-vpH)
 	app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: max(core.Points(0), maxY-vpH)})
 	app.Advance(0)
-	startY, contentH, vpH := a.chatScroll.vlist.Metrics()
+	startY, contentH, vpH := a.chatView.Metrics()
 	var msgs []*state.Message
 	st.WithRLock(func(s *state.Store) {
 		msgs = append([]*state.Message(nil), s.Timelines[rid]...)
 	})
 
 	prevScrolls := len(app.Find("id:chat-timeline-scroll").Scrolls)
-	a.chatScroll.ScrollToBottomAndMarkRead(nil, rid, true)
+	a.chatView.ScrollToBottomAndMarkRead(nil, rid, true)
 
 	// Mid-animation frame.
 	midY := startY + 120
-	a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+	a.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: midY},
 		ContentSize: core.Size{Width: 600, Height: contentH},
 		Size:        core.Size{Width: 600, Height: vpH},
 	})
 
 	// Row strictly above viewport shrinks by 40pt: platform AnchorContent shifts offset by -40pt.
-	a.chatScroll.vlist.mu.Lock()
-	aboveH := a.chatScroll.vlist.rowH[0]
-	a.chatScroll.vlist.mu.Unlock()
-	a.chatScroll.OnRowMeasured("$am0", 0, max(core.Points(10), aboveH-40))
+	a.chatView.mu.Lock()
+	aboveH := a.chatView.layout.RowHeight(0)
+	a.chatView.mu.Unlock()
+	a.chatView.OnRowMeasured("$am0", 0, max(core.Points(10), aboveH-40))
 
 	// Rebased offset (-40pt + 20pt animation progress = midY - 20) must stay on animation path.
-	_, contentH, vpH = a.chatScroll.vlist.Metrics()
-	a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+	_, contentH, vpH = a.chatView.Metrics()
+	a.chatView.OnScroll(nil, core.ScrollEvent{
 		Offset:      core.Point{Y: midY - 20},
 		ContentSize: core.Size{Width: 600, Height: contentH},
 		Size:        core.Size{Width: 600, Height: vpH},
 	})
-	if !a.chatScroll.vlist.HasPin() || a.chatScroll.IsAwayFromBottom() {
+	if !a.chatView.HasPin() || a.chatView.IsAwayFromBottom() {
 		t.Fatal("shrink above viewport during animation falsely cancelled animated pin")
 	}
 
 	// Row below viewport grows by +80pt: must retarget with Animated=true, never interrupt with Animated=false.
-	a.chatScroll.vlist.mu.Lock()
-	tailH := a.chatScroll.vlist.rowH[len(msgs)-1]
-	a.chatScroll.vlist.mu.Unlock()
-	a.chatScroll.OnRowMeasured("$am59", 0, tailH+80)
-	a.chatScroll.vlist.SyncScrollTo()
+	a.chatView.mu.Lock()
+	tailH := a.chatView.layout.RowHeight(len(msgs) - 1)
+	a.chatView.mu.Unlock()
+	a.chatView.OnRowMeasured("$am59", 0, tailH+80)
+	a.chatView.SyncScrollTo()
 	app.Advance(0)
 
 	scrolls := app.Find("id:chat-timeline-scroll").Scrolls

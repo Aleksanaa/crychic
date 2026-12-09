@@ -64,7 +64,7 @@ func (a *App) OnNotification(n matrix.Notification) {
 			if a.isInviteFocused(cx, n.RoomID) {
 				return
 			}
-		} else if (a.selectedInvite == nil || a.selectedInvite.Get() == "") && a.chatScroll.isChatFocused(cx, n.RoomID) {
+		} else if (a.selectedInvite == nil || a.selectedInvite.Get() == "") && a.chatView.isChatFocused(cx, n.RoomID) {
 			return
 		}
 		title, body := notificationText(locales.For(cx), n, prefs.ShowContent)

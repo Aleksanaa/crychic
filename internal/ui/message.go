@@ -187,50 +187,6 @@ const (
 	messageAvatarMarginTop = core.Points(2)
 )
 
-// messageGroupWindow is the maximum time from the first message in a
-// continuous same-sender group within which subsequent messages are collapsed.
-const messageGroupWindow = 2 * time.Minute
-
-// isCompactMessage reports whether msgs[idx] should be visually collapsed under
-// the preceding message: same non-empty sender, no reply header on msgs[idx],
-// and within 2 minutes of the first message in the continuous group.
-func isCompactMessage(msgs []*state.Message, idx int) bool {
-	if idx <= 0 || idx >= len(msgs) {
-		return false
-	}
-	m := msgs[idx]
-	if m == nil || m.IsStatus || m.Sender == "" || m.ReplyTo != nil || m.Timestamp.IsZero() {
-		return false
-	}
-	start := idx
-	for start > 0 {
-		prev := msgs[start-1]
-		cur := msgs[start]
-		if prev == nil || prev.IsStatus || prev.Sender != m.Sender || prev.Timestamp.IsZero() || cur.ReplyTo != nil {
-			break
-		}
-		if cur.Timestamp.Sub(prev.Timestamp) > messageGroupWindow {
-			break
-		}
-		start--
-	}
-	if start == idx {
-		return false
-	}
-	headTS := msgs[start].Timestamp
-	compact := false
-	for k := start + 1; k <= idx; k++ {
-		d := msgs[k].Timestamp.Sub(headTS)
-		if d >= 0 && d <= messageGroupWindow {
-			compact = true
-		} else {
-			headTS = msgs[k].Timestamp
-			compact = false
-		}
-	}
-	return compact
-}
-
 var plainURLRe = regexp.MustCompile(`https?://[^\s<>]+`)
 
 func isFormattedMessage(m *state.Message) bool {
@@ -1178,19 +1134,9 @@ func (a *App) adwReplySnippetContextMenu(
 }
 
 // messageSenderAvatar renders the clickable sender avatar of a message group.
-func (a *App) messageSenderAvatar(cx *core.Scope, msgAt func() *state.Message) core.Node {
-	senderIDFn := func() id.UserID {
-		if m := msgAt(); m != nil {
-			return m.Sender
-		}
-		return ""
-	}
-	msgRoomIDFn := func() id.RoomID {
-		if m := msgAt(); m != nil {
-			return m.RoomID
-		}
-		return ""
-	}
+func (a *App) messageSenderAvatar(cx *core.Scope, headFn func() chatHeadSnapshot) core.Node {
+	senderIDFn := func() id.UserID { return headFn().Sender }
+	msgRoomIDFn := func() id.RoomID { return headFn().RoomID }
 	return a.adwUserContextMenu(
 		cx,
 		core.Style{},
@@ -1199,8 +1145,8 @@ func (a *App) messageSenderAvatar(cx *core.Scope, msgAt func() *state.Message) c
 		core.View{
 			LabelFunc: func() string { return locales.MsgViewUserDetails(cx) },
 			OnPress: func(core.PressEvent) {
-				if m := msgAt(); m != nil && m.Sender != "" {
-					a.openUserDetails(cx, m.Sender, m.RoomID)
+				if h := headFn(); h.Sender != "" {
+					a.openUserDetails(cx, h.Sender, h.RoomID)
 				}
 			},
 			Style: core.Style{
@@ -1211,71 +1157,15 @@ func (a *App) messageSenderAvatar(cx *core.Scope, msgAt func() *state.Message) c
 				a.adwAvatarWithPresence(
 					cx,
 					senderIDFn,
-					func() id.ContentURIString {
-						if m := msgAt(); m != nil {
-							return m.SenderAvatarMXC
-						}
-						return ""
-					},
-					func() string {
-						if m := msgAt(); m != nil {
-							return m.SenderAbbr
-						}
-						return "?"
-					},
-					func() int {
-						if m := msgAt(); m != nil {
-							return m.SenderColorIdx
-						}
-						return 0
-					},
+					func() id.ContentURIString { return headFn().AvatarMXC },
+					func() string { return headFn().Abbr },
+					func() int { return headFn().ColorIdx },
 					messageAvatarSize, 14,
 					func() core.Color { return a.palette().ViewBG },
 				),
 			},
 		},
 	)
-}
-
-const statusGroupCollapseThreshold = 3
-
-// groupConsecutiveStatusMessages collapses runs of more than 3 consecutive
-// room status events into a single expandable summary item keyed by the first
-// event in the run.
-func groupConsecutiveStatusMessages(msgs []*state.Message) []*state.Message {
-	if len(msgs) <= statusGroupCollapseThreshold {
-		return append([]*state.Message(nil), msgs...)
-	}
-	out := make([]*state.Message, 0, len(msgs))
-	for i := 0; i < len(msgs); {
-		m := msgs[i]
-		if m == nil || !m.IsStatus {
-			out = append(out, m)
-			i++
-			continue
-		}
-		j := i + 1
-		for j < len(msgs) && msgs[j] != nil && msgs[j].IsStatus {
-			j++
-		}
-		run := msgs[i:j]
-		if len(run) > statusGroupCollapseThreshold {
-			groupCopy := append([]*state.Message(nil), run...)
-			first, last := run[0], run[len(run)-1]
-			out = append(out, &state.Message{
-				EventID:     id.EventID("status-group:" + string(first.EventID)),
-				RowID:       first.RowID,
-				RoomID:      first.RoomID,
-				Timestamp:   last.Timestamp,
-				IsStatus:    true,
-				StatusGroup: groupCopy,
-			})
-		} else {
-			out = append(out, run...)
-		}
-		i = j
-	}
-	return out
 }
 
 type statusGroupActor struct {
@@ -1371,19 +1261,16 @@ func (a *App) statusLineNode(cx *core.Scope, m *state.Message, roomIDFn func() i
 	}
 }
 
-func (a *App) statusGroupRow(cx *core.Scope, msgAt func() *state.Message) core.Node {
+func (a *App) statusGroupRow(cx *core.Scope, snapAt func() chatRowSnapshot) core.Node {
 	expanded := core.NewSignal(cx, false)
+	groupItemsFn := func() []*state.Message {
+		return snapAt().StatusItems
+	}
 	roomIDFn := func() id.RoomID {
-		if cur := msgAt(); cur != nil && cur.RoomID != "" {
-			return cur.RoomID
+		if items := groupItemsFn(); len(items) > 0 && items[0] != nil && items[0].RoomID != "" {
+			return items[0].RoomID
 		}
 		return a.selectedRoom.Get()
-	}
-	groupItemsFn := func() []*state.Message {
-		if cur := msgAt(); cur != nil {
-			return cur.StatusGroup
-		}
-		return nil
 	}
 	actorsFn := func() []statusGroupActor {
 		return uniqueStatusGroupActors(groupItemsFn(), 3)
@@ -1606,16 +1493,17 @@ func (a *App) statusGroupRow(cx *core.Scope, msgAt func() *state.Message) core.N
 	}
 }
 
-func (a *App) statusMessageRow(cx *core.Scope, msgAt func() *state.Message) core.Node {
-	m := msgAt()
+func (a *App) statusMessageRow(cx *core.Scope, snapAt func() chatRowSnapshot) core.Node {
+	snap := snapAt()
+	if snap.Kind == chatRowStatusGroup {
+		return a.statusGroupRow(cx, snapAt)
+	}
+	m := snap.Msg
 	if m == nil {
 		return core.View{}
 	}
-	if len(m.StatusGroup) > 0 {
-		return a.statusGroupRow(cx, msgAt)
-	}
 	roomIDFn := func() id.RoomID {
-		if cur := msgAt(); cur != nil && cur.RoomID != "" {
+		if cur := snapAt().Msg; cur != nil && cur.RoomID != "" {
 			return cur.RoomID
 		}
 		return a.selectedRoom.Get()
@@ -1631,23 +1519,16 @@ func (a *App) statusMessageRow(cx *core.Scope, msgAt func() *state.Message) core
 	}
 }
 
-// messageRow renders one timeline row. onHeadBodyLayout hears where a group
-// head row's body, which its avatar aligns to, starts below any reply preview.
-func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn func() int, highlighter textview.Highlighter, onHeadBodyLayout func(core.Points)) core.Node {
-	msgAt := func() *state.Message {
-		list := listFn()
-		idx := indexFn()
-		if idx < 0 || idx >= len(list) {
-			return nil
-		}
-		return list[idx]
+// messageRow renders one timeline row bound solely to its per-row snapshot
+// signal. onHeadBodyLayout hears where a group head row's body, which its
+// avatar aligns to, starts below any reply preview.
+func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview.Highlighter, onHeadBodyLayout func(core.Points)) core.Node {
+	snapAt := func() chatRowSnapshot { return slot.sig.Get() }
+	msgAt := func() *state.Message { return slot.sig.Get().Msg }
+	if initSnap := slot.sig.GetUntracked(); initSnap.Kind == chatRowStatus || initSnap.Kind == chatRowStatusGroup {
+		return a.statusMessageRow(cx, snapAt)
 	}
-	if m := msgAt(); m != nil && m.IsStatus {
-		return a.statusMessageRow(cx, msgAt)
-	}
-	isCompact := func() bool {
-		return isCompactMessage(listFn(), indexFn())
-	}
+	isCompact := func() bool { return slot.sig.Get().Compact }
 
 	canEditMsg := a.canEditMessage
 	canDeleteMsg := a.canDeleteMessage
@@ -3046,16 +2927,33 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 											return core.Show{
 												When: func() bool { return usesRichMessageBody(msgAt()) },
 												Then: func(cx *core.Scope) core.Node {
+													var cachedDocReady bool
+													var cachedDocFormatted bool
+													var cachedDocSrc string
+													var cachedDoc textview.Document
 													return textview.TextView{
 														DocumentFunc: func() textview.Document {
 															m := msgAt()
 															if m == nil {
 																return textview.Document{}
 															}
-															if isFormattedMessage(m) {
-																return rewriteDocumentLinks(textview.ParseHTML(m.FormattedBody))
+															formatted := isFormattedMessage(m)
+															src := m.Body
+															if formatted {
+																src = m.FormattedBody
 															}
-															return rewriteDocumentLinks(plainTextLinksDocument(m.Body))
+															if cachedDocReady && cachedDocFormatted == formatted && cachedDocSrc == src {
+																return cachedDoc
+															}
+															if formatted {
+																cachedDoc = rewriteDocumentLinks(textview.ParseHTML(src))
+															} else {
+																cachedDoc = rewriteDocumentLinks(plainTextLinksDocument(src))
+															}
+															cachedDocReady = true
+															cachedDocFormatted = formatted
+															cachedDocSrc = src
+															return cachedDoc
 														},
 														CustomSpan: func(c textview.Custom) core.Span {
 															return a.linkCustomSpan(cx, c, msgAt, hoveredLink)
