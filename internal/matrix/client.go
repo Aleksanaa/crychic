@@ -59,6 +59,7 @@ type Service struct {
 	initialLoaded       bool
 	preferredSpace      id.RoomID
 	preferredRoom       id.RoomID
+	activeRoom          id.RoomID
 	loadedRooms         map[id.RoomID]bool
 	paginating          map[id.RoomID]bool
 	focusedPaginating   map[focusedPaginateKey]bool
@@ -246,12 +247,11 @@ func (s *Service) fetchInitialPresence(ctx context.Context) {
 		return
 	}
 	var users []id.UserID
-	var selected id.RoomID
+	selected := s.ActiveRoom()
 	s.store.WithRLock(func(st *state.Store) {
 		if st.Account.UserID != "" {
 			users = append(users, st.Account.UserID)
 		}
-		selected = st.SelectedRoom
 		dmCount := 0
 		for _, r := range st.Rooms {
 			if r.DMUserID != "" && dmCount < 20 {
@@ -506,9 +506,8 @@ func (s *Service) storeLocalAccount(acc *database.Account) {
 // and active room sender avatars from local cache.db into L1 RAM before frame 0 (zero network I/O).
 func (s *Service) prewarmVisibleAvatars(ctx context.Context) {
 	var mxcs []id.ContentURIString
-	var firstRoom id.RoomID
+	firstRoom := s.ActiveRoom()
 	s.store.WithRLock(func(st *state.Store) {
-		firstRoom = st.SelectedRoom
 		if st.Account.AvatarMXC != "" {
 			mxcs = append(mxcs, st.Account.AvatarMXC)
 		}
@@ -619,6 +618,29 @@ func (s *Service) ClearMediaCache(ctx context.Context) error {
 	return s.cache.ClearMedia(ctx)
 }
 
+// SetActiveRoom records the room currently shown by the UI so background
+// sync, avatar prewarming, presence fetches, and LRU eviction pin it without
+// reading UI navigation state back from state.Store.
+func (s *Service) SetActiveRoom(roomID id.RoomID) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.activeRoom = roomID
+	s.mu.Unlock()
+}
+
+// ActiveRoom returns the room currently pinned as active.
+func (s *Service) ActiveRoom() id.RoomID {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	rid := s.activeRoom
+	s.mu.Unlock()
+	return rid
+}
+
 // SetPreferredSelection sets the space and room to restore when loading local state.
 func (s *Service) SetPreferredSelection(spaceID, roomID id.RoomID) {
 	s.mu.Lock()
@@ -662,7 +684,13 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 			}
 			st.SelectedRoom = firstRoom
 		}
+		if firstRoom == "" {
+			firstRoom = st.SelectedRoom
+		}
 	})
+	if firstRoom != "" {
+		s.SetActiveRoom(firstRoom)
+	}
 	s.notify()
 	if firstRoom != "" {
 		go s.EnsureRoomLoaded(ctx, firstRoom)
@@ -752,6 +780,7 @@ func (s *Service) Logout(ctx context.Context) error {
 	s.initialLoaded = false
 	s.preferredSpace = ""
 	s.preferredRoom = ""
+	s.activeRoom = ""
 	s.mu.Unlock()
 	s.clearMemoryCaches()
 	if err := s.ClearMediaCache(ctx); err != nil {
@@ -811,9 +840,10 @@ func (s *Service) evictInactiveRooms(roomIDs []id.RoomID) {
 	}
 	s.mu.Unlock()
 
+	active := s.ActiveRoom()
 	s.store.WithLock(func(st *state.Store) {
 		for _, rid := range roomIDs {
-			if rid == st.SelectedRoom {
+			if rid == active {
 				continue
 			}
 			delete(st.Members, rid)
@@ -830,12 +860,8 @@ func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 	if roomID == "" || !s.client.IsLoggedIn() {
 		return
 	}
-	var pinned id.RoomID
-	s.store.WithRLock(func(st *state.Store) {
-		pinned = st.SelectedRoom
-	})
-
 	s.mu.Lock()
+	pinned := s.activeRoom
 	evicted := s.roomLRU.Touch(roomID, pinned)
 	already := s.loadedRooms[roomID]
 	s.loadedRooms[roomID] = true

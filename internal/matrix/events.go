@@ -165,6 +165,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 		set[evtID] = struct{}{}
 	}
 
+	activeRoom := s.ActiveRoom()
 	s.store.WithLock(func(st *state.Store) {
 		// 1. Update space edges
 		for spaceID, edges := range syncEvt.SpaceEdges {
@@ -410,7 +411,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 
 			// Keep in-memory timelines strictly bounded during long-running sync sessions.
 			limit := maxInactiveTimelineMsgs
-			if roomID == st.SelectedRoom || isLoaded {
+			if roomID == activeRoom || isLoaded {
 				limit = maxActiveTimelineMsgs
 			}
 			trimTimelineHeadLocked(st, roomID, limit)

@@ -581,6 +581,7 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	a.rev.Update(func(n uint64) uint64 { return n + 1 })
 
 	if a.matrix != nil {
+		a.matrix.SetActiveRoom(roomID)
 		go a.matrix.EnsureRoomLoaded(context.Background(), roomID)
 		if unreadAfterRead == 0 && latestEvtID != "" {
 			a.matrix.MarkRead(context.Background(), roomID, latestEvtID)

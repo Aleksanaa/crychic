@@ -15,11 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
 
 	"crychic/internal/cache"
+	"crychic/internal/state"
 )
 
 func TestMediaManagerLRUAndByteBound(t *testing.T) {
@@ -195,6 +197,34 @@ func TestRoomLRUPinnedProtection(t *testing.T) {
 	if len(ev) != 1 || ev[0] != r2 {
 		t.Fatalf("evicted = %v, want [%s]", ev, r2)
 	}
+}
+
+func TestEvictInactiveRoomsRespectsExplicitActiveRoom(t *testing.T) {
+	st := state.NewStore()
+	active := id.RoomID("!active:example.org")
+	inactive := id.RoomID("!inactive:example.org")
+	st.WithLock(func(s *state.Store) {
+		s.Members[active] = []state.Member{{UserID: "@a:example.org"}}
+		s.Members[inactive] = []state.Member{{UserID: "@b:example.org"}}
+	})
+	svc := &Service{
+		store:        st,
+		loadedRooms:  map[id.RoomID]bool{active: true, inactive: true},
+		memberNames:  make(map[id.RoomID]map[id.UserID]memberMeta),
+		powerLevels:  make(map[id.RoomID]*event.PowerLevelsEventContent),
+		createEvents: make(map[id.RoomID]*event.Event),
+	}
+	svc.SetActiveRoom(active)
+	svc.evictInactiveRooms([]id.RoomID{active, inactive})
+
+	st.WithRLock(func(s *state.Store) {
+		if len(s.Members[active]) != 1 {
+			t.Fatalf("active room members evicted despite SetActiveRoom")
+		}
+		if len(s.Members[inactive]) != 0 {
+			t.Fatalf("inactive room members not evicted")
+		}
+	})
 }
 
 func TestSanitizeFilename(t *testing.T) {
