@@ -1690,11 +1690,21 @@ func (a *App) adwMessageContextMenu(
 ) core.Node {
 	menuOpen := core.NewSignal(cx, false)
 	showPicker := core.NewSignal(cx, false)
+	selectionMenu := core.NewSignal(cx, false)
 
 	closeMenu := func() {
 		menuOpen.Set(false)
 		showPicker.Set(false)
 	}
+
+	// Close the selection context menu if selection mode ends while it is open
+	// (e.g. via Escape or the toolbar Close button), while keeping selectionMenu
+	// latched so the closing transition never morphs into the normal menu.
+	cx.Effect(func() {
+		if !a.hasSelectedMessages() && menuOpen.GetUntracked() && selectionMenu.GetUntracked() {
+			closeMenu()
+		}
+	})
 
 	normalItems := make([]core.Node, 0, 2+len(items))
 	normalItems = append(normalItems,
@@ -1708,6 +1718,10 @@ func (a *App) adwMessageContextMenu(
 	return base.ContextMenu{
 		Open: menuOpen.Get,
 		OnOpenChange: func(open bool, r base.Reason) {
+			if open {
+				m := msgAt()
+				selectionMenu.Set(a.hasSelectedMessages() && m != nil && a.isMessageSelected(m.EventID))
+			}
 			menuOpen.Set(open)
 			if !open {
 				showPicker.Set(false)
@@ -1779,10 +1793,7 @@ func (a *App) adwMessageContextMenu(
 				},
 				Else: func(menuCx *core.Scope) core.Node {
 					return core.Show{
-						When: func() bool {
-							m := msgAt()
-							return a.hasSelectedMessages() && m != nil && a.isMessageSelected(m.EventID)
-						},
+						When: selectionMenu.Get,
 						Then: func(selCx *core.Scope) core.Node {
 							return core.Group{
 								a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.MsgSelectCopyConversation(selCx) }, func() {
