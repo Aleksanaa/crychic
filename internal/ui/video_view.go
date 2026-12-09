@@ -6,6 +6,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -100,11 +101,25 @@ func (a *App) videoBadges(duration func() time.Duration, playSize core.Points) c
 	}
 }
 
-// videoFile is a video's local copy with the upload it answers, since a
+// videoHeadersSupported reports whether core.Video sends request headers
+// here, which streaming from the homeserver needs.
+var videoHeadersSupported = runtime.GOOS == "linux" || runtime.GOOS == "darwin" ||
+	runtime.GOOS == "ios" || runtime.GOOS == "android"
+
+// videoSource is where the player opens a video: its local copy, or a
+// stream from the homeserver. It keeps the upload it answers, since a
 // resource keeps its last value after its source changes.
-type videoFile struct {
-	mxc  id.ContentURIString
-	path string
+type videoSource struct {
+	mxc     id.ContentURIString
+	path    string
+	url     string
+	headers map[string]string
+}
+
+// videoLoad is a video to open and whether it may stream.
+type videoLoad struct {
+	ref    matrix.FileRef
+	stream bool
 }
 
 // videoDownload is how much of a video's local copy has arrived.
@@ -114,9 +129,11 @@ type videoDownload struct {
 	total      int64
 }
 
-// videoStage plays the media viewer's video from a local copy in the media
-// cache, showing its thumbnail and the copy's progress until the copy is
-// whole. openExternally hands the video to another app when it cannot play.
+// videoStage plays the media viewer's video. An unencrypted video streams
+// from the homeserver where the player can authenticate; otherwise, or when
+// streaming fails, it plays from a local copy in the media cache, with its
+// thumbnail and the copy's progress shown until the copy is whole.
+// openExternally hands the video to another app when it cannot play.
 func (a *App) videoStage(cx *core.Scope, onLayout func(core.Bounds), openExternally func()) core.Node {
 	target := func() *lightboxTarget {
 		if t := a.lightbox.Get(); t != nil && t.IsVideo && t.MXC != "" {
@@ -125,36 +142,56 @@ func (a *App) videoStage(cx *core.Scope, onLayout func(core.Bounds), openExterna
 		return nil
 	}
 	download := core.NewSignal(cx, videoDownload{})
-	// playFailed names the video the player refused.
+	// streamFailed names the video the player could not stream, and
+	// playFailed the one it refused to play from its local copy.
+	streamFailed := core.NewSignal[id.ContentURIString](cx, "")
 	playFailed := core.NewSignal[id.ContentURIString](cx, "")
 	cx.Effect(func() {
 		if target() == nil {
+			streamFailed.Set("")
 			playFailed.Set("")
 		}
 	})
 
 	fileRes := core.NewResource(
 		cx,
-		func() (matrix.FileRef, bool) {
+		func() (videoLoad, bool) {
 			t := target()
 			if t == nil || a.matrix == nil {
-				return matrix.FileRef{}, false
+				return videoLoad{}, false
 			}
-			return matrix.FileRef{MXC: t.MXC, File: t.EncFile, Name: t.Filename, MIME: t.MIME, Size: t.Size}, true
+			return videoLoad{
+				ref:    matrix.FileRef{MXC: t.MXC, File: t.EncFile, Name: t.Filename, MIME: t.MIME, Size: t.Size},
+				stream: videoHeadersSupported && streamFailed.Get() != t.MXC,
+			}, true
 		},
-		func(ctx context.Context, ref matrix.FileRef, _ core.ResourceInfo) (videoFile, error) {
-			path, err := a.matrix.Media().MediaFile(ctx, ref, func(downloaded, total int64) {
-				cx.Post(func() { download.Set(videoDownload{mxc: ref.MXC, downloaded: downloaded, total: total}) })
+		func(ctx context.Context, load videoLoad, _ core.ResourceInfo) (videoSource, error) {
+			media := a.matrix.Media()
+			mxc := load.ref.MXC
+			if path, ok := media.CachedMediaFile(ctx, mxc); ok {
+				return videoSource{mxc: mxc, path: path}, nil
+			}
+			if load.stream {
+				if url, headers, ok := media.StreamSource(load.ref); ok {
+					return videoSource{mxc: mxc, url: url, headers: headers}, nil
+				}
+			}
+			path, err := media.MediaFile(ctx, load.ref, func(downloaded, total int64) {
+				cx.Post(func() { download.Set(videoDownload{mxc: mxc, downloaded: downloaded, total: total}) })
 			})
-			return videoFile{mxc: ref.MXC, path: path}, err
+			return videoSource{mxc: mxc, path: path}, err
 		},
 	)
-	localPath := func() string {
+	source := func() (videoSource, bool) {
 		t := target()
-		if f, ok := fileRes.Get(); ok && t != nil && f.mxc == t.MXC {
-			return f.path
+		if src, ok := fileRes.Get(); ok && t != nil && src.mxc == t.MXC && (src.path != "" || src.url != "") {
+			return src, true
 		}
-		return ""
+		return videoSource{}, false
+	}
+	streaming := func() bool {
+		src, _ := source()
+		return src.url != ""
 	}
 	downloadErr := func() error {
 		if target() == nil || fileRes.Loading() {
@@ -196,16 +233,41 @@ func (a *App) videoStage(cx *core.Scope, onLayout func(core.Bounds), openExterna
 		},
 		Children: []core.Node{
 			core.Show{
-				When: func() bool { return localPath() != "" && !failed() },
+				When: func() bool {
+					_, ok := source()
+					return ok && !failed()
+				},
 				Then: func(*core.Scope) core.Node {
-					return core.Video{
-						SourceFunc: localPath,
-						Controls:   true,
-						ResizeMode: core.Contain,
-						Style:      fillBox,
-						OnError: func(error) {
-							if t := target(); t != nil {
-								playFailed.Set(t.MXC)
+					// A stream and a local copy mount apart: a video copies its
+					// headers when it mounts.
+					return core.Show{
+						When: streaming,
+						Then: func(*core.Scope) core.Node {
+							src, _ := source()
+							return core.Video{
+								SourceFunc: func() string { src, _ := source(); return src.url },
+								Headers:    src.headers,
+								Controls:   true,
+								ResizeMode: core.Contain,
+								Style:      fillBox,
+								OnError: func(error) {
+									if t := target(); t != nil {
+										streamFailed.Set(t.MXC)
+									}
+								},
+							}
+						},
+						Else: func(*core.Scope) core.Node {
+							return core.Video{
+								SourceFunc: func() string { src, _ := source(); return src.path },
+								Controls:   true,
+								ResizeMode: core.Contain,
+								Style:      fillBox,
+								OnError: func(error) {
+									if t := target(); t != nil {
+										playFailed.Set(t.MXC)
+									}
+								},
 							}
 						},
 					}

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -139,5 +140,16 @@ func TestMediaFileRefusesFilesOverTheCacheBudget(t *testing.T) {
 	}
 	if _, err := mm.MediaFile(context.Background(), FileRef{MXC: "mxc://example.org/big"}, nil); !errors.Is(err, ErrMediaTooLarge) {
 		t.Fatalf("undeclared size err = %v, want ErrMediaTooLarge", err)
+	}
+}
+
+func TestStreamSourceOnlyForPlainUploads(t *testing.T) {
+	mm := newServedMediaManager(t, func(w http.ResponseWriter, r *http.Request) {})
+	url, headers, ok := mm.StreamSource(FileRef{MXC: "mxc://example.org/v"})
+	if !ok || !strings.HasSuffix(url, "/_matrix/client/v1/media/download/example.org/v") || headers["Authorization"] != "Bearer token" {
+		t.Fatalf("StreamSource = %q, %v, %v; want the authenticated download", url, headers, ok)
+	}
+	if _, _, ok := mm.StreamSource(FileRef{MXC: "mxc://example.org/e", File: &event.EncryptedFileInfo{}}); ok {
+		t.Fatal("StreamSource offered an encrypted upload")
 	}
 }

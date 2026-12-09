@@ -819,6 +819,34 @@ func (ref FileRef) fileExt() string {
 	return ""
 }
 
+// CachedMediaFile returns the path of the local copy of the upload mxc
+// names, when the media cache holds one.
+func (m *MediaManager) CachedMediaFile(ctx context.Context, mxc id.ContentURIString) (string, bool) {
+	if m == nil || m.cache == nil || mxc == "" {
+		return "", false
+	}
+	path, ok, err := m.cache.MediaFile(ctx, mediaFileKey(mxc))
+	return path, ok && err == nil
+}
+
+// StreamSource returns the URL and request headers a player streams the
+// upload ref names from. An encrypted upload has none: its hash covers the
+// whole file, so nothing may play before all of it is checked.
+func (m *MediaManager) StreamSource(ref FileRef) (string, map[string]string, bool) {
+	if m == nil || ref.MXC == "" || ref.File != nil {
+		return "", nil, false
+	}
+	baseURL, token, ok := m.session()
+	if !ok {
+		return "", nil, false
+	}
+	parsed, err := ref.MXC.Parse()
+	if err != nil || parsed.IsEmpty() {
+		return "", nil, false
+	}
+	return mediaEndpoint(baseURL, "download", parsed), map[string]string{"Authorization": "Bearer " + token}, true
+}
+
 // MediaFile returns the path of a local copy of the upload ref names,
 // downloading it into the media cache once. An encrypted upload is
 // decrypted, and refused unless the whole file matches its hash.
