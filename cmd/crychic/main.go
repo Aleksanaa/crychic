@@ -11,9 +11,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/nsgo-dev/nsgo"
@@ -95,11 +97,12 @@ func main() {
 	}
 
 	var (
-		prof       *uiprof.Recorder
-		cacheStore *cache.Store
-		app        *ui.App
-		svc        *matrix.Service
-		initErr    error
+		prof        *uiprof.Recorder
+		cacheStore  *cache.Store
+		app         *ui.App
+		svc         *matrix.Service
+		stopSignals func()
+		initErr     error
 	)
 
 	// Stateful initialization lives inside the nsgo.Run callback so a duplicate
@@ -120,6 +123,8 @@ func main() {
 				return
 			}
 		}
+
+		stopSignals = quitOnSignal(cx, log)
 
 		unfinishedLogs, err := applog.Unfinished(dirs.Logs)
 		if err != nil {
@@ -196,6 +201,9 @@ func main() {
 		app.InstallTray(cx)
 	}, windowOpts...)
 
+	if stopSignals != nil {
+		stopSignals()
+	}
 	if app != nil && initErr == nil {
 		app.FlushPreferences()
 		app.FlushReadPositions()
@@ -224,6 +232,28 @@ func main() {
 	_ = logFile.Close()
 	if initErr != nil {
 		os.Exit(1)
+	}
+}
+
+// quitOnSignal asks nsgo to quit cleanly on termination signals so preferences,
+// read positions, and the running marker flush before exit. A second signal
+// restores the default handler so a hung shutdown can still be killed.
+func quitOnSignal(cx *core.Scope, log zerolog.Logger) func() {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case sig := <-ch:
+			signal.Stop(ch)
+			log.Info().Stringer("signal", sig).Msg("Received termination signal, quitting")
+			cx.Post(cx.Quit)
+		case <-done:
+		}
+	}()
+	return func() {
+		signal.Stop(ch)
+		close(done)
 	}
 }
 
