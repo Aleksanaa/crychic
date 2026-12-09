@@ -115,7 +115,7 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 func (s *Service) openClient(ctx context.Context) error {
 	dbPath := filepath.Join(s.dirs.Data, "matrix.db")
 	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)", dbPath)
-	sqlDB, err := sqlite.Open(dsn)
+	sqlDB, err := sqlite.Open(dsn, searchTextFunction())
 	if err != nil {
 		return fmt.Errorf("open matrix sqlite db: %w", err)
 	}
@@ -161,6 +161,18 @@ func (s *Service) openClient(ctx context.Context) error {
 		_ = sqlDB.Close()
 		s.sqlDB = nil
 		return fmt.Errorf("init read positions table: %w", err)
+	}
+	// The search index's triggers sit on gomuks' event table, so they must
+	// exist before the first sync.
+	if err := s.client.DB.Upgrade(ctx); err != nil {
+		_ = sqlDB.Close()
+		s.sqlDB = nil
+		return fmt.Errorf("upgrade client db: %w", err)
+	}
+	if err := ensureSearchIndex(ctx, sqlDB); err != nil {
+		_ = sqlDB.Close()
+		s.sqlDB = nil
+		return fmt.Errorf("init search index: %w", err)
 	}
 	return nil
 }
@@ -756,9 +768,6 @@ func (s *Service) Logout(ctx context.Context) error {
 	if err := s.openClient(ctx); err != nil {
 		s.log.Error().Err(err).Msg("Failed to reinitialize matrix client after logout")
 	} else {
-		if err := s.client.DB.Upgrade(ctx); err != nil {
-			s.log.Error().Err(err).Msg("Failed to upgrade fresh client db after logout")
-		}
 		if err := s.client.CryptoStore.DB.Upgrade(ctx); err != nil {
 			s.log.Error().Err(err).Msg("Failed to upgrade fresh crypto db after logout")
 		}
@@ -1472,24 +1481,28 @@ func (s *Service) SetTyping(ctx context.Context, roomID id.RoomID, typing bool) 
 
 // SearchLocal runs a fast local search across synced messages.
 func (s *Service) SearchLocal(ctx context.Context, query string, roomID id.RoomID) ([]state.SearchHit, error) {
-	match := matchWords(query)
-	if match == "" {
-		return nil, nil
-	}
-
-	var roomIDs []id.RoomID
-	if roomID != "" {
-		roomIDs = []id.RoomID{roomID}
-	}
-	resp, err := s.client.SearchLocal(ctx, &jsoncmd.SearchParams{
-		SearchTerm: match,
-		RoomIDs:    roomIDs,
-		Limit:      50,
-	})
+	evts, err := s.searchEvents(ctx, query, roomID, 50)
 	if err != nil {
 		return nil, err
 	}
-	return s.eventsToSearchHits(resp.Events), nil
+	return s.eventsToSearchHits(evts), nil
+}
+
+// searchEvents loads the newest stored messages matching query, newest first.
+func (s *Service) searchEvents(ctx context.Context, query string, roomID id.RoomID, limit int) ([]*database.Event, error) {
+	if s.client == nil || s.sqlDB == nil {
+		return nil, nil
+	}
+	ids, err := searchEventRowIDs(ctx, s.sqlDB, query, roomID, limit)
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	evts, err := s.client.DB.Event.GetByRowIDs(ctx, ids...)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(evts, func(a, b *database.Event) int { return b.Timestamp.Compare(a.Timestamp.Time) })
+	return evts, nil
 }
 
 // SearchServer runs a server-side search across unencrypted rooms on the homeserver.
@@ -1540,14 +1553,11 @@ func (s *Service) GetRecentMentions(ctx context.Context) ([]state.SearchHit, err
 	seen := make(map[id.EventID]bool)
 	var hits []state.SearchHit
 	for _, term := range terms {
-		resp, err := s.client.SearchLocal(ctx, &jsoncmd.SearchParams{
-			SearchTerm: matchWords(term),
-			Limit:      40,
-		})
+		evts, err := s.searchEvents(ctx, term, "", 40)
 		if err != nil {
 			continue
 		}
-		for _, evt := range resp.Events {
+		for _, evt := range evts {
 			if evt == nil || evt.Sender == selfID || seen[evt.ID] {
 				continue
 			}
