@@ -22,7 +22,6 @@ const (
 	chatAutoFollowMaxUnread     = 8
 	chatAtBottomThreshold       = core.Points(8)
 	chatAwayFromBottomThreshold = core.Points(24)
-	chatScrollSaveDebounce      = 400 * time.Millisecond
 	chatMinHydrationMsgCount    = 5
 )
 
@@ -213,11 +212,6 @@ type chatView struct {
 	awayFromBottomSig *core.Signal[bool]
 	groupSlots        map[string]*chatGroupSlot
 	rowSlots          map[string]*chatRowSlot
-
-	// Debounced SQLite persistence for read positions and scroll anchors.
-	pendingSave map[id.RoomID]state.ReadPosition
-	saveTimer   *time.Timer
-	saveWG      sync.WaitGroup
 }
 
 func newChatView(app *App) *chatView {
@@ -937,16 +931,7 @@ func (v *chatView) snapshotRoomAnchor(roomID id.RoomID, queueOnly bool) {
 	v.prof.Record(uiprof.ActorUI, "anchor.snapshot", string(roomID), map[string]any{
 		"anchor_id": string(anchorID), "anchor_offset": anchorOff, "at_bottom": atBottom, "queue_only": queueOnly,
 	})
-	if queueOnly {
-		v.mu.Lock()
-		if v.pendingSave == nil {
-			v.pendingSave = make(map[id.RoomID]state.ReadPosition)
-		}
-		v.pendingSave[roomID] = pos
-		v.mu.Unlock()
-	} else {
-		v.queueSave(roomID, pos, true)
-	}
+	v.queueSave(roomID, pos, !queueOnly)
 }
 
 func readRoomSourceLocked(st *state.Store, rid id.RoomID) (chatTimelineSource, chatSourceStamp) {
@@ -2387,61 +2372,22 @@ func (v *chatView) markRoomReadUpTo(roomID id.RoomID, msg *state.Message, atBott
 	}
 }
 
-func (v *chatView) drainBatchLocked() map[id.RoomID]state.ReadPosition {
-	if v.saveTimer != nil {
-		v.saveTimer.Stop()
-		v.saveTimer = nil
-	}
-	batch := v.pendingSave
-	v.pendingSave = nil
-	return batch
-}
-
-func (v *chatView) flushBatchAsync(batch map[id.RoomID]state.ReadPosition) {
-	if len(batch) == 0 {
-		return
-	}
-	v.saveWG.Add(1)
-	go func() {
-		defer v.saveWG.Done()
-		v.writeBatch(batch)
-	}()
-}
-
 func (v *chatView) queueSave(roomID id.RoomID, pos state.ReadPosition, immediate bool) {
-	if v.app == nil || v.app.matrix == nil || roomID == "" || (pos.EventID == "" && pos.ScrollAnchorID == "") {
+	if v.app == nil || v.app.matrix == nil {
 		return
 	}
-	v.mu.Lock()
-	if v.pendingSave == nil {
-		v.pendingSave = make(map[id.RoomID]state.ReadPosition)
-	}
-	v.pendingSave[roomID] = pos
-	if immediate {
-		batch := v.drainBatchLocked()
-		v.mu.Unlock()
-		v.flushBatchAsync(batch)
-		return
-	}
-	if v.saveTimer != nil {
-		v.saveTimer.Stop()
-	}
-	v.saveTimer = time.AfterFunc(chatScrollSaveDebounce, v.FlushAsync)
-	v.mu.Unlock()
+	v.app.matrix.QueueReadPosition(roomID, pos, immediate)
 }
 
 func (v *chatView) FlushAsync() {
 	if v.app == nil || v.app.matrix == nil {
 		return
 	}
-	v.mu.Lock()
-	batch := v.drainBatchLocked()
-	v.mu.Unlock()
-	v.flushBatchAsync(batch)
+	v.app.matrix.FlushReadPositionsAsync()
 }
 
 // FlushSync snapshots the active room's top-visible anchor and synchronously
-// persists all pending read positions to SQLite before shutdown.
+// flushes all queued read positions via matrix.Service before shutdown.
 func (v *chatView) FlushSync() {
 	v.mu.Lock()
 	rid := v.roomID
@@ -2452,23 +2398,8 @@ func (v *chatView) FlushSync() {
 	if rid != "" {
 		v.snapshotRoomAnchor(rid, true)
 	}
-	if v.app == nil || v.app.matrix == nil {
-		return
-	}
-	v.mu.Lock()
-	batch := v.drainBatchLocked()
-	v.mu.Unlock()
-	v.saveWG.Wait()
-	v.writeBatch(batch)
-}
-
-func (v *chatView) writeBatch(batch map[id.RoomID]state.ReadPosition) {
-	if v.app == nil || v.app.matrix == nil || len(batch) == 0 {
-		return
-	}
-	ctx := context.Background()
-	for rid, pos := range batch {
-		_ = v.app.matrix.SaveReadPosition(ctx, rid, pos)
+	if v.app != nil && v.app.matrix != nil {
+		v.app.matrix.FlushReadPositions()
 	}
 }
 

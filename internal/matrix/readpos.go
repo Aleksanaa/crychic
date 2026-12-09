@@ -123,6 +123,106 @@ func (s *Service) loadReadPositions(ctx context.Context) {
 	})
 }
 
+const defaultReadPosSaveDebounce = 400 * time.Millisecond
+
+// QueueReadPosition schedules a coalesced SQLite write for roomID's read
+// position and viewport anchor. When immediate is true, all queued positions
+// are flushed asynchronously right away.
+func (s *Service) QueueReadPosition(roomID id.RoomID, pos state.ReadPosition, immediate bool) {
+	if s == nil || s.sqlDB == nil || roomID == "" || (pos.EventID == "" && pos.ScrollAnchorID == "") {
+		return
+	}
+	s.readSaveMu.Lock()
+	if s.pendingReadPos == nil {
+		s.pendingReadPos = make(map[id.RoomID]state.ReadPosition)
+	}
+	s.pendingReadPos[roomID] = pos
+	if immediate {
+		batch := s.drainReadPositionsLocked()
+		s.readSaveMu.Unlock()
+		s.flushReadPositionsAsync(batch)
+		return
+	}
+	if s.readSaveTimer != nil {
+		s.readSaveTimer.Stop()
+	}
+	delay := s.readSaveDebounce
+	if delay <= 0 {
+		delay = defaultReadPosSaveDebounce
+	}
+	s.readSaveTimer = time.AfterFunc(delay, func() {
+		s.readSaveMu.Lock()
+		batch := s.drainReadPositionsLocked()
+		s.readSaveMu.Unlock()
+		s.flushReadPositionsAsync(batch)
+	})
+	s.readSaveMu.Unlock()
+}
+
+// FlushReadPositionsAsync persists all queued read positions asynchronously.
+func (s *Service) FlushReadPositionsAsync() {
+	if s == nil {
+		return
+	}
+	s.readSaveMu.Lock()
+	batch := s.drainReadPositionsLocked()
+	s.readSaveMu.Unlock()
+	s.flushReadPositionsAsync(batch)
+}
+
+// FlushReadPositions synchronously persists all queued read positions to SQLite.
+func (s *Service) FlushReadPositions() {
+	if s == nil {
+		return
+	}
+	s.readSaveMu.Lock()
+	batch := s.drainReadPositionsLocked()
+	s.readSaveMu.Unlock()
+	s.readSaveWG.Wait()
+	s.writeReadPositionBatch(batch)
+}
+
+func (s *Service) discardPendingReadPositions() {
+	if s == nil {
+		return
+	}
+	s.readSaveMu.Lock()
+	_ = s.drainReadPositionsLocked()
+	s.readSaveMu.Unlock()
+	s.readSaveWG.Wait()
+}
+
+func (s *Service) drainReadPositionsLocked() map[id.RoomID]state.ReadPosition {
+	if s.readSaveTimer != nil {
+		s.readSaveTimer.Stop()
+		s.readSaveTimer = nil
+	}
+	batch := s.pendingReadPos
+	s.pendingReadPos = nil
+	return batch
+}
+
+func (s *Service) flushReadPositionsAsync(batch map[id.RoomID]state.ReadPosition) {
+	if len(batch) == 0 {
+		return
+	}
+	s.readSaveWG.Add(1)
+	go func() {
+		defer s.readSaveWG.Done()
+		s.writeReadPositionBatch(batch)
+	}()
+}
+
+func (s *Service) writeReadPositionBatch(batch map[id.RoomID]state.ReadPosition) {
+	if len(batch) == 0 {
+		return
+	}
+	ctx := context.Background()
+	for rid, pos := range batch {
+		_ = s.SaveReadPosition(ctx, rid, pos)
+	}
+}
+
 // SaveReadPosition persists a room's last read event and viewport anchor to SQLite.
 func (s *Service) SaveReadPosition(ctx context.Context, roomID id.RoomID, pos state.ReadPosition) error {
 	if s == nil || s.sqlDB == nil || roomID == "" || (pos.EventID == "" && pos.ScrollAnchorID == "") {

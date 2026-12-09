@@ -55,6 +55,12 @@ type Service struct {
 	// changes to one room cannot interleave into a mixed rule set.
 	pushRulesMu sync.Mutex
 
+	readSaveMu       sync.Mutex
+	pendingReadPos   map[id.RoomID]state.ReadPosition
+	readSaveTimer    *time.Timer
+	readSaveWG       sync.WaitGroup
+	readSaveDebounce time.Duration
+
 	mu                  sync.Mutex
 	initialLoaded       bool
 	preferredSpace      id.RoomID
@@ -697,8 +703,9 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 	}
 }
 
-// Stop gracefully stops sync loops and closes the database.
+// Stop gracefully flushes pending read positions, stops sync loops, and closes the database.
 func (s *Service) Stop() {
+	s.FlushReadPositions()
 	s.stopToDevicePoll()
 	if s.client != nil {
 		s.client.Stop()
@@ -753,6 +760,7 @@ func (s *Service) Verify(ctx context.Context, recoveryKey string) error {
 // Logout clears the session, wipes all in-memory and disk databases/caches,
 // reinitializes a clean Matrix client, and returns to the login screen.
 func (s *Service) Logout(ctx context.Context) error {
+	s.discardPendingReadPositions()
 	s.stopToDevicePoll()
 	if s.client != nil {
 		s.client.Stop()

@@ -86,3 +86,39 @@ func TestEarliestTimelineRowIDIncludesNegative(t *testing.T) {
 		t.Fatal("expected ok=false when only zero TimelineRowIDs are present")
 	}
 }
+
+func TestServiceQueueAndFlushReadPositions(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "matrix.db")
+	db, err := sqlite.Open("file:" + dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+	if err := ensureReadPositionSchema(ctx, db); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	svc := &Service{sqlDB: db, readSaveDebounce: time.Hour}
+	r1 := id.RoomID("!r1:example.org")
+	r2 := id.RoomID("!r2:example.org")
+	ts := time.UnixMilli(1700000009000)
+
+	// Debounced write stays queued until flushed, coalescing newer values.
+	svc.QueueReadPosition(r1, state.ReadPosition{EventID: "$old", Timestamp: ts}, false)
+	svc.QueueReadPosition(r1, state.ReadPosition{EventID: "$new", Timestamp: ts, ScrollAnchorID: "$a1", ScrollAnchorOffset: 12.5}, false)
+	svc.QueueReadPosition(r2, state.ReadPosition{EventID: "$e2", Timestamp: ts}, false)
+	svc.FlushReadPositions()
+
+	loaded, err := loadReadPositionsDB(ctx, db)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if got := loaded[r1]; got.EventID != "$new" || got.ScrollAnchorID != "$a1" || got.ScrollAnchorOffset != 12.5 {
+		t.Fatalf("r1 = %+v, want $new with anchor $a1 @ 12.5", got)
+	}
+	if got := loaded[r2]; got.EventID != "$e2" {
+		t.Fatalf("r2 = %+v, want $e2", got)
+	}
+}
