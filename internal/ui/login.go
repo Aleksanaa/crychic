@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 
+	"crychic/internal/config"
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
@@ -129,7 +130,9 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 					}
 					return
 				}
-				a.prefs.LastHomeserver = info.HomeserverURL
+				a.prefsStore.Update(func(p *config.Preferences) {
+					p.LastHomeserver = info.HomeserverURL
+				})
 				a.showToast(locales.LoginSignedIn(cx))
 			})
 		}()
@@ -197,7 +200,9 @@ func (a *App) loginView(cx *core.Scope) core.Node {
 					errMsg.Set(formatMatrixError(locales.For(cx), err))
 					return
 				}
-				a.prefs.LastHomeserver = info.HomeserverURL
+				a.prefsStore.Update(func(p *config.Preferences) {
+					p.LastHomeserver = info.HomeserverURL
+				})
 				a.showToast(locales.LoginSignedIn(cx))
 			})
 		}()

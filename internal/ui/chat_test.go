@@ -4258,17 +4258,18 @@ func TestPickerPackTabsRecentCapsAndFilter(t *testing.T) {
 			URL:       id.ContentURIString(fmt.Sprintf("mxc://example.org/blobs/%d", i)),
 		})
 	}
-	if len(a.prefs.RecentStickers) != 8 {
-		t.Fatalf("expected RecentStickers capped at 8, got %d", len(a.prefs.RecentStickers))
+	gotPrefs := a.prefsStore.Get()
+	if len(gotPrefs.RecentStickers) != 8 {
+		t.Fatalf("expected RecentStickers capped at 8, got %d", len(gotPrefs.RecentStickers))
 	}
-	if a.prefs.RecentStickers[0].Shortcode != "cats_09" {
-		t.Fatalf("expected most recent sticker first, got %q", a.prefs.RecentStickers[0].Shortcode)
+	if gotPrefs.RecentStickers[0].Shortcode != "cats_09" {
+		t.Fatalf("expected most recent sticker first, got %q", gotPrefs.RecentStickers[0].Shortcode)
 	}
-	if len(a.prefs.RecentInlineEmoji) != 7 {
-		t.Fatalf("expected RecentInlineEmoji capped at 7, got %d", len(a.prefs.RecentInlineEmoji))
+	if len(gotPrefs.RecentInlineEmoji) != 7 {
+		t.Fatalf("expected RecentInlineEmoji capped at 7, got %d", len(gotPrefs.RecentInlineEmoji))
 	}
-	if a.prefs.RecentInlineEmoji[0].Shortcode != "blobs_09" {
-		t.Fatalf("expected most recent inline emoji first, got %q", a.prefs.RecentInlineEmoji[0].Shortcode)
+	if gotPrefs.RecentInlineEmoji[0].Shortcode != "blobs_09" {
+		t.Fatalf("expected most recent inline emoji first, got %q", gotPrefs.RecentInlineEmoji[0].Shortcode)
 	}
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 650))
@@ -4296,8 +4297,8 @@ func TestPickerPackTabsRecentCapsAndFilter(t *testing.T) {
 	app.Press("id:sticker-pack-tab-birds")
 	app.Advance(0)
 	app.Advance(0)
-	if a.prefs.LastStickerPack != "birds" {
-		t.Fatalf("expected LastStickerPack = %q, got %q", "birds", a.prefs.LastStickerPack)
+	if got := a.prefsStore.Get().LastStickerPack; got != "birds" {
+		t.Fatalf("expected LastStickerPack = %q, got %q", "birds", got)
 	}
 	if len(app.Query("label:Sticker Birds item 0")) != 1 {
 		t.Fatalf("expected Birds item 0 visible after pressing Birds pack tab")
@@ -4331,8 +4332,8 @@ func TestPickerPackTabsRecentCapsAndFilter(t *testing.T) {
 	app.Press("id:inline-pack-tab-foxes")
 	app.Advance(0)
 	app.Advance(0)
-	if a.prefs.LastInlinePack != "foxes" {
-		t.Fatalf("expected LastInlinePack = %q, got %q", "foxes", a.prefs.LastInlinePack)
+	if got := a.prefsStore.Get().LastInlinePack; got != "foxes" {
+		t.Fatalf("expected LastInlinePack = %q, got %q", "foxes", got)
 	}
 	app.Type("label:Search custom emojis", ":foxes_03:")
 	app.Advance(0)

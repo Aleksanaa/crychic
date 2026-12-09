@@ -57,7 +57,7 @@ func acceptsNotification(override config.RoomNotifyOverride, highlight bool) boo
 // OnNotification implements matrix.NotificationHandler.
 func (a *App) OnNotification(n matrix.Notification) {
 	a.postToRoot(func(cx *core.Scope) {
-		prefs := a.prefs.Notifications
+		prefs := a.prefsStore.Get().Notifications
 		if !prefs.Enabled {
 			return
 		}
@@ -163,7 +163,7 @@ func (a *App) syncDeviceNotifications(cx *core.Scope) {
 			a.OnDeviceNotificationsSilenced(silenced)
 			return
 		}
-		enabled := a.prefs.Notifications.Enabled
+		enabled := a.prefsStore.Get().Notifications.Enabled
 		go func() { _ = a.matrix.SetDeviceNotificationsSilenced(context.Background(), !enabled) }()
 	})
 }
@@ -171,7 +171,7 @@ func (a *App) syncDeviceNotifications(cx *core.Scope) {
 // OnDeviceNotificationsSilenced implements matrix.NotificationHandler.
 func (a *App) OnDeviceNotificationsSilenced(silenced bool) {
 	a.postToRoot(func(*core.Scope) {
-		next := a.prefs.Notifications
+		next := a.prefsStore.Get().Notifications
 		if next.Enabled == !silenced {
 			return
 		}
@@ -183,7 +183,7 @@ func (a *App) OnDeviceNotificationsSilenced(silenced bool) {
 // setNotificationsEnabled turns this device's notifications on or off and
 // tells other clients.
 func (a *App) setNotificationsEnabled(cx *core.Scope, enabled bool) {
-	next := a.prefs.Notifications
+	next := a.prefsStore.Get().Notifications
 	next.Enabled = enabled
 	a.setNotificationPrefs(next)
 	if a.matrix == nil {
@@ -294,11 +294,12 @@ func notificationText(msgs locales.Messages, n matrix.Notification, showContent 
 // setNotificationPrefs replaces this device's notification settings. Rooms
 // is shared with the sync goroutine and must not be changed afterwards.
 func (a *App) setNotificationPrefs(next config.NotificationPrefs) {
-	a.prefs.Notifications = next
-	rooms := next.Rooms
+	snap := a.prefsStore.Save(func(p *config.Preferences) {
+		p.Notifications = next
+	})
+	rooms := snap.Notifications.Rooms
 	a.notifyRooms.Store(&rooms)
-	a.notifyPrefs.Set(next)
-	a.savePrefs()
+	a.notifyPrefs.Set(snap.Notifications)
 }
 
 func (a *App) roomNotifyOverride(roomID id.RoomID) config.RoomNotifyOverride {
@@ -306,7 +307,7 @@ func (a *App) roomNotifyOverride(roomID id.RoomID) config.RoomNotifyOverride {
 }
 
 func (a *App) setRoomNotifyOverride(roomID id.RoomID, override config.RoomNotifyOverride) {
-	next := a.prefs.Notifications
+	next := a.prefsStore.Get().Notifications
 	rooms := maps.Clone(next.Rooms)
 	if override == config.RoomNotifyFollow {
 		delete(rooms, string(roomID))

@@ -263,7 +263,7 @@ func TestInviteSystemNotifications(t *testing.T) {
 	})
 
 	// Group invite respects ShowContent=false and Sound=false, and dismissal removes it.
-	prefs := a.prefs.Notifications
+	prefs := a.prefsStore.Get().Notifications
 	prefs.ShowContent = false
 	prefs.Sound = false
 	a.setNotificationPrefs(prefs)

@@ -84,7 +84,7 @@ func TestLanguageSettingLiveSwitchAndPersist(t *testing.T) {
 		t.Fatalf("expected sidebar section header 房间 in %v", app.Texts())
 	}
 
-	a.FlushPreferences()
+	a.prefsStore.Flush()
 	if got := config.LoadPreferences(cfgDir).Language; got != "zh-Hans" {
 		t.Fatalf("persisted Language = %q, want zh-Hans", got)
 	}
@@ -99,7 +99,7 @@ func TestLanguageSettingLiveSwitchAndPersist(t *testing.T) {
 	app.Find("text:Follow system")
 	app.Find("text:Outer Space")
 	app.Find("text:Rooms")
-	a.FlushPreferences()
+	a.prefsStore.Flush()
 	if got := config.LoadPreferences(cfgDir).Language; got != "" {
 		t.Fatalf("persisted Language after reset = %q, want empty", got)
 	}

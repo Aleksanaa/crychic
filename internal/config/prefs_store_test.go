@@ -1,0 +1,94 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package config
+
+import (
+	"testing"
+)
+
+func TestAcceptsNotification(t *testing.T) {
+	tests := []struct {
+		override  RoomNotifyOverride
+		highlight bool
+		want      bool
+	}{
+		{RoomNotifyFollow, false, true},
+		{RoomNotifyFollow, true, true},
+		{RoomNotifyMentions, false, false},
+		{RoomNotifyMentions, true, true},
+		{RoomNotifyOff, false, false},
+		{RoomNotifyOff, true, false},
+	}
+	for _, tt := range tests {
+		if got := AcceptsNotification(tt.override, tt.highlight); got != tt.want {
+			t.Errorf("AcceptsNotification(%q, %v) = %v, want %v", tt.override, tt.highlight, got, tt.want)
+		}
+	}
+}
+
+func TestPrefsStorePersistenceAndSubscriptions(t *testing.T) {
+	dir := t.TempDir()
+	ps := NewPrefsStore(dir, DefaultPreferences())
+
+	var observed []ThemeMode
+	unsub := ps.Subscribe(func(p Preferences) {
+		observed = append(observed, p.Theme)
+	})
+
+	ps.Update(func(p *Preferences) {
+		p.WindowWidth = 1400
+	})
+	ps.Save(func(p *Preferences) {
+		p.Theme = ThemeLatte
+		p.Notifications.Rooms = map[string]RoomNotifyOverride{
+			"!muted:example.org":    RoomNotifyOff,
+			"!mentions:example.org": RoomNotifyMentions,
+		}
+	})
+	unsub()
+	ps.Save(func(p *Preferences) {
+		p.Language = "zh-Hans"
+	})
+	ps.Flush()
+
+	if len(observed) != 2 || observed[1] != ThemeLatte {
+		t.Fatalf("observed themes = %v, want [mocha latte]", observed)
+	}
+	if ps.AcceptsNotification("!muted:example.org", true) {
+		t.Fatal("expected RoomNotifyOff to reject highlights")
+	}
+	if ps.AcceptsNotification("!mentions:example.org", false) || !ps.AcceptsNotification("!mentions:example.org", true) {
+		t.Fatal("expected RoomNotifyMentions to allow only highlights")
+	}
+	if !ps.AcceptsNotification("!other:example.org", false) {
+		t.Fatal("expected default room to accept notifications")
+	}
+
+	if !ps.SetNotificationsEnabled(false) {
+		t.Fatal("expected SetNotificationsEnabled(false) to report changed")
+	}
+	if ps.SetNotificationsEnabled(false) {
+		t.Fatal("expected repeated SetNotificationsEnabled(false) to be a no-op")
+	}
+	ps.Flush()
+
+	loaded := LoadPreferences(dir)
+	if loaded.Theme != ThemeLatte || loaded.Language != "zh-Hans" || loaded.WindowWidth != 1400 || loaded.Notifications.Enabled {
+		t.Fatalf("reloaded prefs mismatch: %+v", loaded)
+	}
+}
+
+func TestPrefsStoreWriteKeepsNewestSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	ps := NewPrefsStore(dir, DefaultPreferences())
+	newer, older := DefaultPreferences(), DefaultPreferences()
+	newer.WindowWidth, older.WindowWidth = 1500, 900
+
+	ps.write(2, newer)
+	ps.write(1, older)
+
+	if got := LoadPreferences(dir).WindowWidth; got != 1500 {
+		t.Fatalf("WindowWidth = %d, want 1500 from the newer snapshot", got)
+	}
+}

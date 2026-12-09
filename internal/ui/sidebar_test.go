@@ -47,13 +47,13 @@ func TestSidebarGroupsRoomsBySubSpace(t *testing.T) {
 	if len(app.Query("text:Quest Board")) != 0 || len(app.Query("text:Vault Chat")) != 0 {
 		t.Fatal("expected the sub-space group rows hidden when collapsed")
 	}
-	if !slices.Equal(a.prefs.CollapsedSubSpaces, []string{string(guild)}) {
-		t.Fatalf("CollapsedSubSpaces = %v, want [%s]", a.prefs.CollapsedSubSpaces, guild)
+	if got := a.prefsStore.Get().CollapsedSubSpaces; !slices.Equal(got, []string{string(guild)}) {
+		t.Fatalf("CollapsedSubSpaces = %v, want [%s]", got, guild)
 	}
 
 	app.Press("text:Guild Hall")
 	app.Advance(0)
-	if len(app.Query("text:Quest Board")) != 1 || len(a.prefs.CollapsedSubSpaces) != 0 {
-		t.Fatalf("expected the group expanded again, prefs = %v", a.prefs.CollapsedSubSpaces)
+	if got := a.prefsStore.Get().CollapsedSubSpaces; len(app.Query("text:Quest Board")) != 1 || len(got) != 0 {
+		t.Fatalf("expected the group expanded again, prefs = %v", got)
 	}
 }

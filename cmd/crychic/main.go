@@ -101,6 +101,7 @@ func main() {
 
 	var (
 		prof        *uiprof.Recorder
+		prefsStore  *config.PrefsStore
 		cacheStore  *cache.Store
 		app         *ui.App
 		svc         *matrix.Service
@@ -164,8 +165,14 @@ func main() {
 			return
 		}
 
+		prefsStore = config.NewPrefsStore(dirs.Config, prefs)
+		prefsStore.SetErrorHandler(func(err error) {
+			log.Warn().Err(err).Msg("Failed to save preferences")
+		})
+
 		store := state.NewStore()
 		app = ui.NewApp(dirs, prefs, store, cacheStore)
+		app.SetPrefsStore(prefsStore)
 		app.SetProfiler(prof)
 		if report := lastExitReport(cx, log, unfinishedLogs); len(report.Crashes) > 0 || len(report.Logs) > 0 {
 			app.SetExitReport(report)
@@ -207,9 +214,13 @@ func main() {
 	if stopSignals != nil {
 		stopSignals()
 	}
-	if app != nil && initErr == nil {
-		app.FlushPreferences()
-		app.FlushReadPositions()
+	if initErr == nil {
+		if prefsStore != nil {
+			prefsStore.Flush()
+		}
+		if app != nil {
+			app.FlushReadPositions()
+		}
 	}
 	if svc != nil {
 		svc.Stop()

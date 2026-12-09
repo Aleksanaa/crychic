@@ -262,8 +262,9 @@ func (a *App) recordRecentSticker(pack state.CustomEmojiPack, em state.CustomEmo
 		PackKey:   pack.StateKey,
 		PackName:  pack.Name,
 	}
-	a.prefs.RecentStickers = upsertRecentCustomItem(a.prefs.RecentStickers, item, maxRecentStickers)
-	a.savePrefs()
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.RecentStickers = upsertRecentCustomItem(p.RecentStickers, item, maxRecentStickers)
+	})
 }
 
 func (a *App) recordRecentInlineEmoji(em state.CustomEmoji) {
@@ -276,8 +277,9 @@ func (a *App) recordRecentInlineEmoji(em state.CustomEmoji) {
 		Height:    em.Height,
 		Size:      em.Size,
 	}
-	a.prefs.RecentInlineEmoji = upsertRecentCustomItem(a.prefs.RecentInlineEmoji, item, maxRecentInlineEmoji)
-	a.savePrefs()
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.RecentInlineEmoji = upsertRecentCustomItem(p.RecentInlineEmoji, item, maxRecentInlineEmoji)
+	})
 }
 
 func emojiCategoryName(c base.EmojiCategory) string {
@@ -345,7 +347,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 	}
 
 	showStickerTab := opts.AllowStickers
-	showInlineTab := opts.AllowCustomPacks && (len(inlinePacks) > 0 || len(a.prefs.RecentInlineEmoji) > 0)
+	showInlineTab := opts.AllowCustomPacks && (len(inlinePacks) > 0 || len(a.prefsStore.Get().RecentInlineEmoji) > 0)
 	showTabs := showStickerTab || showInlineTab
 
 	activeTab := core.NewSignal(cx, "emoji") // "emoji", "sticker", or "inline"
@@ -440,12 +442,13 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		Children: []core.Node{
 			nsui.EmojiPicker{
 				AutoFocus:       true,
-				DefaultCategory: parseEmojiCategory(a.prefs.LastEmojiCategory),
+				DefaultCategory: parseEmojiCategory(a.prefsStore.Get().LastEmojiCategory),
 				OnCategoryChange: func(c base.EmojiCategory) {
 					name := emojiCategoryName(c)
-					if a.prefs.LastEmojiCategory != name {
-						a.prefs.LastEmojiCategory = name
-						a.savePrefs()
+					if a.prefsStore.Get().LastEmojiCategory != name {
+						a.prefsStore.Save(func(p *config.Preferences) {
+							p.LastEmojiCategory = name
+						})
 					}
 				},
 				OnQueryChange: func(q string) {
@@ -962,9 +965,10 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 	}
 
 	customTab := func(tabCx *core.Scope) core.Node {
-		recentInline := append([]config.RecentCustomItem(nil), a.prefs.RecentInlineEmoji...)
+		curPrefs := a.prefsStore.Get()
+		recentInline := curPrefs.RecentInlineEmoji
 		hasRecent := len(recentInline) > 0
-		initialPack := resolveInitialPack(a.prefs.LastInlinePack, hasRecent, inlinePacks)
+		initialPack := resolveInitialPack(curPrefs.LastInlinePack, hasRecent, inlinePacks)
 		activePack := core.NewSignal(tabCx, initialPack)
 		listRef := new(core.Ref)
 		appliedInitial := false
@@ -985,9 +989,10 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		})
 
 		saveInlinePack := func(pk string) {
-			if pk != "" && a.prefs.LastInlinePack != pk {
-				a.prefs.LastInlinePack = pk
-				a.savePrefs()
+			if pk != "" && a.prefsStore.Get().LastInlinePack != pk {
+				a.prefsStore.Save(func(p *config.Preferences) {
+					p.LastInlinePack = pk
+				})
 			}
 		}
 
@@ -1281,9 +1286,10 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 	}
 
 	stickerTab := func(tabCx *core.Scope) core.Node {
-		recentStickers := append([]config.RecentCustomItem(nil), a.prefs.RecentStickers...)
+		curPrefs := a.prefsStore.Get()
+		recentStickers := curPrefs.RecentStickers
 		hasRecent := len(recentStickers) > 0
-		initialPack := resolveInitialPack(a.prefs.LastStickerPack, hasRecent, stickerPacks)
+		initialPack := resolveInitialPack(curPrefs.LastStickerPack, hasRecent, stickerPacks)
 		activePack := core.NewSignal(tabCx, initialPack)
 		listRef := new(core.Ref)
 		appliedInitial := false
@@ -1304,9 +1310,10 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		})
 
 		saveStickerPack := func(pk string) {
-			if pk != "" && a.prefs.LastStickerPack != pk {
-				a.prefs.LastStickerPack = pk
-				a.savePrefs()
+			if pk != "" && a.prefsStore.Get().LastStickerPack != pk {
+				a.prefsStore.Save(func(p *config.Preferences) {
+					p.LastStickerPack = pk
+				})
 			}
 		}
 

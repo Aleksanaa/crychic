@@ -15,7 +15,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	nsui "github.com/nsgo-dev/nsgo/ui"
-	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -91,17 +90,12 @@ func lightboxTargetFromMessage(m *state.Message) *lightboxTarget {
 
 // App coordinates Crychic's UI with the Matrix backend.
 type App struct {
-	dirs   config.Dirs
-	prefs  config.Preferences
-	store  *state.Store
-	cache  *cache.Store
-	matrix *matrix.Service
-	prof   *uiprof.Recorder
-
-	// prefsSeq numbers prefs snapshots so a slow write never replaces a newer one.
-	prefsSeq     uint64
-	prefsWriteMu sync.Mutex
-	prefsWritten uint64
+	dirs       config.Dirs
+	prefsStore *config.PrefsStore
+	store      *state.Store
+	cache      *cache.Store
+	matrix     *matrix.Service
+	prof       *uiprof.Recorder
 
 	// notifyRooms is prefs.Notifications.Rooms for the sync goroutine.
 	notifyRooms atomic.Pointer[map[string]config.RoomNotifyOverride]
@@ -204,16 +198,27 @@ type App struct {
 
 // NewApp constructs the UI controller.
 func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store, cacheStore *cache.Store) *App {
+	ps := config.NewPrefsStore(dirs.Config, prefs)
 	a := &App{
-		dirs:  dirs,
-		prefs: prefs,
-		store: store,
-		cache: cacheStore,
+		dirs:       dirs,
+		prefsStore: ps,
+		store:      store,
+		cache:      cacheStore,
 	}
 	a.chatView = newChatView(a)
-	rooms := prefs.Notifications.Rooms
+	rooms := ps.Get().Notifications.Rooms
 	a.notifyRooms.Store(&rooms)
 	return a
+}
+
+// SetPrefsStore attaches a shared runtime preferences store before Root mounts.
+func (a *App) SetPrefsStore(ps *config.PrefsStore) {
+	if ps == nil {
+		return
+	}
+	a.prefsStore = ps
+	rooms := ps.Get().Notifications.Rooms
+	a.notifyRooms.Store(&rooms)
 }
 
 // SetProfiler attaches an optional UI flight recorder (nil disables tracing).
@@ -311,11 +316,12 @@ func (a *App) setMediaCacheMB(next int) {
 		return
 	}
 	a.mediaCacheMB.Set(next)
-	a.prefs.MediaCacheMB = next
 	if a.cache != nil {
 		a.cache.SetMaxBytes(int64(next) * 1024 * 1024)
 	}
-	a.savePrefs()
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.MediaCacheMB = next
+	})
 }
 
 func (a *App) palette() Palette {
@@ -335,8 +341,9 @@ func (a *App) toggleTheme(cx *core.Scope) {
 		cx.SetAppearance(core.AppearanceDark)
 		a.showToast(locales.ThemeToastMocha(cx))
 	}
-	a.prefs.Theme = next
-	a.savePrefs()
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.Theme = next
+	})
 }
 
 func (a *App) setLanguage(cx *core.Scope, lang string) {
@@ -344,8 +351,9 @@ func (a *App) setLanguage(cx *core.Scope, lang string) {
 		a.language.Set(lang)
 	}
 	cx.SetLocale(lang)
-	a.prefs.Language = lang
-	a.savePrefs()
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.Language = lang
+	})
 }
 
 // languageDisplayName names lang in itself, or "Follow system" in the active language for "".
@@ -369,32 +377,8 @@ func (a *App) spaceDisplayName(cx *core.Scope, sp state.Space) string {
 	}
 }
 
-func (a *App) savePrefs() {
-	a.prefsSeq++
-	go a.writePrefs(a.prefsSeq, a.prefs.Clone())
-}
-
-// FlushPreferences writes the preferences, the window frame included, before
-// the process exits. Call it after nsgo.Run returns.
-func (a *App) FlushPreferences() {
-	a.prefsSeq++
-	a.writePrefs(a.prefsSeq, a.prefs.Clone())
-}
-
-func (a *App) writePrefs(seq uint64, snap config.Preferences) {
-	a.prefsWriteMu.Lock()
-	defer a.prefsWriteMu.Unlock()
-	if seq <= a.prefsWritten {
-		return
-	}
-	a.prefsWritten = seq
-	if err := config.SavePreferences(a.dirs.Config, snap); err != nil {
-		zerolog.Ctx(context.Background()).Warn().Err(err).Msg("Failed to save preferences")
-	}
-}
-
 // trackWindowFrame keeps the window's last normal frame and maximized state
-// in prefs for FlushPreferences. Full screen is not restored, so a full screen
+// in PrefsStore for exit flush. Full screen is not restored, so a full screen
 // window keeps the state it had before.
 func (a *App) trackWindowFrame(cx *core.Scope) {
 	cx.Effect(func() {
@@ -402,17 +386,19 @@ func (a *App) trackWindowFrame(cx *core.Scope) {
 		if desktop.FullScreen(cx) || desktop.Minimized(cx) {
 			return
 		}
-		a.prefs.WindowMaximized = maximized
-		if maximized || frame.Width <= 0 || frame.Height <= 0 {
-			return
-		}
-		a.prefs.WindowWidth = int(math.Round(float64(frame.Width)))
-		a.prefs.WindowHeight = int(math.Round(float64(frame.Height)))
-		a.prefs.WindowPlaced = frame.Move
-		if frame.Move {
-			a.prefs.WindowX = int(math.Round(float64(frame.X)))
-			a.prefs.WindowY = int(math.Round(float64(frame.Y)))
-		}
+		a.prefsStore.Update(func(p *config.Preferences) {
+			p.WindowMaximized = maximized
+			if maximized || frame.Width <= 0 || frame.Height <= 0 {
+				return
+			}
+			p.WindowWidth = int(math.Round(float64(frame.Width)))
+			p.WindowHeight = int(math.Round(float64(frame.Height)))
+			p.WindowPlaced = frame.Move
+			if frame.Move {
+				p.WindowX = int(math.Round(float64(frame.X)))
+				p.WindowY = int(math.Round(float64(frame.Y)))
+			}
+		})
 	})
 }
 
@@ -426,8 +412,9 @@ func (a *App) toggleRightPane(pane string) {
 			next = ""
 		}
 		a.rightPane.Set(next)
-		a.prefs.ShowMembers = next == "members"
-		a.savePrefs()
+		a.prefsStore.Save(func(p *config.Preferences) {
+			p.ShowMembers = next == "members"
+		})
 		return
 	}
 	if a.rightPopup == nil {
@@ -470,19 +457,21 @@ func (a *App) selectSpace(spaceID id.RoomID) {
 	})
 	a.selectedInvite.Set("")
 	a.selectedSpace.Set(spaceID)
-	a.prefs.LastSpace = string(spaceID)
+	remembered := id.RoomID(a.prefsStore.Update(func(p *config.Preferences) {
+		p.LastSpace = string(spaceID)
+	}).LastSpaceRooms[string(spaceID)])
 
 	// In compact/mobile view, switching spaces shows that space's room list
 	// instead of pushing straight into the chat view.
 	if a.isCompact() {
 		a.mobilePane.Set("list")
-		a.savePrefs()
+		a.prefsStore.Save(nil)
 		return
 	}
 
 	// Restore the last opened room in this space if it still belongs to the space.
 	allFavs, allRooms := a.store.RoomsForSelectedSpace(false)
-	if remembered := id.RoomID(a.prefs.LastSpaceRooms[string(spaceID)]); remembered != "" {
+	if remembered != "" {
 		found := false
 		for _, r := range allFavs {
 			if r.ID == remembered {
@@ -513,7 +502,7 @@ func (a *App) selectSpace(spaceID id.RoomID) {
 		a.selectRoom(favs[0].ID)
 		return
 	}
-	a.savePrefs()
+	a.prefsStore.Save(nil)
 }
 
 // setSubSpaceCollapsed collapses or expands a sub-space group in the room
@@ -525,8 +514,9 @@ func (a *App) setSubSpaceCollapsed(spaceID id.RoomID, collapsed bool) {
 		slices.Sort(list)
 	}
 	a.collapsedSubSpaces.Set(list)
-	a.prefs.CollapsedSubSpaces = slices.Clone(list)
-	a.savePrefs()
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.CollapsedSubSpaces = slices.Clone(list)
+	})
 }
 
 func (a *App) selectRoom(roomID id.RoomID) {
@@ -582,13 +572,14 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	if curSpace == "" {
 		curSpace = state.SpaceIDHome
 	}
-	a.prefs.LastSpace = string(curSpace)
-	a.prefs.LastRoom = string(roomID)
-	if a.prefs.LastSpaceRooms == nil {
-		a.prefs.LastSpaceRooms = make(map[string]string)
-	}
-	a.prefs.LastSpaceRooms[string(curSpace)] = string(roomID)
-	a.savePrefs()
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.LastSpace = string(curSpace)
+		p.LastRoom = string(roomID)
+		if p.LastSpaceRooms == nil {
+			p.LastSpaceRooms = make(map[string]string)
+		}
+		p.LastSpaceRooms[string(curSpace)] = string(roomID)
+	})
 	a.composerText.Set(nextDraft)
 	a.replyTo.Set(nil)
 	a.editingMsg.Set(nil)
@@ -634,14 +625,15 @@ func (a *App) showToast(msg string) {
 
 // Root builds the root component tree once; signals drive all updates.
 func (a *App) Root(cx *core.Scope) core.Node {
+	prefs := a.prefsStore.Get()
 	cx.SetTheme(BuildTheme())
-	if a.prefs.Theme == config.ThemeLatte {
+	if prefs.Theme == config.ThemeLatte {
 		cx.SetAppearance(core.AppearanceLight)
 	} else {
 		cx.SetAppearance(core.AppearanceDark)
 	}
-	if a.prefs.Language != "" {
-		cx.SetLocale(a.prefs.Language)
+	if prefs.Language != "" {
+		cx.SetLocale(prefs.Language)
 	}
 	sbTheme := nsui.ScrollbarTheme(cx)
 	sbTheme.Mode = base.ScrollbarHover
@@ -662,15 +654,15 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		initialSpace = state.SpaceIDHome
 	}
 
-	a.themeMode = core.NewSignal(cx, a.prefs.Theme)
-	a.language = core.NewSignal(cx, a.prefs.Language)
-	a.mediaCacheMB = core.NewSignal(cx, a.prefs.MediaCacheMB)
-	a.notifyPrefs = core.NewSignalFunc(cx, a.prefs.Notifications, nil)
+	a.themeMode = core.NewSignal(cx, prefs.Theme)
+	a.language = core.NewSignal(cx, prefs.Language)
+	a.mediaCacheMB = core.NewSignal(cx, prefs.MediaCacheMB)
+	a.notifyPrefs = core.NewSignalFunc(cx, prefs.Notifications, nil)
 	a.rev = core.NewSignal(cx, uint64(1))
-	a.rawWidth = core.NewSignal(cx, float32(a.prefs.WindowWidth))
+	a.rawWidth = core.NewSignal(cx, float32(prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")
 	initialRightPane := ""
-	if a.prefs.ShowMembers {
+	if prefs.ShowMembers {
 		initialRightPane = "members"
 	}
 	a.selectedSpace = core.NewSignal(cx, initialSpace)
@@ -678,15 +670,15 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.selectedInvite = core.NewSignal[id.RoomID](cx, "")
 	a.rightPane = core.NewSignal(cx, initialRightPane)
 	a.rightPopup = core.NewSignal(cx, "")
-	a.leftRoomWidth = core.NewSignal(cx, core.Points(a.prefs.LeftSidebarWidth))
-	a.rightSidebarWidth = core.NewSignal(cx, core.Points(a.prefs.RightSidebarWidth))
+	a.leftRoomWidth = core.NewSignal(cx, core.Points(prefs.LeftSidebarWidth))
+	a.rightSidebarWidth = core.NewSignal(cx, core.Points(prefs.RightSidebarWidth))
 	a.onlyUnread = core.NewSignal(cx, false)
 	a.sortAlpha = core.NewSignal(cx, false)
 	a.favCollapsed = core.NewSignal(cx, false)
 	a.roomCollapsed = core.NewSignal(cx, false)
 	a.lowPrioCollapsed = core.NewSignal(cx, false)
 	a.inviteCollapsed = core.NewSignal(cx, false)
-	a.collapsedSubSpaces = core.NewSignalFunc(cx, slices.Clone(a.prefs.CollapsedSubSpaces), slices.Equal[[]string])
+	a.collapsedSubSpaces = core.NewSignalFunc(cx, slices.Clone(prefs.CollapsedSubSpaces), slices.Equal[[]string])
 	a.memberQuery = core.NewSignal(cx, "")
 	a.composerText = core.NewSignal(cx, "")
 	a.replyTo = core.NewSignal[*state.ReplyRef](cx, nil)
@@ -973,14 +965,16 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 			}
 			a.leftRoomWidth.Set(next)
 			if commit {
-				a.prefs.LeftSidebarWidth = int(math.Round(float64(next)))
-				a.savePrefs()
+				a.prefsStore.Save(func(p *config.Preferences) {
+					p.LeftSidebarWidth = int(math.Round(float64(next)))
+				})
 			}
 		},
 		func() {
 			a.leftRoomWidth.Set(defaultLeftRoomWidth)
-			a.prefs.LeftSidebarWidth = int(defaultLeftRoomWidth)
-			a.savePrefs()
+			a.prefsStore.Save(func(p *config.Preferences) {
+				p.LeftSidebarWidth = int(defaultLeftRoomWidth)
+			})
 		},
 	)
 
@@ -1007,15 +1001,17 @@ func (a *App) workspaceView(cx *core.Scope) core.Node {
 			}
 			a.rightSidebarWidth.Set(next)
 			if commit {
-				a.prefs.RightSidebarWidth = int(math.Round(float64(next)))
-				a.savePrefs()
+				a.prefsStore.Save(func(p *config.Preferences) {
+					p.RightSidebarWidth = int(math.Round(float64(next)))
+				})
 			}
 		},
 		func() {
 			rightResizing.Set(false)
 			a.rightSidebarWidth.Set(defaultRightSidebarW)
-			a.prefs.RightSidebarWidth = int(defaultRightSidebarW)
-			a.savePrefs()
+			a.prefsStore.Save(func(p *config.Preferences) {
+				p.RightSidebarWidth = int(defaultRightSidebarW)
+			})
 		},
 	)
 
@@ -1223,8 +1219,9 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 					},
 					a.adwCloseButton(cx, func() {
 						a.rightPane.Set("")
-						a.prefs.ShowMembers = false
-						a.savePrefs()
+						a.prefsStore.Save(func(p *config.Preferences) {
+							p.ShowMembers = false
+						})
 					}),
 				},
 			},
