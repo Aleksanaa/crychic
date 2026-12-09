@@ -94,10 +94,12 @@ func TestMultiMessageSelectionToolbarAndCopy(t *testing.T) {
 	app.Advance(0)
 	app.Find("text:3 selected")
 
-	// Right-click on selected message shows Copy Conversation.
+	// Right-click on selected message shows Copy Conversation, Generate Image, and Cancel.
 	app.RightClick("text:First message")
 	app.Advance(0)
 	app.Find("role:menu >> label:Copy Conversation")
+	app.Find("role:menu >> label:Generate Image")
+	app.Find("role:menu >> label:Cancel Selection")
 	app.Press("role:menu >> label:Copy Conversation")
 	app.Advance(0)
 

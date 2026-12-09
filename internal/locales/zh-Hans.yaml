@@ -891,6 +891,8 @@ msgSelectCount:
 msgSelectCopy: 复制
 msgSelectCopyConversation: 复制对话
 msgSelectExportImage: 生成
+msgSelectGenerateImage: 生成图片
+msgSelectCancel: 取消选择
 msgSelectExportFailed: 无法生成图片
 msgSelectCopied:
   message: "已复制 {count} 条消息"

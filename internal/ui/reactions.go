@@ -1789,6 +1789,15 @@ func (a *App) adwMessageContextMenu(
 									closeMenu()
 									a.copySelectedConversation(selCx)
 								}),
+								a.adwContextMenuItemFunc(lucide.Image, func() string { return locales.MsgSelectGenerateImage(selCx) }, func() {
+									closeMenu()
+									a.startExportSelectedMessagesImage(selCx)
+								}),
+								a.adwContextMenuSeparator(),
+								a.adwContextMenuItemFunc(lucide.X, func() string { return locales.MsgSelectCancel(selCx) }, func() {
+									closeMenu()
+									a.clearMessageSelection()
+								}),
 								core.Show{
 									When: a.canDeleteSelectedMessages,
 									Then: func(delCx *core.Scope) core.Node {

@@ -936,6 +936,8 @@ msgSelectCount:
 msgSelectCopy: Copy
 msgSelectCopyConversation: Copy Conversation
 msgSelectExportImage: Generate
+msgSelectGenerateImage: Generate Image
+msgSelectCancel: Cancel Selection
 msgSelectExportFailed: Couldn't export image
 msgSelectCopied:
   message: "{count, plural, one {Copied # message} other {Copied # messages}}"
