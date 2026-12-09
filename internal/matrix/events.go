@@ -318,6 +318,9 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 			if sr.Reset {
 				st.Timelines[roomID] = nil
 				st.TimelineRev[roomID]++
+				if r := st.Rooms[roomID]; r != nil {
+					r.HistoryStart = state.HistoryUnknown
+				}
 			}
 
 			// Ingest timeline events
@@ -403,12 +406,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 			if roomID == st.SelectedRoom || isLoaded {
 				limit = maxActiveTimelineMsgs
 			}
-			if tl := st.Timelines[roomID]; len(tl) > limit {
-				trimmed := make([]*state.Message, limit)
-				copy(trimmed, tl[len(tl)-limit:])
-				st.Timelines[roomID] = trimmed
-				st.TimelineRev[roomID]++
-			}
+			trimTimelineHeadLocked(st, roomID, limit)
 
 			// Apply read receipts
 			if len(sr.Receipts) > 0 {
@@ -736,10 +734,18 @@ func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationRes
 			st.SyncTimelineReceiptsLocked(roomID)
 		}
 		missingReplies = s.resolveTimelineRepliesLocked(st, roomID)
+		historyChanged := false
 		if r, ok := st.Rooms[roomID]; ok {
-			r.CanPaginate = resp.HasMore
+			next := state.HistoryReached
+			if resp.HasMore {
+				next = state.HistoryMore
+			}
+			if r.HistoryStart != next {
+				r.HistoryStart = next
+				historyChanged = true
+			}
 		}
-		changed = st.TimelineRev[roomID] != beforeRev
+		changed = historyChanged || st.TimelineRev[roomID] != beforeRev
 	})
 
 	s.resolvePendingRepliesAsync(roomID, missingReplies)
@@ -999,11 +1005,11 @@ func (s *Service) convertRoom(r *database.Room, prev *state.Room) *state.Room {
 		UnreadHighlights: r.UnreadHighlights,
 		MarkedUnread:     ptr.Val(r.MarkedUnread),
 		SortingTimestamp: r.SortingTimestamp.Time,
-		PrevBatch:        r.PrevBatch,
-		CanPaginate:      r.PrevBatch != database.PrevBatchPaginationComplete,
 		ColorIndex:       state.ColorIndexFor(string(r.ID)),
 	}
 	if prev != nil {
+		out.HistoryStart = prev.HistoryStart
+		out.LoadingOlder = prev.LoadingOlder
 		out.IsFavourite = prev.IsFavourite
 		out.IsLowPriority = prev.IsLowPriority
 		out.NotifyLevel = prev.NotifyLevel

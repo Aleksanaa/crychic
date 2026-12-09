@@ -9,6 +9,8 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
+
+	"crychic/internal/state"
 )
 
 const (
@@ -17,6 +19,22 @@ const (
 	maxInactiveTimelineMsgs = 30
 	maxActiveTimelineMsgs   = 600
 )
+
+// trimTimelineHeadLocked drops roomID's oldest messages beyond limit. The
+// dropped ones become older history the room can load again.
+func trimTimelineHeadLocked(st *state.Store, roomID id.RoomID, limit int) {
+	tl := st.Timelines[roomID]
+	if len(tl) <= limit {
+		return
+	}
+	trimmed := make([]*state.Message, limit)
+	copy(trimmed, tl[len(tl)-limit:])
+	st.Timelines[roomID] = trimmed
+	st.TimelineRev[roomID]++
+	if r := st.Rooms[roomID]; r != nil {
+		r.HistoryStart = state.HistoryMore
+	}
+}
 
 type eventLRUEntry struct {
 	rowID   database.EventRowID

@@ -83,10 +83,22 @@ type Room struct {
 	Preview          MessagePreview
 	MemberCount      int
 	ColorIndex       int
-	PrevBatch        string
-	CanPaginate      bool
+	HistoryStart     HistoryStart
 	LoadingOlder     bool
 }
+
+// HistoryStart says whether older messages exist before the earliest loaded
+// message of a timeline. Only paginating from that message settles it: hicli
+// marks server history complete while its local database still holds events
+// the timeline has not loaded.
+type HistoryStart uint8
+
+const (
+	// HistoryUnknown means nothing has paginated from the earliest loaded message yet.
+	HistoryUnknown HistoryStart = iota
+	HistoryMore
+	HistoryReached
+)
 
 // Invite is a pending room invitation. Room fields come from the invite's
 // stripped state, which the inviting server supplies and nobody verifies.

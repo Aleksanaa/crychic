@@ -1143,7 +1143,7 @@ func TestTopHistoryStatusHeader(t *testing.T) {
 		s.Account.LoggedIn = true
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
-		s.Rooms[rid] = &state.Room{ID: rid, Name: "History", CanPaginate: true}
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "History"}
 		s.SelectedRoom = rid
 		for i := 0; i < 5; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
@@ -1161,18 +1161,28 @@ func TestTopHistoryStatusHeader(t *testing.T) {
 	app.Advance(0)
 
 	if loading := app.Find("text:Loading earlier messages…"); loading.Frame.Size.Width <= 0 {
-		t.Fatalf("expected 'Loading earlier messages…' header when CanPaginate=true, got %+v", loading.Frame)
+		t.Fatalf("expected 'Loading earlier messages…' header when HistoryStart=HistoryUnknown, got %+v", loading.Frame)
 	}
 
 	st.WithLock(func(s *state.Store) {
-		s.Rooms[rid].CanPaginate = false
+		s.Rooms[rid].HistoryStart = state.HistoryMore
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+
+	if loading := app.Find("text:Loading earlier messages…"); loading.Frame.Size.Width <= 0 {
+		t.Fatalf("expected 'Loading earlier messages…' header when HistoryStart=HistoryMore, got %+v", loading.Frame)
+	}
+
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[rid].HistoryStart = state.HistoryReached
 		s.Rooms[rid].LoadingOlder = false
 	})
 	a.NotifyStateChanged()
 	app.Advance(0)
 
 	if done := app.Find("text:No earlier messages"); done.Frame.Size.Width <= 0 {
-		t.Fatalf("expected 'No earlier messages' header when CanPaginate=false, got %+v", done.Frame)
+		t.Fatalf("expected 'No earlier messages' header when HistoryStart=HistoryReached, got %+v", done.Frame)
 	}
 }
 

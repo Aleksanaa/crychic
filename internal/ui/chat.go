@@ -905,7 +905,7 @@ func (a *App) chatTimeline(
 								Then: func(hdrCx *core.Scope) core.Node {
 									hasMore := func() bool {
 										r := currentRoom()
-										return r.LoadingOlder || r.CanPaginate
+										return r.LoadingOlder || r.HistoryStart != state.HistoryReached
 									}
 									return core.View{
 										NoScrollAnchor: true,

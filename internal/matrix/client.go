@@ -772,12 +772,7 @@ func (s *Service) evictInactiveRooms(roomIDs []id.RoomID) {
 			}
 			delete(st.Members, rid)
 			st.MembersRev[rid]++
-			if tl := st.Timelines[rid]; len(tl) > maxInactiveTimelineMsgs {
-				trimmed := make([]*state.Message, maxInactiveTimelineMsgs)
-				copy(trimmed, tl[len(tl)-maxInactiveTimelineMsgs:])
-				st.Timelines[rid] = trimmed
-				st.TimelineRev[rid]++
-			}
+			trimTimelineHeadLocked(st, rid, maxInactiveTimelineMsgs)
 		}
 	})
 }
@@ -899,16 +894,16 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) error {
 		s.mu.Unlock()
 	}()
 
-	var canPaginate bool
+	var reached bool
 	var earliest database.TimelineRowID
 	var hasMin bool
 	s.store.WithRLock(func(st *state.Store) {
 		if r, ok := st.Rooms[roomID]; ok {
-			canPaginate = r.CanPaginate
+			reached = r.HistoryStart == state.HistoryReached
 		}
 		earliest, hasMin = earliestTimelineRowID(st.Timelines[roomID])
 	})
-	if hasMin && !canPaginate {
+	if hasMin && reached {
 		return nil
 	}
 
@@ -965,16 +960,16 @@ func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targ
 	if targetLoaded() {
 		return true
 	}
-	var canPaginate bool
+	var reached bool
 	var cursor database.TimelineRowID
 	var hasMin bool
 	s.store.WithRLock(func(st *state.Store) {
 		if r, ok := st.Rooms[roomID]; ok {
-			canPaginate = r.CanPaginate
+			reached = r.HistoryStart == state.HistoryReached
 		}
 		cursor, hasMin = earliestTimelineRowID(st.Timelines[roomID])
 	})
-	if hasMin && !canPaginate {
+	if hasMin && reached {
 		return false
 	}
 

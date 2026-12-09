@@ -125,7 +125,7 @@ func newUnrenderedTailService(t *testing.T, hs *unrenderedTailHomeserver) *Servi
 
 	svc.store.WithLock(func(st *state.Store) {
 		st.Account.UserID = inviteSelf
-		st.Rooms[paginateRoom] = &state.Room{ID: paginateRoom, CanPaginate: true}
+		st.Rooms[paginateRoom] = &state.Room{ID: paginateRoom}
 	})
 	resp, err := svc.client.Paginate(ctx, paginateRoom, 0, 50, false)
 	if err != nil {
@@ -183,4 +183,122 @@ func TestLoadMessageContextPassesUnrenderedTail(t *testing.T) {
 	if !svc.LoadMessageContext(context.Background(), paginateRoom, paginateOldest) {
 		t.Fatalf("LoadMessageContext did not reach %s; /messages from tokens: %q, want %q", paginateOldest, hs.seenFroms(), []string{paginateFirstPage, paginateLastPage})
 	}
+}
+
+// Even after server history is complete (PrevBatch == "end"), local DB events
+// above the loaded in-memory window must still paginate, and room metadata
+// refreshes from sync must not overwrite HistoryStart or LoadingOlder.
+func TestPaginateOlderReadsLocalDBWhenPrevBatchComplete(t *testing.T) {
+	hs := &unrenderedTailHomeserver{}
+	svc := newHicliTestService(t, hs)
+	ctx := context.Background()
+	db := svc.client.DB
+	if err := db.Room.CreateRow(ctx, paginateRoom); err != nil {
+		t.Fatalf("create room: %v", err)
+	}
+	if err := db.Room.SetPrevBatch(ctx, paginateRoom, database.PrevBatchPaginationComplete); err != nil {
+		t.Fatalf("set prev_batch: %v", err)
+	}
+	base := time.UnixMilli(1700000000000)
+	oldRow, err := db.Event.Upsert(ctx, &database.Event{
+		RoomID:    paginateRoom,
+		ID:        paginateOldest,
+		Sender:    "@bob:example.org",
+		Type:      "m.room.message",
+		Timestamp: jsontime.UM(base.Add(-time.Hour)),
+		Content:   json.RawMessage(`{"msgtype":"m.text","body":"oldest"}`),
+		Unsigned:  json.RawMessage(`{}`),
+		Reactions: map[string]int{},
+	})
+	if err != nil {
+		t.Fatalf("store oldest event: %v", err)
+	}
+	newRow, err := db.Event.Upsert(ctx, &database.Event{
+		RoomID:    paginateRoom,
+		ID:        paginateNewest,
+		Sender:    "@bob:example.org",
+		Type:      "m.room.message",
+		Timestamp: jsontime.UM(base),
+		Content:   json.RawMessage(`{"msgtype":"m.text","body":"newest"}`),
+		Unsigned:  json.RawMessage(`{}`),
+		Reactions: map[string]int{},
+	})
+	if err != nil {
+		t.Fatalf("store newest event: %v", err)
+	}
+	tuples, err := db.Timeline.Append(ctx, paginateRoom, []database.EventRowID{oldRow, newRow})
+	if err != nil {
+		t.Fatalf("append timeline: %v", err)
+	}
+
+	dbRoom, err := db.Room.Get(ctx, paginateRoom)
+	if err != nil || dbRoom == nil {
+		t.Fatalf("get db room: %v", err)
+	}
+	svc.store.WithLock(func(st *state.Store) {
+		st.Account.UserID = inviteSelf
+		// Simulate initial sync delivering room meta (PrevBatch="end") and only the newest event.
+		r := svc.convertRoom(dbRoom, nil)
+		if r.HistoryStart != state.HistoryUnknown {
+			t.Fatalf("convertRoom HistoryStart = %v, want HistoryUnknown", r.HistoryStart)
+		}
+		r.LoadingOlder = true
+		// Subsequent sync refresh must preserve HistoryStart and LoadingOlder.
+		r = svc.convertRoom(dbRoom, r)
+		if r.HistoryStart != state.HistoryUnknown || !r.LoadingOlder {
+			t.Fatalf("convertRoom lost pagination state: HistoryStart=%v LoadingOlder=%v", r.HistoryStart, r.LoadingOlder)
+		}
+		r.LoadingOlder = false
+		st.Rooms[paginateRoom] = r
+		st.UpsertMessageLocked(paginateRoom, &state.Message{
+			EventID:       paginateNewest,
+			RoomID:        paginateRoom,
+			TimelineRowID: tuples[1].Timeline,
+			Timestamp:     base,
+			Body:          "newest",
+		})
+	})
+
+	if err := svc.PaginateOlder(ctx, paginateRoom); err != nil {
+		t.Fatalf("first PaginateOlder: %v", err)
+	}
+	if !timelineHas(svc, paginateOldest) {
+		t.Fatalf("expected %s to load from local DB despite PrevBatch=end", paginateOldest)
+	}
+	if err := svc.PaginateOlder(ctx, paginateRoom); err != nil {
+		t.Fatalf("second PaginateOlder: %v", err)
+	}
+	var hsState state.HistoryStart
+	svc.store.WithRLock(func(st *state.Store) {
+		hsState = st.Rooms[paginateRoom].HistoryStart
+	})
+	if hsState != state.HistoryReached {
+		t.Fatalf("HistoryStart after exhausting local DB = %v, want HistoryReached", hsState)
+	}
+	if froms := hs.seenFroms(); len(froms) != 0 {
+		t.Fatalf("expected 0 /messages requests when PrevBatch=end, got %q", froms)
+	}
+}
+
+func TestTrimTimelineHeadResetsHistoryStart(t *testing.T) {
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[paginateRoom] = &state.Room{
+			ID:           paginateRoom,
+			HistoryStart: state.HistoryReached,
+		}
+		for i := 0; i < 5; i++ {
+			s.Timelines[paginateRoom] = append(s.Timelines[paginateRoom], &state.Message{
+				EventID: id.EventID("$m" + string(rune('0'+i))),
+				RoomID:  paginateRoom,
+			})
+		}
+		trimTimelineHeadLocked(s, paginateRoom, 3)
+		if got := len(s.Timelines[paginateRoom]); got != 3 {
+			t.Fatalf("trimmed len = %d, want 3", got)
+		}
+		if got := s.Rooms[paginateRoom].HistoryStart; got != state.HistoryMore {
+			t.Fatalf("HistoryStart after trim = %v, want HistoryMore", got)
+		}
+	})
 }
