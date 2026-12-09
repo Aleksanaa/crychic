@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"html"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,7 +22,6 @@ import (
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
-	"maunium.net/go/mautrix/format"
 	"maunium.net/go/mautrix/id"
 
 	"go.mau.fi/gomuks/pkg/hicli"
@@ -80,12 +78,6 @@ type Service struct {
 	presenceFetched     map[id.UserID]time.Time
 	presenceInflight    map[id.UserID]bool
 	presenceUnsupported bool
-}
-
-type memberMeta struct {
-	DisplayName string
-	AvatarMXC   id.ContentURIString
-	Membership  string
 }
 
 // NewService opens the local database and initializes the Matrix client.
@@ -492,23 +484,6 @@ func (s *Service) LoadLocal(ctx context.Context) error {
 	return nil
 }
 
-// storeLocalAccount shows the stored account as logged in.
-func (s *Service) storeLocalAccount(acc *database.Account) {
-	s.store.WithLock(func(st *state.Store) {
-		st.Account.Initialized = true
-		st.Account.LoggedIn = true
-		st.Account.UserID = acc.UserID
-		st.Account.DeviceID = acc.DeviceID
-		st.Account.HomeserverURL = acc.HomeserverURL
-		if acc.DisplayName != "" {
-			st.Account.DisplayName = acc.DisplayName
-		} else {
-			st.Account.DisplayName = string(acc.UserID)
-		}
-		st.Account.AvatarMXC = acc.AvatarURL.CUString()
-	})
-}
-
 // prewarmVisibleAvatars decodes already-cached account, space, visible room,
 // and active room sender avatars from local cache.db into L1 RAM before frame 0 (zero network I/O).
 func (s *Service) prewarmVisibleAvatars(ctx context.Context) {
@@ -623,75 +598,6 @@ func (s *Service) ClearMediaCache(ctx context.Context) error {
 		return nil
 	}
 	return s.cache.ClearMedia(ctx)
-}
-
-// SetActiveRoom records the room currently shown by the UI so background
-// sync, avatar prewarming, presence fetches, and LRU eviction pin it without
-// reading UI navigation state back from state.Store.
-func (s *Service) SetActiveRoom(roomID id.RoomID) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	s.activeRoom = roomID
-	s.mu.Unlock()
-}
-
-// ActiveRoom returns the room currently pinned as active.
-func (s *Service) ActiveRoom() id.RoomID {
-	if s == nil {
-		return ""
-	}
-	s.mu.Lock()
-	rid := s.activeRoom
-	s.mu.Unlock()
-	return rid
-}
-
-// SetActiveSpace records the rail space currently shown by the UI.
-func (s *Service) SetActiveSpace(spaceID id.RoomID) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	s.activeSpace = spaceID
-	s.mu.Unlock()
-}
-
-// ActiveSpace returns the rail space currently selected, defaulting to Home.
-func (s *Service) ActiveSpace() id.RoomID {
-	if s == nil {
-		return state.SpaceIDHome
-	}
-	s.mu.Lock()
-	sid := s.activeSpace
-	s.mu.Unlock()
-	if sid == "" {
-		return state.SpaceIDHome
-	}
-	return sid
-}
-
-// InitialSelection returns the restored space and room resolved during local preload.
-func (s *Service) InitialSelection() (spaceID, roomID id.RoomID) {
-	if s == nil {
-		return state.SpaceIDHome, ""
-	}
-	s.mu.Lock()
-	spaceID, roomID = s.activeSpace, s.activeRoom
-	s.mu.Unlock()
-	if spaceID == "" {
-		spaceID = state.SpaceIDHome
-	}
-	return spaceID, roomID
-}
-
-// SetPreferredSelection sets the space and room to restore when loading local state.
-func (s *Service) SetPreferredSelection(spaceID, roomID id.RoomID) {
-	s.mu.Lock()
-	s.preferredSpace = spaceID
-	s.preferredRoom = roomID
-	s.mu.Unlock()
 }
 
 func (s *Service) loadInitialFromDB(ctx context.Context) {
@@ -864,23 +770,6 @@ func (s *Service) Logout(ctx context.Context) error {
 	})
 	s.notify()
 	return nil
-}
-
-func (s *Service) clearMemoryCaches() {
-	s.mu.Lock()
-	clear(s.loadedRooms)
-	clear(s.paginating)
-	s.roomLRU.Clear()
-	clear(s.memberNames)
-	clear(s.powerLevels)
-	clear(s.createEvents)
-	s.eventCache.Clear()
-	clear(s.replyFetching)
-	clear(s.replyMisses)
-	clear(s.presenceFetched)
-	clear(s.presenceInflight)
-	s.presenceUnsupported = false
-	s.mu.Unlock()
 }
 
 func (s *Service) evictInactiveRooms(roomIDs []id.RoomID) {
@@ -1120,86 +1009,6 @@ func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targ
 		cursor = nextPaginationCursor(cursor, resp.Events)
 	}
 	return false
-}
-
-// SendText sends a text/markdown message with optimistic UI insertion.
-// BuildTextContent constructs a Matrix m.text message payload, rendering
-// Markdown to org.matrix.custom.html when formatted is true (and leaving plain
-// messages unformatted if no Markdown syntax was present).
-func BuildTextContent(text string, formatted bool) *event.MessageEventContent {
-	return BuildTextContentWithEmotes(text, formatted, nil)
-}
-
-// BuildTextContentWithEmotes constructs a Matrix m.text message payload,
-// rendering Markdown and expanding MSC2545 :shortcode: custom emojis into
-// <img data-mx-emoticon .../> tags when formatted is true.
-func BuildTextContentWithEmotes(text string, formatted bool, packs []state.CustomEmojiPack) *event.MessageEventContent {
-	return BuildTextContentFull(text, formatted, packs, nil)
-}
-
-// BuildTextContentFull constructs a Matrix m.text message payload, rendering
-// Markdown, expanding MSC2545 :shortcode: custom emojis, and converting
-// @user:server mentions into matrix.to HTML pills + m.mentions.user_ids.
-func BuildTextContentFull(text string, formatted bool, packs []state.CustomEmojiPack, members []state.Member) *event.MessageEventContent {
-	if !formatted {
-		return &event.MessageEventContent{
-			MsgType: event.MsgText,
-			Body:    text,
-		}
-	}
-	emotes := CustomEmojiMap(packs)
-	mdInput := text
-	var replacements []emotePlaceholder
-	if len(emotes) > 0 && strings.Contains(mdInput, ":") {
-		var emoteReps []emotePlaceholder
-		mdInput, emoteReps = protectCustomEmotesForMarkdown(mdInput, emotes)
-		replacements = append(replacements, emoteReps...)
-	}
-	var mentioned []id.UserID
-	if strings.Contains(mdInput, "@") {
-		var mentionReps []emotePlaceholder
-		mdInput, mentionReps, mentioned = protectUserMentionsForMarkdown(mdInput, members)
-		replacements = append(replacements, mentionReps...)
-	}
-	if strings.Contains(mdInput, "#") && strings.Contains(mdInput, ":") {
-		var roomReps []emotePlaceholder
-		mdInput, roomReps = protectRoomMentionsForMarkdown(mdInput)
-		replacements = append(replacements, roomReps...)
-	}
-	rendered := format.RenderMarkdown(mdInput, true, false)
-	if rendered.MsgType == "" {
-		rendered.MsgType = event.MsgText
-	}
-	rendered.Body = text
-	if len(replacements) > 0 {
-		if rendered.Format == event.FormatHTML && rendered.FormattedBody != "" {
-			rendered.FormattedBody = restoreCustomEmotePlaceholders(rendered.FormattedBody, replacements)
-		} else {
-			escaped := strings.ReplaceAll(html.EscapeString(mdInput), "\n", "<br/>")
-			rendered.Format = event.FormatHTML
-			rendered.FormattedBody = restoreCustomEmotePlaceholders(escaped, replacements)
-		}
-	}
-	if len(mentioned) > 0 {
-		if rendered.Mentions == nil {
-			rendered.Mentions = &event.Mentions{}
-		}
-		rendered.Mentions.UserIDs = append(rendered.Mentions.UserIDs, mentioned...)
-	}
-	return &rendered
-}
-
-func (s *Service) roomMembersSnapshot(roomID id.RoomID) []state.Member {
-	if s == nil || roomID == "" {
-		return nil
-	}
-	var out []state.Member
-	s.store.WithRLock(func(st *state.Store) {
-		if ms := st.Members[roomID]; len(ms) > 0 {
-			out = append([]state.Member(nil), ms...)
-		}
-	})
-	return out
 }
 
 // SendText sends a text message into a room (with Markdown formatting,
@@ -1827,10 +1636,4 @@ func (s *Service) eventsToSearchHits(evts []*database.Event) []state.SearchHit {
 		}
 	})
 	return hits
-}
-
-func (s *Service) notify() {
-	if s.onChange != nil {
-		s.onChange()
-	}
 }
