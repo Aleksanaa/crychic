@@ -293,6 +293,14 @@ func (a *App) adwReplySnippetContextMenu(
 			},
 		},
 		core.Show{
+			When: func() bool { return a.canReportMessage(targetMsgAt()) },
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.Flag, func() string { return locales.ReportMessage(menuCx) }, func() {
+					a.openReportMessage(targetMsgAt())
+				})
+			},
+		},
+		core.Show{
 			When: func() bool {
 				return a.canDeleteMessage(targetMsgAt())
 			},
@@ -959,6 +967,15 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				a.adwContextMenuSeparator(),
 				a.adwContextMenuDestructiveItemFunc(lucide.Trash, func() string { return locales.MsgDelete(menuCx) }, deleteAction),
 			}
+		},
+	}
+
+	reportMenuItem := core.Show{
+		When: func() bool { return a.canReportMessage(msgAt()) },
+		Then: func(menuCx *core.Scope) core.Node {
+			return a.adwContextMenuItemFunc(lucide.Flag, func() string { return locales.ReportMessage(menuCx) }, func() {
+				a.openReportMessage(msgAt())
+			})
 		},
 	}
 
@@ -1733,6 +1750,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				}),
 				copyMessageLinkMenuItem,
 				propertiesMenuItem,
+				reportMenuItem,
 				deleteMenuItem,
 			)
 		},
@@ -1931,6 +1949,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				}),
 				copyMessageLinkMenuItem,
 				propertiesMenuItem,
+				reportMenuItem,
 				deleteMenuItem,
 			)
 		},
@@ -2441,6 +2460,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		copyMessageLinkMenuItem,
 		pinMenuItem,
 		propertiesMenuItem,
+		reportMenuItem,
 		deleteMenuItem,
 	)
 	return a.adwMessageContextMenu(

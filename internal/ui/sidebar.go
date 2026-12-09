@@ -785,6 +785,9 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 				a.showToast(locales.RoomCopiedID(cx))
 			}
 		}),
+		a.adwContextMenuItemFunc(lucide.Flag, func() string { return locales.ReportRoom(cx) }, func() {
+			a.openReportRoom(item().ID, false)
+		}),
 		a.adwContextMenuSeparator(),
 		a.adwContextMenuDestructiveItemFunc(lucide.LogOut, func() string { return locales.RoomLeave(cx) }, func() {
 			if rid := item().ID; rid != "" {

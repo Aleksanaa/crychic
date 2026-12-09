@@ -23,6 +23,7 @@ var (
 	ErrVerifyEmojiUnavailable = errors.New("emoji comparison is not available")
 	ErrNotifyRulesNotLoaded   = errors.New("notification rules not loaded yet")
 	ErrNotifyKeywordSlash     = errors.New("keywords cannot contain slashes")
+	ErrReportUnsupported      = errors.New("this homeserver does not support this kind of report")
 )
 
 // UploadTooLargeError reports a file over the upload size limit, detected

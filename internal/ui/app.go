@@ -474,6 +474,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.inviteRoomTarget = core.NewSignal[id.RoomID](cx, "")
 	a.modActionTarget = core.NewSignal[*moderationTarget](cx, nil)
 	a.bannedRoomTarget = core.NewSignal[id.RoomID](cx, "")
+	a.reportTarget = core.NewSignal[*reportTarget](cx, nil)
 	a.dismissedPin = make(map[id.RoomID]id.EventID)
 	a.dismissedPinRev = core.NewSignal[uint64](cx, 0)
 
@@ -569,6 +570,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.inviteUserDialog(cx),
 					a.moderationConfirmDialog(cx),
 					a.bannedMembersDialog(cx),
+					a.reportDialog(cx),
 					a.deleteMessageDialog(cx),
 					a.messagePropertiesDialog(cx),
 					a.saveCustomEmojiDialog(cx),

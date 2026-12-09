@@ -270,6 +270,9 @@ func (a *App) spaceRailButton(cx *core.Scope, item func() state.Space) core.Node
 				a.showToast(locales.SpaceCopiedID(cx))
 			}
 		}),
+		a.adwContextMenuItemFunc(lucide.Flag, func() string { return locales.ReportSpace(cx) }, func() {
+			a.openReportRoom(item().ID, true)
+		}),
 	)
 }
 

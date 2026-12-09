@@ -368,6 +368,17 @@ func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func()
 		core.Show{
 			When: func() bool {
 				uid := userID()
+				return uid != "" && !a.isSelfUser(uid)
+			},
+			Then: func(cx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.Flag, func() string { return locales.ReportUser(cx) }, func() {
+					a.openReportUser(userID())
+				})
+			},
+		},
+		core.Show{
+			When: func() bool {
+				uid := userID()
 				if uid == "" || a.isSelfUser(uid) || roomID == nil {
 					return false
 				}
@@ -975,6 +986,10 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 							}
 						},
 					),
+					a.adwContextMenuItemFunc(lucide.Flag, func() string { return reportRoomLabel(cx, resolveRoom().isSpace) }, func() {
+						r := resolveRoom()
+						a.openReportRoom(r.roomID, r.isSpace)
+					}),
 					core.Show{
 						When: func() bool { return !resolveRoom().isSpace },
 						Then: func(menuCx *core.Scope) core.Node {

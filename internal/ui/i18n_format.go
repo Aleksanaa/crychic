@@ -787,6 +787,8 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 		return msgs.ErrNotifyRulesNotLoaded()
 	case errors.Is(err, matrix.ErrNotifyKeywordSlash):
 		return msgs.SettingsNotifKeywordSlash()
+	case errors.Is(err, matrix.ErrReportUnsupported):
+		return msgs.ErrReportUnsupported()
 	default:
 		return err.Error()
 	}

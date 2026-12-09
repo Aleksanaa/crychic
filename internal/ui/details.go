@@ -1167,6 +1167,22 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						if len(metaRows) > 0 {
 							sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsTitle(cx) }, nil, metaRows...))
 						}
+						if d.ID != "" {
+							roomID := d.ID
+							isSpace := d.IsSpace
+							sections = append(sections, a.adwPreferencesGroupFunc(cx, nil, nil, a.adwActionRowFunc(
+								cx,
+								func() string { return reportRoomLabel(cx, isSpace) },
+								nil,
+								adwRowTrailingIcon(core.Icon{
+									SVG: lucide.Flag(),
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 16, Color: a.palette().Subtext0}
+									},
+								}),
+								func() { a.openReportRoom(roomID, isSpace) },
+							)))
+						}
 
 						return core.View{
 							Style:    core.Style{Padding: core.Edges{Left: 16, Top: 2, Right: 16, Bottom: 16}, Gap: 16},
@@ -2019,6 +2035,21 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								}
 								return a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsEncryptionSecurity(cx) }, nil, secRows...)
 							}))
+						}
+						if !d.IsSelf {
+							userID := d.UserID
+							groups = append(groups, a.adwPreferencesGroupFunc(cx, nil, nil, a.adwActionRowFunc(
+								cx,
+								func() string { return locales.ReportUser(cx) },
+								nil,
+								adwRowTrailingIcon(core.Icon{
+									SVG: lucide.Flag(),
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 16, Color: a.palette().Subtext0}
+									},
+								}),
+								func() { a.openReportUser(userID) },
+							)))
 						}
 
 						return core.View{

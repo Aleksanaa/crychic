@@ -146,6 +146,18 @@ userCopiedID: 已复制用户 ID
 userKickFromRoom: 移出房间
 userBanFromRoom: 封禁成员
 
+reportMessage: 举报消息
+reportRoom: 举报房间
+reportSpace: 举报空间
+reportUser: 举报用户
+reportMessageDesc: 此消息将发送给你的主服务器管理员审核。
+reportRoomDesc: 此房间将被举报给你的主服务器管理员审核。
+reportSpaceDesc: 此空间将被举报给你的主服务器管理员审核。
+reportUserDesc: "{user} 将被举报给你的主服务器管理员审核。"
+reportButton: 举报
+reportSending: 正在举报…
+reportSent: 已发送举报
+
 loginPresetMatrixOrg: 主要公共 Matrix 主服务器
 loginPresetMozilla: 由 Mozilla 运营的主服务器
 loginPresetCatgirlCloud: 注重隐私的公共主服务器
@@ -529,6 +541,7 @@ errVerifyNoRequest: 没有可接受的验证请求
 errVerifyNothingConfirm: 没有可确认的内容
 errNotifyRulesNotLoaded: 通知设置尚未加载
 errVerifyEmojiUnavailable: 当前无法使用表情符号核对
+errReportUnsupported: 你的主服务器不支持此类举报
 
 # Attachments & downloads
 attachTitle: 附件

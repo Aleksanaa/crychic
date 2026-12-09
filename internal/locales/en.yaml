@@ -186,6 +186,19 @@ userCopiedID: Copied user ID
 userKickFromRoom: Kick from Room
 userBanFromRoom: Ban from Room
 
+# Reporting content
+reportMessage: Report Message
+reportRoom: Report Room
+reportSpace: Report Space
+reportUser: Report User
+reportMessageDesc: This message will be sent to your homeserver administrators for review.
+reportRoomDesc: This room will be reported to your homeserver administrators for review.
+reportSpaceDesc: This space will be reported to your homeserver administrators for review.
+reportUserDesc: "{user} will be reported to your homeserver administrators for review."
+reportButton: Report
+reportSending: Reporting...
+reportSent: Report sent
+
 # Login & device-code auth
 loginPresetMatrixOrg: The main public Matrix homeserver
 loginPresetMozilla: Homeserver run by Mozilla
@@ -573,6 +586,7 @@ errVerifyInProgress: A verification is already in progress
 errVerifyNoRequest: No verification request to accept
 errVerifyNothingConfirm: Nothing to confirm
 errVerifyEmojiUnavailable: Emoji comparison is not available
+errReportUnsupported: Your homeserver does not support this kind of report
 errNotifyRulesNotLoaded: Notification settings have not loaded yet
 
 # Attachments & downloads
