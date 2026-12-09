@@ -329,6 +329,8 @@ func formatMessagePreview(msgs locales.Messages, p state.MessagePreview) (sender
 			return "", msgs.PreviewEmote(who, p.Text)
 		}
 		return "", p.Text
+	case state.PreviewLocation:
+		return sender, formatLocationPreview(msgs, p.Text)
 	case state.PreviewMessage:
 		return sender, msgs.PreviewMessage()
 	case state.PreviewLoadingPinned:
@@ -338,6 +340,13 @@ func formatMessagePreview(msgs locales.Messages, p state.MessagePreview) (sender
 	default:
 		return sender, p.Text
 	}
+}
+
+func formatLocationPreview(msgs locales.Messages, description string) string {
+	if description == "" {
+		return msgs.PreviewLocation()
+	}
+	return msgs.PreviewLocationDescription(description)
 }
 
 func formatReplySenderName(msgs locales.Messages, ref *state.ReplyRef) string {
@@ -356,6 +365,9 @@ func formatReplyRefSnippet(msgs locales.Messages, ref *state.ReplyRef) string {
 	}
 	if ref.IsRedacted {
 		return msgs.MsgDeletedGeneric()
+	}
+	if ref.MsgType == string(event.MsgLocation) {
+		return formatLocationPreview(msgs, ref.Snippet)
 	}
 	if ref.Snippet != "" {
 		return ref.Snippet

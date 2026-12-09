@@ -233,6 +233,9 @@ func BuildMessagePreview(msg *state.Message, selfUser id.UserID, isDM bool) stat
 	case msg.MsgType == string(event.MsgFile):
 		p.Kind = state.PreviewFile
 		p.Text = collapsePreviewSpaces(msg.MediaFilename)
+	case msg.Location != nil:
+		p.Kind = state.PreviewLocation
+		p.Text = collapsePreviewSpaces(msg.Location.Description)
 	case msg.MsgType == string(event.MsgEmote):
 		p.Kind = state.PreviewEmote
 		p.Text = collapsePreviewSpaces(msg.Body)
@@ -564,6 +567,7 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		animated := res.Bool()
 		msg.MediaAnimated = &animated
 	}
+	msg.Location = parseLocation(raw, msg.MsgType, rawBody)
 
 	// Reply reference + legacy reply fallback stripping (using hicli's GetReplyTo)
 	if replyID := ev.GetReplyTo(); replyID != "" {
@@ -644,13 +648,17 @@ func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {
 	body := gjson.GetBytes(raw, "body").Str
 	isSticker := evtType == event.EventSticker.Type
 	isRedacted := ev.RedactedBy != ""
+	snippet := cleanReplySnippet(body, isRedacted)
+	if loc := parseLocation(raw, msgType, body); loc != nil {
+		snippet = loc.Description
+	}
 	return &state.ReplyRef{
 		EventID:         ev.ID,
 		Sender:          ev.Sender,
 		SenderName:      senderName,
 		SenderAbbr:      state.AbbrFor(senderName),
 		SenderAvatarMXC: s.resolveMemberAvatar(ev.RoomID, ev.Sender),
-		Snippet:         cleanReplySnippet(body, isRedacted),
+		Snippet:         snippet,
 		MsgType:         msgType,
 		IsSticker:       isSticker,
 		IsRedacted:      isRedacted,

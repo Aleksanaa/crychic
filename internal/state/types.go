@@ -204,6 +204,7 @@ const (
 	PreviewEmote
 	PreviewMessage
 	PreviewLoadingPinned
+	PreviewLocation
 )
 
 // MessagePreview holds the structured summary of a message for sidebar room
@@ -309,6 +310,7 @@ type Message struct {
 	MediaFile       *event.EncryptedFileInfo
 	// MediaAnimated is info.is_animated; nil when the sender left it unset.
 	MediaAnimated    *bool
+	Location         *Location
 	IsSticker        bool
 	ReplyTo          *ReplyRef
 	Reactions        []Reaction
@@ -329,6 +331,20 @@ type Message struct {
 	StatusValue      string
 	StatusPrevValue  string
 	StatusReason     string
+}
+
+// Location is a WGS-84 point from an m.location message.
+type Location struct {
+	Latitude    float64
+	Longitude   float64
+	Description string
+	// Self marks the sender's own position rather than a dropped pin.
+	Self        bool
+	ThumbMXC    id.ContentURIString
+	ThumbFile   *event.EncryptedFileInfo
+	ThumbMime   string
+	ThumbWidth  int
+	ThumbHeight int
 }
 
 // StatusKind classifies a Matrix room state event shown inline in the timeline.

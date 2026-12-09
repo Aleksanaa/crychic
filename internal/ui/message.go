@@ -54,7 +54,7 @@ func messageEditableBy(m *state.Message, uid id.UserID) bool {
 	if m == nil || m.IsStatus || m.IsRedacted || m.IsPending || m.EventID == "" {
 		return false
 	}
-	if isImageMessage(m) || isAttachmentMessage(m) {
+	if isImageMessage(m) || isAttachmentMessage(m) || isLocationMessage(m) {
 		return false
 	}
 	return uid != "" && m.Sender == uid
@@ -94,7 +94,11 @@ func (a *App) startReplyToMessage(m *state.Message) {
 		return
 	}
 	snippet := ""
-	if !m.IsRedacted {
+	switch {
+	case m.IsRedacted:
+	case m.Location != nil:
+		snippet = m.Location.Description
+	default:
 		snippet = formatRoomSubtitle(m.Body)
 		if runes := []rune(snippet); len(runes) > 80 {
 			snippet = string(runes[:80]) + "…"
@@ -1756,6 +1760,246 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		},
 	}
 
+	locationNode := core.Show{
+		When: func() bool { return isLocationMessage(msgAt()) },
+		Then: func(cx *core.Scope) core.Node {
+			openMap := func() {
+				if m := msgAt(); isLocationMessage(m) {
+					cx.OpenURL(locationMapURL(m.Location), nil)
+				}
+			}
+			isSelf := func() bool {
+				m := msgAt()
+				return isLocationMessage(m) && m.Location.Self
+			}
+			title := func() string {
+				m := msgAt()
+				if !isLocationMessage(m) {
+					return ""
+				}
+				if m.Location.Self {
+					name := m.SenderName
+					if name == "" {
+						name = string(m.Sender)
+					}
+					return locales.MsgLocationOfUser(cx, name)
+				}
+				if m.Location.Description != "" {
+					return m.Location.Description
+				}
+				return locales.MsgLocation(cx)
+			}
+			thumbNode := core.Show{
+				When: func() bool {
+					m := msgAt()
+					return isLocationMessage(m) && m.Location.ThumbMXC != ""
+				},
+				Then: func(cx *core.Scope) core.Node {
+					picture := a.trackMedia(cx, func() matrix.MediaRef {
+						m := msgAt()
+						if !isLocationMessage(m) || m.Location.ThumbMXC == "" {
+							return matrix.MediaRef{}
+						}
+						loc := m.Location
+						return matrix.MediaRef{MXC: loc.ThumbMXC, File: loc.ThumbFile, MIME: loc.ThumbMime, Use: matrix.MediaInline, Size: inlineImageMaxEdge}
+					}, nil)
+					return core.View{
+						LabelFunc: func() string { return locales.MsgLocationOpenMapLabel(cx, title()) },
+						OnPress:   func(core.PressEvent) { openMap() },
+						StyleFunc: func() core.Style {
+							w, h := core.Points(240), core.Points(160)
+							if m := msgAt(); isLocationMessage(m) {
+								w, h = inlineImageBoxSize(m.Location.ThumbWidth, m.Location.ThumbHeight, false)
+							}
+							p := a.palette()
+							return core.Style{
+								Width:          core.Pt(w),
+								Height:         core.Pt(h),
+								Margin:         core.Edges{Top: 4, Bottom: 2},
+								CornerRadius:   10,
+								Overflow:       core.Hidden,
+								Background:     p.CardBG,
+								BorderWidth:    1,
+								BorderColor:    p.CardBorder,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+							}
+						},
+						Children: []core.Node{
+							picture.View(mediaViewSpec{
+								Fit:   core.Contain,
+								Style: fillBox,
+								Loading: func(*core.Scope) core.Node {
+									return nsui.Spinner{
+										Size:      20,
+										LineWidth: 2,
+										Tint:      func() core.Color { return a.palette().Overlay1 },
+									}
+								},
+								Placeholder: func(*core.Scope) core.Node {
+									return core.Icon{
+										SVG: lucide.MapPin(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 22, Color: a.palette().Overlay0}
+										},
+									}
+								},
+							}),
+						},
+					}
+				},
+			}
+			coords := func() string {
+				if m := msgAt(); isLocationMessage(m) {
+					return formatCoordinates(m.Location)
+				}
+				return ""
+			}
+			subtitle := func() string {
+				m := msgAt()
+				if !isLocationMessage(m) {
+					return ""
+				}
+				if m.Location.Self && m.Location.Description != "" {
+					return locales.MsgLocationDescriptionCoordinates(cx, m.Location.Description, formatCoordinates(m.Location))
+				}
+				return formatCoordinates(m.Location)
+			}
+			card := core.View{
+				LabelFunc: func() string { return locales.MsgLocationOpenMapLabel(cx, title()) },
+				Tooltip:   a.tooltipFunc(func() string { return locales.MsgLocationOpenMap(cx) }),
+				OnPress:   func(core.PressEvent) { openMap() },
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						MaxWidth:     core.Pt(360),
+						Direction:    core.Row,
+						AlignItems:   core.AlignCenter,
+						Gap:          10,
+						Padding:      edgesXY(11, 9),
+						Margin:       core.Edges{Top: 4, Bottom: 2},
+						CornerRadius: 10,
+						Background:   p.CardBG,
+						BorderWidth:  1,
+						BorderColor:  p.CardBorder,
+						Hover:        &core.Style{Background: p.HoverBG},
+					}
+				},
+				Children: []core.Node{
+					core.Show{
+						When: isSelf,
+						Then: func(cx *core.Scope) core.Node {
+							return a.adwAvatar(
+								cx,
+								func() id.ContentURIString {
+									if m := msgAt(); m != nil {
+										return m.SenderAvatarMXC
+									}
+									return ""
+								},
+								func() string {
+									if m := msgAt(); m != nil {
+										return m.SenderAbbr
+									}
+									return ""
+								},
+								func() int {
+									if m := msgAt(); m != nil {
+										return m.SenderColorIdx
+									}
+									return 0
+								},
+								36, 999, 14,
+							)
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return core.View{
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Width:          core.Pt(36),
+										Height:         core.Pt(36),
+										CornerRadius:   8,
+										Background:     a.palette().HoverBG,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+									}
+								},
+								Children: []core.Node{
+									core.Icon{
+										SVG: lucide.MapPin(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 17, Color: a.palette().Subtext1}
+										},
+									},
+								},
+							}
+						},
+					},
+					core.View{
+						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: title,
+								MaxLines:    1,
+								StyleFunc: func() core.Style {
+									return core.Style{
+										FontSize:   13.5,
+										FontWeight: core.FontWeightSemibold,
+										Color:      a.palette().Text,
+									}
+								},
+							},
+							core.Text{
+								ContentFunc: subtitle,
+								MaxLines:    1,
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 11.5, Color: a.palette().Subtext0}
+								},
+							},
+						},
+					},
+					core.View{
+						Style: core.Style{
+							Width:          core.Pt(28),
+							Height:         core.Pt(28),
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+						},
+						Children: []core.Node{
+							core.Icon{
+								SVG: lucide.ExternalLink(),
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 15, Color: a.palette().Subtext1}
+								},
+							},
+						},
+					},
+				},
+			}
+			return a.adwMessageContextMenu(
+				cx,
+				core.Style{AlignSelf: core.AlignStart},
+				nil,
+				core.View{Children: []core.Node{thumbNode, card}},
+				msgAt,
+				reactWith,
+				a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
+				a.adwContextMenuSeparator(),
+				a.adwContextMenuItemFunc(lucide.ExternalLink, func() string { return locales.MsgLocationOpenMap(cx) }, openMap),
+				a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.MsgLocationCopyCoordinates(cx) }, func() {
+					if c := coords(); c != "" {
+						cx.SetClipboard(c)
+						a.showToast(locales.MsgLocationCopiedCoordinates(cx))
+					}
+				}),
+				copyMessageLinkMenuItem,
+				propertiesMenuItem,
+				reportMenuItem,
+				deleteMenuItem,
+			)
+		},
+	}
+
 	// File / audio / video attachment card (zero layout shift with live ProgressRing)
 	attachmentNode := core.Show{
 		When: func() bool { return isAttachmentMessage(msgAt()) },
@@ -2161,6 +2405,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 							// Inline image / sticker or file attachment (when applicable)
 							inlineImageNode,
 							attachmentNode,
+							locationNode,
 							// Body + Read Receipts
 							core.View{
 								Style: core.Style{

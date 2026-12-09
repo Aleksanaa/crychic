@@ -912,13 +912,17 @@ func (s *Service) resolveSliceRepliesLocked(timeline []*state.Message, changedOu
 		}
 		targetID := m.ReplyTo.EventID
 		if target, ok := byID[targetID]; ok {
+			snippet := cleanReplySnippet(target.Body, target.IsRedacted)
+			if target.Location != nil {
+				snippet = target.Location.Description
+			}
 			m.ReplyTo = &state.ReplyRef{
 				EventID:         target.EventID,
 				Sender:          target.Sender,
 				SenderName:      target.SenderName,
 				SenderAbbr:      target.SenderAbbr,
 				SenderAvatarMXC: target.SenderAvatarMXC,
-				Snippet:         cleanReplySnippet(target.Body, target.IsRedacted),
+				Snippet:         snippet,
 				MsgType:         target.MsgType,
 				IsSticker:       target.IsSticker,
 				IsRedacted:      target.IsRedacted,

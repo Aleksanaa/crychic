@@ -316,6 +316,12 @@ func TestLocalizedRedactionAndDecryptionAndPreviews(t *testing.T) {
 	if got := formatReplyRefSnippet(zh, redactedReply); got != "消息已删除" {
 		t.Fatalf("zh redacted reply = %q", got)
 	}
+	if _, txt := formatMessagePreview(en, state.MessagePreview{Kind: state.PreviewLocation, Text: "Office"}); txt != "Location: Office" {
+		t.Fatalf("en location preview = %q", txt)
+	}
+	if got := formatReplyRefSnippet(zh, &state.ReplyRef{MsgType: string(event.MsgLocation), Resolved: true}); got != "位置" {
+		t.Fatalf("zh location reply = %q", got)
+	}
 	loadingPin := state.PinnedMessage{Preview: state.MessagePreview{Kind: state.PreviewLoadingPinned}}
 	if got := formatPinnedSnippet(zh, loadingPin); got != "正在加载置顶消息…" {
 		t.Fatalf("zh loading pin = %q", got)

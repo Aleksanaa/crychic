@@ -377,6 +377,8 @@ previewImage: 图片
 previewVideo: 视频
 previewAudio: 音频
 previewFile: 文件
+previewLocation: 位置
+previewLocationDescription: "位置：{description}"
 previewMessage: 消息
 previewLoadingPinned: 正在加载置顶消息…
 previewReply: 回复
@@ -886,6 +888,13 @@ msgAudioFile: 音频文件
 msgVideoFile: 视频文件
 msgFileAttachment: 文件附件
 msgOpenTarget: "打开 {target}"
+msgLocation: 位置
+msgLocationOfUser: "{name} 的位置"
+msgLocationDescriptionCoordinates: "{description} · {coordinates}"
+msgLocationOpenMap: 在地图中打开
+msgLocationOpenMapLabel: "在地图中打开 {location}"
+msgLocationCopyCoordinates: 复制坐标
+msgLocationCopiedCoordinates: 已复制坐标
 msgOpenHostURL: "打开 {host}\n{url}"
 msgMentionLabel: "提及 {name}"
 msgEmote: "* {actor} {action}"

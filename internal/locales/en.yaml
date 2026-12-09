@@ -423,6 +423,8 @@ previewImage: Image
 previewVideo: Video
 previewAudio: Audio
 previewFile: File
+previewLocation: Location
+previewLocationDescription: "Location: {description}"
 previewMessage: Message
 previewLoadingPinned: Loading pinned message...
 previewReply: Reply
@@ -932,6 +934,13 @@ msgAudioFile: Audio file
 msgVideoFile: Video file
 msgFileAttachment: File attachment
 msgOpenTarget: "Open {target}"
+msgLocation: Location
+msgLocationOfUser: "{name}'s location"
+msgLocationDescriptionCoordinates: "{description} · {coordinates}"
+msgLocationOpenMap: Open in Map
+msgLocationOpenMapLabel: "Open {location} in map"
+msgLocationCopyCoordinates: Copy Coordinates
+msgLocationCopiedCoordinates: Copied coordinates
 msgOpenHostURL: "Open {host}\n{url}"
 msgMentionLabel: "Mention {name}"
 msgEmote: "* {actor} {action}"

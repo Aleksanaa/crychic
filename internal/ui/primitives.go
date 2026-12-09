@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -464,6 +465,22 @@ func isAttachmentMessage(m *state.Message) bool {
 	}
 }
 
+func isLocationMessage(m *state.Message) bool {
+	return m != nil && !m.IsRedacted && m.Location != nil
+}
+
+func formatCoordinates(loc *state.Location) string {
+	return strconv.FormatFloat(loc.Latitude, 'f', -1, 64) + ", " + strconv.FormatFloat(loc.Longitude, 'f', -1, 64)
+}
+
+// locationMapURL links to OpenStreetMap because desktop systems rarely
+// register a handler for geo: URIs.
+func locationMapURL(loc *state.Location) string {
+	lat := strconv.FormatFloat(loc.Latitude, 'f', -1, 64)
+	lon := strconv.FormatFloat(loc.Longitude, 'f', -1, 64)
+	return "https://www.openstreetmap.org/?mlat=" + lat + "&mlon=" + lon + "#map=16/" + lat + "/" + lon
+}
+
 func attachmentTitle(msgs locales.Messages, m *state.Message) string {
 	if m == nil {
 		return msgs.PreviewFile()
@@ -526,6 +543,9 @@ func formatByteSize(n int64) string {
 
 func showMessageBodyText(m *state.Message) bool {
 	if m == nil {
+		return false
+	}
+	if isLocationMessage(m) {
 		return false
 	}
 	if !isImageMessage(m) && !isAttachmentMessage(m) {

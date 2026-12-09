@@ -129,6 +129,12 @@ func estimateChatRowHeight(r chatRow, width core.Points) core.Points {
 		h += imgH + 8
 	} else if isAttachmentMessage(m) {
 		h += 64
+	} else if isLocationMessage(m) {
+		h += 64
+		if m.Location.ThumbMXC != "" {
+			_, thumbH := inlineImageBoxSize(m.Location.ThumbWidth, m.Location.ThumbHeight, false)
+			h += thumbH + 6
+		}
 	}
 	if showMessageBodyText(m) && m.Body != "" {
 		charsPerLine := max(20, int(max(core.Points(180), width-96)/7.5))
