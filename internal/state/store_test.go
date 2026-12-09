@@ -370,3 +370,71 @@ func TestSpaceCycleStaysReachable(t *testing.T) {
 		t.Fatalf("rooms in cyclic space = %v, want [%s]", rooms, room)
 	}
 }
+
+func TestRoomGroupsForSelectedSpace(t *testing.T) {
+	const (
+		parent  = id.RoomID("!parent:example.org")
+		alpha   = id.RoomID("!alpha:example.org")
+		beta    = id.RoomID("!beta:example.org")
+		nested  = id.RoomID("!nested:example.org")
+		lobby   = id.RoomID("!lobby:example.org")
+		shared  = id.RoomID("!shared:example.org")
+		deep    = id.RoomID("!deep:example.org")
+		saved   = id.RoomID("!saved:example.org")
+		quiet   = id.RoomID("!quiet:example.org")
+		emptySp = id.RoomID("!empty:example.org")
+	)
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		for _, sp := range []struct {
+			id   id.RoomID
+			name string
+		}{{parent, "Parent"}, {alpha, "Alpha"}, {beta, "Beta"}, {nested, "Nested"}, {emptySp, "Empty"}} {
+			s.Rooms[sp.id] = &state.Room{ID: sp.id, Name: sp.name, IsSpace: true}
+		}
+		s.Rooms[lobby] = &state.Room{ID: lobby, Name: "Lobby"}
+		s.Rooms[shared] = &state.Room{ID: shared, Name: "Shared"}
+		s.Rooms[deep] = &state.Room{ID: deep, Name: "Deep"}
+		s.Rooms[saved] = &state.Room{ID: saved, Name: "Saved", IsFavourite: true}
+		s.Rooms[quiet] = &state.Room{ID: quiet, Name: "Quiet", IsLowPriority: true}
+		// Beta lists Parent back, so the cycle must not pull Lobby into Beta.
+		s.SpaceEdges[parent] = []id.RoomID{beta, alpha, emptySp, lobby}
+		s.SpaceEdges[alpha] = []id.RoomID{shared, nested, saved, quiet}
+		s.SpaceEdges[nested] = []id.RoomID{deep}
+		s.SpaceEdges[beta] = []id.RoomID{shared, parent}
+		s.SelectedSpace = parent
+	})
+
+	ids := func(rooms []*state.Room) []id.RoomID {
+		var out []id.RoomID
+		for _, r := range rooms {
+			out = append(out, r.ID)
+		}
+		slices.Sort(out)
+		return out
+	}
+	g := st.RoomGroupsForSelectedSpace(false)
+	if got := ids(g.Favourites); !slices.Equal(got, []id.RoomID{saved}) {
+		t.Fatalf("favourites = %v", got)
+	}
+	if got := ids(g.LowPriority); !slices.Equal(got, []id.RoomID{quiet}) {
+		t.Fatalf("low priority = %v", got)
+	}
+	if got := ids(g.Rooms); !slices.Equal(got, []id.RoomID{lobby}) {
+		t.Fatalf("direct rooms = %v, want [%s]", got, lobby)
+	}
+	if len(g.SubSpaces) != 2 || g.SubSpaces[0].Space.ID != alpha || g.SubSpaces[1].Space.ID != beta {
+		t.Fatalf("sub-space groups = %+v, want Alpha then Beta with the empty space left out", g.SubSpaces)
+	}
+	if got := ids(g.SubSpaces[0].Rooms); !slices.Equal(got, []id.RoomID{deep, shared}) {
+		t.Fatalf("Alpha rooms = %v, want nested rooms flattened in", got)
+	}
+	if got := ids(g.SubSpaces[1].Rooms); !slices.Equal(got, []id.RoomID{shared}) {
+		t.Fatalf("Beta rooms = %v, want [%s]", got, shared)
+	}
+
+	st.WithLock(func(s *state.Store) { s.SelectedSpace = state.SpaceIDHome })
+	if g := st.RoomGroupsForSelectedSpace(false); len(g.SubSpaces) != 0 {
+		t.Fatalf("Home should have no sub-space groups, got %+v", g.SubSpaces)
+	}
+}

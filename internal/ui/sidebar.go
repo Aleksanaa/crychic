@@ -34,6 +34,11 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 					break
 				}
 			}
+			// The selected space can become a sub-space and leave the rail while selected.
+			if r, joined := st.Rooms[sid]; !ok && joined && r.IsSpace {
+				found = state.Space{ID: sid, Kind: state.SpaceMatrix, Name: r.Name}
+				ok = true
+			}
 		})
 		if ok {
 			return a.spaceDisplayName(cx, found)
@@ -41,51 +46,25 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 		return locales.SpaceHome(cx)
 	}
 
-	sortRoomList := func(out []state.Room) []state.Room {
-		if a.sortAlpha.Get() {
-			slices.SortFunc(out, func(x, y state.Room) int {
-				return cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
-			})
+	groups := core.NewMemoFunc(cx, func() sidebarGroups {
+		_ = a.rev.Get()
+		_ = a.selectedSpace.Get()
+		alpha := a.sortAlpha.Get()
+		g := a.store.RoomGroupsForSelectedSpace(a.onlyUnread.Get())
+		out := sidebarGroups{
+			favourites:  sidebarRoomList(g.Favourites, alpha),
+			rooms:       sidebarRoomList(g.Rooms, alpha),
+			lowPriority: sidebarRoomList(g.LowPriority, alpha),
+		}
+		for _, sg := range g.SubSpaces {
+			out.subSpaces = append(out.subSpaces, sidebarSubSpace{space: sg.Space, rooms: sidebarRoomList(sg.Rooms, alpha)})
 		}
 		return out
-	}
-
-	favsFn := func() []state.Room {
-		_ = a.rev.Get()
-		_ = a.selectedSpace.Get()
-		favs, _ := a.store.RoomsForSelectedSpace(a.onlyUnread.Get())
-		out := make([]state.Room, len(favs))
-		for i, r := range favs {
-			out[i] = *r
-		}
-		return sortRoomList(out)
-	}
-
-	roomsFn := func() []state.Room {
-		_ = a.rev.Get()
-		_ = a.selectedSpace.Get()
-		_, rooms := a.store.RoomsForSelectedSpace(a.onlyUnread.Get())
-		out := make([]state.Room, 0, len(rooms))
-		for _, r := range rooms {
-			if !r.IsLowPriority {
-				out = append(out, *r)
-			}
-		}
-		return sortRoomList(out)
-	}
-
-	lowPrioFn := func() []state.Room {
-		_ = a.rev.Get()
-		_ = a.selectedSpace.Get()
-		_, rooms := a.store.RoomsForSelectedSpace(a.onlyUnread.Get())
-		out := make([]state.Room, 0)
-		for _, r := range rooms {
-			if r.IsLowPriority {
-				out = append(out, *r)
-			}
-		}
-		return sortRoomList(out)
-	}
+	}, nil)
+	favsFn := func() []state.Room { return groups.Get().favourites }
+	roomsFn := func() []state.Room { return groups.Get().rooms }
+	subSpacesFn := func() []sidebarSubSpace { return groups.Get().subSpaces }
+	lowPrioFn := func() []state.Room { return groups.Get().lowPriority }
 
 	return core.View{
 		StyleFunc: func() core.Style {
@@ -171,7 +150,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 2},
 										Children: []core.Node{
-											a.sectionHeader(cx, func() string { return locales.SidebarFavourites(cx) }, a.favCollapsed),
+											a.sectionHeader(cx, func() string { return locales.SidebarFavourites(cx) }, a.favCollapsed.Get, a.favCollapsed.Set),
 											core.Show{
 												When: func() bool { return !a.favCollapsed.Get() },
 												Then: func(cx *core.Scope) core.Node {
@@ -185,16 +164,45 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 								},
 							},
 
-							// Rooms section
-							a.sectionHeader(cx, func() string { return locales.SidebarRooms(cx) }, a.roomCollapsed),
+							// Rooms section, left out when every room of the space sits in a sub-space group
 							core.Show{
-								When: func() bool { return !a.roomCollapsed.Get() },
+								When: func() bool { return len(roomsFn()) > 0 || len(subSpacesFn()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return core.Each(roomsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
-										return a.roomRow(cx, item)
-									})
+									return core.View{
+										Style: core.Style{Gap: 2},
+										Children: []core.Node{
+											a.sectionHeader(cx, func() string { return locales.SidebarRooms(cx) }, a.roomCollapsed.Get, a.roomCollapsed.Set),
+											core.Show{
+												When: func() bool { return !a.roomCollapsed.Get() },
+												Then: func(cx *core.Scope) core.Node {
+													return core.Each(roomsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+														return a.roomRow(cx, item)
+													})
+												},
+											},
+										},
+									}
 								},
 							},
+
+							// One section per first-level sub-space
+							core.Each(subSpacesFn, func(g sidebarSubSpace) id.RoomID { return g.space.ID }, func(cx *core.Scope, item func() sidebarSubSpace, _ func() int) core.Node {
+								collapsed := func() bool { return slices.Contains(a.collapsedSubSpaces.Get(), string(item().space.ID)) }
+								return core.View{
+									Style: core.Style{Gap: 2},
+									Children: []core.Node{
+										a.sectionHeader(cx, func() string { return item().space.Name }, collapsed, func(c bool) { a.setSubSpaceCollapsed(item().space.ID, c) }),
+										core.Show{
+											When: func() bool { return !collapsed() },
+											Then: func(cx *core.Scope) core.Node {
+												return core.Each(func() []state.Room { return item().rooms }, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+													return a.roomRow(cx, item)
+												})
+											},
+										},
+									},
+								}
+							}),
 
 							// Low Priority section
 							core.Show{
@@ -203,7 +211,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 2},
 										Children: []core.Node{
-											a.sectionHeader(cx, func() string { return locales.SidebarLowPriority(cx) }, a.lowPrioCollapsed),
+											a.sectionHeader(cx, func() string { return locales.SidebarLowPriority(cx) }, a.lowPrioCollapsed.Get, a.lowPrioCollapsed.Set),
 											core.Show{
 												When: func() bool { return !a.lowPrioCollapsed.Get() },
 												Then: func(cx *core.Scope) core.Node {
@@ -259,10 +267,38 @@ func (a *App) quickNavRow(cx *core.Scope, svg func() *core.SVG, label func() str
 	}
 }
 
-func (a *App) sectionHeader(cx *core.Scope, title func() string, collapsed *core.Signal[bool]) core.Node {
+// sidebarGroups holds the room sidebar sections of the selected rail entry.
+type sidebarGroups struct {
+	favourites  []state.Room
+	rooms       []state.Room
+	subSpaces   []sidebarSubSpace
+	lowPriority []state.Room
+}
+
+type sidebarSubSpace struct {
+	space state.Room
+	rooms []state.Room
+}
+
+// sidebarRoomList copies rooms, keeping the store's activity order unless
+// alpha asks for name order.
+func sidebarRoomList(rooms []*state.Room, alpha bool) []state.Room {
+	out := make([]state.Room, len(rooms))
+	for i, r := range rooms {
+		out[i] = *r
+	}
+	if alpha {
+		slices.SortFunc(out, func(x, y state.Room) int {
+			return cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
+		})
+	}
+	return out
+}
+
+func (a *App) sectionHeader(cx *core.Scope, title func() string, collapsed func() bool, setCollapsed func(bool)) core.Node {
 	return core.View{
 		OnPress: func(core.PressEvent) {
-			collapsed.Set(!collapsed.Get())
+			setCollapsed(!collapsed())
 		},
 		Style: core.Style{
 			Direction:      core.Row,
@@ -283,7 +319,7 @@ func (a *App) sectionHeader(cx *core.Scope, title func() string, collapsed *core
 			},
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				ic := lucide.ChevronDown()
-				if collapsed.Get() {
+				if collapsed() {
 					ic = lucide.ChevronRight()
 				}
 				return core.Icon{

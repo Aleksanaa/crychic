@@ -233,12 +233,7 @@ func (s *Store) topLevelSpacesLocked() []*Room {
 			spaces = append(spaces, r)
 		}
 	}
-	slices.SortFunc(spaces, func(a, b *Room) int {
-		if c := cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.ID, b.ID)
-	})
+	sortSpacesByName(spaces)
 
 	hasParent := make(map[id.RoomID]struct{})
 	for spaceID, children := range s.SpaceEdges {
@@ -285,11 +280,24 @@ func (s *Store) topLevelSpacesLocked() []*Room {
 	})
 }
 
+func sortSpacesByName(spaces []*Room) {
+	slices.SortFunc(spaces, func(a, b *Room) int {
+		if c := cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+}
+
 // spaceRoomsLocked returns the IDs of the non-space children of spaceID and of
-// all its joined sub-spaces, however deeply nested.
-func (s *Store) spaceRoomsLocked(spaceID id.RoomID) map[id.RoomID]struct{} {
+// all its joined sub-spaces, however deeply nested. Spaces in skip are not
+// descended into, which keeps an ancestor out when sub-spaces form a cycle.
+func (s *Store) spaceRoomsLocked(spaceID id.RoomID, skip ...id.RoomID) map[id.RoomID]struct{} {
 	rooms := make(map[id.RoomID]struct{})
 	visited := map[id.RoomID]struct{}{spaceID: {}}
+	for _, sid := range skip {
+		visited[sid] = struct{}{}
+	}
 	stack := []id.RoomID{spaceID}
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
@@ -308,11 +316,87 @@ func (s *Store) spaceRoomsLocked(spaceID id.RoomID) map[id.RoomID]struct{} {
 	return rooms
 }
 
-// RoomsForSelectedSpace returns favourites and regular rooms sorted by latest activity.
-func (s *Store) RoomsForSelectedSpace(onlyUnread bool) (favourites []*Room, rooms []*Room) {
+// RoomGroups holds the rooms under the selected rail entry, split the way the
+// room sidebar lists them. Every list is sorted by latest activity.
+type RoomGroups struct {
+	Favourites []*Room
+	// Rooms holds the rooms that are neither favourite nor low priority. In a
+	// Matrix space it holds only the rooms the space lists directly.
+	Rooms []*Room
+	// SubSpaces holds the selected space's non-empty first-level sub-spaces.
+	SubSpaces   []SubSpaceGroup
+	LowPriority []*Room
+}
+
+// SubSpaceGroup holds the rooms of a first-level sub-space, including those of
+// its own sub-spaces, that are neither favourite nor low priority.
+type SubSpaceGroup struct {
+	Space Room
+	Rooms []*Room
+}
+
+// RoomGroupsForSelectedSpace returns the rooms under the selected rail entry
+// grouped for the room sidebar. A room listed in several groups appears in each.
+func (s *Store) RoomGroupsForSelectedSpace(onlyUnread bool) RoomGroups {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	favourites, rooms := s.roomsForSelectedSpaceLocked(onlyUnread)
+	g := RoomGroups{Favourites: favourites}
+	var regular []*Room
+	for _, r := range rooms {
+		if r.IsLowPriority {
+			g.LowPriority = append(g.LowPriority, r)
+		} else {
+			regular = append(regular, r)
+		}
+	}
+	selected := s.SelectedSpace
+	if selected == SpaceIDHome || selected == SpaceIDDMs {
+		g.Rooms = regular
+		return g
+	}
+
+	direct := make(map[id.RoomID]struct{})
+	var subSpaces []*Room
+	for _, cid := range s.SpaceEdges[selected] {
+		if !s.joinedSpaceLocked(cid) {
+			direct[cid] = struct{}{}
+		} else if cid != selected {
+			subSpaces = append(subSpaces, s.Rooms[cid])
+		}
+	}
+	sortSpacesByName(subSpaces)
+
+	for _, r := range regular {
+		if _, ok := direct[r.ID]; ok {
+			g.Rooms = append(g.Rooms, r)
+		}
+	}
+	for _, sp := range subSpaces {
+		in := s.spaceRoomsLocked(sp.ID, selected)
+		group := SubSpaceGroup{Space: *sp}
+		for _, r := range regular {
+			if _, ok := in[r.ID]; ok {
+				group.Rooms = append(group.Rooms, r)
+			}
+		}
+		if len(group.Rooms) > 0 {
+			g.SubSpaces = append(g.SubSpaces, group)
+		}
+	}
+	return g
+}
+
+// RoomsForSelectedSpace returns favourites and regular rooms sorted by latest
+// activity. In a Matrix space it includes the rooms of all its sub-spaces.
+func (s *Store) RoomsForSelectedSpace(onlyUnread bool) (favourites []*Room, rooms []*Room) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.roomsForSelectedSpaceLocked(onlyUnread)
+}
+
+func (s *Store) roomsForSelectedSpaceLocked(onlyUnread bool) (favourites []*Room, rooms []*Room) {
 	inAnySpace := s.roomsInAnySpaceLocked()
 
 	var allowed map[id.RoomID]struct{}

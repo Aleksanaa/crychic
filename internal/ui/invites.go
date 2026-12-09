@@ -145,7 +145,7 @@ func (a *App) inviteSidebarSection(cx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{Gap: 2},
 				Children: []core.Node{
-					a.sectionHeader(cx, func() string { return locales.SidebarInvites(cx) }, a.inviteCollapsed),
+					a.sectionHeader(cx, func() string { return locales.SidebarInvites(cx) }, a.inviteCollapsed.Get, a.inviteCollapsed.Set),
 					core.Show{
 						When: func() bool { return !a.inviteCollapsed.Get() },
 						Then: func(cx *core.Scope) core.Node {

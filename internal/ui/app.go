@@ -6,6 +6,7 @@ package ui
 import (
 	"context"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -129,11 +130,13 @@ type App struct {
 	roomCollapsed     *core.Signal[bool]
 	lowPrioCollapsed  *core.Signal[bool]
 	inviteCollapsed   *core.Signal[bool]
-	memberQuery       *core.Signal[string]
-	composerText      *core.Signal[string]
-	replyTo           *core.Signal[*state.ReplyRef]
-	editingMsg        *core.Signal[*state.EditRef]
-	toastText         *core.Signal[string]
+	// collapsedSubSpaces mirrors prefs.CollapsedSubSpaces.
+	collapsedSubSpaces *core.Signal[[]string]
+	memberQuery        *core.Signal[string]
+	composerText       *core.Signal[string]
+	replyTo            *core.Signal[*state.ReplyRef]
+	editingMsg         *core.Signal[*state.EditRef]
+	toastText          *core.Signal[string]
 
 	// Modals
 	joinOpen         *core.Signal[bool]
@@ -504,6 +507,19 @@ func (a *App) selectSpace(spaceID id.RoomID) {
 	a.savePrefs()
 }
 
+// setSubSpaceCollapsed collapses or expands a sub-space group in the room
+// sidebar and remembers the choice across restarts.
+func (a *App) setSubSpaceCollapsed(spaceID id.RoomID, collapsed bool) {
+	list := slices.DeleteFunc(slices.Clone(a.collapsedSubSpaces.Get()), func(s string) bool { return s == string(spaceID) })
+	if collapsed {
+		list = append(list, string(spaceID))
+		slices.Sort(list)
+	}
+	a.collapsedSubSpaces.Set(list)
+	a.prefs.CollapsedSubSpaces = slices.Clone(list)
+	a.savePrefs()
+}
+
 func (a *App) selectRoom(roomID id.RoomID) {
 	if roomID == "" {
 		return
@@ -661,6 +677,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.roomCollapsed = core.NewSignal(cx, false)
 	a.lowPrioCollapsed = core.NewSignal(cx, false)
 	a.inviteCollapsed = core.NewSignal(cx, false)
+	a.collapsedSubSpaces = core.NewSignalFunc(cx, slices.Clone(a.prefs.CollapsedSubSpaces), slices.Equal[[]string])
 	a.memberQuery = core.NewSignal(cx, "")
 	a.composerText = core.NewSignal(cx, "")
 	a.replyTo = core.NewSignal[*state.ReplyRef](cx, nil)
