@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
 	"go.mau.fi/gomuks/pkg/hicli"
@@ -103,9 +104,9 @@ func TestMediaManagerPeekAnimatedAndStatic(t *testing.T) {
 	raw := makeTestGIF(t, 2)
 	mm.storeMem(mediaMemKey(mxc, 64), &MediaImage{Animated: raw})
 
-	got := mm.PeekMediaImage(mxc, 64)
+	got := mm.Peek(MediaRef{MXC: mxc, Use: MediaEmoji, Size: 64})
 	if got == nil || !bytes.Equal(got.Animated, raw) || got.RGBA != nil {
-		t.Fatalf("PeekMediaImage = %+v, want animated bytes", got)
+		t.Fatalf("Peek = %+v, want animated bytes", got)
 	}
 }
 
@@ -150,19 +151,20 @@ func TestFetchFallsBackToDownloadWhenThumbnailUnsupported(t *testing.T) {
 		_, _ = w.Write(raw)
 	})
 
-	img, err := mm.FetchAvatar(context.Background(), "mxc://example.org/a", 96)
+	avatar := MediaRef{MXC: "mxc://example.org/a", Use: MediaAvatar, Size: 96}
+	mi, err := mm.Fetch(context.Background(), avatar)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b := img.Bounds(); b.Dx() != 96 || b.Dy() != 48 {
+	if b := mi.RGBA.Bounds(); b.Dx() != 96 || b.Dy() != 48 {
 		t.Fatalf("avatar size = %dx%d, want 96x48", b.Dx(), b.Dy())
 	}
 	want := []string{"/_matrix/client/v1/media/thumbnail/example.org/a", "/_matrix/client/v1/media/download/example.org/a"}
 	if strings.Join(paths, ",") != strings.Join(want, ",") {
 		t.Fatalf("requests = %v, want %v", paths, want)
 	}
-	if mm.PeekAvatar("mxc://example.org/a", 96) != img {
-		t.Fatal("FetchAvatar did not keep the avatar in L1")
+	if mm.Peek(avatar) != mi {
+		t.Fatal("Fetch did not keep the avatar in L1")
 	}
 }
 
@@ -173,21 +175,22 @@ func TestFetchMissingMediaBacksOffWithoutDownload(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	})
 	ctx := context.Background()
-	if _, err := mm.FetchImage(ctx, "mxc://example.org/gone", nil, 720); err == nil {
-		t.Fatal("FetchImage of missing media succeeded")
+	gone := MediaRef{MXC: "mxc://example.org/gone", Use: MediaInline, Size: 720}
+	if _, err := mm.Fetch(ctx, gone); err == nil {
+		t.Fatal("Fetch of missing media succeeded")
 	}
 	if n := requests.Load(); n != 1 {
 		t.Fatalf("requests = %d, want 1 (no download after a 404 thumbnail)", n)
 	}
-	if _, err := mm.FetchImage(ctx, "mxc://example.org/gone", nil, 720); !errors.Is(err, errMediaBackoff) {
-		t.Fatalf("second FetchImage err = %v, want backoff", err)
+	if _, err := mm.Fetch(ctx, gone); !errors.Is(err, errMediaBackoff) {
+		t.Fatalf("second Fetch err = %v, want backoff", err)
 	}
 	if n := requests.Load(); n != 1 {
 		t.Fatalf("requests = %d after backoff, want 1", n)
 	}
 }
 
-func TestFetchMediaImageKeepsAnimationAndSharesOneDownload(t *testing.T) {
+func TestFetchAnimatedInlineImageSharesOneOriginalDownload(t *testing.T) {
 	raw := makeTestGIF(t, 2)
 	var requests atomic.Int32
 	release := make(chan struct{})
@@ -201,11 +204,12 @@ func TestFetchMediaImageKeepsAnimationAndSharesOneDownload(t *testing.T) {
 		_, _ = w.Write(raw)
 	})
 
+	anim := MediaRef{MXC: "mxc://example.org/anim", MIME: "image/gif", Use: MediaInline, Size: 64}
 	const callers = 4
 	results := make(chan *MediaImage, callers)
 	for range callers {
 		go func() {
-			mi, err := mm.FetchMediaImage(context.Background(), "mxc://example.org/anim", nil, 64)
+			mi, err := mm.Fetch(context.Background(), anim)
 			if err != nil {
 				t.Error(err)
 			}
@@ -215,13 +219,38 @@ func TestFetchMediaImageKeepsAnimationAndSharesOneDownload(t *testing.T) {
 	close(release)
 	for range callers {
 		if mi := <-results; mi == nil || !bytes.Equal(mi.Animated, raw) {
-			t.Fatalf("FetchMediaImage = %+v, want the animated bytes", mi)
+			t.Fatalf("Fetch = %+v, want the animated bytes", mi)
 		}
 	}
 	if n := requests.Load(); n != 1 {
 		t.Fatalf("requests = %d, want 1 shared download", n)
 	}
-	if mm.PeekMediaImage("mxc://example.org/anim", 64) == nil {
-		t.Fatal("FetchMediaImage did not keep the result in L1")
+	if mm.Peek(anim) == nil {
+		t.Fatal("Fetch did not keep the result in L1")
+	}
+}
+
+func TestMediaRefChoosesSourceAndRetention(t *testing.T) {
+	const mxc = id.ContentURIString("mxc://example.org/p")
+	tests := []struct {
+		name     string
+		ref      MediaRef
+		source   mediaSource
+		animated bool
+		keep     bool
+	}{
+		{"static inline", MediaRef{MXC: mxc, MIME: "image/png", Use: MediaInline, Size: 720}, sourceThumbnailScale, false, true},
+		{"animated inline", MediaRef{MXC: mxc, MIME: "image/gif", Use: MediaInline, Size: 720}, sourceOriginal, true, true},
+		{"encrypted inline", MediaRef{MXC: mxc, File: &event.EncryptedFileInfo{}, Use: MediaInline, Size: 720}, sourceOriginal, false, true},
+		{"emoji", MediaRef{MXC: mxc, MIME: "image/png", Use: MediaEmoji, Size: 64}, sourceOriginal, true, true},
+		{"avatar", MediaRef{MXC: mxc, Use: MediaAvatar, Size: 96}, sourceThumbnailCrop, false, true},
+		{"preview", MediaRef{MXC: mxc, Use: MediaPreview, Size: 1600}, sourceThumbnailScale, false, false},
+		{"original", MediaRef{MXC: mxc, Use: MediaOriginal}, sourceOriginal, false, false},
+	}
+	for _, tc := range tests {
+		req := tc.ref.request()
+		if req.source != tc.source || req.animated != tc.animated || req.keep != tc.keep {
+			t.Errorf("%s: source=%d animated=%v keep=%v, want %d %v %v", tc.name, req.source, req.animated, req.keep, tc.source, tc.animated, tc.keep)
+		}
 	}
 }

@@ -5,7 +5,6 @@ package ui
 
 import (
 	"context"
-	"image"
 	"math"
 	"strconv"
 	"strings"
@@ -828,37 +827,13 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 									watched := core.NewSignal(cx, pack.Watched)
 									toggling := core.NewSignal(cx, false)
 									avatarMXC := pack.AvatarMXC
-									previewRes := core.NewResource(
-										cx,
-										func() (id.ContentURIString, bool) {
-											if a.matrix == nil || avatarMXC == "" {
-												return "", false
-											}
-											if a.matrix.Media().PeekImage(avatarMXC, stickerThumbMaxEdge) != nil {
-												return "", false
-											}
-											return avatarMXC, true
-										},
-										func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
-											return a.matrix.Media().FetchImage(ctx, mxc, nil, stickerThumbMaxEdge)
-										},
-									)
-									previewPixels := func() *image.RGBA {
-										if a.matrix == nil || avatarMXC == "" {
-											return nil
-										}
-										if rgba := a.matrix.Media().PeekImage(avatarMXC, stickerThumbMaxEdge); rgba != nil {
-											return rgba
-										}
-										if got, ok := previewRes.Get(); ok && got != nil {
-											return got
-										}
-										return nil
-									}
+									preview := a.trackMedia(cx, func() matrix.MediaRef {
+										return matrix.MediaRef{MXC: avatarMXC, Use: matrix.MediaInline, Size: stickerThumbMaxEdge}
+									}, nil)
 									packPreview := core.View{
 										StyleFunc: func() core.Style {
 											bg := core.Transparent
-											if previewPixels() == nil {
+											if preview.Current() == nil {
 												bg = a.palette().HoverBG
 											}
 											return core.Style{
@@ -872,45 +847,25 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 											}
 										},
 										Children: []core.Node{
-											core.Show{
-												When: func() bool { return previewPixels() != nil },
-												Then: func(*core.Scope) core.Node {
-													return core.Image{
-														SourceFunc: func() core.ImageSource {
-															rgba := previewPixels()
-															if rgba == nil {
-																return core.ImageSource{}
-															}
-															return core.ImageSource{Pixels: rgba, Version: 1}
-														},
-														ResizeMode: core.Contain,
-														Style: core.Style{
-															Width:  core.Pt(36),
-															Height: core.Pt(36),
+											preview.View(mediaViewSpec{
+												Fit:   core.Contain,
+												Style: core.Style{Width: core.Pt(36), Height: core.Pt(36)},
+												Loading: func(*core.Scope) core.Node {
+													return nsui.Spinner{
+														Size:      14,
+														LineWidth: 1.8,
+														Tint:      func() core.Color { return a.palette().Overlay1 },
+													}
+												},
+												Placeholder: func(*core.Scope) core.Node {
+													return core.Icon{
+														SVG: lucide.Sticker(),
+														StyleFunc: func() core.Style {
+															return core.Style{FontSize: 18, Color: a.palette().Subtext0}
 														},
 													}
 												},
-												Else: func(*core.Scope) core.Node {
-													return core.Show{
-														When: previewRes.Loading,
-														Then: func(*core.Scope) core.Node {
-															return nsui.Spinner{
-																Size:      14,
-																LineWidth: 1.8,
-																Tint:      func() core.Color { return a.palette().Overlay1 },
-															}
-														},
-														Else: func(*core.Scope) core.Node {
-															return core.Icon{
-																SVG: lucide.Sticker(),
-																StyleFunc: func() core.Style {
-																	return core.Style{FontSize: 18, Color: a.palette().Subtext0}
-																},
-															}
-														},
-													}
-												},
-											},
+											}),
 										},
 									}
 									togglePack := func() {

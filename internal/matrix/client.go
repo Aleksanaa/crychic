@@ -1074,12 +1074,6 @@ func (s *Service) SendSticker(ctx context.Context, roomID id.RoomID, sticker sta
 		mimeType = "image/png"
 	}
 	w, h := sticker.Width, sticker.Height
-	if (w <= 0 || h <= 0) && s.media != nil {
-		if rgba := s.media.PeekImage(sticker.URL, 256); rgba != nil {
-			w = rgba.Bounds().Dx()
-			h = rgba.Bounds().Dy()
-		}
-	}
 	if w <= 0 || h <= 0 {
 		w, h = 256, 256
 	}

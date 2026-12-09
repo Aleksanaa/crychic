@@ -300,13 +300,6 @@ func originalRequest(mxc id.ContentURIString, encFile *event.EncryptedFileInfo) 
 	}
 }
 
-func stillPixels(mi *MediaImage, err error) (*image.RGBA, error) {
-	if err != nil || mi == nil {
-		return nil, err
-	}
-	return mi.RGBA, nil
-}
-
 // peek returns the L1 entry under key without I/O and promotes it.
 func (m *MediaManager) peek(key string) *MediaImage {
 	if m == nil {
@@ -322,66 +315,75 @@ func (m *MediaManager) peek(key string) *MediaImage {
 	return el.Value.(*memEntry).media
 }
 
-// PeekMediaImage returns an already-cached animated or static MediaImage from
-// L1 memory without I/O.
-func (m *MediaManager) PeekMediaImage(mxc id.ContentURIString, maxEdge int) *MediaImage {
-	if mxc == "" {
+// MediaUse is what a picture is shown as. It decides where the picture is
+// fetched from and whether it stays in memory.
+type MediaUse uint8
+
+const (
+	// MediaInline is a picture in the timeline, a tile or a pack icon,
+	// bounded by Size and kept in memory. Animated formats play.
+	MediaInline MediaUse = iota
+	// MediaAvatar is a square avatar cropped to Size pixels.
+	MediaAvatar
+	// MediaEmoji is a custom emoji or sticker: the original upload, which
+	// plays when animated whatever its MIME type says.
+	MediaEmoji
+	// MediaPreview is a large picture shown one at a time, bounded by Size
+	// and not kept in memory, so it does not evict the timeline's pictures.
+	MediaPreview
+	// MediaOriginal is the full-size upload, not kept in memory.
+	MediaOriginal
+)
+
+// MediaRef names a picture and how it is shown.
+type MediaRef struct {
+	MXC  id.ContentURIString
+	File *event.EncryptedFileInfo
+	// MIME is the event's info.mimetype, when known.
+	MIME string
+	Use  MediaUse
+	// Size bounds the picture's longer side in pixels.
+	Size int
+}
+
+func animatableMIME(mimeType string) bool {
+	switch strings.ToLower(strings.TrimSpace(mimeType)) {
+	case "image/gif", "image/webp", "image/apng":
+		return true
+	}
+	return false
+}
+
+func (ref MediaRef) request() mediaRequest {
+	switch ref.Use {
+	case MediaAvatar:
+		return avatarRequest(ref.MXC, ref.Size)
+	case MediaEmoji:
+		return animatedRequest(ref.MXC, ref.File, ref.Size)
+	case MediaPreview:
+		return imageRequest(ref.MXC, ref.File, ref.Size, false)
+	case MediaOriginal:
+		return originalRequest(ref.MXC, ref.File)
+	}
+	if animatableMIME(ref.MIME) {
+		return animatedRequest(ref.MXC, ref.File, ref.Size)
+	}
+	return imageRequest(ref.MXC, ref.File, ref.Size, true)
+}
+
+// Peek returns the picture ref names when it is already in memory, without
+// I/O.
+func (m *MediaManager) Peek(ref MediaRef) *MediaImage {
+	if ref.MXC == "" {
 		return nil
 	}
-	return m.peek(animatedRequest(mxc, nil, maxEdge).memKey)
+	return m.peek(ref.request().memKey)
 }
 
-// FetchMediaImage downloads original media (preserving GIF/WebP animation) and
-// returns either raw animated bytes for native playback or a bounded RGBA bitmap.
-func (m *MediaManager) FetchMediaImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) (*MediaImage, error) {
-	return m.fetch(ctx, animatedRequest(mxc, encFile, maxEdge))
-}
-
-// PeekImage returns already-decoded inline image RGBA pixels from L1 memory without I/O.
-func (m *MediaManager) PeekImage(mxc id.ContentURIString, maxEdge int) *image.RGBA {
-	if mxc == "" {
-		return nil
-	}
-	pixels, _ := stillPixels(m.peek(imageRequest(mxc, nil, maxEdge, true).memKey), nil)
-	return pixels
-}
-
-// FetchOriginalImage downloads (or loads from disk cache) the full unscaled
-// original image without thumbnailing or downscaling. Like LoadImage, it
-// leaves the pixels out of L1 memory.
-func (m *MediaManager) FetchOriginalImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo) (*image.RGBA, error) {
-	return stillPixels(m.fetch(ctx, originalRequest(mxc, encFile)))
-}
-
-// FetchImage resolves a Matrix image or sticker (unencrypted MXC or E2EE EncryptedFileInfo),
-// caching compressed bytes in cache.db and downscaled RGBA pixels in L1 RAM.
-func (m *MediaManager) FetchImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) (*image.RGBA, error) {
-	return stillPixels(m.fetch(ctx, imageRequest(mxc, encFile, maxEdge, true)))
-}
-
-// LoadImage is FetchImage for pixels shown one at a time, such as in the
-// lightbox: it keeps the compressed bytes in cache.db but not the pixels in
-// L1 memory, so a large image does not evict the timeline's thumbnails and
-// avatars. The caller holds the pixels for as long as it shows them.
-func (m *MediaManager) LoadImage(ctx context.Context, mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) (*image.RGBA, error) {
-	return stillPixels(m.fetch(ctx, imageRequest(mxc, encFile, maxEdge, false)))
-}
-
-// PeekAvatar returns already-decoded RGBA pixels from L1 memory without I/O
-// and promotes the entry in the LRU.
-func (m *MediaManager) PeekAvatar(mxc id.ContentURIString, size int) *image.RGBA {
-	if mxc == "" {
-		return nil
-	}
-	pixels, _ := stillPixels(m.peek(avatarRequest(mxc, size).memKey), nil)
-	return pixels
-}
-
-// FetchAvatar resolves an MXC avatar asynchronously (intended to be called
-// from NSGo core.NewResource fetchers). Concurrent callers for the same avatar
-// share a single in-flight fetch.
-func (m *MediaManager) FetchAvatar(ctx context.Context, mxc id.ContentURIString, size int) (*image.RGBA, error) {
-	return stillPixels(m.fetch(ctx, avatarRequest(mxc, size)))
+// Fetch resolves the picture ref names from memory, the disk cache or the
+// homeserver. Concurrent callers for the same picture share one fetch.
+func (m *MediaManager) Fetch(ctx context.Context, ref MediaRef) (*MediaImage, error) {
+	return m.fetch(ctx, ref.request())
 }
 
 // fetch resolves req, sharing one in-flight fetch among concurrent callers
@@ -773,7 +775,7 @@ func (m *MediaManager) PrewarmFromDisk(ctx context.Context, mxcs []id.ContentURI
 		if _, dup := seen[u]; dup {
 			continue
 		}
-		if m.PeekAvatar(u, size) != nil {
+		if m.Peek(MediaRef{MXC: u, Use: MediaAvatar, Size: size}) != nil {
 			continue
 		}
 		seen[u] = struct{}{}

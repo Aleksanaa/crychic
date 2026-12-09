@@ -1038,16 +1038,3 @@ func (a *App) messageTextViewStyle(part textview.Part, m *state.Message) core.St
 		return core.Style{}
 	}
 }
-
-func mediaImageSource(mi *matrix.MediaImage) core.ImageSource {
-	if mi == nil {
-		return core.ImageSource{}
-	}
-	if len(mi.Animated) > 0 {
-		return core.ImageSource{Data: mi.Animated}
-	}
-	if mi.RGBA != nil {
-		return core.ImageSource{Pixels: mi.RGBA, Version: 1}
-	}
-	return core.ImageSource{}
-}

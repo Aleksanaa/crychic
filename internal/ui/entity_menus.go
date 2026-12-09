@@ -1085,33 +1085,9 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 		if tip == "" {
 			tip = alt
 		}
-		res := core.NewResource(
-			cx,
-			func() (id.ContentURIString, bool) {
-				if a.matrix == nil || mxc == "" {
-					return "", false
-				}
-				if a.matrix.Media().PeekMediaImage(mxc, customEmojiThumbMaxEdge) != nil {
-					return "", false
-				}
-				return mxc, true
-			},
-			func(ctx context.Context, uri id.ContentURIString, _ core.ResourceInfo) (*matrix.MediaImage, error) {
-				return a.matrix.Media().FetchMediaImage(ctx, uri, nil, customEmojiThumbMaxEdge)
-			},
-		)
-		currentMedia := func() *matrix.MediaImage {
-			if a.matrix == nil || mxc == "" {
-				return nil
-			}
-			if mi := a.matrix.Media().PeekMediaImage(mxc, customEmojiThumbMaxEdge); mi != nil {
-				return mi
-			}
-			if mi, ok := res.Get(); ok && mi != nil {
-				return mi
-			}
-			return nil
-		}
+		emoji := a.trackMedia(cx, func() matrix.MediaRef {
+			return matrix.MediaRef{MXC: mxc, Use: matrix.MediaEmoji, Size: customEmojiThumbMaxEdge}
+		}, nil)
 		attachment := core.View{
 			Label:   alt,
 			Tooltip: a.tooltip(tip),
@@ -1122,21 +1098,10 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 				JustifyContent: core.JustifyCenter,
 			},
 			Children: []core.Node{
-				core.Show{
-					When: func() bool { return currentMedia() != nil },
-					Then: func(*core.Scope) core.Node {
-						return core.Image{
-							SourceFunc: func() core.ImageSource {
-								return mediaImageSource(currentMedia())
-							},
-							ResizeMode: core.Contain,
-							Style: core.Style{
-								Width:  core.Pct(100),
-								Height: core.Pct(100),
-							},
-						}
-					},
-					Else: func(*core.Scope) core.Node {
+				emoji.View(mediaViewSpec{
+					Fit:   core.Contain,
+					Style: fillBox,
+					Placeholder: func(*core.Scope) core.Node {
 						return core.Icon{
 							SVG: lucide.Image(),
 							StyleFunc: func() core.Style {
@@ -1144,7 +1109,7 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 							},
 						}
 					},
-				},
+				}),
 			},
 		}
 		return core.Span{

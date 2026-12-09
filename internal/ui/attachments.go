@@ -4,9 +4,7 @@
 package ui
 
 import (
-	"context"
 	"fmt"
-	"image"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -17,6 +15,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/locales"
+	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
 
@@ -250,40 +249,17 @@ func (a *App) attachmentsPaneBody(cx *core.Scope, tileHeight func() core.Points)
 }
 
 func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, tileHeight func() core.Points) core.Node {
-	const thumbEdge = 320
-	res := core.NewResource(
-		cx,
-		func() (imageResourceKey, bool) {
-			m := msgAt()
-			if m == nil || m.MediaMXC == "" || a.matrix == nil {
-				return imageResourceKey{}, false
-			}
-			if a.matrix.Media().PeekImage(m.MediaMXC, thumbEdge) != nil || a.matrix.Media().PeekImage(m.MediaMXC, 720) != nil {
-				return imageResourceKey{}, false
-			}
-			return imageResourceKey{mxc: m.MediaMXC, encFile: m.MediaFile}, true
-		},
-		func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (*image.RGBA, error) {
-			return a.matrix.Media().FetchImage(ctx, key.mxc, key.encFile, thumbEdge)
-		},
-	)
-
-	currentPixels := func() *image.RGBA {
+	const tileMaxEdge = 320
+	ref := func(size int) matrix.MediaRef {
 		m := msgAt()
-		if m == nil || m.MediaMXC == "" || a.matrix == nil {
-			return nil
+		if m == nil {
+			return matrix.MediaRef{}
 		}
-		if rgba := a.matrix.Media().PeekImage(m.MediaMXC, thumbEdge); rgba != nil {
-			return rgba
-		}
-		if rgba := a.matrix.Media().PeekImage(m.MediaMXC, 720); rgba != nil {
-			return rgba
-		}
-		if rgba, ok := res.Get(); ok && rgba != nil {
-			return rgba
-		}
-		return nil
+		return matrix.MediaRef{MXC: m.MediaMXC, File: m.MediaFile, Use: matrix.MediaInline, Size: size}
 	}
+	// The timeline's picture is good enough for a tile, so a cached one is
+	// shown instead of fetching the tile's size.
+	picture := a.trackMedia(cx, func() matrix.MediaRef { return ref(tileMaxEdge) }, func() matrix.MediaRef { return ref(inlineImageMaxEdge) })
 
 	return core.Show{
 		When: func() bool { return msgAt() != nil },
@@ -320,32 +296,17 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 					}
 				},
 				Children: []core.Node{
-					core.Show{
-						When: func() bool { return currentPixels() != nil },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Image{
-								SourceFunc: func() core.ImageSource {
-									rgba := currentPixels()
-									if rgba == nil {
-										return core.ImageSource{}
-									}
-									return core.ImageSource{Pixels: rgba, Version: 1}
-								},
-								ResizeMode: core.Cover,
-								Style: core.Style{
-									Width:  core.Pct(100),
-									Height: core.Pct(100),
-								},
-							}
-						},
-						Else: func(cx *core.Scope) core.Node {
+					picture.View(mediaViewSpec{
+						Fit:   core.Cover,
+						Style: fillBox,
+						Placeholder: func(*core.Scope) core.Node {
 							return nsui.Spinner{
 								Size:      18,
 								LineWidth: 2,
 								Tint:      func() core.Color { return a.palette().Overlay1 },
 							}
 						},
-					},
+					}),
 				},
 			}
 			return a.adwContextMenu(

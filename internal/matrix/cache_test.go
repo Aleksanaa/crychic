@@ -40,24 +40,24 @@ func TestMediaManagerLRUAndByteBound(t *testing.T) {
 	mm.storeMem(avatarCacheKey(u1, 96), &MediaImage{RGBA: img1})
 	mm.storeMem(avatarCacheKey(u2, 96), &MediaImage{RGBA: img2})
 	// Promote u1 so u2 becomes LRU.
-	if got := mm.PeekAvatar(u1, 96); got != img1 {
+	if got := mm.Peek(MediaRef{MXC: u1, Use: MediaAvatar, Size: 96}).RGBA; got != img1 {
 		t.Fatalf("expected img1 hit")
 	}
 	// Adding u3 pushes total bytes to 1200 > 1024, so LRU (u2) must be evicted while u1 stays.
 	mm.storeMem(avatarCacheKey(u3, 96), &MediaImage{RGBA: img3})
 
-	if mm.PeekAvatar(u2, 96) != nil {
+	if mm.Peek(MediaRef{MXC: u2, Use: MediaAvatar, Size: 96}) != nil {
 		t.Fatal("expected LRU entry u2 to be evicted")
 	}
-	if mm.PeekAvatar(u1, 96) != img1 {
+	if mm.Peek(MediaRef{MXC: u1, Use: MediaAvatar, Size: 96}).RGBA != img1 {
 		t.Fatal("expected recently accessed u1 to remain")
 	}
-	if mm.PeekAvatar(u3, 96) != img3 {
+	if mm.Peek(MediaRef{MXC: u3, Use: MediaAvatar, Size: 96}).RGBA != img3 {
 		t.Fatal("expected newest u3 to remain")
 	}
 
 	mm.Clear()
-	if mm.PeekAvatar(u1, 96) != nil || mm.PeekAvatar(u3, 96) != nil {
+	if mm.Peek(MediaRef{MXC: u1, Use: MediaAvatar, Size: 96}) != nil || mm.Peek(MediaRef{MXC: u3, Use: MediaAvatar, Size: 96}) != nil {
 		t.Fatal("expected Clear() to empty L1 memory cache")
 	}
 }
@@ -79,11 +79,11 @@ func TestFetchAvatarKeepsRequestedSize(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	img, err := NewMediaManager(nil, store).FetchAvatar(ctx, uri, 96)
+	mi, err := NewMediaManager(nil, store).Fetch(ctx, MediaRef{MXC: uri, Use: MediaAvatar, Size: 96})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b := img.Bounds(); b.Dx() != 96 || b.Dy() != 48 {
+	if b := mi.RGBA.Bounds(); b.Dx() != 96 || b.Dy() != 48 {
 		t.Fatalf("avatar size = %dx%d, want 96x48", b.Dx(), b.Dy())
 	}
 }
@@ -108,21 +108,22 @@ func TestLightboxImagesStayOutOfMemoryCache(t *testing.T) {
 	}
 	mm := NewMediaManager(nil, store)
 
-	if img, err := mm.LoadImage(ctx, uri, nil, 1600); err != nil || img.Bounds().Dx() != 1600 {
-		t.Fatalf("LoadImage = %v, %v; want 1600px wide", img, err)
+	if mi, err := mm.Fetch(ctx, MediaRef{MXC: uri, Use: MediaPreview, Size: 1600}); err != nil || mi.RGBA.Bounds().Dx() != 1600 {
+		t.Fatalf("preview = %v, %v; want 1600px wide", mi, err)
 	}
-	if img, err := mm.FetchOriginalImage(ctx, uri, nil); err != nil || img.Bounds().Dx() != 2000 {
-		t.Fatalf("FetchOriginalImage = %v, %v; want 2000px wide", img, err)
+	if mi, err := mm.Fetch(ctx, MediaRef{MXC: uri, Use: MediaOriginal}); err != nil || mi.RGBA.Bounds().Dx() != 2000 {
+		t.Fatalf("original = %v, %v; want 2000px wide", mi, err)
 	}
 	if mm.memBytes != 0 {
 		t.Fatalf("L1 holds %d bytes after lightbox loads, want 0", mm.memBytes)
 	}
 
-	if _, err := mm.FetchImage(ctx, uri, nil, 720); err != nil {
+	inline := MediaRef{MXC: uri, MIME: "image/png", Use: MediaInline, Size: 720}
+	if _, err := mm.Fetch(ctx, inline); err != nil {
 		t.Fatal(err)
 	}
-	if mm.PeekImage(uri, 720) == nil {
-		t.Fatal("FetchImage did not keep the timeline image in L1")
+	if mm.Peek(inline) == nil {
+		t.Fatal("inline fetch did not keep the timeline image in L1")
 	}
 }
 

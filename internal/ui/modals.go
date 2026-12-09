@@ -537,35 +537,29 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		},
 	)
 
-	previewRes := core.NewResource(
-		cx,
-		func() (imageResourceKey, bool) {
-			t := a.lightbox.Get()
-			if t == nil || t.LocalPath != "" || t.MXC == "" || a.matrix == nil {
-				return imageResourceKey{}, false
-			}
-			return imageResourceKey{mxc: t.MXC, encFile: t.EncFile}, true
-		},
-		func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (lightboxPixels, error) {
-			img, err := a.matrix.Media().LoadImage(ctx, key.mxc, key.encFile, lightboxMaxEdge)
-			return lightboxPixels{mxc: key.mxc, img: img}, err
-		},
-	)
-
-	origRes := core.NewResource(
-		cx,
-		func() (imageResourceKey, bool) {
-			t := a.lightbox.Get()
-			if !showOriginal.Get() || t == nil || t.LocalPath != "" || t.MXC == "" || a.matrix == nil {
-				return imageResourceKey{}, false
-			}
-			return imageResourceKey{mxc: t.MXC, encFile: t.EncFile}, true
-		},
-		func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (lightboxPixels, error) {
-			img, err := a.matrix.Media().FetchOriginalImage(ctx, key.mxc, key.encFile)
-			return lightboxPixels{mxc: key.mxc, img: img}, err
-		},
-	)
+	lightboxRef := func(use matrix.MediaUse, size int) (matrix.MediaRef, bool) {
+		t := a.lightbox.Get()
+		if t == nil || t.LocalPath != "" || t.MXC == "" || a.matrix == nil {
+			return matrix.MediaRef{}, false
+		}
+		return matrix.MediaRef{MXC: t.MXC, File: t.EncFile, Use: use, Size: size}, true
+	}
+	fetchPixels := func(ctx context.Context, ref matrix.MediaRef, _ core.ResourceInfo) (lightboxPixels, error) {
+		mi, err := a.matrix.Media().Fetch(ctx, ref)
+		if err != nil || mi == nil {
+			return lightboxPixels{}, err
+		}
+		return lightboxPixels{mxc: ref.MXC, img: mi.RGBA}, nil
+	}
+	previewRes := core.NewResource(cx, func() (matrix.MediaRef, bool) {
+		return lightboxRef(matrix.MediaPreview, lightboxMaxEdge)
+	}, fetchPixels)
+	origRes := core.NewResource(cx, func() (matrix.MediaRef, bool) {
+		if !showOriginal.Get() {
+			return matrix.MediaRef{}, false
+		}
+		return lightboxRef(matrix.MediaOriginal, 0)
+	}, fetchPixels)
 	// A resource keeps its last value after its source goes away, and these
 	// pixels are kept nowhere else: drop them once the lightbox closes.
 	cx.Effect(func() {
@@ -604,8 +598,9 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			return p.img, 1
 		}
 		// Fallback to already-decoded inline preview while high-res loads.
-		if rgba := a.matrix.Media().PeekImage(t.MXC, 720); rgba != nil {
-			return rgba, 1
+		inline := matrix.MediaRef{MXC: t.MXC, File: t.EncFile, Use: matrix.MediaInline, Size: inlineImageMaxEdge}
+		if mi := a.matrix.Media().Peek(inline); mi != nil && mi.RGBA != nil {
+			return mi.RGBA, 1
 		}
 		return nil, 0
 	}
@@ -2380,36 +2375,13 @@ func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
 		})
 	})
 
-	res := core.NewResource(
-		cx,
-		func() (id.ContentURIString, bool) {
-			t := a.saveEmojiTarget.Get()
-			if t == nil || t.MXC == "" || a.matrix == nil {
-				return "", false
-			}
-			if a.matrix.Media().PeekImage(t.MXC, customEmojiThumbMaxEdge) != nil {
-				return "", false
-			}
-			return t.MXC, true
-		},
-		func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
-			return a.matrix.Media().FetchImage(ctx, mxc, nil, customEmojiThumbMaxEdge)
-		},
-	)
-
-	currentPixels := func() *image.RGBA {
+	preview := a.trackMedia(cx, func() matrix.MediaRef {
 		t := a.saveEmojiTarget.Get()
-		if t == nil || t.MXC == "" || a.matrix == nil {
-			return nil
+		if t == nil {
+			return matrix.MediaRef{}
 		}
-		if rgba := a.matrix.Media().PeekImage(t.MXC, customEmojiThumbMaxEdge); rgba != nil {
-			return rgba
-		}
-		if rgba, ok := res.Get(); ok && rgba != nil {
-			return rgba
-		}
-		return nil
-	}
+		return matrix.MediaRef{MXC: t.MXC, Use: matrix.MediaInline, Size: customEmojiThumbMaxEdge}
+	}, nil)
 
 	closeDialog := func() {
 		if busy.Get() {
@@ -2512,22 +2484,10 @@ func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
 									}
 								},
 								Children: []core.Node{
-									core.Show{
-										When: func() bool { return currentPixels() != nil },
-										Then: func(*core.Scope) core.Node {
-											return core.Image{
-												SourceFunc: func() core.ImageSource {
-													rgba := currentPixels()
-													if rgba == nil {
-														return core.ImageSource{}
-													}
-													return core.ImageSource{Pixels: rgba, Version: 1}
-												},
-												ResizeMode: core.Contain,
-												Style:      core.Style{Width: core.Pt(30), Height: core.Pt(30)},
-											}
-										},
-										Else: func(*core.Scope) core.Node {
+									preview.View(mediaViewSpec{
+										Fit:   core.Contain,
+										Style: core.Style{Width: core.Pt(30), Height: core.Pt(30)},
+										Placeholder: func(*core.Scope) core.Node {
 											return core.Icon{
 												SVG: lucide.Image(),
 												StyleFunc: func() core.Style {
@@ -2535,7 +2495,7 @@ func (a *App) saveCustomEmojiDialog(cx *core.Scope) core.Node {
 												},
 											}
 										},
-									},
+									}),
 								},
 							},
 							core.Text{

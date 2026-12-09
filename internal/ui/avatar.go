@@ -4,18 +4,15 @@
 package ui
 
 import (
-	"context"
-	"image"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
 
-// adwAvatar renders a circular or squircle avatar backed by NSGo's native
-// core.NewResource. Premultiplied RGBA pixels render synchronously on frame 0
-// once cached (zero async decode flash) and fall back to colored initials while loading.
+// adwAvatar renders a circular or squircle avatar. A cached avatar renders
+// on the first frame; colored initials show while it loads.
 func (a *App) adwAvatar(
 	cx *core.Scope,
 	mxc func() id.ContentURIString,
@@ -29,36 +26,9 @@ func (a *App) adwAvatar(
 	// however many places show it.
 	const fetchSize = 96
 
-	res := core.NewResource(
-		cx,
-		func() (id.ContentURIString, bool) {
-			uri := mxc()
-			if uri == "" || a.matrix == nil {
-				return "", false
-			}
-			if a.matrix.Media().PeekAvatar(uri, fetchSize) != nil {
-				return "", false
-			}
-			return uri, true
-		},
-		func(ctx context.Context, uri id.ContentURIString, _ core.ResourceInfo) (*image.RGBA, error) {
-			return a.matrix.Media().FetchAvatar(ctx, uri, fetchSize)
-		},
-	)
-
-	currentPixels := func() *image.RGBA {
-		uri := mxc()
-		if uri == "" || a.matrix == nil {
-			return nil
-		}
-		if rgba := a.matrix.Media().PeekAvatar(uri, fetchSize); rgba != nil {
-			return rgba
-		}
-		if rgba, ok := res.Get(); ok && rgba != nil {
-			return rgba
-		}
-		return nil
-	}
+	avatar := a.trackMedia(cx, func() matrix.MediaRef {
+		return matrix.MediaRef{MXC: mxc(), Use: matrix.MediaAvatar, Size: fetchSize}
+	}, nil)
 
 	return core.View{
 		StyleFunc: func() core.Style {
@@ -73,26 +43,10 @@ func (a *App) adwAvatar(
 			}
 		},
 		Children: []core.Node{
-			core.Show{
-				When: func() bool { return currentPixels() != nil },
-				Then: func(cx *core.Scope) core.Node {
-					return core.Image{
-						SourceFunc: func() core.ImageSource {
-							rgba := currentPixels()
-							if rgba == nil {
-								return core.ImageSource{}
-							}
-							return core.ImageSource{Pixels: rgba, Version: 1}
-						},
-						ResizeMode: core.Cover,
-						Style: core.Style{
-							Width:        core.Pt(size),
-							Height:       core.Pt(size),
-							CornerRadius: radius,
-						},
-					}
-				},
-				Else: func(cx *core.Scope) core.Node {
+			avatar.View(mediaViewSpec{
+				Fit:   core.Cover,
+				Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: radius},
+				Placeholder: func(*core.Scope) core.Node {
 					return core.Text{
 						ContentFunc: abbr,
 						StyleFunc: func() core.Style {
@@ -104,7 +58,7 @@ func (a *App) adwAvatar(
 						},
 					}
 				},
-			},
+			}),
 		},
 	}
 }

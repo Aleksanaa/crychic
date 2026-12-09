@@ -23,23 +23,6 @@ import (
 	"crychic/internal/state"
 )
 
-func wantsAnimatedMediaImage(m *state.Message) bool {
-	if m == nil {
-		return false
-	}
-	if m.IsSticker {
-		return true
-	}
-	mime := strings.ToLower(strings.TrimSpace(m.MediaMime))
-	return mime == "image/gif" || mime == "image/webp" || mime == "image/apng"
-}
-
-type imageResourceKey struct {
-	mxc     id.ContentURIString
-	encFile *event.EncryptedFileInfo
-	anim    bool
-}
-
 // Message row geometry shared by the row and the sticky avatar layer, which
 // places each group's avatar over the row gutter.
 const (
@@ -1315,37 +1298,13 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				Children: []core.Node{
 					core.Each(reactionsFn, func(r state.Reaction) string { return r.Key }, func(cx *core.Scope, item func() state.Reaction, _ func() int) core.Node {
 						isCustom := func() bool { return isMXCReactionKey(item().Key) }
-						res := core.NewResource(
-							cx,
-							func() (id.ContentURIString, bool) {
-								r := item()
-								if !isMXCReactionKey(r.Key) || a.matrix == nil {
-									return "", false
-								}
-								mxc := id.ContentURIString(r.Key)
-								if a.matrix.Media().PeekMediaImage(mxc, customReactionMaxEdge) != nil {
-									return "", false
-								}
-								return mxc, true
-							},
-							func(ctx context.Context, mxc id.ContentURIString, _ core.ResourceInfo) (*matrix.MediaImage, error) {
-								return a.matrix.Media().FetchMediaImage(ctx, mxc, nil, customReactionMaxEdge)
-							},
-						)
-						currentMedia := func() *matrix.MediaImage {
+						emoji := a.trackMedia(cx, func() matrix.MediaRef {
 							r := item()
-							if !isMXCReactionKey(r.Key) || a.matrix == nil {
-								return nil
+							if !isMXCReactionKey(r.Key) {
+								return matrix.MediaRef{}
 							}
-							mxc := id.ContentURIString(r.Key)
-							if mi := a.matrix.Media().PeekMediaImage(mxc, customReactionMaxEdge); mi != nil {
-								return mi
-							}
-							if mi, ok := res.Get(); ok && mi != nil {
-								return mi
-							}
-							return nil
-						}
+							return matrix.MediaRef{MXC: id.ContentURIString(r.Key), Use: matrix.MediaEmoji, Size: customReactionMaxEdge}
+						}, nil)
 
 						pill := core.View{
 							LabelFunc: func() string {
@@ -1391,41 +1350,25 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 												JustifyContent: core.JustifyCenter,
 											},
 											Children: []core.Node{
-												core.Show{
-													When: func() bool { return currentMedia() != nil },
-													Then: func(cx *core.Scope) core.Node {
-														return core.Image{
-															SourceFunc: func() core.ImageSource {
-																return mediaImageSource(currentMedia())
-															},
-															ResizeMode: core.Contain,
-															Style: core.Style{
-																Width:  core.Pct(100),
-																Height: core.Pct(100),
+												emoji.View(mediaViewSpec{
+													Fit:   core.Contain,
+													Style: fillBox,
+													Loading: func(*core.Scope) core.Node {
+														return nsui.Spinner{
+															Size:      12,
+															LineWidth: 1.5,
+															Tint:      func() core.Color { return a.palette().Overlay1 },
+														}
+													},
+													Placeholder: func(*core.Scope) core.Node {
+														return core.Icon{
+															SVG: lucide.Image(),
+															StyleFunc: func() core.Style {
+																return core.Style{FontSize: 13, Color: a.palette().Overlay0}
 															},
 														}
 													},
-													Else: func(cx *core.Scope) core.Node {
-														return core.Show{
-															When: func() bool { return res.Loading() },
-															Then: func(cx *core.Scope) core.Node {
-																return nsui.Spinner{
-																	Size:      12,
-																	LineWidth: 1.5,
-																	Tint:      func() core.Color { return a.palette().Overlay1 },
-																}
-															},
-															Else: func(cx *core.Scope) core.Node {
-																return core.Icon{
-																	SVG: lucide.Image(),
-																	StyleFunc: func() core.Style {
-																		return core.Style{FontSize: 13, Color: a.palette().Overlay0}
-																	},
-																}
-															},
-														}
-													},
-												},
+												}),
 											},
 										}
 									},
@@ -1461,56 +1404,16 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 	}
 
 	// Inline image / sticker block (zero layout shift via precomputed aspect-ratio box)
-	const inlineImageMaxEdge = 720
 	inlineImageNode := core.Show{
 		When: func() bool { return isImageMessage(msgAt()) },
 		Then: func(cx *core.Scope) core.Node {
-			res := core.NewResource(
-				cx,
-				func() (imageResourceKey, bool) {
-					m := msgAt()
-					if !isImageMessage(m) || a.matrix == nil {
-						return imageResourceKey{}, false
-					}
-					anim := wantsAnimatedMediaImage(m)
-					if anim {
-						if a.matrix.Media().PeekMediaImage(m.MediaMXC, inlineImageMaxEdge) != nil {
-							return imageResourceKey{}, false
-						}
-					} else if a.matrix.Media().PeekImage(m.MediaMXC, inlineImageMaxEdge) != nil {
-						return imageResourceKey{}, false
-					}
-					return imageResourceKey{mxc: m.MediaMXC, encFile: m.MediaFile, anim: anim}, true
-				},
-				func(ctx context.Context, key imageResourceKey, _ core.ResourceInfo) (*matrix.MediaImage, error) {
-					if key.anim {
-						return a.matrix.Media().FetchMediaImage(ctx, key.mxc, key.encFile, inlineImageMaxEdge)
-					}
-					rgba, err := a.matrix.Media().FetchImage(ctx, key.mxc, key.encFile, inlineImageMaxEdge)
-					if err != nil {
-						return nil, err
-					}
-					return &matrix.MediaImage{RGBA: rgba}, nil
-				},
-			)
-
-			currentMedia := func() *matrix.MediaImage {
+			picture := a.trackMedia(cx, func() matrix.MediaRef {
 				m := msgAt()
-				if !isImageMessage(m) || a.matrix == nil {
-					return nil
+				if !isImageMessage(m) {
+					return matrix.MediaRef{}
 				}
-				if wantsAnimatedMediaImage(m) {
-					if mi := a.matrix.Media().PeekMediaImage(m.MediaMXC, inlineImageMaxEdge); mi != nil {
-						return mi
-					}
-				} else if rgba := a.matrix.Media().PeekImage(m.MediaMXC, inlineImageMaxEdge); rgba != nil {
-					return &matrix.MediaImage{RGBA: rgba}
-				}
-				if mi, ok := res.Get(); ok && mi != nil {
-					return mi
-				}
-				return nil
-			}
+				return messageMediaRef(m, inlineImageMaxEdge)
+			}, nil)
 
 			isImageSaved := func() bool {
 				m := msgAt()
@@ -1592,41 +1495,25 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						}
 					},
 					Children: []core.Node{
-						core.Show{
-							When: func() bool { return currentMedia() != nil },
-							Then: func(cx *core.Scope) core.Node {
-								return core.Image{
-									SourceFunc: func() core.ImageSource {
-										return mediaImageSource(currentMedia())
-									},
-									ResizeMode: core.Contain,
-									Style: core.Style{
-										Width:  core.Pct(100),
-										Height: core.Pct(100),
+						picture.View(mediaViewSpec{
+							Fit:   core.Contain,
+							Style: fillBox,
+							Loading: func(*core.Scope) core.Node {
+								return nsui.Spinner{
+									Size:      20,
+									LineWidth: 2,
+									Tint:      func() core.Color { return a.palette().Overlay1 },
+								}
+							},
+							Placeholder: func(*core.Scope) core.Node {
+								return core.Icon{
+									SVG: lucide.Image(),
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 22, Color: a.palette().Overlay0}
 									},
 								}
 							},
-							Else: func(cx *core.Scope) core.Node {
-								return core.Show{
-									When: func() bool { return res.Loading() },
-									Then: func(cx *core.Scope) core.Node {
-										return nsui.Spinner{
-											Size:      20,
-											LineWidth: 2,
-											Tint:      func() core.Color { return a.palette().Overlay1 },
-										}
-									},
-									Else: func(cx *core.Scope) core.Node {
-										return core.Icon{
-											SVG: lucide.Image(),
-											StyleFunc: func() core.Style {
-												return core.Style{FontSize: 22, Color: a.palette().Overlay0}
-											},
-										}
-									},
-								}
-							},
-						},
+						}),
 					},
 				},
 				msgAt,
