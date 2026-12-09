@@ -500,3 +500,263 @@ func TestChatViewLegacySyntheticAnchorNormalizesAndReadWatermarkUsesRealEventID(
 		}
 	})
 }
+
+func TestChatViewEndToEndAsyncAnchorWithCollapsedStatusGroupAvatarAlignment(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 11, 50, 0, 0, time.UTC)
+	rid := id.RoomID("!e2e-collapsed-avatar:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "General", HistoryStart: state.HistoryReached}
+		s.SelectedRoom = rid
+		// Initial 1-message stub while saved scroll anchor ($aleksana0) is older.
+		s.Timelines[rid] = []*state.Message{
+			{
+				EventID:    "$latest",
+				RoomID:     rid,
+				Sender:     "@carol:example.org",
+				SenderName: "Carol",
+				SenderAbbr: "C",
+				Timestamp:  t0.Add(2 * time.Hour),
+				Body:       "Latest message",
+			},
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:            "$latest",
+			Timestamp:          t0.Add(2 * time.Hour),
+			ScrollAnchorID:     "$aleksana0",
+			ScrollAnchorOffset: 0,
+		}
+		s.TimelineRev[rid] = 1
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a.chatView.loadMessageContextFn = func(_ context.Context, roomID id.RoomID, target id.EventID) bool {
+		if target != "$aleksana0" {
+			return false
+		}
+		st.WithLock(func(s *state.Store) {
+			// 4 consecutive status events collapse 4 -> 1 (K=3 index delta vs raw slice),
+			// followed by aleksana (2 compact msgs), Nil Carulia (1 msg), and 20 trailing msgs.
+			loaded := []*state.Message{
+				{EventID: "$s1", RoomID: roomID, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: t0, IsStatus: true, StatusKind: state.StatusRoomCreated},
+				{EventID: "$s2", RoomID: roomID, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: t0.Add(time.Second), IsStatus: true, StatusKind: state.StatusEncryptionEnabled},
+				{EventID: "$s3", RoomID: roomID, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: t0.Add(2 * time.Second), IsStatus: true, StatusKind: state.StatusMemberInvited, StatusTarget: "@nil:example.org", StatusTargetName: "Nil Carulia"},
+				{EventID: "$s4", RoomID: roomID, Sender: "@nil:example.org", SenderName: "Nil Carulia", Timestamp: t0.Add(3 * time.Second), IsStatus: true, StatusKind: state.StatusMemberJoined},
+				{EventID: "$aleksana0", RoomID: roomID, Sender: "@aleksana:example.org", SenderName: "aleksana", SenderAbbr: "a", Timestamp: t0.Add(time.Minute), Body: "HTMX message one"},
+				{EventID: "$aleksana1", RoomID: roomID, Sender: "@aleksana:example.org", SenderName: "aleksana", SenderAbbr: "a", Timestamp: t0.Add(time.Minute + 5*time.Second), Body: "compact follow-up"},
+				{EventID: "$nil0", RoomID: roomID, Sender: "@nil:example.org", SenderName: "Nil Carulia", SenderAbbr: "NC", Timestamp: t0.Add(2 * time.Minute), Body: "Nil reply message"},
+			}
+			for i := 0; i < 20; i++ {
+				loaded = append(loaded, &state.Message{
+					EventID:    id.EventID(fmt.Sprintf("$c%d", i)),
+					RoomID:     roomID,
+					Sender:     "@carol:example.org",
+					SenderName: "Carol",
+					SenderAbbr: "C",
+					Timestamp:  t0.Add(time.Duration(5+i*3) * time.Minute),
+					Body:       fmt.Sprintf("Carol line %d", i),
+				})
+			}
+			s.Timelines[roomID] = append(loaded, s.Timelines[roomID]...)
+			s.TimelineRev[roomID]++
+		})
+		return true
+	}
+
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1100, 700))
+	deadline := time.Now().Add(2 * time.Second)
+	for !a.chatView.IsRestored() && time.Now().Before(deadline) {
+		app.Advance(10 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !a.chatView.IsRestored() {
+		t.Fatal("expected chatView to finish async anchor restore")
+	}
+	for i := 0; i < 4; i++ {
+		app.Advance(0)
+	}
+
+	// TopPosition must land on compiled row 1 ($aleksana0), not shifted by K=3.
+	idx, evID, _, ok := a.chatView.TopPosition()
+	if !ok || idx != 1 || evID != "$aleksana0" {
+		t.Fatalf("TopPosition() = (%d, %q, ok=%v), want (1, $aleksana0, true)", idx, evID, ok)
+	}
+
+	// Verify sticky avatars sit beside their exact sender names (no K=3 shift, no duplicate avatar).
+	scroll := app.Find("id:chat-timeline-scroll")
+	for _, want := range []struct {
+		key  string
+		name string
+	}{
+		{"$aleksana0", "aleksana"},
+		{"$nil0", "Nil Carulia"},
+	} {
+		nameFrame := app.Find("text:" + want.name).WindowFrame()
+		avatarMatches := app.Query("id:sticky-avatar:" + want.key)
+		if len(avatarMatches) != 1 {
+			t.Fatalf("expected exactly 1 sticky-avatar:%s, got %d", want.key, len(avatarMatches))
+		}
+		avatarY := avatarMatches[0].WindowFrame().Origin.Y + scroll.StickyShift(avatarMatches[0].ID)
+		wantY := nameFrame.Origin.Y + messageAvatarMarginTop
+		if math.Abs(float64(avatarY-wantY)) > 2 {
+			t.Fatalf("%s avatar at y=%.1f, want beside sender name at %.1f", want.key, avatarY, wantY)
+		}
+	}
+
+	// Collapsed status group must never spawn a sticky avatar, and no stray '?' fallback avatar may exist.
+	if got := app.Query("id:sticky-avatar:status-group:$s1"); len(got) != 0 {
+		t.Fatalf("status group unexpectedly mounted a sticky avatar: %d", len(got))
+	}
+	if stray := app.Query("text:?"); len(stray) != 0 {
+		t.Fatalf("unexpected stray '?' fallback avatar rendered in timeline: %d", len(stray))
+	}
+}
+
+func TestChatViewEndToEndInPlaceEditAndReactionUpdateRenderedRow(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!e2e-inplace:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "EditRoom", HistoryStart: state.HistoryReached}
+		s.SelectedRoom = rid
+		s.Timelines[rid] = []*state.Message{
+			{
+				EventID:       "$m0",
+				RoomID:        rid,
+				Sender:        "@alice:example.org",
+				SenderName:    "Alice",
+				SenderAbbr:    "A",
+				Timestamp:     t0,
+				Body:          "initial rich text",
+				FormattedBody: "<p><strong>initial rich text</strong></p>",
+			},
+			{
+				EventID:    "$m1",
+				RoomID:     rid,
+				Sender:     "@bob:example.org",
+				SenderName: "Bob",
+				SenderAbbr: "B",
+				Timestamp:  t0.Add(time.Minute),
+				Body:       "untouched sibling",
+			},
+		}
+		s.ReadPositions[rid] = state.ReadPosition{EventID: "$m1", Timestamp: t0.Add(time.Minute)}
+		s.TimelineRev[rid] = 1
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	for i := 0; i < 3; i++ {
+		app.Advance(0)
+	}
+	if n := app.Find("text:untouched sibling"); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected sibling message rendered, got %+v", n.Frame)
+	}
+
+	// Mutate $m0 in place (edit + reaction) and notify state changed.
+	st.WithLock(func(s *state.Store) {
+		m0 := s.Timelines[rid][0]
+		m0.Body = "edited rich text"
+		m0.FormattedBody = "<p><em>edited rich text</em></p>"
+		m0.IsEdited = true
+		m0.Reactions = []state.Reaction{{Key: "🔥", Count: 3}}
+		s.TimelineRev[rid]++
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+	app.Advance(0)
+
+	if n := app.Find("text:edited rich text"); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected in-place edited rich text to render, got %+v", n.Frame)
+	}
+	if n := app.Find("text:🔥"); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected in-place reaction to render, got %+v", n.Frame)
+	}
+	if n := app.Find("text:untouched sibling"); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected untouched sibling to remain rendered, got %+v", n.Frame)
+	}
+}
+
+func TestChatViewEndToEndStatusGroupAnchorPersistsRealEventIDAcrossRoomSwitch(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	roomA := id.RoomID("!e2e-sg-a:example.org")
+	roomB := id.RoomID("!e2e-sg-b:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[roomA] = &state.Room{ID: roomA, Name: "Room A", HistoryStart: state.HistoryReached}
+		s.Rooms[roomB] = &state.Room{ID: roomB, Name: "Room B", HistoryStart: state.HistoryReached}
+		s.SelectedRoom = roomA
+
+		tl := []*state.Message{
+			{EventID: "$s1", RoomID: roomA, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: t0, IsStatus: true, StatusKind: state.StatusRoomCreated},
+			{EventID: "$s2", RoomID: roomA, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: t0.Add(time.Second), IsStatus: true, StatusKind: state.StatusEncryptionEnabled},
+			{EventID: "$s3", RoomID: roomA, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: t0.Add(2 * time.Second), IsStatus: true, StatusKind: state.StatusTopicChanged},
+			{EventID: "$s4", RoomID: roomA, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: t0.Add(3 * time.Second), IsStatus: true, StatusKind: state.StatusRoomNameChanged},
+			{EventID: "$s5", RoomID: roomA, Sender: "@bob:example.org", SenderName: "Bob", Timestamp: t0.Add(4 * time.Second), IsStatus: true, StatusKind: state.StatusMemberJoined},
+		}
+		for i := 0; i < 30; i++ {
+			tl = append(tl, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$a%d", i)),
+				RoomID:     roomA,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				SenderAbbr: "A",
+				Timestamp:  t0.Add(time.Duration(2+i*3) * time.Minute),
+				Body:       fmt.Sprintf("Room A msg %d", i),
+			})
+		}
+		s.Timelines[roomA] = tl
+		s.ReadPositions[roomA] = state.ReadPosition{EventID: "$a29", Timestamp: tl[len(tl)-1].Timestamp}
+		s.TimelineRev[roomA] = 1
+
+		s.Timelines[roomB] = []*state.Message{
+			{EventID: "$b0", RoomID: roomB, Sender: "@bob:example.org", SenderName: "Bob", SenderAbbr: "B", Timestamp: t0, Body: "Room B msg"},
+		}
+		s.ReadPositions[roomB] = state.ReadPosition{EventID: "$b0", Timestamp: t0}
+		s.TimelineRev[roomB] = 1
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	for i := 0; i < 4; i++ {
+		app.Advance(0)
+	}
+
+	// Scroll to the very top so the collapsed status group is the top-visible row.
+	app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: 0})
+	app.Advance(0)
+	app.Advance(0)
+
+	// Switch away to Room B: Room A must save real EventID "$s1", never "status-group:$s1".
+	a.selectRoom(roomB)
+	app.Advance(0)
+	var savedAnchor id.EventID
+	st.WithRLock(func(s *state.Store) {
+		savedAnchor = s.ReadPositions[roomA].ScrollAnchorID
+	})
+	if savedAnchor != "$s1" {
+		t.Fatalf("persisted ScrollAnchorID for status group = %q, want real EventID $s1", savedAnchor)
+	}
+
+	// Switch back to Room A: must restore to top with collapsed status group visible.
+	a.selectRoom(roomA)
+	for i := 0; i < 4; i++ {
+		app.Advance(0)
+	}
+	if n := app.Find("text:5 room updates"); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected restored Room A to show '5 room updates' status group, got %+v", n.Frame)
+	}
+	idx, evID, _, ok := a.chatView.TopPosition()
+	if !ok || idx != 0 || evID != "$s1" {
+		t.Fatalf("restored TopPosition() = (%d, %q, ok=%v), want (0, $s1, true)", idx, evID, ok)
+	}
+}

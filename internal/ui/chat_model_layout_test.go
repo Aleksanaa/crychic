@@ -283,3 +283,25 @@ func BenchmarkChatLayoutMeasureRow(b *testing.B) {
 		l.MeasureRow(m.Rows[idx].Key, core.Points(44+(i%50)))
 	}
 }
+
+func BenchmarkBuildChatTimelineModel(b *testing.B) {
+	const n = 5000
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!bench-model:example.org")
+	raw := make([]*state.Message, n)
+	for i := range raw {
+		raw[i] = &state.Message{
+			EventID:   id.EventID(fmt.Sprintf("$m%d", i)),
+			RoomID:    rid,
+			Sender:    id.UserID(fmt.Sprintf("@u%d:example.org", i%7)),
+			Timestamp: t0.Add(time.Duration(i*30) * time.Second),
+			Body:      "benchmark message body",
+			IsStatus:  i%50 < 6,
+		}
+	}
+	src := chatTimelineSource{RoomID: rid, Raw: raw}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = buildChatTimelineModel(src)
+	}
+}
