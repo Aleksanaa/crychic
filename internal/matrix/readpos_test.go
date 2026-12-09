@@ -5,13 +5,24 @@ package matrix
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/liustack/sqlite"
+	"go.mau.fi/gomuks/pkg/hicli"
+	"go.mau.fi/gomuks/pkg/hicli/database"
+	"go.mau.fi/util/dbutil"
+	"go.mau.fi/util/jsontime"
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/config"
 	"crychic/internal/state"
 )
 
@@ -120,5 +131,191 @@ func TestServiceQueueAndFlushReadPositions(t *testing.T) {
 	}
 	if got := loaded[r2]; got.EventID != "$e2" {
 		t.Fatalf("r2 = %+v, want $e2", got)
+	}
+}
+
+func TestMarkReadUsesConfiguredReceiptType(t *testing.T) {
+	if got := (&Service{}).readReceiptType(); got != event.ReceiptTypeRead {
+		t.Fatalf("nil prefs readReceiptType = %q, want %q", got, event.ReceiptTypeRead)
+	}
+
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "matrix.db")
+	sqlDB, err := sqlite.Open("file:" + dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = sqlDB.Close() }()
+
+	rawDB, err := dbutil.NewWithDB(sqlDB, "sqlite3")
+	if err != nil {
+		t.Fatalf("wrap dbutil: %v", err)
+	}
+	hicliDB := database.New(rawDB)
+	if err := hicliDB.Upgrade(ctx); err != nil {
+		t.Fatalf("upgrade hicli db: %v", err)
+	}
+
+	const roomID = id.RoomID("!priv:example.org")
+	const eventID = id.EventID("$evt1")
+	if err := hicliDB.Room.CreateRow(ctx, roomID); err != nil {
+		t.Fatalf("create room row: %v", err)
+	}
+
+	reqs := make(chan map[string]string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var payload map[string]string
+		_ = json.Unmarshal(body, &payload)
+		reqs <- payload
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "{}")
+	}))
+	t.Cleanup(srv.Close)
+
+	cli, err := mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ps := config.NewPrefsStore("", config.DefaultPreferences())
+	svc := &Service{
+		prefs: ps,
+		client: &hicli.HiClient{
+			Client:  cli,
+			DB:      hicliDB,
+			Account: &database.Account{UserID: "@me:example.org"},
+		},
+	}
+
+	// Default preference sends public m.read receipt.
+	svc.MarkRead(ctx, roomID, eventID)
+	select {
+	case got := <-reqs:
+		if got["m.read"] != string(eventID) || got["m.read.private"] != "" || got["m.fully_read"] != string(eventID) {
+			t.Fatalf("public read markers = %v", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for public read marker request")
+	}
+
+	// Enabling private read receipts switches to m.read.private.
+	ps.Save(func(p *config.Preferences) { p.PrivateReadReceipts = true })
+	svc.MarkRead(ctx, roomID, eventID)
+	select {
+	case got := <-reqs:
+		if got["m.read.private"] != string(eventID) || got["m.read"] != "" || got["m.fully_read"] != string(eventID) {
+			t.Fatalf("private read markers = %v", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for private read marker request")
+	}
+}
+
+func TestApplyReceiptsLockedHandlesPrivateReceipts(t *testing.T) {
+	const roomID = id.RoomID("!room:example.org")
+	const ownUser = id.UserID("@me:example.org")
+	const otherUser = id.UserID("@alice:example.org")
+	const evtID = id.EventID("$m1")
+
+	st := state.NewStore()
+	st.Account.UserID = ownUser
+	st.Timelines[roomID] = []*state.Message{{EventID: evtID, Sender: otherUser, Body: "hi"}}
+
+	svc := &Service{memberNames: make(map[id.RoomID]map[id.UserID]memberMeta)}
+	svc.applyReceiptsLocked(st, roomID, map[id.EventID][]*database.Receipt{
+		evtID: {
+			{UserID: ownUser, EventID: evtID, ReceiptType: event.ReceiptTypeReadPrivate, Timestamp: jsontime.UnixMilliNow()},
+			{UserID: otherUser, EventID: evtID, ReceiptType: event.ReceiptTypeRead, Timestamp: jsontime.UnixMilliNow()},
+		},
+	})
+
+	receipts := st.Timelines[roomID][0].Receipts
+	if len(receipts) != 1 || receipts[0].UserID != otherUser {
+		t.Fatalf("timeline receipts = %+v, want only %s", receipts, otherUser)
+	}
+}
+
+func TestSetTypingRespectsPrivacyPreference(t *testing.T) {
+	type typingReq struct {
+		Typing  bool  `json:"typing"`
+		Timeout int64 `json:"timeout"`
+	}
+
+	reqs := make(chan typingReq, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req typingReq
+		_ = json.Unmarshal(body, &req)
+		reqs <- req
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "{}")
+	}))
+	t.Cleanup(srv.Close)
+
+	cli, err := mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const roomID = id.RoomID("!typing:example.org")
+	ctx := context.Background()
+
+	// When disabled from the start, neither typing=true nor typing=false sends a request.
+	disabledPrefs := config.DefaultPreferences()
+	disabledPrefs.DisableTypingNotifications = true
+	psDisabled := config.NewPrefsStore("", disabledPrefs)
+	svcDisabled := &Service{
+		client: &hicli.HiClient{
+			Client:  cli,
+			Account: &database.Account{UserID: "@me:example.org"},
+		},
+	}
+	svcDisabled.SetPrefsStore(psDisabled)
+	svcDisabled.SetTyping(ctx, roomID, true)
+	svcDisabled.SetTyping(ctx, roomID, false)
+	select {
+	case got := <-reqs:
+		t.Fatalf("unexpected typing request while disabled: %+v", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// When enabled, SetTyping(true) sends typing=true; disabling while active clears it once,
+	// and subsequent SetTyping calls send nothing.
+	ps := config.NewPrefsStore("", config.DefaultPreferences())
+	svc := &Service{
+		client: &hicli.HiClient{
+			Client:  cli,
+			Account: &database.Account{UserID: "@me:example.org"},
+		},
+	}
+	svc.SetPrefsStore(ps)
+
+	svc.SetTyping(ctx, roomID, true)
+	select {
+	case got := <-reqs:
+		if !got.Typing || got.Timeout != int64(typingTimeout/time.Millisecond) {
+			t.Fatalf("typing start = %+v, want typing=true timeout=%d", got, typingTimeout/time.Millisecond)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for typing=true request")
+	}
+
+	ps.Save(func(p *config.Preferences) { p.DisableTypingNotifications = true })
+	select {
+	case got := <-reqs:
+		if got.Typing {
+			t.Fatalf("expected typing=false when disabling active typing, got %+v", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for typing=false cleanup request")
+	}
+
+	svc.SetTyping(ctx, roomID, true)
+	svc.SetTyping(ctx, roomID, false)
+	select {
+	case got := <-reqs:
+		t.Fatalf("unexpected typing request after disabling: %+v", got)
+	case <-time.After(100 * time.Millisecond):
 	}
 }

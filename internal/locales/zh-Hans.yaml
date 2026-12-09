@@ -231,6 +231,7 @@ verifyDialogTitle: 设备验证
 settingsTabProfile: 个人资料
 settingsTabAppearance: 外观
 settingsTabNotifications: 通知
+settingsTabPrivacy: 隐私
 settingsTabStorage: 存储
 settingsTabDevices: 设备
 settingsTabDevelopment: 开发
@@ -300,6 +301,11 @@ settingsNotifKeywordRemove: 移除关键词
 settingsNotifKeywordSlash: 关键词不能包含斜杠
 settingsNotifKeywordAddFailed: "无法添加关键词：{err}"
 settingsNotifKeywordRemoveFailed: "无法移除关键词：{err}"
+settingsPrivacyGroupActivity: 活动
+settingsPrivacyPrivateReadReceipts: 私密已读回执
+settingsPrivacyPrivateReadReceiptsDesc: 清除未读计数，但不向他人显示已读状态
+settingsPrivacyTypingNotifications: 发送输入状态
+settingsPrivacyTypingNotificationsDesc: 向他人显示你正在输入消息
 settingsStorageGroupCache: 媒体缓存
 settingsStorageCacheLimit: 缓存上限
 settingsStorageCachedMedia: 已缓存媒体

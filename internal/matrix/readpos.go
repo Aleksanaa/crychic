@@ -311,13 +311,21 @@ func (s *Service) MarkRoomEnteredRead(ctx context.Context, roomID id.RoomID) {
 	}
 }
 
+func (s *Service) readReceiptType() event.ReceiptType {
+	if s.prefs.Get().PrivateReadReceipts {
+		return event.ReceiptTypeReadPrivate
+	}
+	return event.ReceiptTypeRead
+}
+
 // MarkRead sends a read receipt for the latest event in roomID.
 func (s *Service) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.EventID) {
-	if roomID == "" || eventID == "" || s.client == nil || !s.client.IsLoggedIn() {
+	if s == nil || roomID == "" || eventID == "" || s.client == nil || !s.client.IsLoggedIn() {
 		return
 	}
+	receiptType := s.readReceiptType()
 	go func() {
-		if err := s.client.MarkRead(ctx, roomID, eventID, event.ReceiptTypeRead, ""); err != nil {
+		if err := s.client.MarkRead(ctx, roomID, eventID, receiptType, ""); err != nil {
 			s.log.Warn().Err(err).Stringer("room_id", roomID).Msg("Failed to send read receipt")
 		}
 	}()

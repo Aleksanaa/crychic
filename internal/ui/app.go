@@ -44,32 +44,34 @@ type App struct {
 	onSelectInvite func(id.RoomID)
 
 	// Reactive signals driving fine-grained UI updates
-	themeMode             *core.Signal[config.ThemeMode]
-	language              *core.Signal[string]
-	mediaCacheMB          *core.Signal[int]
-	notifyPrefs           *core.Signal[config.NotificationPrefs]
-	recentReactions       *core.Signal[[]string]
-	showMessageProperties *core.Signal[bool]
-	presenceMode          *core.Signal[config.PresenceMode]
-	autoAwayMinutes       *core.Signal[int]
-	activity              inputActivity
-	rev                   *core.Signal[uint64]
-	rawWidth              *core.Signal[float32]
-	mobilePane            *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
-	selectedSpace         *core.Signal[id.RoomID]
-	selectedRoom          *core.Signal[id.RoomID]
-	selectedInvite        *core.Signal[id.RoomID] // invite shown in place of the selected room
-	rightPane             *core.Signal[string]    // inline right sidebar: "", "search", "members", "attachments"
-	rightPopup            *core.Signal[string]    // explicit narrow-window popup: "", "search", "members", "attachments"
-	leftRoomWidth         *core.Signal[core.Points]
-	rightSidebarWidth     *core.Signal[core.Points]
-	onlyUnread            *core.Signal[bool]
-	sortAlpha             *core.Signal[bool]
-	favCollapsed          *core.Signal[bool]
-	roomCollapsed         *core.Signal[bool]
-	unjoinedCollapsed     *core.Signal[bool]
-	lowPrioCollapsed      *core.Signal[bool]
-	inviteCollapsed       *core.Signal[bool]
+	themeMode                  *core.Signal[config.ThemeMode]
+	language                   *core.Signal[string]
+	mediaCacheMB               *core.Signal[int]
+	notifyPrefs                *core.Signal[config.NotificationPrefs]
+	recentReactions            *core.Signal[[]string]
+	showMessageProperties      *core.Signal[bool]
+	presenceMode               *core.Signal[config.PresenceMode]
+	autoAwayMinutes            *core.Signal[int]
+	privateReadReceipts        *core.Signal[bool]
+	disableTypingNotifications *core.Signal[bool]
+	activity                   inputActivity
+	rev                        *core.Signal[uint64]
+	rawWidth                   *core.Signal[float32]
+	mobilePane                 *core.Signal[string] // "rooms" or "chat" (used when logical width < 720)
+	selectedSpace              *core.Signal[id.RoomID]
+	selectedRoom               *core.Signal[id.RoomID]
+	selectedInvite             *core.Signal[id.RoomID] // invite shown in place of the selected room
+	rightPane                  *core.Signal[string]    // inline right sidebar: "", "search", "members", "attachments"
+	rightPopup                 *core.Signal[string]    // explicit narrow-window popup: "", "search", "members", "attachments"
+	leftRoomWidth              *core.Signal[core.Points]
+	rightSidebarWidth          *core.Signal[core.Points]
+	onlyUnread                 *core.Signal[bool]
+	sortAlpha                  *core.Signal[bool]
+	favCollapsed               *core.Signal[bool]
+	roomCollapsed              *core.Signal[bool]
+	unjoinedCollapsed          *core.Signal[bool]
+	lowPrioCollapsed           *core.Signal[bool]
+	inviteCollapsed            *core.Signal[bool]
 	// collapsedSubSpaces mirrors prefs.CollapsedSubSpaces.
 	collapsedSubSpaces  *core.Signal[[]string]
 	memberQuery         *core.Signal[string]
@@ -428,6 +430,8 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.showMessageProperties = core.NewSignal(cx, prefs.ShowMessageProperties)
 	a.presenceMode = core.NewSignal(cx, prefs.PresenceMode)
 	a.autoAwayMinutes = core.NewSignal(cx, prefs.AutoAwayMinutes)
+	a.privateReadReceipts = core.NewSignal(cx, prefs.PrivateReadReceipts)
+	a.disableTypingNotifications = core.NewSignal(cx, prefs.DisableTypingNotifications)
 	a.rev = core.NewSignal(cx, uint64(1))
 	a.rawWidth = core.NewSignal(cx, float32(prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")

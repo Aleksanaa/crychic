@@ -275,6 +275,7 @@ verifyDialogTitle: Device Verification
 settingsTabProfile: Profile
 settingsTabAppearance: Appearance
 settingsTabNotifications: Notifications
+settingsTabPrivacy: Privacy
 settingsTabStorage: Storage
 settingsTabDevices: Devices
 settingsTabDevelopment: Development
@@ -346,6 +347,11 @@ settingsNotifKeywordRemove: Remove keyword
 settingsNotifKeywordSlash: Keywords cannot contain slashes
 settingsNotifKeywordAddFailed: "Could not add keyword: {err}"
 settingsNotifKeywordRemoveFailed: "Could not remove keyword: {err}"
+settingsPrivacyGroupActivity: Activity
+settingsPrivacyPrivateReadReceipts: Private Read Receipts
+settingsPrivacyPrivateReadReceiptsDesc: Clear unread counts without showing others you read their messages
+settingsPrivacyTypingNotifications: Send Typing Notifications
+settingsPrivacyTypingNotificationsDesc: Let others see when you are typing a message
 settingsStorageGroupCache: Media Cache
 settingsStorageCacheLimit: Cache Limit
 settingsStorageCachedMedia: Cached Media

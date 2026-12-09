@@ -88,3 +88,46 @@ func TestLanguagePreferenceRoundTrip(t *testing.T) {
 		t.Fatalf("trimmed Language = %q, want en", loaded.Language)
 	}
 }
+
+func TestPrivacyPreferencesDefaultsAndRoundTrip(t *testing.T) {
+	defaults := DefaultPreferences()
+	if defaults.PrivateReadReceipts || defaults.DisableTypingNotifications {
+		t.Fatalf("unexpected privacy defaults: private=%v disableTyping=%v", defaults.PrivateReadReceipts, defaults.DisableTypingNotifications)
+	}
+
+	dir := t.TempDir()
+	// Legacy preferences.json without privacy fields keeps backward-compatible defaults.
+	if err := os.WriteFile(filepath.Join(dir, "preferences.json"), []byte(`{"theme":"mocha"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded := LoadPreferences(dir)
+	if loaded.PrivateReadReceipts || loaded.DisableTypingNotifications {
+		t.Fatalf("legacy load privacy = (%v, %v), want (false, false)", loaded.PrivateReadReceipts, loaded.DisableTypingNotifications)
+	}
+
+	prefs := DefaultPreferences()
+	prefs.PrivateReadReceipts = true
+	prefs.DisableTypingNotifications = true
+	cloned := prefs.Clone()
+	if !cloned.PrivateReadReceipts || !cloned.DisableTypingNotifications {
+		t.Fatalf("Clone() dropped privacy fields: %+v", cloned)
+	}
+
+	if err := SavePreferences(dir, prefs); err != nil {
+		t.Fatalf("SavePreferences: %v", err)
+	}
+	loaded = LoadPreferences(dir)
+	if !loaded.PrivateReadReceipts || !loaded.DisableTypingNotifications {
+		t.Fatalf("round-trip privacy = (%v, %v), want (true, true)", loaded.PrivateReadReceipts, loaded.DisableTypingNotifications)
+	}
+
+	prefs.PrivateReadReceipts = false
+	prefs.DisableTypingNotifications = false
+	if err := SavePreferences(dir, prefs); err != nil {
+		t.Fatalf("SavePreferences reset: %v", err)
+	}
+	loaded = LoadPreferences(dir)
+	if loaded.PrivateReadReceipts || loaded.DisableTypingNotifications {
+		t.Fatalf("reset round-trip privacy = (%v, %v), want (false, false)", loaded.PrivateReadReceipts, loaded.DisableTypingNotifications)
+	}
+}

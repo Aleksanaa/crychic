@@ -67,6 +67,10 @@ type Service struct {
 	// lastPresence holds the event.Presence last published for the idle and preference state.
 	lastPresence atomic.Value
 
+	typingMu    sync.Mutex
+	typingRoom  id.RoomID
+	typingUntil time.Time
+
 	mu                     sync.Mutex
 	initialLoaded          bool
 	preferredSpace         id.RoomID
@@ -601,11 +605,16 @@ func (s *Service) Start(ctx context.Context) error {
 }
 
 // SetPrefsStore attaches the shared runtime preferences store used for
-// device-level notification policy and MSC3890 sync. Call it before Start.
+// device-level notification policy, presence, and privacy settings. Call it before Start.
 func (s *Service) SetPrefsStore(ps *config.PrefsStore) {
 	s.prefs = ps
 	s.seedInitialPresence()
-	ps.Subscribe(func(config.Preferences) { s.refreshPresence() })
+	ps.Subscribe(func(p config.Preferences) {
+		s.refreshPresence()
+		if p.DisableTypingNotifications {
+			s.clearActiveTyping()
+		}
+	})
 }
 
 // MediaCacheStats summarizes disk media cache usage.
@@ -787,6 +796,11 @@ func (s *Service) Logout(ctx context.Context) error {
 			s.log.Warn().Err(err).Str("path", p).Msg("Failed to remove matrix database file on logout")
 		}
 	}
+
+	s.typingMu.Lock()
+	s.typingRoom = ""
+	s.typingUntil = time.Time{}
+	s.typingMu.Unlock()
 
 	s.mu.Lock()
 	s.initialLoaded = false
@@ -1504,17 +1518,51 @@ func (s *Service) CancelFailedMessage(ctx context.Context, roomID id.RoomID, eve
 	return nil
 }
 
+const typingTimeout = 15 * time.Second
+
 // SetTyping updates the user's typing status in roomID.
 func (s *Service) SetTyping(ctx context.Context, roomID id.RoomID, typing bool) {
-	if roomID == "" || !s.client.IsLoggedIn() {
+	if s == nil || roomID == "" || s.client == nil || !s.client.IsLoggedIn() {
+		return
+	}
+	if s.prefs.Get().DisableTypingNotifications {
 		return
 	}
 	var dur time.Duration
+	s.typingMu.Lock()
 	if typing {
-		dur = 15 * time.Second
+		dur = typingTimeout
+		s.typingRoom = roomID
+		s.typingUntil = time.Now().Add(typingTimeout)
+	} else if s.typingRoom == roomID {
+		s.typingRoom = ""
+		s.typingUntil = time.Time{}
 	}
+	s.typingMu.Unlock()
 	go func() {
 		_ = s.client.SetTyping(ctx, roomID, dur)
+	}()
+}
+
+// clearActiveTyping sends a single stop-typing notification if this client
+// recently advertised typing in a room, then clears local tracking.
+func (s *Service) clearActiveTyping() {
+	if s == nil || s.client == nil || !s.client.IsLoggedIn() {
+		return
+	}
+	s.typingMu.Lock()
+	roomID := s.typingRoom
+	active := roomID != "" && time.Now().Before(s.typingUntil)
+	s.typingRoom = ""
+	s.typingUntil = time.Time{}
+	s.typingMu.Unlock()
+	if !active {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = s.client.SetTyping(ctx, roomID, 0)
 	}()
 }
 

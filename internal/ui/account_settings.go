@@ -30,6 +30,24 @@ func (a *App) setShowMessageProperties(on bool) {
 	}
 }
 
+func (a *App) setPrivateReadReceipts(on bool) {
+	snap := a.prefsStore.Save(func(p *config.Preferences) {
+		p.PrivateReadReceipts = on
+	})
+	if a.privateReadReceipts != nil {
+		a.privateReadReceipts.Set(snap.PrivateReadReceipts)
+	}
+}
+
+func (a *App) setSendTypingNotifications(on bool) {
+	snap := a.prefsStore.Save(func(p *config.Preferences) {
+		p.DisableTypingNotifications = !on
+	})
+	if a.disableTypingNotifications != nil {
+		a.disableTypingNotifications.Set(snap.DisableTypingNotifications)
+	}
+}
+
 func (a *App) openSettingsTab(tab string) {
 	switch tab {
 	case "", "profile":
@@ -98,7 +116,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	activeSection := func() string {
 		sec := a.settingsTab.Get()
 		switch sec {
-		case "profile", "appearance", "notifications", "storage", "devices", "development", "about":
+		case "profile", "appearance", "notifications", "privacy", "storage", "devices", "development", "about":
 			return sec
 		case "general":
 			return "appearance"
@@ -336,6 +354,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		{key: "profile", label: locales.SettingsTabProfile, icon: lucide.User},
 		{key: "appearance", label: locales.SettingsTabAppearance, icon: lucide.Palette},
 		{key: "notifications", label: locales.SettingsTabNotifications, icon: lucide.Bell},
+		{key: "privacy", label: locales.SettingsTabPrivacy, icon: lucide.Shield},
 		{key: "storage", label: locales.SettingsTabStorage, icon: lucide.HardDrive},
 		{key: "devices", label: locales.SettingsTabDevices, icon: lucide.Laptop},
 		{key: "development", label: locales.SettingsTabDevelopment, icon: lucide.Code},
@@ -1285,6 +1304,32 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		}
 	}
 
+	buildPrivacyPage := func(pageCx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
+			Children: []core.Node{
+				a.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsPrivacyGroupActivity(pageCx) }, nil,
+					a.adwSwitchRowFunc(
+						pageCx,
+						func() string { return locales.SettingsPrivacyPrivateReadReceipts(pageCx) },
+						func() string { return locales.SettingsPrivacyPrivateReadReceiptsDesc(pageCx) },
+						a.privateReadReceipts.Get,
+						nil,
+						a.setPrivateReadReceipts,
+					),
+					a.adwSwitchRowFunc(
+						pageCx,
+						func() string { return locales.SettingsPrivacyTypingNotifications(pageCx) },
+						func() string { return locales.SettingsPrivacyTypingNotificationsDesc(pageCx) },
+						func() bool { return !a.disableTypingNotifications.Get() },
+						nil,
+						a.setSendTypingNotifications,
+					),
+				),
+			},
+		}
+	}
+
 	buildStoragePage := func(cx *core.Scope) core.Node {
 		cacheOpts := make([]adwToggleOption, 0, len(cachePresets))
 		for _, preset := range cachePresets {
@@ -1557,6 +1602,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			return locales.SettingsTabAppearance(cx)
 		case "notifications":
 			return locales.SettingsTabNotifications(cx)
+		case "privacy":
+			return locales.SettingsTabPrivacy(cx)
 		case "storage":
 			return locales.SettingsTabStorage(cx)
 		case "devices":
@@ -1647,6 +1694,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								return buildAppearancePage(cx)
 							case "notifications":
 								return buildNotificationsPage(cx)
+							case "privacy":
+								return buildPrivacyPage(cx)
 							case "storage":
 								return buildStoragePage(cx)
 							case "devices":

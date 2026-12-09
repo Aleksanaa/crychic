@@ -1041,7 +1041,7 @@ func TestPseudoLocaleCoversInvitesAndNotificationSettings(t *testing.T) {
 	a.selectedInvite.Set("")
 	app.Advance(0)
 
-	for _, tab := range []string{"profile", "appearance", "notifications", "storage", "devices", "development", "about"} {
+	for _, tab := range []string{"profile", "appearance", "notifications", "privacy", "storage", "devices", "development", "about"} {
 		a.openSettingsTab(tab)
 		app.Advance(0)
 		audit("settings " + tab)
