@@ -943,3 +943,18 @@ func (a *App) uploadChip(cx *core.Scope, idAt func() int) core.Node {
 		},
 	}
 }
+
+func lightboxTargetFromUpload(u pendingUpload) *lightboxTarget {
+	if u.Path == "" {
+		return nil
+	}
+	return &lightboxTarget{
+		RoomID:    u.RoomID,
+		UploadID:  u.ID,
+		LocalPath: u.Path,
+		Caption:   u.Filename,
+		Filename:  u.Filename,
+		MIME:      u.MIME,
+		Size:      u.Size,
+	}
+}

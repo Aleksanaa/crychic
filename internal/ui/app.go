@@ -14,7 +14,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	nsui "github.com/nsgo-dev/nsgo/ui"
-	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/applog"
@@ -24,67 +23,6 @@ import (
 	"crychic/internal/state"
 	"crychic/internal/uiprof"
 )
-
-// lightboxTarget holds the image currently open in the full-size preview dialog.
-type lightboxTarget struct {
-	EventID         id.EventID
-	RoomID          id.RoomID
-	UploadID        int    // > 0 when previewing a pending composer image upload
-	LocalPath       string // local file path when previewing a pending upload
-	MXC             id.ContentURIString
-	EncFile         *event.EncryptedFileInfo
-	Caption         string
-	Filename        string
-	MIME            string
-	Size            int64
-	Width           int
-	Height          int
-	Sender          id.UserID
-	SenderName      string
-	SenderAbbr      string
-	SenderAvatarMXC id.ContentURIString
-	SenderColorIdx  int
-	Timestamp       time.Time
-}
-
-func lightboxTargetFromUpload(u pendingUpload) *lightboxTarget {
-	if u.Path == "" {
-		return nil
-	}
-	return &lightboxTarget{
-		RoomID:    u.RoomID,
-		UploadID:  u.ID,
-		LocalPath: u.Path,
-		Caption:   u.Filename,
-		Filename:  u.Filename,
-		MIME:      u.MIME,
-		Size:      u.Size,
-	}
-}
-
-func lightboxTargetFromMessage(m *state.Message) *lightboxTarget {
-	if m == nil {
-		return nil
-	}
-	return &lightboxTarget{
-		EventID:         m.EventID,
-		RoomID:          m.RoomID,
-		MXC:             m.MediaMXC,
-		EncFile:         m.MediaFile,
-		Caption:         m.Body,
-		Filename:        m.MediaFilename,
-		MIME:            m.MediaMime,
-		Size:            m.MediaSize,
-		Width:           m.MediaWidth,
-		Height:          m.MediaHeight,
-		Sender:          m.Sender,
-		SenderName:      m.SenderName,
-		SenderAbbr:      m.SenderAbbr,
-		SenderAvatarMXC: m.SenderAvatarMXC,
-		SenderColorIdx:  m.SenderColorIdx,
-		Timestamp:       m.Timestamp,
-	}
-}
 
 // App coordinates Crychic's UI with the Matrix backend.
 type App struct {
@@ -335,10 +273,6 @@ func (a *App) setMediaCacheMB(next int) {
 	})
 }
 
-func (a *App) palette() Palette {
-	return PaletteFor(a.themeMode.Get())
-}
-
 func (a *App) toggleTheme(cx *core.Scope) {
 	next := config.ThemeLatte
 	if a.themeMode.Get() == config.ThemeLatte {
@@ -365,14 +299,6 @@ func (a *App) setLanguage(cx *core.Scope, lang string) {
 	a.prefsStore.Save(func(p *config.Preferences) {
 		p.Language = lang
 	})
-}
-
-// languageDisplayName names lang in itself, or "Follow system" in the active language for "".
-func (a *App) languageDisplayName(cx *core.Scope, lang string) string {
-	if lang == "" {
-		return locales.LanguageSystem(cx)
-	}
-	return locales.In(lang).LanguageName()
 }
 
 // spaceDisplayName returns the localized label for virtual spaces and the raw
@@ -1316,54 +1242,6 @@ func (a *App) toastOverlay(root *core.Scope) core.Node {
 					},
 				},
 			}
-		},
-	}
-}
-
-func (a *App) tooltip(text string) core.Node {
-	if text == "" {
-		return nil
-	}
-	return a.tooltipBubble(text, nil)
-}
-
-func (a *App) tooltipFunc(text func() string) core.Node {
-	if text == nil {
-		return nil
-	}
-	return a.tooltipBubble("", text)
-}
-
-func (a *App) tooltipBubble(text string, textFunc func() string) core.Node {
-	return core.View{
-		StyleFunc: func() core.Style {
-			p := a.palette()
-			return core.Style{
-				Background:   p.PopoverBG,
-				BorderWidth:  1,
-				BorderColor:  p.CardBorder,
-				CornerRadius: 6,
-				BorderCurve:  core.BorderCurveContinuous,
-				Padding:      core.Symmetric(4, 8),
-				MaxWidth:     core.Pt(280),
-				Shadows: []core.BoxShadow{
-					{Offset: core.Point{Y: 2}, Blur: 8, Color: p.ShadowColor},
-				},
-			}
-		},
-		Children: []core.Node{
-			core.Text{
-				Content:     text,
-				ContentFunc: textFunc,
-				StyleFunc: func() core.Style {
-					p := a.palette()
-					return core.Style{
-						Color:      p.Text,
-						FontSize:   12,
-						FontWeight: core.FontWeightMedium,
-					}
-				},
-			},
 		},
 	}
 }

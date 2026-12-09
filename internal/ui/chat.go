@@ -73,27 +73,6 @@ func formatNewMessagesLabel(msgs locales.Messages, count int) string {
 	return msgs.ChatNewMessages(count)
 }
 
-// formatRoomSubtitle collapses multi-line room topics into a single line
-// joined by " | " so the header bar subtitle never wraps across lines.
-func formatRoomSubtitle(topic string) string {
-	if topic == "" {
-		return ""
-	}
-	normalized := strings.ReplaceAll(topic, "\r\n", "\n")
-	normalized = strings.ReplaceAll(normalized, "\r", "\n")
-	if !strings.ContainsRune(normalized, '\n') {
-		return strings.TrimSpace(normalized)
-	}
-	rawLines := strings.Split(normalized, "\n")
-	parts := make([]string, 0, len(rawLines))
-	for _, line := range rawLines {
-		if trimmed := strings.TrimSpace(line); trimmed != "" {
-			parts = append(parts, trimmed)
-		}
-	}
-	return strings.Join(parts, " | ")
-}
-
 func (a *App) chatPane(cx *core.Scope) core.Node {
 	currentRoom := func() state.Room {
 		_ = a.rev.Get()
@@ -352,108 +331,6 @@ func (a *App) bindChatAutoFollowEffects(cx *core.Scope) {
 		}
 		a.chatView.OnLanguageChanged()
 	})
-}
-
-func (a *App) roomPinnedMessages(roomID id.RoomID) []state.PinnedMessage {
-	if roomID == "" || a.store == nil {
-		return nil
-	}
-	if a.rev != nil {
-		_ = a.rev.Get()
-	}
-	var out []state.PinnedMessage
-	a.store.WithRLock(func(st *state.Store) {
-		if ps := st.PinnedMessages[roomID]; len(ps) > 0 {
-			out = append([]state.PinnedMessage(nil), ps...)
-		}
-	})
-	return out
-}
-
-func (a *App) isMessagePinned(roomID id.RoomID, eventID id.EventID) bool {
-	if roomID == "" || eventID == "" {
-		return false
-	}
-	for _, p := range a.roomPinnedMessages(roomID) {
-		if p.EventID == eventID {
-			return true
-		}
-	}
-	return false
-}
-
-func (a *App) canPinInRoom(roomID id.RoomID) bool {
-	if roomID == "" {
-		return false
-	}
-	if a.matrix == nil {
-		return true
-	}
-	return a.matrix.CanPinMessages(context.Background(), roomID)
-}
-
-func (a *App) togglePinMessage(cx *core.Scope, roomID id.RoomID, eventID id.EventID) {
-	if roomID == "" || eventID == "" {
-		return
-	}
-	pinned := a.isMessagePinned(roomID, eventID)
-	if a.matrix == nil {
-		a.store.WithLock(func(st *state.Store) {
-			if pinned {
-				list := st.PinnedMessages[roomID]
-				out := list[:0]
-				for _, p := range list {
-					if p.EventID != eventID {
-						out = append(out, p)
-					}
-				}
-				if len(out) == 0 {
-					delete(st.PinnedMessages, roomID)
-				} else {
-					st.PinnedMessages[roomID] = out
-				}
-				return
-			}
-			pm := state.PinnedMessage{
-				EventID:  eventID,
-				Preview:  state.MessagePreview{Kind: state.PreviewMessage},
-				Resolved: true,
-			}
-			for _, m := range st.ActiveTimelineLocked(roomID) {
-				if m != nil && m.EventID == eventID {
-					pm.Sender = m.Sender
-					pm.SenderName = m.SenderName
-					if prev := matrix.BuildMessagePreview(m, "", true); prev.HasContent() {
-						pm.Preview = prev
-					}
-					pm.Timestamp = m.Timestamp
-					break
-				}
-			}
-			st.PinnedMessages[roomID] = append([]state.PinnedMessage{pm}, st.PinnedMessages[roomID]...)
-		})
-		a.NotifyStateChanged()
-		return
-	}
-	go func() {
-		var err error
-		if pinned {
-			err = a.matrix.UnpinMessage(context.Background(), roomID, eventID)
-		} else {
-			err = a.matrix.PinMessage(context.Background(), roomID, eventID)
-		}
-		cx.Post(func() {
-			if err != nil {
-				a.showToast(locales.ChatPinUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
-				return
-			}
-			if pinned {
-				a.showToast(locales.ChatMessageUnpinned(cx))
-			} else {
-				a.showToast(locales.ChatMessagePinned(cx))
-			}
-		})
-	}()
 }
 
 // pinnedMessageBar renders a Telegram-style pinned message strip directly below

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -293,73 +292,6 @@ func sidebarRoomList(rooms []*state.Room, alpha bool) []state.Room {
 		})
 	}
 	return out
-}
-
-func (a *App) sectionHeader(cx *core.Scope, title func() string, collapsed func() bool, setCollapsed func(bool)) core.Node {
-	return core.View{
-		OnPress: func(core.PressEvent) {
-			setCollapsed(!collapsed())
-		},
-		Style: core.Style{
-			Direction:      core.Row,
-			AlignItems:     core.AlignCenter,
-			JustifyContent: core.JustifySpaceBetween,
-			Padding:        core.Edges{Left: 10, Top: 12, Right: 8, Bottom: 5},
-		},
-		Children: []core.Node{
-			core.Text{
-				ContentFunc: title,
-				StyleFunc: func() core.Style {
-					return core.Style{
-						FontSize:   12,
-						FontWeight: core.FontWeightBold,
-						Color:      a.palette().Overlay1,
-					}
-				},
-			},
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				ic := lucide.ChevronDown()
-				if collapsed() {
-					ic = lucide.ChevronRight()
-				}
-				return core.Icon{
-					SVG: ic,
-					StyleFunc: func() core.Style {
-						return core.Style{FontSize: 13, Color: a.palette().Overlay1}
-					},
-				}
-			}),
-		},
-	}
-}
-
-func formatSidebarTimestamp(msgs locales.Messages, t time.Time) string {
-	return formatSidebarTimestampAt(msgs, t, time.Now())
-}
-
-func formatSidebarTimestampAt(msgs locales.Messages, t, now time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	local := t.Local()
-	nowLocal := now.Local()
-	y1, m1, d1 := local.Date()
-	y2, m2, d2 := nowLocal.Date()
-	if y1 == y2 && m1 == m2 && d1 == d2 {
-		return msgs.TimeShort(local)
-	}
-	yesterday := nowLocal.AddDate(0, 0, -1)
-	yy, ym, yd := yesterday.Date()
-	if y1 == yy && m1 == ym && d1 == yd {
-		return msgs.DateYesterday()
-	}
-	if nowLocal.Sub(local) > 0 && nowLocal.Sub(local) < 6*24*time.Hour {
-		return msgs.DateWeekdayShort(local)
-	}
-	if y1 == y2 {
-		return msgs.DateMonthDay(local)
-	}
-	return msgs.DateYearMonthDay(local)
 }
 
 func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
@@ -937,43 +869,6 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 					a.adwIconButtonFunc(cx, lucide.Settings, func() string { return locales.SidebarAccountSettings(cx) }, a.settingsOpen.Get, func() {
 						a.openSettingsTab("general")
 					}),
-				},
-			},
-		},
-	}
-}
-
-func (a *App) adwIconButtonFunc(cx *core.Scope, svg func() *core.SVG, tip func() string, active func() bool, onPress func()) core.Node {
-	return core.View{
-		LabelFunc: tip,
-		Tooltip:   a.tooltipFunc(tip),
-		OnPress:   func(core.PressEvent) { onPress() },
-		StyleFunc: func() core.Style {
-			p := a.palette()
-			bg := core.Transparent
-			if active != nil && active() {
-				bg = p.ActiveBG
-			}
-			return core.Style{
-				Width:          core.Pt(32),
-				Height:         core.Pt(32),
-				CornerRadius:   7,
-				Background:     bg,
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
-				Hover:          &core.Style{Background: p.HoverBG},
-			}
-		},
-		Children: []core.Node{
-			core.Icon{
-				SVG: svg(),
-				StyleFunc: func() core.Style {
-					p := a.palette()
-					c := p.Subtext1
-					if active != nil && active() {
-						c = p.Text
-					}
-					return core.Style{FontSize: 16, Color: c}
 				},
 			},
 		},
