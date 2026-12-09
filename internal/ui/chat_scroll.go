@@ -476,7 +476,7 @@ func (c *chatScrollController) applyOneShotRestore(
 		c.followBottom = true
 		c.mu.Unlock()
 		logRestore("unread_auto_follow", map[string]any{})
-		c.ScrollToBottomAndMarkRead(cx, rid, true)
+		c.ScrollToBottomAndMarkRead(cx, rid, false)
 	case unread > 0 && unread < autoFollowMaxUnread && lastReadIdx >= 0:
 		c.followBottom = false
 		c.mu.Unlock()
@@ -526,6 +526,7 @@ func (c *chatScrollController) OnScroll(cx *core.Scope, roomID id.RoomID, msgs [
 	}
 	isEcho, _, lastVis, visOK := c.vlist.OnPlatformScroll(ev)
 	if isEcho {
+		c.syncAwayFromBottom()
 		return
 	}
 
@@ -629,12 +630,26 @@ func (c *chatScrollController) OnDragEnd(roomID id.RoomID, ev core.ScrollEvent) 
 	})
 }
 
-// OnScrollEnd clears dragging, snapshots the top-visible anchor, and flushes to SQLite.
+// OnScrollEnd clears dragging, finalizes any interrupted scroll animation,
+// snapshots the top-visible anchor, and flushes to SQLite.
 func (c *chatScrollController) OnScrollEnd() {
+	interrupted := c.vlist.OnScrollEnd()
+	var atBottom bool
+	if interrupted {
+		scrollY, contentH, viewportH := c.vlist.Metrics()
+		atBottom = max(core.Points(0), contentH-viewportH-scrollY) <= atBottomThreshold
+	}
 	c.mu.Lock()
 	c.userDragging = false
 	rid := c.roomID
+	if interrupted {
+		if !atBottom {
+			c.followBottom = false
+		}
+		c.cancelJumpLocked()
+	}
 	c.mu.Unlock()
+	c.syncAwayFromBottom()
 	c.prof.Record(uiprof.ActorUser, "user.scroll_end", string(rid), nil)
 	if rid != "" {
 		c.snapshotRoomAnchor(rid, false)

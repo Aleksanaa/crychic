@@ -4679,3 +4679,489 @@ func TestFocusedTimelineSeamlessReturnToLivePreservesUnread(t *testing.T) {
 		}
 	})
 }
+func TestGoToBottomAnimatedDoesNotFlashWindowOrPill(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!animbottom:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "AnimBottom", HistoryStart: state.HistoryReached}
+		s.SelectedRoom = rid
+		for i := 0; i < 60; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$ab%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Body:       fmt.Sprintf("Anim line %d", i),
+				Timestamp:  t0.Add(time.Duration(i) * 3 * time.Minute),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$ab59",
+			Timestamp: t0.Add(59 * 3 * time.Minute),
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	for i := 0; i < 4; i++ {
+		app.Advance(0)
+	}
+
+	_, contentH, vpH := a.chatScroll.vlist.Metrics()
+	maxY := max(core.Points(0), contentH-vpH)
+	app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: max(core.Points(0), maxY-vpH)})
+	app.Advance(0)
+	startY, contentH, vpH := a.chatScroll.vlist.Metrics()
+	maxY = max(core.Points(0), contentH-vpH)
+
+	if !a.chatScroll.IsAwayFromBottom() {
+		t.Fatal("expected awayFromBottom=true when scrolled 1 screen up")
+	}
+	beforeGroups := append([]visibleGroup(nil), a.chatScroll.vlist.visibleGroupsSig.GetUntracked()...)
+	var msgs []*state.Message
+	st.WithRLock(func(s *state.Store) {
+		msgs = append([]*state.Message(nil), s.Timelines[rid]...)
+	})
+
+	// Launch animated scroll to bottom (before nsgotest commits the ScrollTo).
+	a.chatScroll.ScrollToBottomAndMarkRead(nil, rid, true)
+
+	scrollYAfterLaunch, _, _ := a.chatScroll.vlist.Metrics()
+	if math.Abs(float64(scrollYAfterLaunch-startY)) > 1 {
+		t.Fatalf("animated launch jumped scrollY from %.1f to %.1f (causes blank window flash)", startY, scrollYAfterLaunch)
+	}
+	if afterGroups := a.chatScroll.vlist.visibleGroupsSig.GetUntracked(); !visibleGroupsEqual(beforeGroups, afterGroups) {
+		t.Fatal("animated launch unmounted/changed visible rows before platform started animating")
+	}
+	if a.chatScroll.IsAwayFromBottom() {
+		t.Fatal("expected Go to bottom pill hidden immediately on click")
+	}
+
+	// Simulate real platform multi-frame animation reports from startY -> maxY.
+	steps := []core.Points{
+		startY + (maxY-startY)*0.25,
+		startY + (maxY-startY)*0.50,
+		startY + (maxY-startY)*0.75,
+	}
+	for _, y := range steps {
+		a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+			Offset:      core.Point{Y: y},
+			ContentSize: core.Size{Width: 600, Height: contentH},
+			Size:        core.Size{Width: 600, Height: vpH},
+		})
+		if a.chatScroll.IsAwayFromBottom() {
+			t.Fatalf("Go to bottom pill flashed back at intermediate frame y=%.1f", y)
+		}
+		a.chatScroll.mu.Lock()
+		follow := a.chatScroll.followBottom
+		a.chatScroll.mu.Unlock()
+		if !follow {
+			t.Fatalf("followBottom flipped false at intermediate frame y=%.1f", y)
+		}
+		if !a.chatScroll.vlist.HasPin() {
+			t.Fatalf("pin cleared prematurely at intermediate frame y=%.1f", y)
+		}
+		st.WithRLock(func(s *state.Store) {
+			if anchor := s.ReadPositions[rid].ScrollAnchorID; anchor != "" {
+				t.Fatalf("intermediate animation frame y=%.1f wrote bogus ScrollAnchorID=%q", y, anchor)
+			}
+		})
+	}
+
+	// Final animation frame arrives at maxY, followed by EventScrollEnd.
+	a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+		Offset:      core.Point{Y: maxY},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+	a.chatScroll.OnScrollEnd()
+	if a.chatScroll.IsAwayFromBottom() {
+		t.Fatal("expected awayFromBottom=false after animation landed at bottom")
+	}
+	a.chatScroll.mu.Lock()
+	follow := a.chatScroll.followBottom
+	a.chatScroll.mu.Unlock()
+	if !follow {
+		t.Fatal("expected followBottom=true after animation landed at bottom")
+	}
+
+	app.Advance(0)
+	scrolls := app.Find("id:chat-timeline-scroll").Scrolls
+	if len(scrolls) == 0 || !scrolls[len(scrolls)-1].Animated {
+		t.Fatalf("expected short Go to bottom (<= 2 screens) to issue animated ScrollTo, scrolls=%+v", scrolls)
+	}
+}
+
+func TestGoToBottomFarDistanceDowngradesToInstantJump(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!farbottom:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "FarBottom", HistoryStart: state.HistoryReached}
+		s.SelectedRoom = rid
+		for i := 0; i < 120; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$fb%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Body:       fmt.Sprintf("Far line %d", i),
+				Timestamp:  t0.Add(time.Duration(i) * 3 * time.Minute),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$fb119",
+			Timestamp: t0.Add(119 * 3 * time.Minute),
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	for i := 0; i < 4; i++ {
+		app.Advance(0)
+	}
+
+	// Scroll to the very top (> 2 screens away from bottom).
+	app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: 0})
+	app.Advance(0)
+	prevScrollCount := len(app.Find("id:chat-timeline-scroll").Scrolls)
+
+	app.Press("text:Go to bottom")
+	app.Advance(0)
+
+	scrolls := app.Find("id:chat-timeline-scroll").Scrolls
+	if len(scrolls) <= prevScrollCount {
+		t.Fatalf("expected ScrollTo command after clicking Go to bottom, count=%d", len(scrolls))
+	}
+	for _, cmd := range scrolls[prevScrollCount:] {
+		if cmd.Animated {
+			t.Fatalf("expected far (> 2 screens) Go to bottom to downgrade to non-animated jump, got %+v", cmd)
+		}
+	}
+	if got := app.Query("text:Go to bottom"); len(got) != 0 {
+		t.Fatalf("expected Go to bottom pill hidden after jump, got %d", len(got))
+	}
+	if n := app.Find("text:Far line 119"); n.Frame.Size.Width <= 0 {
+		t.Fatal("expected latest message rendered after instant jump to bottom")
+	}
+}
+
+func TestGoToBottomAnimatedYieldsToUserInterrupt(t *testing.T) {
+	setup := func(t *testing.T) (*App, *state.Store, id.RoomID, []*state.Message, core.Points, core.Points, core.Points) {
+		t.Helper()
+		t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+		rid := id.RoomID("!interrupt:example.org")
+		st := state.NewStore()
+		st.WithLock(func(s *state.Store) {
+			s.Account.LoggedIn = true
+			s.Account.Verified = true
+			s.Account.UserID = "@me:example.org"
+			s.Rooms[rid] = &state.Room{ID: rid, Name: "Interrupt", HistoryStart: state.HistoryReached}
+			s.SelectedRoom = rid
+			for i := 0; i < 60; i++ {
+				s.UpsertMessageLocked(rid, &state.Message{
+					EventID:    id.EventID(fmt.Sprintf("$in%d", i)),
+					RoomID:     rid,
+					Sender:     "@alice:example.org",
+					SenderName: "Alice",
+					Body:       fmt.Sprintf("Interrupt line %d", i),
+					Timestamp:  t0.Add(time.Duration(i) * 3 * time.Minute),
+				})
+			}
+			s.ReadPositions[rid] = state.ReadPosition{
+				EventID:   "$in59",
+				Timestamp: t0.Add(59 * 3 * time.Minute),
+			}
+		})
+		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+		app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+		for i := 0; i < 4; i++ {
+			app.Advance(0)
+		}
+		_, contentH, vpH := a.chatScroll.vlist.Metrics()
+		maxY := max(core.Points(0), contentH-vpH)
+		app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: max(core.Points(0), maxY-vpH)})
+		app.Advance(0)
+		startY, contentH, vpH := a.chatScroll.vlist.Metrics()
+		var msgs []*state.Message
+		st.WithRLock(func(s *state.Store) {
+			msgs = append([]*state.Message(nil), s.Timelines[rid]...)
+		})
+		return a, st, rid, msgs, startY, contentH, vpH
+	}
+
+	t.Run("reverse_wheel_immediately_cancels", func(t *testing.T) {
+		a, _, rid, msgs, startY, contentH, vpH := setup(t)
+		a.chatScroll.ScrollToBottomAndMarkRead(nil, rid, true)
+
+		// Frame 1 advances toward bottom.
+		a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+			Offset:      core.Point{Y: startY + 120},
+			ContentSize: core.Size{Width: 600, Height: contentH},
+			Size:        core.Size{Width: 600, Height: vpH},
+		})
+		if a.chatScroll.IsAwayFromBottom() || !a.chatScroll.vlist.HasPin() {
+			t.Fatal("expected animation active on frame 1")
+		}
+
+		// User scrolls back up (reverse direction): must yield control immediately.
+		a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+			Offset:      core.Point{Y: startY + 60},
+			ContentSize: core.Size{Width: 600, Height: contentH},
+			Size:        core.Size{Width: 600, Height: vpH},
+		})
+		if a.chatScroll.vlist.HasPin() {
+			t.Fatal("expected reverse user scroll to clear animated pin")
+		}
+		a.chatScroll.mu.Lock()
+		follow := a.chatScroll.followBottom
+		a.chatScroll.mu.Unlock()
+		if follow {
+			t.Fatal("expected reverse user scroll to set followBottom=false")
+		}
+		if !a.chatScroll.IsAwayFromBottom() {
+			t.Fatal("expected Go to bottom pill to reappear after reverse user scroll")
+		}
+	})
+
+	t.Run("scroll_end_partway_cancels", func(t *testing.T) {
+		a, _, rid, msgs, startY, contentH, vpH := setup(t)
+		a.chatScroll.ScrollToBottomAndMarkRead(nil, rid, true)
+
+		a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+			Offset:      core.Point{Y: startY + 120},
+			ContentSize: core.Size{Width: 600, Height: contentH},
+			Size:        core.Size{Width: 600, Height: vpH},
+		})
+		// Scroll comes to rest partway (e.g. interrupted by same-direction wheel).
+		a.chatScroll.OnScrollEnd()
+		if a.chatScroll.vlist.HasPin() {
+			t.Fatal("expected OnScrollEnd partway to clear animated pin")
+		}
+		a.chatScroll.mu.Lock()
+		follow := a.chatScroll.followBottom
+		a.chatScroll.mu.Unlock()
+		if follow {
+			t.Fatal("expected OnScrollEnd partway to set followBottom=false")
+		}
+		if !a.chatScroll.IsAwayFromBottom() {
+			t.Fatal("expected Go to bottom pill to reappear when scroll rests partway")
+		}
+	})
+
+	t.Run("glide_drift_before_first_frame_does_not_abort", func(t *testing.T) {
+		a, _, rid, msgs, startY, contentH, vpH := setup(t)
+		maxY := max(core.Points(0), contentH-vpH)
+		a.chatScroll.ScrollToBottomAndMarkRead(nil, rid, true)
+
+		// Touchpad upward glide drifted 30pt before platform applied ItemScrollTo.
+		for _, y := range []core.Points{startY - 30, startY + 100, maxY} {
+			a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+				Offset:      core.Point{Y: y},
+				ContentSize: core.Size{Width: 600, Height: contentH},
+				Size:        core.Size{Width: 600, Height: vpH},
+			})
+			if a.chatScroll.IsAwayFromBottom() {
+				t.Fatalf("pill flashed back at y=%.1f after glide handoff", y)
+			}
+		}
+		a.chatScroll.OnScrollEnd()
+		a.chatScroll.mu.Lock()
+		follow := a.chatScroll.followBottom
+		a.chatScroll.mu.Unlock()
+		if !follow {
+			t.Fatal("expected followBottom=true after glide handoff reached bottom")
+		}
+	})
+}
+
+func TestJumpToMessageAnimatedPreservesWindowAndSyncsPill(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!animjump:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "AnimJump", HistoryStart: state.HistoryReached}
+		s.SelectedRoom = rid
+		for i := 0; i < 80; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$aj%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Body:       fmt.Sprintf("Jump line %d", i),
+				Timestamp:  t0.Add(time.Duration(i) * 3 * time.Minute),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$aj79",
+			Timestamp: t0.Add(79 * 3 * time.Minute),
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	for i := 0; i < 4; i++ {
+		app.Advance(0)
+	}
+
+	startY, contentH, vpH := a.chatScroll.vlist.Metrics()
+	var msgs []*state.Message
+	st.WithRLock(func(s *state.Store) {
+		msgs = append([]*state.Message(nil), s.Timelines[rid]...)
+	})
+
+	// Jump to a nearby message (~1 screen up): animates without blanking launch frame.
+	targetIdx := 65
+	a.chatScroll.JumpToMessage(rid, msgs[targetIdx].EventID)
+
+	afterLaunchY, _, _ := a.chatScroll.vlist.Metrics()
+	if math.Abs(float64(afterLaunchY-startY)) > 1 {
+		t.Fatalf("animated JumpToMessage jumped scrollY from %.1f to %.1f on launch", startY, afterLaunchY)
+	}
+	a.chatScroll.vlist.mu.Lock()
+	targetY := a.chatScroll.vlist.pin.animTargetY
+	animating := a.chatScroll.vlist.pin.animating
+	a.chatScroll.vlist.mu.Unlock()
+	if !animating {
+		t.Fatal("expected nearby JumpToMessage to animate")
+	}
+
+	// Mid-flight upward frames keep pin active and show the Go to bottom pill once away from bottom.
+	midY := (startY + targetY) / 2
+	a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+		Offset:      core.Point{Y: midY},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+	if !a.chatScroll.vlist.HasPin() {
+		t.Fatal("expected JumpToMessage pin to stay active during upward animation")
+	}
+	if !a.chatScroll.IsAwayFromBottom() {
+		t.Fatal("expected Go to bottom pill to show once JumpToMessage scrolls away from bottom")
+	}
+
+	// Landing clears animating state and keeps Go to bottom pill visible.
+	a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+		Offset:      core.Point{Y: targetY},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+	a.chatScroll.OnScrollEnd()
+	if !a.chatScroll.IsAwayFromBottom() {
+		t.Fatal("expected Go to bottom pill visible after JumpToMessage landed away from bottom")
+	}
+	app.Advance(0)
+
+	// Jump to a far message (> 2 screens away): downgrades to instant non-animated jump.
+	prevScrolls := len(app.Find("id:chat-timeline-scroll").Scrolls)
+	a.chatScroll.JumpToMessage(rid, msgs[5].EventID)
+	app.Advance(0)
+	scrolls := app.Find("id:chat-timeline-scroll").Scrolls
+	if len(scrolls) <= prevScrolls {
+		t.Fatalf("expected ScrollTo command for far JumpToMessage, count=%d", len(scrolls))
+	}
+	for _, cmd := range scrolls[prevScrolls:] {
+		if cmd.Animated {
+			t.Fatalf("expected far (> 2 screens) JumpToMessage to downgrade to non-animated jump, got %+v", cmd)
+		}
+	}
+}
+
+func TestGoToBottomAnimatedRowMeasurementRebasesAndRetargetsSmoothly(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!animmeasure:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "AnimMeasure", HistoryStart: state.HistoryReached}
+		s.SelectedRoom = rid
+		for i := 0; i < 60; i++ {
+			s.UpsertMessageLocked(rid, &state.Message{
+				EventID:    id.EventID(fmt.Sprintf("$am%d", i)),
+				RoomID:     rid,
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Body:       fmt.Sprintf("Measure line %d", i),
+				Timestamp:  t0.Add(time.Duration(i) * 3 * time.Minute),
+			})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{
+			EventID:   "$am59",
+			Timestamp: t0.Add(59 * 3 * time.Minute),
+		}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	for i := 0; i < 4; i++ {
+		app.Advance(0)
+	}
+
+	_, contentH, vpH := a.chatScroll.vlist.Metrics()
+	maxY := max(core.Points(0), contentH-vpH)
+	app.ScrollTo("id:chat-timeline-scroll", core.Point{Y: max(core.Points(0), maxY-vpH)})
+	app.Advance(0)
+	startY, contentH, vpH := a.chatScroll.vlist.Metrics()
+	var msgs []*state.Message
+	st.WithRLock(func(s *state.Store) {
+		msgs = append([]*state.Message(nil), s.Timelines[rid]...)
+	})
+
+	prevScrolls := len(app.Find("id:chat-timeline-scroll").Scrolls)
+	a.chatScroll.ScrollToBottomAndMarkRead(nil, rid, true)
+
+	// Mid-animation frame.
+	midY := startY + 120
+	a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+		Offset:      core.Point{Y: midY},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+
+	// Row strictly above viewport shrinks by 40pt: platform AnchorContent shifts offset by -40pt.
+	a.chatScroll.vlist.mu.Lock()
+	aboveH := a.chatScroll.vlist.rowH[0]
+	a.chatScroll.vlist.mu.Unlock()
+	a.chatScroll.OnRowMeasured("$am0", 0, max(core.Points(10), aboveH-40))
+
+	// Rebased offset (-40pt + 20pt animation progress = midY - 20) must stay on animation path.
+	_, contentH, vpH = a.chatScroll.vlist.Metrics()
+	a.chatScroll.OnScroll(nil, rid, msgs, core.ScrollEvent{
+		Offset:      core.Point{Y: midY - 20},
+		ContentSize: core.Size{Width: 600, Height: contentH},
+		Size:        core.Size{Width: 600, Height: vpH},
+	})
+	if !a.chatScroll.vlist.HasPin() || a.chatScroll.IsAwayFromBottom() {
+		t.Fatal("shrink above viewport during animation falsely cancelled animated pin")
+	}
+
+	// Row below viewport grows by +80pt: must retarget with Animated=true, never interrupt with Animated=false.
+	a.chatScroll.vlist.mu.Lock()
+	tailH := a.chatScroll.vlist.rowH[len(msgs)-1]
+	a.chatScroll.vlist.mu.Unlock()
+	a.chatScroll.OnRowMeasured("$am59", 0, tailH+80)
+	a.chatScroll.vlist.SyncScrollTo()
+	app.Advance(0)
+
+	scrolls := app.Find("id:chat-timeline-scroll").Scrolls
+	if len(scrolls) <= prevScrolls {
+		t.Fatalf("expected animated ScrollTo commands, count=%d", len(scrolls))
+	}
+	for _, cmd := range scrolls[prevScrolls:] {
+		if !cmd.By && !cmd.Animated {
+			t.Fatalf("OnRowMeasured interrupted animated scroll with non-animated ScrollTo: %+v", cmd)
+		}
+	}
+}

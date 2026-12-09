@@ -33,6 +33,9 @@ const (
 	// vlistPageFraction is GTK's page_increment: a page step keeps the
 	// previous screen's last tenth in view as context.
 	vlistPageFraction = core.Points(0.9)
+	// vlistMaxAnimatedScreens caps programmatic animated jumps so long cross-window
+	// jumps switch in one commit instead of churning rows every animation frame.
+	vlistMaxAnimatedScreens = core.Points(2)
 	// avatarStickyInset is how far a group's avatar pins below the viewport top.
 	avatarStickyInset = core.Points(8)
 )
@@ -70,6 +73,55 @@ type vlistPin struct {
 	index      int
 	viewPos    float32
 	viewOffset core.Points
+
+	animating   bool
+	animStarted bool
+	animFromY   core.Points
+	animTargetY core.Points
+	animLastY   core.Points
+}
+
+func (p *vlistPin) shiftAnim(delta core.Points) {
+	if p == nil || !p.animating || delta == 0 {
+		return
+	}
+	p.animFromY += delta
+	p.animTargetY += delta
+	p.animLastY += delta
+}
+
+func (p *vlistPin) acceptAnimOffset(y core.Points) bool {
+	if p == nil || !p.animating {
+		return false
+	}
+	const tol = core.Points(2)
+	if !p.animStarted {
+		if p.animTargetY > p.animFromY {
+			if y > p.animTargetY+tol {
+				return false
+			}
+			p.animFromY = min(p.animFromY, y)
+		} else {
+			if y < p.animTargetY-tol {
+				return false
+			}
+			p.animFromY = max(p.animFromY, y)
+		}
+		p.animStarted = true
+		p.animLastY = y
+		return true
+	}
+	if p.animTargetY > p.animFromY {
+		if y < p.animLastY-tol || y > p.animTargetY+tol {
+			return false
+		}
+	} else {
+		if y > p.animLastY+tol || y < p.animTargetY-tol {
+			return false
+		}
+	}
+	p.animLastY = y
+	return true
 }
 
 // chatVirtualList is a Telegram-style virtualized chat timeline built on
@@ -496,12 +548,60 @@ func (v *chatVirtualList) setExpectedYLocked(y core.Points) {
 	v.hasPageScroll = false
 }
 
+func (v *chatVirtualList) reconcileAnimatingPinLocked(
+	hasAnchor bool, anchorKey string, anchorScreenY core.Points, clampIfNoAnchor bool,
+) (anchorShift core.Points, scrollTo *core.Points, scrollToAnim, scheduleRetarget bool) {
+	if hasAnchor {
+		if idx, ok := v.keyIndex[anchorKey]; ok {
+			newY := v.clampYLocked(v.offsets[idx] - anchorScreenY)
+			if shift := newY - v.scrollY; math.Abs(float64(shift)) >= float64(vlistHeightEpsilon) {
+				anchorShift = shift
+				v.scrollY = newY
+				v.pin.shiftAnim(shift)
+			}
+		}
+	} else if clampIfNoAnchor {
+		v.scrollY = v.clampYLocked(v.scrollY)
+	}
+	if target, ok := v.targetForPinLocked(v.pin); ok && math.Abs(float64(target-v.pin.animTargetY)) > 2 {
+		if v.postFn != nil {
+			scheduleRetarget = true
+		} else {
+			scrollToAnim = v.shouldAnimateLocked(target, true)
+			if y, hasRef := v.issueScrollToLocked(target, scrollToAnim); hasRef {
+				scrollTo = &y
+			}
+		}
+	}
+	return anchorShift, scrollTo, scrollToAnim, scheduleRetarget
+}
+
+func (v *chatVirtualList) shouldAnimateLocked(target core.Points, animated bool) bool {
+	if !animated || v.ref == nil || v.viewportH <= 0 || !v.hasPlatformScroll {
+		return false
+	}
+	dist := core.Points(math.Abs(float64(target - v.scrollY)))
+	return dist > 1 && dist <= v.viewportH*vlistMaxAnimatedScreens
+}
+
 func (v *chatVirtualList) issueScrollToLocked(y core.Points, animated bool) (core.Points, bool) {
 	y = v.clampYLocked(y)
-	v.scrollY = y
 	v.hasPageScroll = false
-	if !animated {
-		v.setExpectedYLocked(y)
+	if animated {
+		v.hasExpectedY = false
+		if v.pin != nil {
+			v.pin.animating = true
+			v.pin.animStarted = false
+			v.pin.animFromY = v.scrollY
+			v.pin.animTargetY = y
+			v.pin.animLastY = v.scrollY
+		}
+		return y, v.ref != nil
+	}
+	v.scrollY = y
+	v.setExpectedYLocked(y)
+	if v.pin != nil {
+		v.pin.animating = false
 	}
 	return y, v.ref != nil
 }
@@ -697,6 +797,8 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 // context focusedSession (0 for live, >0 for a detached focused view).
 func (v *chatVirtualList) SetTimeline(roomID id.RoomID, focusedSession uint64, hasEndFooter bool, msgs []*state.Message, keepBottom bool) {
 	var scrollTo *core.Points
+	var scrollToAnim bool
+	var scheduleRetarget bool
 
 	v.mu.Lock()
 	oldCount := len(v.msgs)
@@ -709,7 +811,7 @@ func (v *chatVirtualList) SetTimeline(roomID id.RoomID, focusedSession uint64, h
 	var anchorKey string
 	var anchorScreenY core.Points
 	hasAnchor := false
-	if sameRoom && !keepBottom && v.pin == nil {
+	if sameRoom && ((v.pin == nil && !keepBottom) || (v.pin != nil && v.pin.animating)) {
 		anchorKey, anchorScreenY, hasAnchor = v.topAnchorLocked()
 	}
 
@@ -736,7 +838,9 @@ func (v *chatVirtualList) SetTimeline(roomID id.RoomID, focusedSession uint64, h
 	prevTargetTopSpacer := v.targetTopSpacer
 	lastPlatY, hasPlat := v.lastPlatformY, v.hasPlatformScroll
 
-	if v.pin != nil {
+	if v.pin != nil && v.pin.animating {
+		anchorShift, scrollTo, scrollToAnim, scheduleRetarget = v.reconcileAnimatingPinLocked(hasAnchor, anchorKey, anchorScreenY, true)
+	} else if v.pin != nil {
 		if target, ok := v.targetForPinLocked(v.pin); ok {
 			if y, hasRef := v.issueScrollToLocked(target, false); hasRef {
 				scrollTo = &y
@@ -789,8 +893,10 @@ func (v *chatVirtualList) SetTimeline(roomID id.RoomID, focusedSession uint64, h
 	}
 
 	v.publishWindow()
-	if scrollTo != nil {
-		v.applyScrollTo(prof, "SetMessages", roomID, *scrollTo, false, true, map[string]any{"total_h": float32(totalH)})
+	if scheduleRetarget {
+		v.scheduleSync()
+	} else if scrollTo != nil {
+		v.applyScrollTo(prof, "SetMessages", roomID, *scrollTo, scrollToAnim, !scrollToAnim, map[string]any{"total_h": float32(totalH)})
 	}
 	if loadMore != nil {
 		loadMore()
@@ -806,6 +912,8 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 		return
 	}
 	var scrollTo *core.Points
+	var scrollToAnim bool
+	var scheduleRetarget bool
 
 	v.mu.Lock()
 	roomID, prof := v.roomID, v.prof
@@ -815,7 +923,7 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 	var anchorKey string
 	var anchorScreenY core.Points
 	hasAnchor := false
-	if sizeChanged && len(v.msgs) > 0 && v.pin == nil && !keepBottom {
+	if sizeChanged && len(v.msgs) > 0 && ((v.pin == nil && !keepBottom) || (v.pin != nil && v.pin.animating)) {
 		anchorKey, anchorScreenY, hasAnchor = v.topAnchorLocked()
 	}
 
@@ -825,7 +933,9 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 	}
 	if sizeChanged && len(v.msgs) > 0 {
 		v.rebuildLayoutLocked()
-		if v.pin != nil {
+		if v.pin != nil && v.pin.animating {
+			_, scrollTo, scrollToAnim, scheduleRetarget = v.reconcileAnimatingPinLocked(hasAnchor, anchorKey, anchorScreenY, true)
+		} else if v.pin != nil {
 			if target, ok := v.targetForPinLocked(v.pin); ok {
 				if y, hasRef := v.issueScrollToLocked(target, false); hasRef {
 					scrollTo = &y
@@ -864,11 +974,13 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 		prof.NoteViewportLayout(string(roomID), float32(w), float32(h), keepBottom)
 		v.publishWindow()
 	}
-	if scrollTo != nil {
+	if scheduleRetarget {
+		v.scheduleSync()
+	} else if scrollTo != nil {
 		if hasPost {
 			v.scheduleSync()
 		} else {
-			v.applyScrollTo(prof, "OnViewportLayout", roomID, *scrollTo, false, true, map[string]any{"total_h": float32(totalH)})
+			v.applyScrollTo(prof, "OnViewportLayout", roomID, *scrollTo, scrollToAnim, !scrollToAnim, map[string]any{"total_h": float32(totalH)})
 		}
 	}
 	if loadMore != nil {
@@ -887,6 +999,8 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 		return
 	}
 	var scrollTo *core.Points
+	var scrollToAnim bool
+	var scheduleRetarget bool
 
 	v.mu.Lock()
 	roomID, prof := v.roomID, v.prof
@@ -898,7 +1012,7 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 	prevH := v.rowH[idx]
 	v.heights[key] = h
 	if math.Abs(float64(h-prevH)) < float64(vlistHeightEpsilon) {
-		if v.pin != nil && v.viewportMeasuredLocked() {
+		if v.pin != nil && !v.pin.animating && v.viewportMeasuredLocked() {
 			v.pin = nil
 		}
 		v.mu.Unlock()
@@ -909,7 +1023,7 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 	var anchorKey string
 	var anchorScreenY core.Points
 	hasAnchor := false
-	if v.pin == nil && !keepBottom {
+	if (v.pin == nil && !keepBottom) || (v.pin != nil && v.pin.animating) {
 		anchorKey, anchorScreenY, hasAnchor = v.topAnchorLocked()
 		if hasAnchor && v.keyIndex[anchorKey] <= idx {
 			hasAnchor = false
@@ -918,7 +1032,9 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 
 	v.rebuildLayoutLocked()
 
-	if v.pin != nil {
+	if v.pin != nil && v.pin.animating {
+		_, scrollTo, scrollToAnim, scheduleRetarget = v.reconcileAnimatingPinLocked(hasAnchor, anchorKey, anchorScreenY, false)
+	} else if v.pin != nil {
 		if target, ok := v.targetForPinLocked(v.pin); ok && math.Abs(float64(target-v.scrollY)) >= float64(vlistHeightEpsilon) {
 			if y, hasRef := v.issueScrollToLocked(target, false); hasRef {
 				scrollTo = &y
@@ -948,12 +1064,14 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 
 	prof.NoteRowLayout(string(roomID), key, idx, float32(originY), float32(h), float32(prevH))
 	v.publishWindow()
-	if scrollTo != nil && v.ref != nil {
+	if scheduleRetarget {
+		v.scheduleSync()
+	} else if scrollTo != nil && v.ref != nil {
 		if hasPost {
 			// Coalesce all row measurements in the same layout pass into one ScrollTo.
 			v.scheduleSync()
 		} else {
-			v.applyScrollTo(prof, "OnRowMeasured", roomID, *scrollTo, false, false, map[string]any{"key": key, "idx": idx, "total_h": float32(totalH)})
+			v.applyScrollTo(prof, "OnRowMeasured", roomID, *scrollTo, scrollToAnim, false, map[string]any{"key": key, "idx": idx, "total_h": float32(totalH)})
 		}
 	}
 	if loadMore != nil {
@@ -982,9 +1100,35 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 		v.viewportH = ev.Size.Height
 	}
 	v.lastPlatformY, v.hasPlatformScroll = ev.Offset.Y, true
+	var settleSync bool
+	var settleTo *core.Points
 	if v.hasExpectedY && math.Abs(float64(ev.Offset.Y-v.expectedY)) <= 2 {
 		isEcho, v.hasExpectedY = true, false
 		v.scrollY = v.clampYLocked(ev.Offset.Y)
+	} else if v.pin != nil && v.pin.animating {
+		y := v.clampYLocked(ev.Offset.Y)
+		v.scrollY = y
+		arrived := math.Abs(float64(ev.Offset.Y-v.pin.animTargetY)) <= 2 ||
+			math.Abs(float64(y-v.pin.animTargetY)) <= 2
+		if arrived {
+			isEcho = true
+			v.pin.animating = false
+			if target, ok := v.targetForPinLocked(v.pin); ok && math.Abs(float64(target-v.scrollY)) >= float64(vlistHeightEpsilon) {
+				if v.postFn != nil {
+					settleSync = true
+				} else if stY, hasRef := v.issueScrollToLocked(target, false); hasRef {
+					settleTo = &stY
+				}
+			} else if v.viewportMeasuredLocked() {
+				v.pin = nil
+			}
+		} else if v.pin.acceptAnimOffset(ev.Offset.Y) {
+			isEcho = true
+		} else {
+			v.pin = nil
+			v.hasExpectedY, v.needsSync, v.userMoved = false, false, true
+			v.syncSeq++
+		}
 	} else {
 		v.hasExpectedY, v.needsSync, v.userMoved = false, false, true
 		v.syncSeq++
@@ -1006,6 +1150,11 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 
 	prof.NotePlatformScroll(string(roomID), float32(ev.Offset.Y), float32(ev.ContentSize.Height), float32(ev.Size.Height), isEcho, false, pinActive, expectedQueued, topEvID, topOff)
 	v.publishWindow()
+	if settleSync {
+		v.scheduleSync()
+	} else if settleTo != nil {
+		v.applyScrollTo(prof, "OnPlatformScroll.settle", roomID, *settleTo, false, false, nil)
+	}
 	if loadMore != nil {
 		loadMore()
 	}
@@ -1013,6 +1162,31 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 		loadMoreEnd()
 	}
 	return isEcho, firstVis, lastVis, visOK
+}
+
+// OnScrollEnd finalizes any in-flight animated pin once the platform scroll
+// comes to rest. It returns true when the scroll rested away from the pin's
+// target (for example, a same-direction wheel scroll interrupted it partway).
+func (v *chatVirtualList) OnScrollEnd() (interruptedAnim bool) {
+	v.mu.Lock()
+	if v.pin != nil && v.pin.animating {
+		target, ok := v.targetForPinLocked(v.pin)
+		atTarget := math.Abs(float64(v.scrollY-v.pin.animTargetY)) <= 2 ||
+			(ok && math.Abs(float64(v.scrollY-target)) <= 2)
+		if atTarget {
+			v.pin.animating = false
+			if (!ok || math.Abs(float64(target-v.scrollY)) < float64(vlistHeightEpsilon)) && v.viewportMeasuredLocked() {
+				v.pin = nil
+			}
+		} else {
+			v.pin = nil
+			v.needsSync = false
+			v.syncSeq++
+			interruptedAnim = true
+		}
+	}
+	v.mu.Unlock()
+	return interruptedAnim
 }
 
 // HasPin reports whether a programmatic scroll pin (restore/jump) is active.
@@ -1054,17 +1228,22 @@ func (v *chatVirtualList) ScrollToIndexAt(index int, viewPos float32, viewOffset
 	var targetY core.Points
 	var ok bool
 	if target, valid := v.targetForPinLocked(pin); valid {
+		animated = v.shouldAnimateLocked(target, animated)
 		targetY, ok = v.issueScrollToLocked(target, animated)
 		if !animated && v.viewportMeasuredLocked() {
 			v.pin = nil
 		}
+	} else {
+		animated = false
 	}
 	totalH := v.totalH
 	v.mu.Unlock()
 
-	v.publishWindow()
+	if !animated {
+		v.publishWindow()
+	}
 	if ok {
-		v.applyScrollTo(prof, "ScrollToIndexAt", roomID, targetY, animated, true, map[string]any{
+		v.applyScrollTo(prof, "ScrollToIndexAt", roomID, targetY, animated, !animated, map[string]any{
 			"index": index, "key": pin.key, "view_pos": viewPos, "view_offset": float32(viewOffset), "total_h": float32(totalH),
 		})
 	}
@@ -1118,16 +1297,20 @@ func (v *chatVirtualList) ScrollToEnd(animated bool) {
 	v.mu.Lock()
 	roomID, prof := v.roomID, v.prof
 	v.pin = &vlistPin{end: true}
-	targetY, ok := v.issueScrollToLocked(v.maxScrollYLocked(), animated)
+	target := v.maxScrollYLocked()
+	animated = v.shouldAnimateLocked(target, animated)
+	targetY, ok := v.issueScrollToLocked(target, animated)
 	if !animated && v.viewportMeasuredLocked() {
 		v.pin = nil
 	}
 	totalH := v.totalH
 	v.mu.Unlock()
 
-	v.publishWindow()
+	if !animated {
+		v.publishWindow()
+	}
 	if ok {
-		v.applyScrollTo(prof, "ScrollToEnd", roomID, targetY, animated, true, map[string]any{"total_h": float32(totalH)})
+		v.applyScrollTo(prof, "ScrollToEnd", roomID, targetY, animated, !animated, map[string]any{"total_h": float32(totalH)})
 	}
 }
 
@@ -1142,23 +1325,38 @@ func (v *chatVirtualList) SyncScrollTo() {
 		return
 	}
 	hadPin, desired, hasDesired := v.pin != nil, v.scrollY, true
+	animating := v.pin != nil && v.pin.animating
 	if v.pin != nil {
 		desired, hasDesired = v.targetForPinLocked(v.pin)
 	}
 	var targetY core.Points
 	var ok bool
+	var animated bool
 	if hasDesired {
 		desired = v.clampYLocked(desired)
-		alreadyThere := v.hasPlatformScroll && math.Abs(float64(v.lastPlatformY-desired)) <= 1.0
-		if !alreadyThere {
-			targetY, ok = v.issueScrollToLocked(desired, false)
+		if animating {
+			if math.Abs(float64(desired-v.pin.animTargetY)) > 2 {
+				animated = v.shouldAnimateLocked(desired, true)
+				targetY, ok = v.issueScrollToLocked(desired, animated)
+				if !animated && v.viewportMeasuredLocked() {
+					v.pin = nil
+				}
+			}
+		} else {
+			alreadyThere := v.hasPlatformScroll && math.Abs(float64(v.lastPlatformY-desired)) <= 1.0
+			if !alreadyThere {
+				targetY, ok = v.issueScrollToLocked(desired, false)
+			}
 		}
 	}
 	totalH := v.totalH
 	v.mu.Unlock()
 
+	if ok && !animated {
+		v.publishWindow()
+	}
 	if ok {
-		v.applyScrollTo(prof, "SyncScrollTo", roomID, targetY, false, false, map[string]any{"had_pin": hadPin, "total_h": float32(totalH)})
+		v.applyScrollTo(prof, "SyncScrollTo", roomID, targetY, animated, false, map[string]any{"had_pin": hadPin, "total_h": float32(totalH)})
 	}
 }
 
