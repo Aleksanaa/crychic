@@ -282,16 +282,28 @@ func (s *Service) UpgradeRoomVersion(ctx context.Context, roomID id.RoomID, newV
 	if s.client == nil || s.client.API == nil || roomID == "" {
 		return "", ErrClientUnavailable
 	}
+	var create *event.CreateEventContent
+	if dbRoom, err := s.client.DB.Room.Get(ctx, roomID); err == nil && dbRoom != nil {
+		create = dbRoom.CreationContent
+	}
 	resp, err := s.client.API.UpgradeRoom(ctx, &jsoncmd.UpgradeRoomParams{
-		RoomID: roomID,
-		ReqUpgradeRoom: &mautrix.ReqUpgradeRoom{
-			NewVersion: newVersion,
-		},
+		RoomID:         roomID,
+		ReqUpgradeRoom: upgradeRoomRequest(newVersion, create),
 	})
 	if err != nil {
 		return "", err
 	}
 	return resp.ReplacementRoom, nil
+}
+
+// upgradeRoomRequest carries the old room's additional creators over, since
+// servers do not copy them into the replacement room.
+func upgradeRoomRequest(newVersion id.RoomVersion, create *event.CreateEventContent) *mautrix.ReqUpgradeRoom {
+	req := &mautrix.ReqUpgradeRoom{NewVersion: newVersion}
+	if create != nil && newVersion.PrivilegedRoomCreators() {
+		req.AdditionalCreators = create.AdditionalCreators
+	}
+	return req
 }
 
 func appendUniqueAlias(list []id.RoomAlias, a id.RoomAlias) []id.RoomAlias {
