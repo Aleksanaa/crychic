@@ -160,11 +160,15 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 	}
 
 	a.chatScroll.BindSignals(cx)
-	a.chatScroll.vlist.SetOnLoadMoreAtStart(func() {
-		rid := a.selectedRoom.Get()
-		if rid != "" && a.matrix != nil {
-			go a.matrix.PaginateOlder(context.Background(), rid)
+	a.chatScroll.vlist.SetOnLoadMoreAtStart(func(rid id.RoomID) {
+		if a.matrix == nil {
+			return
 		}
+		go func() {
+			if err := a.matrix.PaginateOlder(context.Background(), rid); err != nil {
+				a.chatScroll.vlist.RearmLoadMoreAtStart(rid)
+			}
+		}()
 	})
 	a.bindChatAutoFollowEffects(cx, timelineMemo)
 

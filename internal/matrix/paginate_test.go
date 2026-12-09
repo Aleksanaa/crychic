@@ -153,7 +153,9 @@ func TestPaginateOlderPassesUnrenderedTail(t *testing.T) {
 	svc := newUnrenderedTailService(t, hs)
 
 	for range 3 {
-		svc.PaginateOlder(context.Background(), paginateRoom)
+		if err := svc.PaginateOlder(context.Background(), paginateRoom); err != nil {
+			t.Fatalf("PaginateOlder: %v", err)
+		}
 	}
 	if !timelineHas(svc, paginateMiddle) || !timelineHas(svc, paginateOldest) {
 		t.Fatalf("history not fully loaded after 3 PaginateOlder calls; /messages from tokens: %q, want %q", hs.seenFroms(), []string{paginateFirstPage, paginateLastPage})
@@ -166,7 +168,9 @@ func TestPaginateOlderContinuesPastUnrenderedPage(t *testing.T) {
 	hs := &unrenderedTailHomeserver{reactionOnly: true}
 	svc := newUnrenderedTailService(t, hs)
 
-	svc.PaginateOlder(context.Background(), paginateRoom)
+	if err := svc.PaginateOlder(context.Background(), paginateRoom); err != nil {
+		t.Fatalf("PaginateOlder: %v", err)
+	}
 	if !timelineHas(svc, paginateOldest) {
 		t.Fatalf("oldest message not loaded after one PaginateOlder call; /messages from tokens: %q, want %q", hs.seenFroms(), []string{paginateFirstPage, paginateLastPage})
 	}

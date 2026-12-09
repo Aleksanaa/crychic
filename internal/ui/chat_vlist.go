@@ -103,7 +103,7 @@ type chatVirtualList struct {
 
 	userMoved        bool
 	lastLoadStartKey string
-	onLoadMoreAtTop  func()
+	onLoadMoreAtTop  func(id.RoomID)
 
 	topSpacerSig    *core.Signal[core.Points]
 	totalHSig       *core.Signal[core.Points]
@@ -141,10 +141,48 @@ func (v *chatVirtualList) BindSignals(cx *core.Scope) {
 	v.publishWindow()
 }
 
-func (v *chatVirtualList) SetOnLoadMoreAtStart(fn func()) {
+func (v *chatVirtualList) SetOnLoadMoreAtStart(fn func(id.RoomID)) {
 	v.mu.Lock()
 	v.onLoadMoreAtTop = fn
 	v.mu.Unlock()
+}
+
+// RearmLoadMoreAtStart lets roomID's current earliest row load older history
+// again after a failed load, so the next scroll or timeline change retries.
+func (v *chatVirtualList) RearmLoadMoreAtStart(roomID id.RoomID) {
+	v.mu.Lock()
+	if v.roomID == roomID {
+		v.lastLoadStartKey = ""
+	}
+	v.mu.Unlock()
+}
+
+// loadMoreAtTopLocked claims a load of older history when the top of the
+// timeline is within reach: the user scrolled near it, or the rows do not fill
+// the viewport, so no scroll can get there. Each earliest row claims at most
+// one load. The returned func, if any, must run after unlocking.
+func (v *chatVirtualList) loadMoreAtTopLocked(caller string) func() {
+	if v.onLoadMoreAtTop == nil || len(v.msgs) == 0 || v.viewportH <= 0 {
+		return nil
+	}
+	nearTop := v.userMoved && v.scrollY <= v.viewportH*vlistLoadMoreScreens
+	if !nearTop && v.maxScrollYLocked() > 0 {
+		return nil
+	}
+	key := v.keys[0]
+	if key == "" || key == v.lastLoadStartKey {
+		return nil
+	}
+	v.lastLoadStartKey = key
+	load, roomID, prof := v.onLoadMoreAtTop, v.roomID, v.prof
+	data := map[string]any{
+		"caller": caller, "earliest_key": key, "scroll_y": float32(v.scrollY),
+		"viewport_h": float32(v.viewportH), "total_h": float32(v.totalH),
+	}
+	return func() {
+		prof.Record(uiprof.ActorUI, "vlist.load_more_top", string(roomID), data)
+		load(roomID)
+	}
 }
 
 func messageRowKey(m *state.Message) string {
@@ -692,6 +730,7 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 	}
 	prof, totalH, curY, hasPin := v.prof, v.totalH, v.scrollY, v.pin != nil
 	topH, botH, rows := v.computeWindowLocked()
+	loadMore := v.loadMoreAtTopLocked("SetMessages")
 	v.mu.Unlock()
 
 	if prof != nil {
@@ -715,6 +754,9 @@ func (v *chatVirtualList) SetMessages(roomID id.RoomID, msgs []*state.Message, k
 	v.publishWindow()
 	if scrollTo != nil {
 		v.applyScrollTo(prof, "SetMessages", roomID, *scrollTo, false, true, map[string]any{"total_h": float32(totalH)})
+	}
+	if loadMore != nil {
+		loadMore()
 	}
 }
 
@@ -772,6 +814,10 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 		}
 	}
 	totalH, hasPost := v.totalH, v.postFn != nil
+	var loadMore func()
+	if sizeChanged {
+		loadMore = v.loadMoreAtTopLocked("OnViewportLayout")
+	}
 	v.mu.Unlock()
 
 	if sizeChanged {
@@ -784,6 +830,9 @@ func (v *chatVirtualList) OnViewportLayout(w, h core.Points, keepBottom bool) {
 		} else {
 			v.applyScrollTo(prof, "OnViewportLayout", roomID, *scrollTo, false, true, map[string]any{"total_h": float32(totalH)})
 		}
+	}
+	if loadMore != nil {
+		loadMore()
 	}
 }
 
@@ -861,6 +910,7 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 		}
 	}
 	totalH, hasPost := v.totalH, v.postFn != nil
+	loadMore := v.loadMoreAtTopLocked("OnRowMeasured")
 	v.mu.Unlock()
 
 	prof.NoteRowLayout(string(roomID), key, idx, float32(originY), float32(h), float32(prevH))
@@ -873,6 +923,9 @@ func (v *chatVirtualList) OnRowMeasured(key string, originY, h core.Points, keep
 			v.applyScrollTo(prof, "OnRowMeasured", roomID, *scrollTo, false, false, map[string]any{"key": key, "idx": idx, "total_h": float32(totalH)})
 		}
 	}
+	if loadMore != nil {
+		loadMore()
+	}
 }
 
 // OnPlatformScroll updates scrollY from a native core.ScrollEvent.
@@ -883,8 +936,6 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 		v.mu.Unlock()
 		return false, firstVis, lastVis, visOK
 	}
-	var loadMoreFn func()
-
 	v.mu.Lock()
 	roomID, prof := v.roomID, v.prof
 	expectedQueued := 0
@@ -913,19 +964,13 @@ func (v *chatVirtualList) OnPlatformScroll(ev core.ScrollEvent) (isEcho bool, fi
 	}
 	firstVis, lastVis, visOK = v.viewableRangeLocked()
 
-	var loadMoreKey string
-	if !ev.Stale && v.userMoved && v.onLoadMoreAtTop != nil && len(v.msgs) > 0 && v.viewportH > 0 && v.scrollY <= v.viewportH*vlistLoadMoreScreens {
-		if earliestKey := v.keys[0]; earliestKey != "" && earliestKey != v.lastLoadStartKey {
-			v.lastLoadStartKey, loadMoreKey, loadMoreFn = earliestKey, earliestKey, v.onLoadMoreAtTop
-		}
-	}
+	loadMore := v.loadMoreAtTopLocked("OnPlatformScroll")
 	v.mu.Unlock()
 
 	prof.NotePlatformScroll(string(roomID), float32(ev.Offset.Y), float32(ev.ContentSize.Height), float32(ev.Size.Height), isEcho, false, pinActive, expectedQueued, topEvID, topOff)
 	v.publishWindow()
-	if loadMoreFn != nil {
-		prof.Record(uiprof.ActorUI, "vlist.load_more_top", string(roomID), map[string]any{"earliest_key": loadMoreKey, "scroll_y": float32(ev.Offset.Y), "viewport_h": float32(ev.Size.Height)})
-		loadMoreFn()
+	if loadMore != nil {
+		loadMore()
 	}
 	return isEcho, firstVis, lastVis, visOK
 }

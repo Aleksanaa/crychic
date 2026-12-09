@@ -1514,7 +1514,7 @@ func TestStaleScrollDoesNotTriggerLoadMoreAtTop(t *testing.T) {
 	rid := id.RoomID("!staleload:example.org")
 	v := newChatVirtualList(nil)
 	loadCount := 0
-	v.SetOnLoadMoreAtStart(func() { loadCount++ })
+	v.SetOnLoadMoreAtStart(func(id.RoomID) { loadCount++ })
 	v.OnViewportLayout(800, 600, false)
 
 	msgs := make([]*state.Message, 40)
@@ -1543,6 +1543,82 @@ func TestStaleScrollDoesNotTriggerLoadMoreAtTop(t *testing.T) {
 	})
 	if loadCount != 0 {
 		t.Fatalf("stale scroll event triggered loadMoreAtTop (%d times), want 0", loadCount)
+	}
+}
+
+// A timeline shorter than the viewport cannot be scrolled toward the top, so
+// it must load older history on its own until it fills the viewport.
+func TestLoadMoreAtTopWhenRowsFitViewport(t *testing.T) {
+	rid := id.RoomID("!fitload:example.org")
+	v := newChatVirtualList(nil)
+	var loads []id.RoomID
+	v.SetOnLoadMoreAtStart(func(r id.RoomID) { loads = append(loads, r) })
+	v.OnViewportLayout(800, 600, false)
+
+	msgs := []*state.Message{
+		{EventID: "$fit1", RoomID: rid, Body: "msg"},
+		{EventID: "$fit2", RoomID: rid, Body: "msg"},
+	}
+	v.SetMessages(rid, msgs, true)
+	if len(loads) != 1 || loads[0] != rid {
+		t.Fatalf("loads = %v, want one load for %s", loads, rid)
+	}
+	v.SetMessages(rid, msgs, true)
+	if len(loads) != 1 {
+		t.Fatalf("same earliest row loaded again: %d loads", len(loads))
+	}
+
+	older := append([]*state.Message{{EventID: "$fit0", RoomID: rid, Body: "msg"}}, msgs...)
+	v.SetMessages(rid, older, true)
+	if len(loads) != 2 {
+		t.Fatalf("new earliest row of a short timeline did not load: %d loads, want 2", len(loads))
+	}
+
+	full := make([]*state.Message, 40)
+	for i := range full {
+		full[i] = &state.Message{EventID: id.EventID(fmt.Sprintf("$full%d", i)), RoomID: rid, Body: "msg"}
+	}
+	v.SetMessages(rid, full, true)
+	if len(loads) != 2 {
+		t.Fatalf("timeline filling the viewport loaded without a scroll: %d loads, want 2", len(loads))
+	}
+}
+
+func TestRearmLoadMoreAtStartRetriesOnNextScroll(t *testing.T) {
+	rid := id.RoomID("!rearm:example.org")
+	v := newChatVirtualList(nil)
+	loadCount := 0
+	v.SetOnLoadMoreAtStart(func(id.RoomID) { loadCount++ })
+	v.OnViewportLayout(800, 600, false)
+
+	msgs := make([]*state.Message, 40)
+	for i := range msgs {
+		msgs[i] = &state.Message{EventID: id.EventID(fmt.Sprintf("$ra%d", i)), RoomID: rid, Body: "msg"}
+	}
+	v.SetMessages(rid, msgs, true)
+	scrollTo := func(y core.Points) {
+		v.OnPlatformScroll(core.ScrollEvent{
+			Offset:      core.Point{Y: y},
+			Size:        core.Size{Width: 800, Height: 600},
+			ContentSize: core.Size{Width: 800, Height: v.totalH},
+		})
+	}
+	scrollTo(100)
+	scrollTo(50)
+	if loadCount != 1 {
+		t.Fatalf("loadCount = %d after two scrolls near the top, want 1", loadCount)
+	}
+
+	v.RearmLoadMoreAtStart("!other:example.org")
+	scrollTo(40)
+	if loadCount != 1 {
+		t.Fatalf("rearming another room retried this one: loadCount = %d", loadCount)
+	}
+
+	v.RearmLoadMoreAtStart(rid)
+	scrollTo(30)
+	if loadCount != 2 {
+		t.Fatalf("loadCount = %d after rearm and scroll, want 2", loadCount)
 	}
 }
 

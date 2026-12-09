@@ -881,20 +881,17 @@ func nextPaginationCursor(cursor database.TimelineRowID, evts []*database.Event)
 	return cursor
 }
 
-// maxOlderServerPages bounds the homeserver requests one PaginateOlder call
-// makes while every fetched event is unrendered.
-const maxOlderServerPages = 5
-
 // PaginateOlder loads older history until at least one older message is
-// rendered, history is complete, or maxOlderServerPages server pages were read.
-func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
+// rendered or history is complete. The chat list asks again only once a new
+// earliest message appears, so stopping earlier would stall it.
+func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) error {
 	if roomID == "" || !s.client.IsLoggedIn() {
-		return
+		return nil
 	}
 	s.mu.Lock()
 	if s.paginating[roomID] {
 		s.mu.Unlock()
-		return
+		return nil
 	}
 	s.paginating[roomID] = true
 	s.mu.Unlock()
@@ -915,7 +912,7 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
 		earliest, hasMin = earliestTimelineRowID(st.Timelines[roomID])
 	})
 	if hasMin && !canPaginate {
-		return
+		return nil
 	}
 
 	s.store.WithLock(func(st *state.Store) {
@@ -935,23 +932,20 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) {
 	}()
 
 	cursor := earliest
-	for serverPages := 0; serverPages < maxOlderServerPages; {
+	for {
 		resp, err := s.client.Paginate(ctx, roomID, cursor, 40, false)
 		if err != nil {
 			s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("PaginateOlder failed")
-			return
+			return err
 		}
 		s.ingestPagination(roomID, resp)
-		if resp.FromServer {
-			serverPages++
-		}
 		var newEarliest database.TimelineRowID
 		var newHasMin bool
 		s.store.WithRLock(func(st *state.Store) {
 			newEarliest, newHasMin = earliestTimelineRowID(st.Timelines[roomID])
 		})
 		if !resp.HasMore || (newHasMin && (!hasMin || newEarliest < earliest)) {
-			return
+			return nil
 		}
 		cursor = nextPaginationCursor(cursor, resp.Events)
 	}
