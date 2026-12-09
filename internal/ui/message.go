@@ -1281,7 +1281,11 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		},
 	}
 
-	const customReactionMaxEdge = 64
+	const (
+		customReactionMaxEdge = 64
+		reactionPillHeight    = core.Points(24) // 18pt custom emoji + 2pt*2 padding + 1pt*2 border
+		reactionPillMaxWidth  = core.Points(180)
+	)
 	reactionsRow := core.Show{
 		When: func() bool {
 			m := msgAt()
@@ -1294,6 +1298,8 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 					Wrap:      core.Wrap,
 					Gap:       6,
 					Margin:    core.Edges{Top: 5},
+					MinWidth:  core.Pt(0),
+					MaxWidth:  core.Pct(100),
 				},
 				Children: []core.Node{
 					core.Each(reactionsFn, func(r state.Reaction) string { return r.Key }, func(cx *core.Scope, item func() state.Reaction, _ func() int) core.Node {
@@ -1330,8 +1336,13 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 									Direction:    core.Row,
 									AlignItems:   core.AlignCenter,
 									Gap:          4,
+									Height:       core.Pt(reactionPillHeight),
+									MinWidth:     core.Pt(0),
+									MaxWidth:     core.Pt(reactionPillMaxWidth),
+									FlexShrink:   core.Shrink(1),
 									Padding:      edgesXY(8, 2),
 									CornerRadius: 999,
+									Overflow:     core.Hidden,
 									Background:   bg,
 									BorderWidth:  1,
 									BorderColor:  bc,
@@ -1346,6 +1357,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 											Style: core.Style{
 												Width:          core.Pt(18),
 												Height:         core.Pt(18),
+												FlexShrink:     core.NoShrink,
 												AlignItems:     core.AlignCenter,
 												JustifyContent: core.JustifyCenter,
 											},
@@ -1373,14 +1385,37 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 										}
 									},
 								},
+								core.Show{
+									When: func() bool { return !isCustom() },
+									Then: func(cx *core.Scope) core.Node {
+										return core.Text{
+											ContentFunc: func() string {
+												return formatReactionKeyText(item().Key)
+											},
+											MaxLines:      1,
+											EllipsizeMode: core.EllipsizeTail,
+											StyleFunc: func() core.Style {
+												p := a.palette()
+												c := p.Subtext1
+												if item().Reacted {
+													c = p.Text
+												}
+												return core.Style{
+													FlexShrink: core.Shrink(1),
+													MinWidth:   core.Pt(0),
+													FontSize:   12,
+													FontWeight: core.FontWeightSemibold,
+													Color:      c,
+												}
+											},
+										}
+									},
+								},
 								core.Text{
 									ContentFunc: func() string {
-										r := item()
-										if isMXCReactionKey(r.Key) {
-											return fmt.Sprintf("%d", r.Count)
-										}
-										return fmt.Sprintf("%s %d", r.Key, r.Count)
+										return strconv.Itoa(item().Count)
 									},
+									MaxLines: 1,
 									StyleFunc: func() core.Style {
 										p := a.palette()
 										c := p.Subtext1
@@ -1388,6 +1423,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 											c = p.Text
 										}
 										return core.Style{
+											FlexShrink: core.NoShrink,
 											FontSize:   12,
 											FontWeight: core.FontWeightSemibold,
 											Color:      c,

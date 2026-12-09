@@ -35,6 +35,14 @@ var (
 	quickReactionRow2 = []string{"😕", "❤️", "🚀"}
 )
 
+func formatReactionKeyText(key string) string {
+	if !strings.ContainsAny(key, "\r\n") {
+		return key
+	}
+	r := strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
+	return r.Replace(key)
+}
+
 func messageHasOwnReaction(m *state.Message, key string) bool {
 	if m == nil {
 		return false
@@ -1674,7 +1682,11 @@ func (a *App) adwReactionPillContextMenu(
 	}
 
 	return a.adwContextMenu(
-		core.Style{},
+		core.Style{
+			MinWidth:   core.Pt(0),
+			MaxWidth:   core.Pct(100),
+			FlexShrink: core.Shrink(1),
+		},
 		func(open bool, _ base.Reason) {
 			if open {
 				refreshDetails()

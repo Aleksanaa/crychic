@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -2311,8 +2312,100 @@ func TestCustomMXCReactionPillDoesNotRenderRawURI(t *testing.T) {
 	if cnt := app.Find("text:4"); cnt.Frame.Size.Width <= 0 {
 		t.Fatalf("expected custom reaction count '4' to render")
 	}
-	if std := app.Find("text:👍 2"); std.Frame.Size.Width <= 0 {
-		t.Fatalf("expected standard emoji reaction '👍 2' to render")
+	if std := app.Find("text:👍"); std.Frame.Size.Width <= 0 {
+		t.Fatalf("expected standard emoji reaction '👍' to render")
+	}
+	if stdCnt := app.Find("text:2"); stdCnt.Frame.Size.Width <= 0 {
+		t.Fatalf("expected standard emoji reaction count '2' to render")
+	}
+}
+
+func TestReactionPillsUniformHeightAndBoundedWidth(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rid := id.RoomID("!reactbounds:example.org")
+	mxc := "mxc://mozilla.org/ea2a87a56756fd6f056f99552be8c2b8ada8ac771990715536090071040"
+	longKey := strings.Repeat("🌿", 40)
+	multiLineKey := "first line\nsecond line\nthird line"
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "React"}
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID:    "$rb1",
+			RoomID:     rid,
+			Sender:     "@alice:example.org",
+			SenderName: "Alice",
+			Body:       "hello",
+			Timestamp:  t0,
+			Reactions: []state.Reaction{
+				{Key: mxc, Count: 4},
+				{Key: "☝️", Count: 1},
+				{Key: longKey, Count: 7},
+				{Key: multiLineKey, Count: 3},
+			},
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app.Advance(0)
+
+	customPill := app.Find("label:Custom reaction 4")
+	emojiPill := app.Find("label:Reaction ☝️ 1")
+	longPill := app.Find("label:Reaction " + longKey + " 7")
+	multiPill := app.Find("label:Reaction " + multiLineKey + " 3")
+
+	wantH := customPill.Frame.Size.Height
+	if wantH != 24 {
+		t.Fatalf("expected custom reaction pill height 24, got %v", wantH)
+	}
+	for _, tc := range []struct {
+		name string
+		h    core.Points
+	}{
+		{"emoji", emojiPill.Frame.Size.Height},
+		{"long", longPill.Frame.Size.Height},
+		{"multiline", multiPill.Frame.Size.Height},
+	} {
+		if tc.h != wantH {
+			t.Fatalf("%s reaction pill height = %v, want custom emoji pill height %v", tc.name, tc.h, wantH)
+		}
+	}
+
+	if longPill.Frame.Size.Width > 180.5 {
+		t.Fatalf("long reaction pill width = %v, want <= 180", longPill.Frame.Size.Width)
+	}
+	longWin := longPill.WindowFrame()
+	if longWin.Origin.X+longWin.Size.Width > 900 {
+		t.Fatalf("long reaction pill overflowed window edge: %+v", longWin)
+	}
+
+	longText := app.Find("text:" + longKey)
+	if longText.MaxLines != 1 || longText.Ellipsize != core.EllipsizeTail {
+		t.Fatalf("expected long reaction text MaxLines=1 Ellipsize=EllipsizeTail, got MaxLines=%d Ellipsize=%v", longText.MaxLines, longText.Ellipsize)
+	}
+	longCnt := app.Find("text:7")
+	longCntWin := longCnt.WindowFrame()
+	if longCntWin.Size.Width <= 0 || longCntWin.Origin.X+longCntWin.Size.Width > longWin.Origin.X+longWin.Size.Width {
+		t.Fatalf("expected long reaction count to remain visible inside pill: count=%+v pill=%+v", longCntWin, longWin)
+	}
+
+	// Narrow viewport: long reaction pill must shrink to stay inside the chat pane and never elevate its height.
+	narrowA := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	narrowA.SetInitialRoom(rid)
+	narrowApp := nsgotest.Start(t, narrowA.Root, nsgotest.Size(260, 600))
+	narrowApp.Advance(0)
+	narrowPane := narrowApp.Find("id:chat-timeline-scroll").WindowFrame()
+	narrowLong := narrowApp.Find("label:Reaction " + longKey + " 7")
+	narrowWin := narrowLong.WindowFrame()
+	if narrowLong.Frame.Size.Height != wantH {
+		t.Fatalf("narrow viewport long reaction pill height = %v, want %v", narrowLong.Frame.Size.Height, wantH)
+	}
+	if narrowWin.Origin.X+narrowWin.Size.Width > narrowPane.Origin.X+narrowPane.Size.Width {
+		t.Fatalf("narrow viewport long reaction pill overflowed chat pane: pill=%+v pane=%+v", narrowWin, narrowPane)
 	}
 }
 
