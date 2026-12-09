@@ -579,6 +579,46 @@ func (s *Service) SetPrefsStore(ps *config.PrefsStore) {
 	s.prefs = ps
 }
 
+// MediaCacheStats summarizes disk media cache usage.
+type MediaCacheStats struct {
+	MediaCount int64
+	MediaBytes int64
+}
+
+// MediaCacheStats returns the current disk media cache entry count and size.
+func (s *Service) MediaCacheStats(ctx context.Context) (MediaCacheStats, error) {
+	if s == nil || s.cache == nil {
+		return MediaCacheStats{}, nil
+	}
+	st, err := s.cache.Stats(ctx)
+	if err != nil {
+		return MediaCacheStats{}, err
+	}
+	return MediaCacheStats{MediaCount: st.MediaCount, MediaBytes: st.MediaBytes}, nil
+}
+
+// SetMediaCacheMaxBytes updates the disk media cache byte budget.
+func (s *Service) SetMediaCacheMaxBytes(maxBytes int64) {
+	if s == nil || s.cache == nil {
+		return
+	}
+	s.cache.SetMaxBytes(maxBytes)
+}
+
+// ClearMediaCache clears both the in-memory media cache and disk media cache.
+func (s *Service) ClearMediaCache(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	if s.media != nil {
+		s.media.Clear()
+	}
+	if s.cache == nil {
+		return nil
+	}
+	return s.cache.ClearMedia(ctx)
+}
+
 // SetPreferredSelection sets the space and room to restore when loading local state.
 func (s *Service) SetPreferredSelection(spaceID, roomID id.RoomID) {
 	s.mu.Lock()
@@ -714,13 +754,8 @@ func (s *Service) Logout(ctx context.Context) error {
 	s.preferredRoom = ""
 	s.mu.Unlock()
 	s.clearMemoryCaches()
-	if s.media != nil {
-		s.media.Clear()
-	}
-	if s.cache != nil {
-		if err := s.cache.ClearMedia(ctx); err != nil {
-			s.log.Warn().Err(err).Msg("Failed to clear media cache on logout")
-		}
+	if err := s.ClearMediaCache(ctx); err != nil {
+		s.log.Warn().Err(err).Msg("Failed to clear media cache on logout")
 	}
 
 	if err := s.openClient(ctx); err != nil {

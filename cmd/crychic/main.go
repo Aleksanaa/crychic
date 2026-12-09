@@ -171,7 +171,7 @@ func main() {
 		})
 
 		store := state.NewStore()
-		app = ui.NewApp(dirs, prefs, store, cacheStore)
+		app = ui.NewApp(dirs, prefs, store)
 		app.SetPrefsStore(prefsStore)
 		app.SetProfiler(prof)
 		if report := lastExitReport(cx, log, unfinishedLogs); len(report.Crashes) > 0 || len(report.Logs) > 0 {

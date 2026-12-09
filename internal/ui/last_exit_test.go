@@ -25,7 +25,7 @@ func exitReportApp(t *testing.T) (*App, *nsgotest.App) {
 	if err := os.WriteFile(seg, []byte("{\"message\":\"last words\"}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := NewApp(config.Dirs{Config: t.TempDir()}, config.DefaultPreferences(), loggedInStoreForI18nTest(), nil)
+	a := NewApp(config.Dirs{Config: t.TempDir()}, config.DefaultPreferences(), loggedInStoreForI18nTest())
 	a.SetExitReport(applog.ExitReport{
 		Crashes: []applog.Crash{{Time: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC), Text: []byte("panic: boom")}},
 		Logs:    []string{seg},

@@ -35,7 +35,7 @@ func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
 
 	prefs := config.DefaultPreferences()
 	prefs.Language = "en"
-	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir}, prefs, loggedInStoreForI18nTest(), nil)
+	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir}, prefs, loggedInStoreForI18nTest())
 	a.SetExitReport(applog.ExitReport{
 		Crashes: []applog.Crash{{Time: time.Date(2026, 12, 9, 9, 30, 0, 0, time.UTC), Text: []byte("panic: crash")}},
 		Logs:    []string{seg1},
@@ -117,7 +117,7 @@ func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
 
 func TestAboutOpenLogsFolder(t *testing.T) {
 	logsDir := t.TempDir()
-	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir}, config.DefaultPreferences(), loggedInStoreForI18nTest(), nil)
+	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir}, config.DefaultPreferences(), loggedInStoreForI18nTest())
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{OS: core.OSLinux}))
 
 	a.openSettingsTab("about")
@@ -134,7 +134,7 @@ func TestAboutOpenLogsFolder(t *testing.T) {
 }
 
 func TestAboutOpenLogsFolderUnavailable(t *testing.T) {
-	a := NewApp(config.Dirs{Config: t.TempDir()}, config.DefaultPreferences(), loggedInStoreForI18nTest(), nil)
+	a := NewApp(config.Dirs{Config: t.TempDir()}, config.DefaultPreferences(), loggedInStoreForI18nTest())
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
 
 	a.openSettingsTab("about")

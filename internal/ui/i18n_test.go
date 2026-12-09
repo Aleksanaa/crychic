@@ -41,7 +41,7 @@ func loggedInStoreForI18nTest() *state.Store {
 func TestLanguageSettingLiveSwitchAndPersist(t *testing.T) {
 	cfgDir := t.TempDir()
 	st := loggedInStoreForI18nTest()
-	a := NewApp(config.Dirs{Config: cfgDir}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{Config: cfgDir}, config.DefaultPreferences(), st)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 	// Sidebar chrome starts in English.
@@ -107,7 +107,7 @@ func TestLanguageSettingLiveSwitchAndPersist(t *testing.T) {
 
 func TestLanguageFollowsSystemEnvironment(t *testing.T) {
 	st := loggedInStoreForI18nTest()
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "zh-CN"}))
 	a.openSettingsTab("appearance")
@@ -122,7 +122,7 @@ func TestLanguageRestoredFromPreferences(t *testing.T) {
 	st := loggedInStoreForI18nTest()
 	prefs := config.DefaultPreferences()
 	prefs.Language = "zh-Hans"
-	a := NewApp(config.Dirs{}, prefs, st, nil)
+	a := NewApp(config.Dirs{}, prefs, st)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 	a.openSettingsTab("appearance")
@@ -135,7 +135,7 @@ func TestLanguageRestoredFromPreferences(t *testing.T) {
 
 func TestPseudoLocaleSmoke(t *testing.T) {
 	st := loggedInStoreForI18nTest()
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: i18n.PseudoAccents}))
 	a.openSettingsTab("appearance")
@@ -151,7 +151,7 @@ func TestLoginAndVerificationLocalized(t *testing.T) {
 		st.WithLock(func(s *state.Store) {
 			s.Account.Initialized = true
 		})
-		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 		app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
 
 		app.Find("text:选择主服务器")
@@ -173,7 +173,7 @@ func TestLoginAndVerificationLocalized(t *testing.T) {
 				DeviceName: "Laptop",
 			}
 		})
-		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 		app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
 
 		app.Find("text:验证请求")
@@ -466,7 +466,7 @@ func TestStage3LiveSwitchStatusRedactedPreviewAndMembers(t *testing.T) {
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 	app.Advance(0)
 
@@ -523,7 +523,7 @@ func TestVerificationSASAndCancelLocalized(t *testing.T) {
 				},
 			}
 		})
-		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 		app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
 
 		app.Find("text:狗")
@@ -545,7 +545,7 @@ func TestVerificationSASAndCancelLocalized(t *testing.T) {
 				CancelKind: state.VerifyCancelMismatch,
 			}
 		})
-		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 		app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
 
 		app.Find("text:设备信息不一致，未完成验证。")
@@ -637,7 +637,7 @@ func TestStage4ChatTimelineAndMenusLocalized(t *testing.T) {
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 	app.Advance(0)
 
@@ -697,7 +697,7 @@ func TestStage4ModalsAndPanesLocalized(t *testing.T) {
 		}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
 	app.Advance(0)
 
@@ -846,7 +846,7 @@ func TestStage5PickerRecentAndFilterLocalized(t *testing.T) {
 	prefs.RecentStickers = []config.RecentCustomItem{
 		{Shortcode: "wave", URL: "mxc://example.org/wave", PackName: "Cats"},
 	}
-	a := NewApp(config.Dirs{}, prefs, st, nil)
+	a := NewApp(config.Dirs{}, prefs, st)
 	a.stickerPacksFn = func(id.RoomID) []state.CustomEmojiPack {
 		return []state.CustomEmojiPack{
 			{
@@ -906,7 +906,7 @@ func TestStage5PseudoLocaleAndNarrowLayout(t *testing.T) {
 	})
 
 	// 1. Wide en-XA pseudolocale check across main workspace and dialogs.
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "en-XA"}))
 	app.Advance(0)
 
@@ -949,7 +949,7 @@ func TestStage5PseudoLocaleAndNarrowLayout(t *testing.T) {
 		{"en-XA", 700, 600},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
-			na := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+			na := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 			napp := nsgotest.Start(t, na.Root, nsgotest.Size(tc.w, tc.h), nsgotest.Environment(core.Environment{Locale: tc.locale}))
 			na.mobilePane.Set("chat")
 			napp.Advance(0)
@@ -1002,7 +1002,7 @@ func TestPseudoLocaleCoversInvitesAndNotificationSettings(t *testing.T) {
 		"Catppuccin Mocha": true, "Catppuccin Latte": true,
 	}
 	byteSize := regexp.MustCompile(`^\d+(\.\d+)? (B|KB|MB|GB)$`)
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 760), nsgotest.Environment(core.Environment{Locale: "en-XA"}))
 	app.Advance(0)
 

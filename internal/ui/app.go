@@ -18,7 +18,6 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/applog"
-	"crychic/internal/cache"
 	"crychic/internal/config"
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
@@ -92,7 +91,6 @@ type App struct {
 	dirs       config.Dirs
 	prefsStore *config.PrefsStore
 	store      *state.Store
-	cache      *cache.Store
 	matrix     *matrix.Service
 	prof       *uiprof.Recorder
 
@@ -193,13 +191,12 @@ type App struct {
 }
 
 // NewApp constructs the UI controller.
-func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store, cacheStore *cache.Store) *App {
+func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store) *App {
 	ps := config.NewPrefsStore(dirs.Config, prefs)
 	a := &App{
 		dirs:       dirs,
 		prefsStore: ps,
 		store:      store,
-		cache:      cacheStore,
 	}
 	a.chatView = newChatView(a)
 	return a
@@ -308,8 +305,8 @@ func (a *App) setMediaCacheMB(next int) {
 		return
 	}
 	a.mediaCacheMB.Set(next)
-	if a.cache != nil {
-		a.cache.SetMaxBytes(int64(next) * 1024 * 1024)
+	if a.matrix != nil {
+		a.matrix.SetMediaCacheMaxBytes(int64(next) * 1024 * 1024)
 	}
 	a.prefsStore.Save(func(p *config.Preferences) {
 		p.MediaCacheMB = next

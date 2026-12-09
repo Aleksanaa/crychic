@@ -89,12 +89,12 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	}
 
 	refreshStats := func() {
-		if a.cache == nil {
+		if a.matrix == nil {
 			cacheStats.Set(cacheStatsSnapshot{status: 1})
 			return
 		}
 		go func() {
-			st, err := a.cache.Stats(context.Background())
+			st, err := a.matrix.MediaCacheStats(context.Background())
 			cx.Post(func() {
 				if err != nil {
 					cacheStats.Set(cacheStatsSnapshot{status: 1})
@@ -1130,12 +1130,9 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						func() string { return locales.SettingsStorageCachedMedia(cx) },
 						cacheInfoText,
 						a.adwCompactButton(cx, func() string { return locales.CommonClear(cx) }, adwButtonDestructive, func() {
-							if a.matrix != nil && a.matrix.Media() != nil {
-								a.matrix.Media().Clear()
-							}
-							if a.cache != nil {
+							if a.matrix != nil {
 								go func() {
-									_ = a.cache.ClearMedia(context.Background())
+									_ = a.matrix.ClearMediaCache(context.Background())
 									refreshStats()
 									cx.Post(func() { a.showToast(locales.SettingsStorageCacheCleared(cx)) })
 								}()

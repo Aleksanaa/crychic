@@ -42,7 +42,7 @@ func TestChatViewAsyncAnchorRestoreWithCollapsedStatusGroupStaysAligned(t *testi
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	cv := newChatView(a)
 	cv.loadMessageContextFn = func(_ context.Context, roomID id.RoomID, target id.EventID) bool {
 		if target != "$target" {
@@ -161,7 +161,7 @@ func TestChatViewFineGrainedRowSignalsIsolateSingleRowUpdate(t *testing.T) {
 		s.ReadPositions[rid] = state.ReadPosition{EventID: "$m5", Timestamp: t0.Add(5 * time.Minute)}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	cv := newChatView(a)
 	runs := make(map[string]int)
 
@@ -288,7 +288,7 @@ func TestChatViewUnreadAutoFollowMapsLastReadThroughCollapsedStatusGroup(t *test
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	cv := newChatView(a)
 	cv.OnLayout(nil, core.Bounds{Size: core.Size{Width: 800, Height: 200}})
 	cv.SyncFromStore(nil)
@@ -439,7 +439,7 @@ func TestChatViewLegacySyntheticAnchorNormalizesAndReadWatermarkUsesRealEventID(
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	cv := newChatView(a)
 	var requestedTarget id.EventID
 	cv.loadMessageContextFn = func(_ context.Context, roomID id.RoomID, target id.EventID) bool {
@@ -532,7 +532,7 @@ func TestChatViewEndToEndAsyncAnchorWithCollapsedStatusGroupAvatarAlignment(t *t
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	a.chatView.loadMessageContextFn = func(_ context.Context, roomID id.RoomID, target id.EventID) bool {
 		if target != "$aleksana0" {
 			return false
@@ -650,7 +650,7 @@ func TestChatViewEndToEndInPlaceEditAndReactionUpdateRenderedRow(t *testing.T) {
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	for i := 0; i < 3; i++ {
 		app.Advance(0)
@@ -725,7 +725,7 @@ func TestChatViewEndToEndStatusGroupAnchorPersistsRealEventIDAcrossRoomSwitch(t 
 		s.TimelineRev[roomB] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	for i := 0; i < 4; i++ {
 		app.Advance(0)
