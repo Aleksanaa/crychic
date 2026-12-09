@@ -2386,9 +2386,9 @@ func (v *chatView) FlushAsync() {
 	v.app.matrix.FlushReadPositionsAsync()
 }
 
-// FlushSync snapshots the active room's top-visible anchor and synchronously
-// flushes all queued read positions via matrix.Service before shutdown.
-func (v *chatView) FlushSync() {
+// SnapshotActiveAnchor records the active room's top-visible scroll anchor
+// into state and queues it for persistence without blocking on SQLite I/O.
+func (v *chatView) SnapshotActiveAnchor() {
 	v.mu.Lock()
 	rid := v.roomID
 	v.mu.Unlock()
@@ -2397,9 +2397,6 @@ func (v *chatView) FlushSync() {
 	}
 	if rid != "" {
 		v.snapshotRoomAnchor(rid, true)
-	}
-	if v.app != nil && v.app.matrix != nil {
-		v.app.matrix.FlushReadPositions()
 	}
 }
 
@@ -2482,6 +2479,8 @@ func (a *App) jumpToMessage(roomID id.RoomID, eventID id.EventID) {
 	a.chatView.JumpToMessage(roomID, eventID)
 }
 
-func (a *App) FlushReadPositions() {
-	a.chatView.FlushSync()
+// SnapshotActiveAnchor captures the active room's viewport anchor before
+// matrix.Service.Stop flushes queued read positions to SQLite.
+func (a *App) SnapshotActiveAnchor() {
+	a.chatView.SnapshotActiveAnchor()
 }

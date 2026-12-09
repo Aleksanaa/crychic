@@ -94,10 +94,8 @@ type App struct {
 	matrix     *matrix.Service
 	prof       *uiprof.Recorder
 
-	scopeMu   sync.RWMutex
-	rootCx    *core.Scope
-	startOnce sync.Once
-	onMount   func()
+	scopeMu sync.RWMutex
+	rootCx  *core.Scope
 
 	// Reactive signals driving fine-grained UI updates
 	themeMode         *core.Signal[config.ThemeMode]
@@ -227,13 +225,12 @@ func (a *App) SetProfiler(p *uiprof.Recorder) {
 	}
 }
 
-// BindMatrix attaches the Matrix service and optional startup callback once initialized.
-func (a *App) BindMatrix(svc *matrix.Service, onMount func()) {
+// BindMatrix attaches the Matrix service once initialized.
+func (a *App) BindMatrix(svc *matrix.Service) {
 	a.matrix = svc
 	if svc != nil {
 		svc.SetNotificationHandler(a)
 	}
-	a.onMount = onMount
 }
 
 // NotifyStateChanged schedules a coalesced UI update on the main thread.
@@ -734,10 +731,6 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		"initial_space": string(initialSpace),
 		"initial_room":  string(initialRoom),
 	})
-
-	if a.onMount != nil {
-		a.startOnce.Do(a.onMount)
-	}
 
 	return core.View{
 		OnLayout: func(b core.Bounds) {

@@ -845,7 +845,7 @@ func TestFlushSyncPreservesAnchorAfterRefTeardown(t *testing.T) {
 	a.chatView.pin = chatPinTarget{}
 	a.chatView.mu.Unlock()
 
-	a.FlushReadPositions()
+	a.SnapshotActiveAnchor()
 
 	var pos state.ReadPosition
 	st.WithRLock(func(s *state.Store) {
@@ -923,7 +923,7 @@ func TestPositionPreservedAcrossAppRestart(t *testing.T) {
 	}
 
 	// Simulate app shutdown flush.
-	a1.FlushReadPositions()
+	a1.SnapshotActiveAnchor()
 
 	var persisted state.ReadPosition
 	st1.WithRLock(func(s *state.Store) {
@@ -974,7 +974,7 @@ func TestPositionPreservedAcrossAppRestart(t *testing.T) {
 		}
 
 		// Close and persist for the next launch.
-		aN.FlushReadPositions()
+		aN.SnapshotActiveAnchor()
 		stN.WithRLock(func(s *state.Store) {
 			curPersisted = s.ReadPositions[rid]
 		})

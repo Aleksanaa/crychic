@@ -199,7 +199,10 @@ func main() {
 			"last_room":  lastRoom,
 		})
 
-		app.BindMatrix(svc, func() {
+		app.BindMatrix(svc)
+		nsgo.SetMainView(cx, app.Root)
+		app.InstallTray(cx)
+		cx.Post(func() {
 			prof.Record(uiprof.ActorUI, "startup.matrix_sync_start", lastRoom, nil)
 			go func() {
 				if err := svc.Start(context.Background()); err != nil {
@@ -207,9 +210,6 @@ func main() {
 				}
 			}()
 		})
-
-		nsgo.SetMainView(cx, app.Root)
-		app.InstallTray(cx)
 	}, windowOpts...)
 
 	if stopSignals != nil {
@@ -220,7 +220,7 @@ func main() {
 			prefsStore.Flush()
 		}
 		if app != nil {
-			app.FlushReadPositions()
+			app.SnapshotActiveAnchor()
 		}
 	}
 	if svc != nil {
