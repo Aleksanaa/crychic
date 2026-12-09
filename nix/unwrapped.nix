@@ -34,7 +34,7 @@
       ];
     };
 
-    vendorHash = "sha256-FhNvyKxZuwKHWXInRJgaSKnyPu673KzRpi2pWcXJZXY=";
+    vendorHash = "sha256-zV8IZLQfRwtQ2/wXY2BIYjFg3YiRt5QZXPftLzQATrg=";
 
     subPackages = [ "cmd/crychic" ];
     tags = [
