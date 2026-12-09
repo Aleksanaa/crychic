@@ -36,16 +36,11 @@ type Notification struct {
 	Sound     bool
 }
 
-// NotificationHandler receives notifications from sync, on background goroutines.
+// NotificationHandler receives one-way notification events from sync on
+// background goroutines.
 type NotificationHandler interface {
-	// AcceptsNotification reports whether this device announces a message
-	// in roomID; highlight tells that the message mentions the user.
-	AcceptsNotification(roomID id.RoomID, highlight bool) bool
 	OnNotification(Notification)
 	OnNotificationsDismissed(roomID id.RoomID)
-	// OnDeviceNotificationsSilenced tells that the account data, which other
-	// clients can change, now silences this device's notifications or not.
-	OnDeviceNotificationsSilenced(silenced bool)
 }
 
 // SetNotificationHandler sets where notifications go. Call it before Start.
@@ -94,7 +89,7 @@ func (s *Service) dispatchNotifications(evt *jsoncmd.SyncComplete, addedInvites 
 		var newest *jsoncmd.SyncNotification
 		sound := false
 		for _, sn := range sr.Notifications {
-			if sn == nil || sn.Event == nil || !handler.AcceptsNotification(roomID, sn.Highlight) {
+			if sn == nil || sn.Event == nil || !s.prefs.AcceptsNotification(string(roomID), sn.Highlight) {
 				continue
 			}
 			newest = sn

@@ -8,7 +8,6 @@ import (
 	"math"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -96,9 +95,6 @@ type App struct {
 	cache      *cache.Store
 	matrix     *matrix.Service
 	prof       *uiprof.Recorder
-
-	// notifyRooms is prefs.Notifications.Rooms for the sync goroutine.
-	notifyRooms atomic.Pointer[map[string]config.RoomNotifyOverride]
 
 	scopeMu   sync.RWMutex
 	rootCx    *core.Scope
@@ -206,8 +202,6 @@ func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store, cach
 		cache:      cacheStore,
 	}
 	a.chatView = newChatView(a)
-	rooms := ps.Get().Notifications.Rooms
-	a.notifyRooms.Store(&rooms)
 	return a
 }
 
@@ -217,8 +211,6 @@ func (a *App) SetPrefsStore(ps *config.PrefsStore) {
 		return
 	}
 	a.prefsStore = ps
-	rooms := ps.Get().Notifications.Rooms
-	a.notifyRooms.Store(&rooms)
 }
 
 // SetProfiler attaches an optional UI flight recorder (nil disables tracing).
@@ -725,6 +717,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		desktop.SetTitle(cx, windowTitle.Get())
 	})
 	a.trackWindowFrame(cx)
+	a.subscribeNotificationPrefs(cx)
 	a.handleNotificationPresses(cx)
 	a.askNotificationPermission(cx)
 	a.syncDeviceNotifications(cx)

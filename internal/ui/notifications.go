@@ -34,26 +34,6 @@ func roomOfNotification(notificationID string) (id.RoomID, bool) {
 
 const notificationActionMarkRead = "mark-read"
 
-// AcceptsNotification implements matrix.NotificationHandler.
-func (a *App) AcceptsNotification(roomID id.RoomID, highlight bool) bool {
-	var override config.RoomNotifyOverride
-	if rooms := a.notifyRooms.Load(); rooms != nil {
-		override = (*rooms)[string(roomID)]
-	}
-	return acceptsNotification(override, highlight)
-}
-
-func acceptsNotification(override config.RoomNotifyOverride, highlight bool) bool {
-	switch override {
-	case config.RoomNotifyOff:
-		return false
-	case config.RoomNotifyMentions:
-		return highlight
-	default:
-		return true
-	}
-}
-
 // OnNotification implements matrix.NotificationHandler.
 func (a *App) OnNotification(n matrix.Notification) {
 	a.postToRoot(func(cx *core.Scope) {
@@ -160,7 +140,7 @@ func (a *App) syncDeviceNotifications(cx *core.Scope) {
 		synced = deviceID
 		silenced, known := a.matrix.DeviceNotificationsSilenced(context.Background())
 		if known {
-			a.OnDeviceNotificationsSilenced(silenced)
+			a.prefsStore.SetNotificationsEnabled(!silenced)
 			return
 		}
 		enabled := a.prefsStore.Get().Notifications.Enabled
@@ -168,16 +148,26 @@ func (a *App) syncDeviceNotifications(cx *core.Scope) {
 	})
 }
 
-// OnDeviceNotificationsSilenced implements matrix.NotificationHandler.
-func (a *App) OnDeviceNotificationsSilenced(silenced bool) {
-	a.postToRoot(func(*core.Scope) {
-		next := a.prefsStore.Get().Notifications
-		if next.Enabled == !silenced {
-			return
-		}
-		next.Enabled = !silenced
-		a.setNotificationPrefs(next)
+// subscribeNotificationPrefs mirrors background PrefsStore notification changes
+// (such as MSC3890 sync updates from matrix.Service) onto the UI signal.
+func (a *App) subscribeNotificationPrefs(cx *core.Scope) {
+	unsub := a.prefsStore.Subscribe(func(p config.Preferences) {
+		next := p.Notifications
+		a.postToRoot(func(*core.Scope) {
+			if a.notifyPrefs == nil || notificationPrefsEqual(a.notifyPrefs.GetUntracked(), next) {
+				return
+			}
+			a.notifyPrefs.Set(next)
+		})
 	})
+	cx.Cleanup(unsub)
+}
+
+func notificationPrefsEqual(a, b config.NotificationPrefs) bool {
+	return a.Enabled == b.Enabled &&
+		a.ShowContent == b.ShowContent &&
+		a.Sound == b.Sound &&
+		maps.Equal(a.Rooms, b.Rooms)
 }
 
 // setNotificationsEnabled turns this device's notifications on or off and
@@ -291,14 +281,11 @@ func notificationText(msgs locales.Messages, n matrix.Notification, showContent 
 	return title, body
 }
 
-// setNotificationPrefs replaces this device's notification settings. Rooms
-// is shared with the sync goroutine and must not be changed afterwards.
+// setNotificationPrefs replaces this device's notification settings.
 func (a *App) setNotificationPrefs(next config.NotificationPrefs) {
 	snap := a.prefsStore.Save(func(p *config.Preferences) {
 		p.Notifications = next
 	})
-	rooms := snap.Notifications.Rooms
-	a.notifyRooms.Store(&rooms)
 	a.notifyPrefs.Set(snap.Notifications)
 }
 

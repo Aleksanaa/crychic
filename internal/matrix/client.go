@@ -38,6 +38,7 @@ import (
 // Service manages Matrix synchronization, encryption, and actions for the UI state.
 type Service struct {
 	dirs   config.Dirs
+	prefs  *config.PrefsStore
 	log    zerolog.Logger
 	store  *state.Store
 	cache  *cache.Store
@@ -570,6 +571,12 @@ func (s *Service) Start(ctx context.Context) error {
 		go s.fetchInitialPresence(ctx)
 	}
 	return nil
+}
+
+// SetPrefsStore attaches the shared runtime preferences store used for
+// device-level notification policy and MSC3890 sync. Call it before Start.
+func (s *Service) SetPrefsStore(ps *config.PrefsStore) {
+	s.prefs = ps
 }
 
 // SetPreferredSelection sets the space and room to restore when loading local state.

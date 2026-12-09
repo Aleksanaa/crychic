@@ -14,6 +14,7 @@ import (
 	"maunium.net/go/mautrix/id"
 	"maunium.net/go/mautrix/pushrules"
 
+	"crychic/internal/config"
 	"crychic/internal/state"
 )
 
@@ -26,10 +27,8 @@ func newRecordedNotifications() *recordedNotifications {
 	return &recordedNotifications{shown: make(chan Notification, 8), dismissed: make(chan id.RoomID, 8)}
 }
 
-func (r *recordedNotifications) AcceptsNotification(id.RoomID, bool) bool { return true }
-func (r *recordedNotifications) OnDeviceNotificationsSilenced(bool)       {}
-func (r *recordedNotifications) OnNotification(n Notification)            { r.shown <- n }
-func (r *recordedNotifications) OnNotificationsDismissed(rid id.RoomID)   { r.dismissed <- rid }
+func (r *recordedNotifications) OnNotification(n Notification)          { r.shown <- n }
+func (r *recordedNotifications) OnNotificationsDismissed(rid id.RoomID) { r.dismissed <- rid }
 
 func (r *recordedNotifications) next(t *testing.T) Notification {
 	t.Helper()
@@ -240,5 +239,51 @@ func TestRejectInviteDismissesNotification(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("expected RejectInvite to dismiss notification")
+	}
+}
+
+func TestDispatchNotificationsRespectsPrefsStoreOverrides(t *testing.T) {
+	q, rec := testQueue(time.Hour)
+	prefs := config.DefaultPreferences()
+	prefs.Notifications.Rooms = map[string]config.RoomNotifyOverride{
+		"!muted:example.org":    config.RoomNotifyOff,
+		"!mentions:example.org": config.RoomNotifyMentions,
+	}
+	ps := config.NewPrefsStore("", prefs)
+	svc := &Service{
+		prefs:         ps,
+		store:         state.NewStore(),
+		notifications: q,
+		roomLRU:       newRoomLRU(4),
+		eventCache:    newEventLRU(4),
+	}
+	msgEvt := &database.Event{
+		ID:      "$e1",
+		Type:    "m.room.message",
+		Sender:  "@alice:example.org",
+		Content: []byte(`{"msgtype":"m.text","body":"hi"}`),
+	}
+	svc.dispatchNotifications(&jsoncmd.SyncComplete{
+		Rooms: map[id.RoomID]*jsoncmd.SyncRoom{
+			"!muted:example.org": {
+				Notifications: []*jsoncmd.SyncNotification{{Event: msgEvt, Highlight: true}},
+			},
+			"!mentions:example.org": {
+				Notifications: []*jsoncmd.SyncNotification{{Event: msgEvt, Highlight: false}},
+			},
+		},
+	}, nil, nil)
+	rec.none(t, 20*time.Millisecond)
+
+	svc.dispatchNotifications(&jsoncmd.SyncComplete{
+		Rooms: map[id.RoomID]*jsoncmd.SyncRoom{
+			"!mentions:example.org": {
+				Notifications: []*jsoncmd.SyncNotification{{Event: msgEvt, Highlight: true, Sound: true}},
+			},
+		},
+	}, nil, nil)
+	got := rec.next(t)
+	if got.RoomID != "!mentions:example.org" || !got.Sound {
+		t.Fatalf("got notification %+v, want !mentions:example.org with sound", got)
 	}
 }

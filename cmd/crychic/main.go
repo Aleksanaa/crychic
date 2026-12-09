@@ -184,6 +184,7 @@ func main() {
 			cx.Quit()
 			return
 		}
+		svc.SetPrefsStore(prefsStore)
 
 		lastRoom := prefs.LastRoom
 		if r := prefs.LastSpaceRooms[prefs.LastSpace]; r != "" {

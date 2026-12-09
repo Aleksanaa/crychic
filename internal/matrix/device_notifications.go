@@ -78,12 +78,11 @@ func (s *Service) SetDeviceNotificationsSilenced(ctx context.Context, silenced b
 	return nil
 }
 
-// dispatchDeviceNotificationSettings hands a change of this device's
-// silencing in a sync's account data to the notification handler.
+// dispatchDeviceNotificationSettings applies a change of this device's
+// silencing in a sync's account data directly to the shared preferences store.
 func (s *Service) dispatchDeviceNotificationSettings(accountData map[event.Type]*database.AccountData) {
-	handler := s.notifications.handler
 	_, deviceID := s.ownDevice()
-	if handler == nil || deviceID == "" || len(accountData) == 0 {
+	if s.prefs == nil || deviceID == "" || len(accountData) == 0 {
 		return
 	}
 	for _, evtType := range localNotificationSettingsTypes(deviceID) {
@@ -92,7 +91,7 @@ func (s *Service) dispatchDeviceNotificationSettings(accountData map[event.Type]
 				continue
 			}
 			if silenced, ok := parseLocalNotificationSettings(ad); ok {
-				handler.OnDeviceNotificationsSilenced(silenced)
+				s.prefs.SetNotificationsEnabled(!silenced)
 				return
 			}
 		}

@@ -26,24 +26,19 @@ func TestRoomOfNotification(t *testing.T) {
 	}
 }
 
-func TestAcceptsNotification(t *testing.T) {
-	tests := []struct {
-		override  config.RoomNotifyOverride
-		highlight bool
-		want      bool
-	}{
-		{config.RoomNotifyFollow, false, true},
-		{config.RoomNotifyFollow, true, true},
-		{config.RoomNotifyMentions, false, false},
-		{config.RoomNotifyMentions, true, true},
-		{config.RoomNotifyOff, false, false},
-		{config.RoomNotifyOff, true, false},
+func TestNotificationPrefsMirrorExternalStoreUpdates(t *testing.T) {
+	st := state.NewStore()
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(800, 600))
+	app.Advance(0)
+
+	if !a.notifyPrefs.Get().Enabled {
+		t.Fatal("expected notifications enabled initially")
 	}
-	for _, tt := range tests {
-		if got := acceptsNotification(tt.override, tt.highlight); got != tt.want {
-			t.Errorf("acceptsNotification(%q, %v) = %v, want %v", tt.override, tt.highlight, got, tt.want)
-		}
-	}
+	a.prefsStore.SetNotificationsEnabled(false)
+	waitUntil(t, app, "notifyPrefs updated from PrefsStore", func() bool {
+		return !a.notifyPrefs.Get().Enabled
+	})
 }
 
 func TestNotificationsSettingsSurviveSync(t *testing.T) {
