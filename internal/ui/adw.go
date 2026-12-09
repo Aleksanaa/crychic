@@ -1013,7 +1013,7 @@ func (a *App) adwDropdownMenu(style core.Style, align core.Align, labelFunc func
 }
 
 // adwContextMenu renders a Libadwaita-styled right-click popover menu.
-func (a *App) adwContextMenu(style core.Style, onOpenChange func(bool, base.Reason), trigger core.Node, items ...core.Node) core.Node {
+func (a *App) adwContextMenu(style core.Style, onOpenChange func(bool, base.Reason), trigger core.Node, items ...core.Node) base.ContextMenu {
 	return base.ContextMenu{
 		Style:          style,
 		Offset:         4,

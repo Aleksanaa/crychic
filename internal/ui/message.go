@@ -399,8 +399,8 @@ func inlinePlainText(inlines []textview.Inline) string {
 }
 
 // rewriteDocumentLinks converts every textview.Link (from both bare URLs and
-// Matrix HTML/Markdown links) into a Custom "link" node so each link renders
-// with a destination-URL hover tooltip and right-click menu.
+// Matrix HTML/Markdown links) into a Custom "link" node, which linkCustomSpan
+// renders as one span with a destination-URL tooltip.
 func rewriteDocumentLinks(doc textview.Document) textview.Document {
 	doc.Blocks = rewriteBlocksLinks(doc.Blocks)
 	if len(doc.Footnotes) > 0 {
@@ -471,36 +471,6 @@ func rewriteBlocksLinks(blocks []textview.Block) []textview.Block {
 	return out
 }
 
-func splitLinkSegments(s string) []string {
-	runes := []rune(s)
-	const maxSeg = 14
-	if len(runes) <= maxSeg {
-		return []string{s}
-	}
-	var out []string
-	start := 0
-	for i := 0; i < len(runes); i++ {
-		r := runes[i]
-		isBreakAfter := r == '/' || r == '-' || r == '_' || r == '?' || r == '&' || r == '=' || r == '#' || r == '.' || r == ' ' || r == '\t'
-		if isBreakAfter {
-			for i+1 < len(runes) && runes[i+1] == '/' && r == '/' {
-				i++
-			}
-			out = append(out, string(runes[start:i+1]))
-			start = i + 1
-			continue
-		}
-		if i-start+1 >= maxSeg {
-			out = append(out, string(runes[start:i+1]))
-			start = i + 1
-		}
-	}
-	if start < len(runes) {
-		out = append(out, string(runes[start:]))
-	}
-	return out
-}
-
 // matrixLinkInline renders a parsed Matrix link as a user or room pill.
 func matrixLinkInline(link matrix.MatrixLink, text, label string) textview.Inline {
 	if link.User != "" {
@@ -558,13 +528,11 @@ func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 				out = append(out, matrixLinkInline(link, label, label))
 				continue
 			}
-			for _, seg := range splitLinkSegments(label) {
-				out = append(out, textview.Custom{
-					Name:       "link",
-					Text:       seg,
-					Attributes: map[string]string{"url": v.URL},
-				})
-			}
+			out = append(out, textview.Custom{
+				Name:       "link",
+				Text:       label,
+				Attributes: map[string]string{"url": v.URL},
+			})
 		case textview.Image:
 			if isMXCReactionKey(v.Src) {
 				alt := strings.TrimSpace(v.Alt)
@@ -739,7 +707,11 @@ func (a *App) messageTextViewStyle(part textview.Part, m *state.Message) core.St
 	}
 }
 
-func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *state.Message, reactWith func(string), extraMenuItems ...core.Node) core.Span {
+// linkCustomSpan renders the custom nodes rewriteDocumentLinks makes: pills,
+// emoticons and links. msgAt, when set, is the message holding them, and a
+// link tells hoveredLink, when set, whether the pointer is on it, for the
+// context menu around the text.
+func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *state.Message, hoveredLink *core.Signal[string]) core.Span {
 	if c.Name == "mx_mention" {
 		uid := id.UserID(c.Attributes["user_id"])
 		fallbackLabel := strings.TrimSpace(c.Attributes["label"])
@@ -873,63 +845,70 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 	if label == "" {
 		label = rawURL
 	}
-	safe := isSafeExternalURL(rawURL)
-	openLink := func() {
-		if safe {
-			cx.OpenURL(rawURL, nil)
-		}
-	}
-	menuItems := make([]core.Node, 0, 2+len(extraMenuItems))
-	if safe {
-		menuItems = append(menuItems, a.adwContextMenuItemFunc(lucide.ExternalLink, func() string { return formatLinkMenuOpenLabel(locales.For(cx), rawURL) }, openLink))
-	}
-	menuItems = append(menuItems, a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.MsgCopyLink(cx) }, func() {
-		if rawURL != "" {
-			cx.SetClipboard(rawURL)
-			a.showToast(locales.MsgCopiedLink(cx))
-		}
-	}))
-	if len(extraMenuItems) > 0 {
-		menuItems = append(menuItems, a.adwContextMenuSeparator())
-		menuItems = append(menuItems, extraMenuItems...)
-	}
-	trigger := core.View{
-		LabelFunc: func() string { return formatLinkMenuOpenLabel(locales.For(cx), rawURL) },
-		Tooltip:   a.tooltipFunc(func() string { return formatLinkHoverTooltip(locales.For(cx), rawURL) }),
-		OnPress:   func(core.PressEvent) { openLink() },
+	span := core.Span{
+		Content: label,
 		StyleFunc: func() core.Style {
 			return core.Style{
-				MaxWidth: core.Pct(100),
-				Cursor:   core.CursorPointer,
-				Hover:    &core.Style{Opacity: core.Alpha(0.82)},
+				Color:          a.palette().Blue,
+				TextDecoration: core.TextDecorationUnderline,
+				Cursor:         core.CursorPointer,
+				Hover:          &core.Style{Opacity: core.Alpha(0.82)},
 			}
 		},
-		Children: []core.Node{
-			core.Text{
-				Content: label,
-				StyleFunc: func() core.Style {
-					return core.Style{
-						FontSize:       14,
-						LineHeight:     21,
-						Color:          a.palette().Blue,
-						TextDecoration: core.TextDecorationUnderline,
-						Cursor:         core.CursorPointer,
-					}
-				},
+		Tooltip: a.tooltipFunc(func() string { return formatLinkHoverTooltip(locales.For(cx), rawURL) }),
+	}
+	if isSafeExternalURL(rawURL) {
+		span.OnPress = func(core.PressEvent) { cx.OpenURL(rawURL, nil) }
+	}
+	if hoveredLink != nil {
+		span.OnMouseEnter = func(core.MouseEvent) { hoveredLink.Set(rawURL) }
+		span.OnMouseLeave = func(core.MouseEvent) { hoveredLink.Set("") }
+	}
+	return span
+}
+
+// linkMenuItems returns the context menu items for the link url returns,
+// shown while it returns one.
+func (a *App) linkMenuItems(url func() string) []core.Node {
+	return []core.Node{
+		core.Show{
+			When: func() bool { return isSafeExternalURL(url()) },
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.ExternalLink, func() string { return formatLinkMenuOpenLabel(locales.For(menuCx), url()) }, func() {
+					menuCx.OpenURL(url(), nil)
+				})
+			},
+		},
+		core.Show{
+			When: func() bool { return url() != "" },
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.MsgCopyLink(menuCx) }, func() {
+					menuCx.SetClipboard(url())
+					a.showToast(locales.MsgCopiedLink(menuCx))
+				})
 			},
 		},
 	}
-	var attachment core.Node
-	if msgAt != nil && reactWith != nil {
-		attachment = a.adwMessageContextMenu(cx, core.Style{MaxWidth: core.Pct(100)}, nil, trigger, msgAt, reactWith, menuItems...)
-	} else {
-		attachment = a.adwContextMenu(core.Style{MaxWidth: core.Pct(100)}, nil, trigger, menuItems...)
-	}
-	return core.Span{
-		Content:    label,
-		Style:      core.Style{VerticalAlign: core.VerticalAlignBaseline},
-		Attachment: attachment,
-	}
+}
+
+// adwLinkContextMenu wraps trigger, a text whose links report the one
+// under the pointer to hoveredLink, in a menu for the link a secondary
+// click lands on; elsewhere the click opens nothing.
+func (a *App) adwLinkContextMenu(cx *core.Scope, trigger core.Node, hoveredLink *core.Signal[string]) core.Node {
+	open := core.NewSignal(cx, false)
+	menuLink := core.NewSignal(cx, "")
+	menu := a.adwContextMenu(core.Style{}, func(o bool, _ base.Reason) {
+		if o {
+			link := hoveredLink.Get()
+			if link == "" {
+				return
+			}
+			menuLink.Set(link)
+		}
+		open.Set(o)
+	}, trigger, a.linkMenuItems(menuLink.Get)...)
+	menu.Open = open.Get
+	return menu
 }
 
 // messageRow builds a reusable virtualized list cell once and binds all fields
@@ -2892,6 +2871,10 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 	}
 
 	selectedText := core.NewSignal(cx, "")
+	// hoveredLink is the link under the pointer, which the context menu
+	// snapshots as it opens, as the pointer leaves the link for the menu.
+	hoveredLink := core.NewSignal(cx, "")
+	menuLink := core.NewSignal(cx, "")
 	// Snapshot the selection when the context menu opens because
 	// left-clicking a MenuItem clears the active text selection
 	// on mouse-down before MenuItem.OnSelect runs on mouse-up.
@@ -3072,9 +3055,7 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 															return rewriteDocumentLinks(plainTextLinksDocument(m.Body))
 														},
 														CustomSpan: func(c textview.Custom) core.Span {
-															return a.linkCustomSpan(cx, c, msgAt, reactWith,
-																a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
-															)
+															return a.linkCustomSpan(cx, c, msgAt, hoveredLink)
 														},
 														Selectable: true,
 														OnTextSelection: func(sel core.TextSelection) {
@@ -3212,17 +3193,11 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		},
 	}
 
-	return a.adwMessageContextMenu(
-		cx,
-		core.Style{Width: core.Pct(100)},
-		func(open bool, _ base.Reason) {
-			if open {
-				menuSelection.Set(selectedText.Get())
-			}
+	menuItems := append(a.linkMenuItems(menuLink.Get),
+		core.Show{
+			When: func() bool { return menuLink.Get() != "" },
+			Then: func(*core.Scope) core.Node { return a.adwContextMenuSeparator() },
 		},
-		rowView,
-		msgAt,
-		reactWith,
 		a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
 		retryMenuItem,
 		cancelFailedMenuItem,
@@ -3254,5 +3229,19 @@ func (a *App) messageRow(cx *core.Scope, listFn func() []*state.Message, indexFn
 		pinMenuItem,
 		propertiesMenuItem,
 		deleteMenuItem,
+	)
+	return a.adwMessageContextMenu(
+		cx,
+		core.Style{Width: core.Pct(100)},
+		func(open bool, _ base.Reason) {
+			if open {
+				menuSelection.Set(selectedText.Get())
+				menuLink.Set(hoveredLink.Get())
+			}
+		},
+		rowView,
+		msgAt,
+		reactWith,
+		menuItems...,
 	)
 }

@@ -526,14 +526,15 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							if topic := strings.TrimSpace(d.Topic); topic != "" {
 								doc := rewriteDocumentLinks(textview.ParseWith(topic, textview.Options{NoHTML: true}))
 								highlighter := highlight.New(cx)
+								hoveredLink := core.NewSignal(cx, "")
 								sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsAbout(cx) }, nil,
 									core.View{
 										Style: core.Style{Padding: edgesXY(14, 12)},
 										Children: []core.Node{
-											textview.TextView{
+											a.adwLinkContextMenu(cx, textview.TextView{
 												Document: doc,
 												CustomSpan: func(c textview.Custom) core.Span {
-													return a.linkCustomSpan(cx, c, nil, nil)
+													return a.linkCustomSpan(cx, c, nil, hoveredLink)
 												},
 												Selectable:  true,
 												OpenLinks:   true,
@@ -541,7 +542,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 												StyleOf: func(part textview.Part) core.Style {
 													return a.messageTextViewStyle(part, nil)
 												},
-											},
+											}, hoveredLink),
 										},
 									},
 								))

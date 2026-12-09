@@ -2001,20 +2001,36 @@ func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
 	}
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st, nil)
-	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600), nsgotest.Idiom(core.IdiomDesktop))
 	app.Advance(0)
 
-	// Markdown link renders its label inline, and right-clicking it shows the real destination URL.
-	if n := app.Find("text:google.com"); n.Frame.Size.Width <= 0 {
+	// Markdown link renders its label as one span of the message text: hovering
+	// it fades the whole link and shows the real destination, and right-clicking
+	// it puts that destination in the message menu.
+	const link = "text:google.com"
+	if n := app.Find(link); n.Frame.Size.Width <= 0 {
 		t.Fatalf("expected markdown link label to render")
 	}
-	if items := app.Query("text:Open https://evil.test/login"); len(items) != 0 {
-		t.Fatalf("expected link menu closed before right-click, got %d", len(items))
+	idle := app.SpanStyle(link).Color
+	app.HoverAt(link, core.Point{X: linkTestChar * 12, Y: linkTestLine / 2}) // "bold and " is 9 characters
+	app.Advance(0)
+	if app.SpanStyle(link).Color == idle {
+		t.Fatalf("expected hovering the link to restyle it")
 	}
-	app.RightClick("text:google.com")
+	if tips := app.Query("text:Open evil.test"); len(tips) != 0 {
+		t.Fatalf("expected the link tooltip to wait for the pointer to rest, got %d", len(tips))
+	}
+	app.Advance(time.Second)
+	if tips := app.Query("text:Open evil.test"); len(tips) != 1 {
+		t.Fatalf("expected the link tooltip to show the destination, got %d", len(tips))
+	}
+	app.RightClick(link)
 	app.Advance(0)
 	if items := app.Query("text:Open https://evil.test/login"); len(items) != 1 {
 		t.Fatalf("expected right-click menu to show destination URL for markdown link, got %d", len(items))
+	}
+	if replies := app.Query("label:Reply"); len(replies) != 1 {
+		t.Fatalf("expected the link menu to keep the message items, got %d Reply", len(replies))
 	}
 	app.Press("text:Open https://evil.test/login")
 	app.Advance(0)
@@ -2022,15 +2038,36 @@ func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
 		t.Fatalf("expected OpenedURLs=[https://evil.test/login], got %v", app.OpenedURLs)
 	}
 
+	// Right-clicking the text beside the link leaves the link out of the menu.
+	app.HoverAt(link, core.Point{X: linkTestChar * 2, Y: linkTestLine / 2})
+	app.Advance(0)
+	app.RightClick(link)
+	app.Advance(0)
+	if items := app.Query("text:Open https://evil.test/login"); len(items) != 0 {
+		t.Fatalf("expected no link item off the link, got %d", len(items))
+	}
+	app.Key("escape")
+	app.Advance(0)
+
+	// A press on the link opens it.
+	app.Press(`text:"google.com"`)
+	app.Advance(0)
+	if len(app.OpenedURLs) != 2 || app.OpenedURLs[1] != "https://evil.test/login" {
+		t.Fatalf("expected pressing the link to open it, got %v", app.OpenedURLs)
+	}
+
 	// Plain text with bare URL keeps raw *raw* untouched and renders clickable bare URL with context menu.
 	doc := plainTextLinksDocument("Check *raw* https://example.org/docs.")
 	if got := doc.PlainText(); got != "Check *raw* https://example.org/docs." {
 		t.Fatalf("plainTextLinksDocument plain text = %q", got)
 	}
-	if n := app.Find("text:org/"); n.Frame.Size.Width <= 0 {
-		t.Fatalf("expected bare URL link segments to render")
+	const bare = "text:https://example.org/docs"
+	if n := app.Find(bare); n.Frame.Size.Width <= 0 {
+		t.Fatalf("expected bare URL link to render")
 	}
-	app.RightClick("text:org/")
+	app.HoverAt(bare, core.Point{X: linkTestChar * 17, Y: linkTestLine / 2}) // "Check *raw* " is 12 characters
+	app.Advance(0)
+	app.RightClick(bare)
 	app.Advance(0)
 	if items := app.Query("text:Open https://example.org/docs"); len(items) != 1 {
 		t.Fatalf("expected right-click menu to show destination URL for bare link, got %d", len(items))
@@ -2039,6 +2076,14 @@ func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
 		t.Fatalf("expected Copy Link menu item, got %d", len(items))
 	}
 }
+
+// linkTestChar and linkTestLine are a message character's width and line's
+// height in the headless text engine, which makes characters 0.6 of the
+// 14-point font size wide.
+const (
+	linkTestChar = 14 * 0.6
+	linkTestLine = 21
+)
 
 func TestDetailsAboutRendersMarkdownAndLinks(t *testing.T) {
 	const longURL = "https://github.com/NixOS/.github/blob/master/CODE_OF_CONDUCT.md"
@@ -2071,38 +2116,36 @@ func TestDetailsAboutRendersMarkdownAndLinks(t *testing.T) {
 			a.detailsRoom.Set(rid)
 			app.Advance(0)
 
-			if n := app.Find("label:Open https://docs.example.org/guide"); n.Frame.Size.Width <= 0 {
+			const about = "text:See docs"
+			text := app.Find(about)
+			if text.Frame.Size.Width <= 0 {
 				t.Fatalf("expected markdown link in %s About", name)
 			}
-			app.RightClick("label:Open https://docs.example.org/guide")
+			app.RightClick(about)
+			app.Advance(0)
+			if items := app.Query("text:Copy Link"); len(items) != 0 {
+				t.Fatalf("expected no link menu off the links in %s About, got %d", name, len(items))
+			}
+			app.HoverAt(about, core.Point{X: linkTestChar * 5, Y: linkTestLine / 2}) // "See " is 4 characters
+			app.Advance(0)
+			app.RightClick(about)
 			app.Advance(0)
 			if items := app.Query("text:Open https://docs.example.org/guide"); len(items) != 1 {
 				t.Fatalf("expected right-click Open URL item for markdown link in %s About, got %d", name, len(items))
 			}
-
-			// Verify the long bare URL wraps across multiple lines inside the About box
-			// instead of overflowing horizontally, and every segment opens the link menu.
-			enMsgs := locales.In("en")
-			segs := app.Query("label:" + formatLinkMenuOpenLabel(enMsgs, longURL))
-			if len(segs) < 2 {
-				t.Fatalf("expected long URL to split into wrap-able segments, got %d", len(segs))
-			}
-			minY, maxY := segs[0].WindowFrame().Origin.Y, segs[0].WindowFrame().Origin.Y
-			for _, seg := range segs {
-				y := seg.WindowFrame().Origin.Y
-				if y < minY {
-					minY = y
-				}
-				if y > maxY {
-					maxY = y
-				}
-			}
-			if maxY <= minY {
-				t.Fatalf("expected long URL in %s About to wrap across lines, all segments on Y=%.1f", name, minY)
-			}
-			app.RightClick("text:CODE_")
+			app.Key("escape")
 			app.Advance(0)
-			if items := app.Query("text:" + formatLinkMenuOpenLabel(enMsgs, longURL)); len(items) != 1 {
+
+			// The long bare URL wraps across lines inside the About box instead of
+			// overflowing, and its wrapped lines are the same link.
+			if text.Frame.Size.Height < 2*linkTestLine {
+				t.Fatalf("expected long URL in %s About to wrap across lines, text height %.1f", name, text.Frame.Size.Height)
+			}
+			app.HoverAt(about, core.Point{X: linkTestChar * 3, Y: linkTestLine * 1.5}) // inside the URL on the second line
+			app.Advance(0)
+			app.RightClick(about)
+			app.Advance(0)
+			if items := app.Query("text:" + formatLinkMenuOpenLabel(locales.In("en"), longURL)); len(items) != 1 {
 				t.Fatalf("expected right-click Open URL item for long bare link in %s About, got %d", name, len(items))
 			}
 		})
