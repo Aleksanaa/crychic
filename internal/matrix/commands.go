@@ -175,7 +175,9 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 			return CommandResult{Handled: true}, err
 		}
 		if evt != nil {
-			s.ingestSingleEvent(roomID, evt)
+			if pos, ok := s.upsertSingleEvent(roomID, evt); ok {
+				s.SaveReadPositionAsync(roomID, pos)
+			}
 			s.notify()
 		}
 		return CommandResult{Handled: true}, nil
@@ -220,7 +222,9 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 			return CommandResult{Handled: true}, err
 		}
 		if evt != nil {
-			s.ingestSingleEvent(roomID, evt)
+			if pos, ok := s.upsertSingleEvent(roomID, evt); ok {
+				s.SaveReadPositionAsync(roomID, pos)
+			}
 			s.notify()
 		}
 		return CommandResult{Handled: true}, nil

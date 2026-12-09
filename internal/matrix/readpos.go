@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"time"
 
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
@@ -308,6 +309,28 @@ func (s *Service) MarkRoomEnteredRead(ctx context.Context, roomID id.RoomID) {
 	if latestEvtID != "" {
 		s.MarkRead(ctx, roomID, latestEvtID)
 	}
+}
+
+// MarkRead sends a read receipt for the latest event in roomID.
+func (s *Service) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.EventID) {
+	if roomID == "" || eventID == "" || s.client == nil || !s.client.IsLoggedIn() {
+		return
+	}
+	go func() {
+		if err := s.client.MarkRead(ctx, roomID, eventID, event.ReceiptTypeRead, ""); err != nil {
+			s.log.Warn().Err(err).Stringer("room_id", roomID).Msg("Failed to send read receipt")
+		}
+	}()
+}
+
+// SaveReadPositionAsync persists pos in the background.
+func (s *Service) SaveReadPositionAsync(roomID id.RoomID, pos state.ReadPosition) {
+	if s == nil || roomID == "" {
+		return
+	}
+	go func() {
+		_ = s.SaveReadPosition(context.Background(), roomID, pos)
+	}()
 }
 
 // SaveReadPosition persists a room's last read event and viewport anchor to SQLite.

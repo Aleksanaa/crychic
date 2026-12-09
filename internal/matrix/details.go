@@ -701,3 +701,13 @@ func (s *Service) GetMessageSource(ctx context.Context, roomID id.RoomID, eventI
 
 	return src
 }
+
+// JoinRoom joins a room by ID or #alias:server, through the via servers when
+// given.
+func (s *Service) JoinRoom(ctx context.Context, roomIDOrAlias string, via []string) (id.RoomID, error) {
+	resp, err := s.client.Client.JoinRoom(ctx, strings.TrimSpace(roomIDOrAlias), &mautrix.ReqJoinRoom{Via: via})
+	if err != nil {
+		return "", err
+	}
+	return resp.RoomID, nil
+}

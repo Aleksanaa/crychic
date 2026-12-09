@@ -46,8 +46,10 @@ type Service struct {
 	media    *MediaManager
 	verifier *verifier
 
-	onChange      func()
-	notifications *notificationQueue
+	onChange        func()
+	onSessionState  func(raw any)
+	onSessionReload func(ctx context.Context)
+	notifications   *notificationQueue
 
 	// pushRulesMu serializes multi-request push rule writes so that two quick
 	// changes to one room cannot interleave into a mixed rule set.
@@ -102,6 +104,8 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		presenceFetched:   make(map[id.UserID]time.Time),
 		presenceInflight:  make(map[id.UserID]bool),
 	}
+	svc.onSessionState = svc.handleEvent
+	svc.onSessionReload = svc.loadInitialFromDB
 	if err := svc.openClient(context.Background()); err != nil {
 		return nil, err
 	}
@@ -1458,18 +1462,6 @@ func (s *Service) CancelFailedMessage(ctx context.Context, roomID id.RoomID, eve
 	return nil
 }
 
-// MarkRead sends a read receipt for the latest event in roomID.
-func (s *Service) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.EventID) {
-	if roomID == "" || eventID == "" || !s.client.IsLoggedIn() {
-		return
-	}
-	go func() {
-		if err := s.client.MarkRead(ctx, roomID, eventID, event.ReceiptTypeRead, ""); err != nil {
-			s.log.Warn().Err(err).Stringer("room_id", roomID).Msg("Failed to send read receipt")
-		}
-	}()
-}
-
 // SetTyping updates the user's typing status in roomID.
 func (s *Service) SetTyping(ctx context.Context, roomID id.RoomID, typing bool) {
 	if roomID == "" || !s.client.IsLoggedIn() {
@@ -1482,16 +1474,6 @@ func (s *Service) SetTyping(ctx context.Context, roomID id.RoomID, typing bool) 
 	go func() {
 		_ = s.client.SetTyping(ctx, roomID, dur)
 	}()
-}
-
-// JoinRoom joins a room by ID or #alias:server, through the via servers when
-// given.
-func (s *Service) JoinRoom(ctx context.Context, roomIDOrAlias string, via []string) (id.RoomID, error) {
-	resp, err := s.client.Client.JoinRoom(ctx, strings.TrimSpace(roomIDOrAlias), &mautrix.ReqJoinRoom{Via: via})
-	if err != nil {
-		return "", err
-	}
-	return resp.RoomID, nil
 }
 
 // SearchLocal runs a fast local search across synced messages.

@@ -835,30 +835,8 @@ func (s *Service) ingestDecryptedEvent(roomID id.RoomID, ev *database.Event) {
 }
 
 func (s *Service) ingestSingleEvent(roomID id.RoomID, ev *database.Event) {
-	if ev == nil {
-		return
-	}
-	msg := s.convertEvent(ev)
-	if msg == nil {
-		return
-	}
-	var savePos state.ReadPosition
-	var saveRead bool
-	s.store.WithLock(func(st *state.Store) {
-		st.UpsertMessageLocked(roomID, msg)
-		updateRoomPreviewFromTimelineLocked(st, roomID)
-		if !msg.IsPending && st.Account.UserID != "" && msg.Sender == st.Account.UserID {
-			if st.AdvanceReadPositionLocked(roomID, msg) {
-				st.SetScrollAnchorLocked(roomID, "", 0)
-				savePos = st.ReadPositions[roomID]
-				saveRead = true
-			}
-		}
-	})
-	if saveRead {
-		go func() {
-			_ = s.SaveReadPosition(context.Background(), roomID, savePos)
-		}()
+	if savePos, saveRead := s.upsertSingleEvent(roomID, ev); saveRead {
+		s.SaveReadPositionAsync(roomID, savePos)
 	}
 }
 

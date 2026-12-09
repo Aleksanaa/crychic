@@ -338,7 +338,9 @@ func (s *Service) startVerifiedSession(ctx context.Context) error {
 		s.syncToDevicePollState()
 		return errors.New("device still unverified after loading secrets")
 	}
-	go s.loadInitialFromDB(context.Background())
+	if s.onSessionReload != nil {
+		go s.onSessionReload(context.Background())
+	}
 	return nil
 }
 

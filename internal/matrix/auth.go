@@ -77,8 +77,12 @@ func newDeviceScopes() oauth.ScopeList {
 
 // finishLogin publishes the logged-in state after hicli stored a new session.
 func (s *Service) finishLogin() {
-	s.handleEvent(s.client.State())
-	go s.loadInitialFromDB(context.Background())
+	if s.onSessionState != nil {
+		s.onSessionState(s.client.State())
+	}
+	if s.onSessionReload != nil {
+		go s.onSessionReload(context.Background())
+	}
 }
 
 // DiscoverAndGetFlows resolves a homeserver domain, URL, or Matrix ID (@user:server)
