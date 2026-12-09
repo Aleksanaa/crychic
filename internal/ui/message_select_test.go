@@ -62,6 +62,15 @@ func TestMultiMessageSelectionToolbarAndCopy(t *testing.T) {
 	// Composer is visible before selection mode.
 	app.Find("id:chat-composer")
 
+	// Opening the image lightbox triggers a synthetic mouse-leave on the row;
+	// it must not activate multi-message selection.
+	a.lightbox.Set(&lightboxTarget{EventID: "$m1", RoomID: rid, LocalPath: "/tmp/dummy.png"})
+	a.handleMessageRowMouseLeave(nil, rid, "$m1", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	if a.hasSelectedMessages() {
+		t.Fatal("expected mouse-leave while lightbox is open not to activate selection")
+	}
+	a.lightbox.Set(nil)
+
 	// Simulate left-drag leaving $m1's row boundary (even without text selection) and entering $m2.
 	a.handleMessageRowMouseLeave(nil, rid, "$m1", core.MouseEvent{PressedButton: core.MouseButtonLeft})
 	a.handleMessageRowMouseEnter(rid, "$m2", core.MouseEvent{PressedButton: core.MouseButtonLeft})
