@@ -24,6 +24,7 @@
   libnotify,
   libpulseaudio,
   alsa-lib,
+  icu,
 }:
 
 stdenvNoCC.mkDerivation (finalAttrs: {
@@ -99,6 +100,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       libnotify
       libpulseaudio
       alsa-lib
+      icu
     ];
   };
 
