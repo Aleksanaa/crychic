@@ -318,10 +318,15 @@ func uploadRequest(mxc id.ContentURIString, encFile *event.EncryptedFileInfo, ma
 	}
 }
 
+// maxOriginalEdge bounds an original picture's bitmap, as Telegram's
+// viewer bounds what it shows (kMaxDisplayImageSize): one 4096 pixels a side
+// takes 64 MB, a 48 MP photo at full size 192 MB.
+const maxOriginalEdge = 4096
+
 func originalRequest(mxc id.ContentURIString, encFile *event.EncryptedFileInfo) mediaRequest {
 	return mediaRequest{
 		mxc: mxc, encFile: encFile, memKey: "img:orig:" + string(mxc), diskKey: mediaOrigDiskKey(mxc, encFile != nil),
-		source: sourceOriginal, maxBytes: maxAttachmentDownloadBytes, maxDiskBytes: maxAttachmentCacheBytes, timeout: 45 * time.Second,
+		source: sourceOriginal, maxEdge: maxOriginalEdge, maxBytes: maxAttachmentDownloadBytes, maxDiskBytes: maxAttachmentCacheBytes, timeout: 45 * time.Second,
 	}
 }
 
@@ -356,7 +361,8 @@ const (
 	// MediaPreview is a large picture shown one at a time, bounded by Size
 	// and not kept in memory, so it does not evict the timeline's pictures.
 	MediaPreview
-	// MediaOriginal is the full-size upload, not kept in memory.
+	// MediaOriginal is the upload itself, at most 4096 pixels a side, not
+	// kept in memory.
 	MediaOriginal
 )
 

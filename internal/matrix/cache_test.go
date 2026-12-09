@@ -96,7 +96,7 @@ func TestLightboxImagesStayOutOfMemoryCache(t *testing.T) {
 	defer store.Close()
 
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2000, 1000))); err != nil {
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 5000, 1000))); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
@@ -111,8 +111,8 @@ func TestLightboxImagesStayOutOfMemoryCache(t *testing.T) {
 	if mi, err := mm.Fetch(ctx, MediaRef{MXC: uri, Use: MediaPreview, Size: 1600}); err != nil || mi.RGBA.Bounds().Dx() != 1600 {
 		t.Fatalf("preview = %v, %v; want 1600px wide", mi, err)
 	}
-	if mi, err := mm.Fetch(ctx, MediaRef{MXC: uri, Use: MediaOriginal}); err != nil || mi.RGBA.Bounds().Dx() != 2000 {
-		t.Fatalf("original = %v, %v; want 2000px wide", mi, err)
+	if mi, err := mm.Fetch(ctx, MediaRef{MXC: uri, Use: MediaOriginal}); err != nil || mi.RGBA.Bounds().Dx() != maxOriginalEdge {
+		t.Fatalf("original = %v, %v; want it bounded to %dpx", mi, err, maxOriginalEdge)
 	}
 	if mm.memBytes != 0 {
 		t.Fatalf("L1 holds %d bytes after lightbox loads, want 0", mm.memBytes)

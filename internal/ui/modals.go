@@ -1182,8 +1182,12 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 								ContentFunc: func() string {
 									if showOriginal.Get() {
 										if rgba, ver := currentPixels(); rgba != nil && ver == 2 {
-											b := rgba.Bounds()
-											return locales.ModalOriginalWithDim(cx, strconv.Itoa(b.Dx()), strconv.Itoa(b.Dy()))
+											// The upload's own size: what shows is bounded.
+											w, h := rgba.Bounds().Dx(), rgba.Bounds().Dy()
+											if t := a.lightbox.Get(); t != nil && t.Width > 0 && t.Height > 0 {
+												w, h = t.Width, t.Height
+											}
+											return locales.ModalOriginalWithDim(cx, strconv.Itoa(w), strconv.Itoa(h))
 										}
 										if origRes.Loading() {
 											return locales.ModalLoading(cx)
