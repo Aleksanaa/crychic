@@ -246,7 +246,7 @@ func TestSanitizeFilename(t *testing.T) {
 	}
 }
 
-func TestDecodeLocalThumbnailAndMIME(t *testing.T) {
+func TestDecodeLocalMediaAndMIME(t *testing.T) {
 	dir := t.TempDir()
 	imgPath := filepath.Join(dir, "sample.png")
 	src := image.NewRGBA(image.Rect(0, 0, 200, 100))
@@ -261,14 +261,11 @@ func TestDecodeLocalThumbnailAndMIME(t *testing.T) {
 	}
 	f.Close()
 
-	thumb, w, h := DecodeLocalThumbnail(imgPath, 80)
-	if thumb == nil {
-		t.Fatal("DecodeLocalThumbnail returned nil")
+	thumb, err := DecodeLocalMedia(imgPath, 80)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if w != 200 || h != 100 {
-		t.Fatalf("original size = %dx%d, want 200x100", w, h)
-	}
-	if b := thumb.Bounds(); b.Dx() != 80 || b.Dy() != 40 {
+	if b := thumb.RGBA.Bounds(); b.Dx() != 80 || b.Dy() != 40 {
 		t.Fatalf("thumb size = %dx%d, want 80x40", b.Dx(), b.Dy())
 	}
 

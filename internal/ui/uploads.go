@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image"
 	"mime"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -70,6 +69,16 @@ func (a *App) bumpUploadRev(cx *core.Scope) {
 	}
 }
 
+// localThumbnail decodes the composer preview of a local picture, or
+// returns nil when the file is not one it can draw.
+func localThumbnail(path string) *image.RGBA {
+	mi, err := matrix.DecodeLocalMedia(path, 88)
+	if err != nil {
+		return nil
+	}
+	return mi.RGBA
+}
+
 func (a *App) pickAndUploadFiles(cx *core.Scope) {
 	roomID := a.selectedRoom.Get()
 	if roomID == "" || a.matrix == nil {
@@ -106,7 +115,7 @@ func inferFileMIME(name, path, existing string, sample []byte) string {
 		}
 	}
 	if len(sample) > 0 {
-		return http.DetectContentType(sample)
+		return matrix.SniffMIME(sample)
 	}
 	return "application/octet-stream"
 }
@@ -342,7 +351,7 @@ func (a *App) startUpload(cx *core.Scope, uploadID int) {
 
 		// Decode a lightweight preview thumbnail for image files right away.
 		if needThumb {
-			if thumb, _, _ := matrix.DecodeLocalThumbnail(filePath, 88); thumb != nil {
+			if thumb := localThumbnail(filePath); thumb != nil {
 				a.ulMu.Lock()
 				for _, u := range a.uploads {
 					if u.ID == uploadID {
@@ -445,7 +454,7 @@ func (a *App) replaceUploadWithEditedImage(cx *core.Scope, uploadID int, edited 
 		return "", err
 	}
 
-	thumb, _, _ := matrix.DecodeLocalThumbnail(tmpPath, 88)
+	thumb := localThumbnail(tmpPath)
 
 	var oldTempPath string
 	var found bool

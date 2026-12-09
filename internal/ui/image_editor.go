@@ -8,13 +8,8 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	_ "image/gif"
-	_ "image/jpeg"
 	"image/png"
 	"math"
-	"os"
-
-	_ "golang.org/x/image/webp"
 )
 
 type editorTool uint8
@@ -38,22 +33,6 @@ var editorColorSwatches = []editorColorSwatch{
 	{Name: "Blue", Hex: 0x89b4fa, RGBA: color.RGBA{R: 0x89, G: 0xb4, B: 0xfa, A: 0xff}},
 	{Name: "White", Hex: 0xffffff, RGBA: color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}},
 	{Name: "Black", Hex: 0x11111b, RGBA: color.RGBA{R: 0x11, G: 0x11, B: 0x1b, A: 0xff}},
-}
-
-func decodeLocalImageRGBA(path string) (*image.RGBA, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	img, _, err := image.Decode(f)
-	if err != nil {
-		return nil, err
-	}
-	b := img.Bounds()
-	dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	draw.Draw(dst, dst.Bounds(), img, b.Min, draw.Src)
-	return dst, nil
 }
 
 func encodeRGBAPNG(img *image.RGBA) ([]byte, error) {

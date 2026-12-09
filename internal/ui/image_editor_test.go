@@ -15,6 +15,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
+	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
 
@@ -129,10 +130,11 @@ func TestLocalUploadPreviewAndEditor(t *testing.T) {
 	a.ulMu.RUnlock()
 	defer os.Remove(editedPath)
 
-	decoded, err := decodeLocalImageRGBA(editedPath)
+	mi, err := matrix.DecodeLocalMedia(editedPath, 0)
 	if err != nil {
 		t.Fatalf("decode edited image: %v", err)
 	}
+	decoded := mi.RGBA
 	if decoded.Bounds().Dx() != 20 || decoded.Bounds().Dy() != 40 {
 		t.Fatalf("expected rotated upload dimensions 20x40, got %dx%d", decoded.Bounds().Dx(), decoded.Bounds().Dy())
 	}

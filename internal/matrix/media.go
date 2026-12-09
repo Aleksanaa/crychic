@@ -55,9 +55,11 @@ const (
 )
 
 // MediaImage is decoded media ready to show: the bytes of an animated GIF,
-// WebP or APNG for native playback, or a static RGBA bitmap.
+// WebP or APNG for native playback, the source of an SVG document for the
+// UI to draw as vectors, or a static RGBA bitmap.
 type MediaImage struct {
 	Animated []byte
+	SVG      []byte
 	RGBA     *image.RGBA
 }
 
@@ -68,6 +70,8 @@ func (mi *MediaImage) memBytes() int64 {
 		return 0
 	case mi.RGBA != nil:
 		return int64(len(mi.RGBA.Pix))
+	case mi.SVG != nil:
+		return int64(len(mi.SVG))
 	default:
 		return int64(len(mi.Animated))
 	}
@@ -266,6 +270,9 @@ func avatarRequest(mxc id.ContentURIString, size int) mediaRequest {
 	}
 }
 
+// InlineImageMaxEdge bounds timeline pictures, which uploads prefill.
+const InlineImageMaxEdge = 720
+
 func imageRequest(mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int, keep bool) mediaRequest {
 	if maxEdge <= 0 {
 		maxEdge = 720
@@ -281,9 +288,9 @@ func imageRequest(mxc id.ContentURIString, encFile *event.EncryptedFileInfo, max
 	}
 }
 
-// animatedRequest fetches the original upload, since thumbnails drop
-// animation.
-func animatedRequest(mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) mediaRequest {
+// uploadRequest fetches the uploaded file itself, since thumbnails drop
+// animation and vector shapes.
+func uploadRequest(mxc id.ContentURIString, encFile *event.EncryptedFileInfo, maxEdge int) mediaRequest {
 	if maxEdge <= 0 {
 		maxEdge = 720
 	}
@@ -359,14 +366,17 @@ func (ref MediaRef) request() mediaRequest {
 	case MediaAvatar:
 		return avatarRequest(ref.MXC, ref.Size)
 	case MediaEmoji:
-		return animatedRequest(ref.MXC, ref.File, ref.Size)
+		return uploadRequest(ref.MXC, ref.File, ref.Size)
 	case MediaPreview:
+		if vectorMIME(ref.MIME) {
+			return originalRequest(ref.MXC, ref.File)
+		}
 		return imageRequest(ref.MXC, ref.File, ref.Size, false)
 	case MediaOriginal:
 		return originalRequest(ref.MXC, ref.File)
 	}
-	if animatableMIME(ref.MIME) {
-		return animatedRequest(ref.MXC, ref.File, ref.Size)
+	if animatableMIME(ref.MIME) || vectorMIME(ref.MIME) {
+		return uploadRequest(ref.MXC, ref.File, ref.Size)
 	}
 	return imageRequest(ref.MXC, ref.File, ref.Size, true)
 }
@@ -497,10 +507,18 @@ func (m *MediaManager) decodeBounded(ctx context.Context, data []byte, req media
 	return decodeMedia(data, req.maxEdge, req.animated)
 }
 
-// decodeMedia turns fetched bytes into a MediaImage. With animated set, an
-// animated image stays as bytes for native playback; anything else decodes
-// to a bitmap within maxEdge (0 keeps the full size).
+// decodeMedia turns fetched bytes into a MediaImage. An SVG stays a
+// document. With animated set, an animated image stays as bytes for native
+// playback; anything else decodes to a bitmap within maxEdge (0 keeps the
+// full size).
 func decodeMedia(data []byte, maxEdge int, animated bool) (*MediaImage, error) {
+	if isSVG(data) {
+		doc, err := svgSource(data)
+		if err != nil {
+			return nil, err
+		}
+		return &MediaImage{SVG: doc}, nil
+	}
 	if animated && len(data) <= maxAnimatedImageBytes && isAnimatedImage(data) {
 		return &MediaImage{Animated: data}, nil
 	}
@@ -547,12 +565,23 @@ func (m *MediaManager) download(ctx context.Context, baseURL, token string, pars
 	if len(res.data) > 0 {
 		return res
 	}
-	// Dead/unreachable remote server, rate-limited, forbidden, or missing media: don't waste a second request.
-	if res.status >= 500 || res.status == http.StatusNotFound || res.status == http.StatusGone ||
-		res.status == http.StatusForbidden || res.status == http.StatusTooManyRequests {
+	if !downloadAfterThumbnail(res.status) {
 		return res
 	}
 	return m.fetchMediaURL(ctx, client, dlURL, token, req.maxBytes)
+}
+
+// downloadAfterThumbnail reports whether a failed thumbnail request leaves
+// the file worth downloading. Servers answer 400, 404 or 500 for files they
+// cannot thumbnail, such as SVG; a refusal, a rate limit, gone media or an
+// unreachable remote server fails the download too.
+func downloadAfterThumbnail(status int) bool {
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusGone, http.StatusTooManyRequests,
+		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return false
+	}
+	return true
 }
 
 // DownloadAttachment fetches (and decrypts if E2EE) a Matrix file/audio/video
@@ -972,30 +1001,22 @@ type UploadedMedia struct {
 	MXC     id.ContentURIString
 }
 
-// DecodeLocalThumbnail decodes a local image file and downscales it to fit
-// within maxEdge for composer previews. Returns nil if the file is not a
-// decodable raster image.
-func DecodeLocalThumbnail(path string, maxEdge int) (*image.RGBA, int, int) {
-	if path == "" || maxEdge <= 0 {
-		return nil, 0, 0
-	}
+// DecodeLocalMedia decodes a local picture for previews: an SVG stays a
+// document, anything else decodes to a still bitmap within maxEdge (0 keeps
+// the full size).
+func DecodeLocalMedia(path string, maxEdge int) (*MediaImage, error) {
 	st, err := os.Stat(path)
-	if err != nil || st.Size() <= 0 || st.Size() > maxImageDownloadBytes {
-		return nil, 0, 0
+	if err != nil {
+		return nil, err
+	}
+	if st.Size() <= 0 || st.Size() > maxImageDownloadBytes {
+		return nil, fmt.Errorf("picture size %d out of range", st.Size())
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, 0, 0
+		return nil, err
 	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil {
-		return nil, 0, 0
-	}
-	rgba, err := decodeAndScaleToRGBA(raw, maxEdge)
-	if err != nil {
-		return nil, 0, 0
-	}
-	return rgba, cfg.Width, cfg.Height
+	return decodeMedia(raw, maxEdge, false)
 }
 
 type progressReadSeekCloser struct {
@@ -1039,14 +1060,11 @@ func (p *progressReadSeekCloser) Close() error {
 // detectUploadMIME determines the best MIME type for a local file using
 // content sniffing with extension fallback.
 func detectUploadMIME(f *os.File, filename, hint string) string {
-	var sniff [512]byte
+	var sniff [svgSniffBytes]byte
 	n, _ := f.ReadAt(sniff[:], 0)
 	detected := ""
 	if n > 0 {
-		detected = http.DetectContentType(sniff[:n])
-		if i := strings.IndexByte(detected, ';'); i >= 0 {
-			detected = strings.TrimSpace(detected[:i])
-		}
+		detected = SniffMIME(sniff[:n])
 	}
 	extType := ""
 	if ext := filepath.Ext(filename); ext != "" {
@@ -1071,6 +1089,27 @@ func detectUploadMIME(f *os.File, filename, hint string) string {
 		return detected
 	}
 	return "application/octet-stream"
+}
+
+// imageDimensions returns the size of the image f holds, in pixels, or 0, 0
+// when it cannot tell.
+func imageDimensions(f *os.File, mimeType string) (int, int) {
+	if vectorMIME(mimeType) {
+		raw, err := io.ReadAll(io.LimitReader(f, maxSVGBytes+1))
+		if err != nil {
+			return 0, 0
+		}
+		doc, err := svgSource(raw)
+		if err != nil {
+			return 0, 0
+		}
+		return svgIntrinsicSize(doc)
+	}
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return 0, 0
+	}
+	return cfg.Width, cfg.Height
 }
 
 // UploadMedia uploads a local file to the Matrix homeserver (encrypting it
@@ -1124,10 +1163,7 @@ func (m *MediaManager) UploadMedia(
 	switch {
 	case strings.HasPrefix(mimeType, "image/"):
 		msgType = event.MsgImage
-		if cfg, _, err := image.DecodeConfig(f); err == nil {
-			info.Width = cfg.Width
-			info.Height = cfg.Height
-		}
+		info.Width, info.Height = imageDimensions(f, mimeType)
 		_, _ = f.Seek(0, io.SeekStart)
 	case strings.HasPrefix(mimeType, "video/"):
 		msgType = event.MsgVideo
@@ -1187,14 +1223,16 @@ func (m *MediaManager) UploadMedia(
 		content.URL = mxc
 	}
 
-	// Pre-populate local image cache so the sent image renders immediately.
+	// Pre-populate the cache the timeline reads, so the sent image renders
+	// immediately.
 	if msgType == event.MsgImage && fileSize <= maxImageDownloadBytes {
+		req := MediaRef{MXC: mxc, File: content.File, MIME: mimeType, Use: MediaInline, Size: InlineImageMaxEdge}.request()
 		if raw, err := os.ReadFile(filePath); err == nil && len(raw) > 0 {
 			if m.cache != nil && int64(len(raw)) <= maxAttachmentCacheBytes {
-				_ = m.cache.PutMedia(context.Background(), imageDiskKey(mxc, encrypt, 720), mimeType, raw)
+				_ = m.cache.PutMedia(context.Background(), req.diskKey, mimeType, raw)
 			}
-			if mi, err := decodeMedia(raw, 720, false); err == nil {
-				m.storeMem(imageMemKey(mxc, 720), mi)
+			if mi, err := decodeMedia(raw, req.maxEdge, req.animated); err == nil {
+				m.storeMem(req.memKey, mi)
 			}
 		}
 	}

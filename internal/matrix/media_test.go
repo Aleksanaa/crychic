@@ -168,7 +168,7 @@ func TestFetchFallsBackToDownloadWhenThumbnailUnsupported(t *testing.T) {
 	}
 }
 
-func TestFetchMissingMediaBacksOffWithoutDownload(t *testing.T) {
+func TestFetchMissingMediaDownloadsOnceThenBacksOff(t *testing.T) {
 	var requests atomic.Int32
 	mm := newServedMediaManager(t, func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -179,14 +179,28 @@ func TestFetchMissingMediaBacksOffWithoutDownload(t *testing.T) {
 	if _, err := mm.Fetch(ctx, gone); err == nil {
 		t.Fatal("Fetch of missing media succeeded")
 	}
-	if n := requests.Load(); n != 1 {
-		t.Fatalf("requests = %d, want 1 (no download after a 404 thumbnail)", n)
+	if n := requests.Load(); n != 2 {
+		t.Fatalf("requests = %d, want thumbnail and download", n)
 	}
 	if _, err := mm.Fetch(ctx, gone); !errors.Is(err, errMediaBackoff) {
 		t.Fatalf("second Fetch err = %v, want backoff", err)
 	}
+	if n := requests.Load(); n != 2 {
+		t.Fatalf("requests = %d after backoff, want 2", n)
+	}
+}
+
+func TestFetchUnreachableRemoteSkipsDownload(t *testing.T) {
+	var requests atomic.Int32
+	mm := newServedMediaManager(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	if _, err := mm.Fetch(context.Background(), MediaRef{MXC: "mxc://down.example/x", Use: MediaAvatar, Size: 96}); err == nil {
+		t.Fatal("Fetch through an unreachable remote succeeded")
+	}
 	if n := requests.Load(); n != 1 {
-		t.Fatalf("requests = %d after backoff, want 1", n)
+		t.Fatalf("requests = %d, want 1 (no download after a 502 thumbnail)", n)
 	}
 }
 

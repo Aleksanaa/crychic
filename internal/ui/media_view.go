@@ -14,7 +14,7 @@ import (
 
 // inlineImageMaxEdge bounds timeline pictures. Attachment tiles and the
 // lightbox reuse these pixels while their own size loads.
-const inlineImageMaxEdge = 720
+const inlineImageMaxEdge = matrix.InlineImageMaxEdge
 
 // messageMediaRef names the picture an image or sticker message shows.
 func messageMediaRef(m *state.Message, size int) matrix.MediaRef {

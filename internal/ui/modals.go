@@ -533,7 +533,11 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 			return t.LocalPath, true
 		},
 		func(_ context.Context, path string, _ core.ResourceInfo) (*image.RGBA, error) {
-			return decodeLocalImageRGBA(path)
+			mi, err := matrix.DecodeLocalMedia(path, 0)
+			if err != nil {
+				return nil, err
+			}
+			return mi.RGBA, nil
 		},
 	)
 
