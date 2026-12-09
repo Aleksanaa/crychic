@@ -91,3 +91,14 @@ func (a *App) openLogsFolder(cx *core.Scope) {
 		}
 	})
 }
+
+// diagState holds diagnostics export state and exitReport, the report the
+// last launch left when it crashed or was killed, until the user saves or
+// dismisses it. Transient toasts cover its toast.
+type diagState struct {
+	exitReport           *core.Signal[*applog.ExitReport]
+	exitReportAtStart    *applog.ExitReport
+	exitReportSaving     bool
+	startupCrashes       []applog.Crash
+	diagnosticsExporting *core.Signal[bool]
+}

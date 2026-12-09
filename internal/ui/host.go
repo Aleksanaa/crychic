@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -242,4 +243,14 @@ func (a *App) highlightMessage(eventID id.EventID) {
 		}
 	})
 	a.highlightMu.Unlock()
+}
+
+// feedbackState holds the transient toast and message highlight.
+type feedbackState struct {
+	toastText        *core.Signal[string]
+	toastMu          sync.Mutex
+	toastTimer       *time.Timer
+	highlightedEvent *core.Signal[id.EventID]
+	highlightMu      sync.Mutex
+	highlightTimer   *time.Timer
 }

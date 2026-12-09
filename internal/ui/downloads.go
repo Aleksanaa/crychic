@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -550,4 +551,15 @@ func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
 			},
 		},
 	)
+}
+
+// transferState holds the download and upload queues.
+type transferState struct {
+	dlMu      sync.RWMutex
+	downloads []downloadItem
+	dlRev     *core.Signal[uint64]
+	ulMu      sync.RWMutex
+	uploads   []*pendingUpload
+	ulNextID  int
+	ulRev     *core.Signal[uint64]
 }

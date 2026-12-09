@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"crychic/internal/config"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"

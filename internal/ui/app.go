@@ -16,7 +16,6 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
-	"crychic/internal/applog"
 	"crychic/internal/config"
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
@@ -71,29 +70,6 @@ type App struct {
 	composerText       *core.Signal[string]
 	replyTo            *core.Signal[*state.ReplyRef]
 	editingMsg         *core.Signal[*state.EditRef]
-	toastText          *core.Signal[string]
-
-	// Modals
-	joinOpen         *core.Signal[bool]
-	joinTarget       *core.Signal[string]
-	joinVia          joinVia
-	settingsOpen     *core.Signal[bool]
-	settingsTab      *core.Signal[string]
-	downloadsOpen    *core.Signal[bool]
-	deleteTarget     *core.Signal[*state.Message]
-	leaveRoomTarget  *core.Signal[id.RoomID]
-	blockInviteRoom  *core.Signal[id.RoomID]
-	msgPropsData     *core.Signal[*matrix.MessageSource]
-	lightbox         *core.Signal[*lightboxTarget]
-	detailsRoom      *core.Signal[id.RoomID]
-	detailsData      *core.Signal[*matrix.RoomDetails]
-	userDetailsID    *core.Signal[id.UserID]
-	userDetailsData  *core.Signal[*matrix.UserDetails]
-	saveEmojiTarget  *core.Signal[*saveEmojiTarget]
-	pinnedOpen       *core.Signal[bool]
-	inviteRoomTarget *core.Signal[id.RoomID]
-	modActionTarget  *core.Signal[*moderationTarget]
-	bannedRoomTarget *core.Signal[id.RoomID]
 
 	dismissedPinMu  sync.Mutex
 	dismissedPin    map[id.RoomID]id.EventID
@@ -105,34 +81,16 @@ type App struct {
 	rejectInviteFn         func(ctx context.Context, roomID id.RoomID) error
 	rejectInviteAndBlockFn func(ctx context.Context, roomID id.RoomID) error
 
-	toastMu    sync.Mutex
-	toastTimer *time.Timer
-
-	// exitReport is what the last launch left when it crashed or was killed,
-	// until the user saves or dismisses it. Transient toasts cover its toast.
-	exitReport           *core.Signal[*applog.ExitReport]
-	exitReportAtStart    *applog.ExitReport
-	exitReportSaving     bool
-	startupCrashes       []applog.Crash
-	diagnosticsExporting *core.Signal[bool]
-
-	chatView         *chatView
-	highlightedEvent *core.Signal[id.EventID]
-	highlightMu      sync.Mutex
-	highlightTimer   *time.Timer
-
-	dlMu      sync.RWMutex
-	downloads []downloadItem
-	dlRev     *core.Signal[uint64]
-
-	ulMu     sync.RWMutex
-	uploads  []*pendingUpload
-	ulNextID int
-	ulRev    *core.Signal[uint64]
+	chatView *chatView
 
 	// Optional hook used in tests to supply MSC2545 custom emoji packs without a live DB.
 	customEmojiPacksFn func(id.RoomID) []state.CustomEmojiPack
 	stickerPacksFn     func(id.RoomID) []state.CustomEmojiPack
+
+	modalState
+	transferState
+	diagState
+	feedbackState
 }
 
 // NewApp constructs the UI controller.
