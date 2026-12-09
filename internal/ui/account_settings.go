@@ -21,6 +21,15 @@ import (
 	"crychic/internal/state"
 )
 
+func (a *App) setShowMessageProperties(on bool) {
+	snap := a.prefsStore.Save(func(p *config.Preferences) {
+		p.ShowMessageProperties = on
+	})
+	if a.showMessageProperties != nil {
+		a.showMessageProperties.Set(snap.ShowMessageProperties)
+	}
+}
+
 func (a *App) openSettingsTab(tab string) {
 	switch tab {
 	case "", "profile":
@@ -79,7 +88,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	activeSection := func() string {
 		sec := a.settingsTab.Get()
 		switch sec {
-		case "profile", "appearance", "notifications", "storage", "devices", "about":
+		case "profile", "appearance", "notifications", "storage", "devices", "development", "about":
 			return sec
 		case "general":
 			return "appearance"
@@ -271,6 +280,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		{key: "notifications", label: locales.SettingsTabNotifications, icon: lucide.Bell},
 		{key: "storage", label: locales.SettingsTabStorage, icon: lucide.HardDrive},
 		{key: "devices", label: locales.SettingsTabDevices, icon: lucide.Laptop},
+		{key: "development", label: locales.SettingsTabDevelopment, icon: lucide.Code},
 		{key: "about", label: locales.SettingsTabAbout, icon: lucide.Info},
 	}
 
@@ -1272,20 +1282,18 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		}
 	}
 
-	buildAboutPage := func(pageCx *core.Scope) core.Node {
+	buildDevelopmentPage := func(pageCx *core.Scope) core.Node {
 		return core.View{
 			Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
 			Children: []core.Node{
-				a.adwPreferencesGroupFunc(pageCx, func() string { return locales.AppName(pageCx) }, nil,
-					a.adwMonoActionRowFunc(
+				a.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsDevGroupTools(pageCx) }, nil,
+					a.adwSwitchRowFunc(
 						pageCx,
-						func() string { return locales.SettingsAboutVersion(pageCx) },
-						func() string { return crychic.Version },
-						a.adwIconButtonFunc(pageCx, lucide.Copy, func() string { return locales.SettingsAboutCopyVersion(pageCx) }, nil, func() {
-							pageCx.SetClipboard(crychic.Version)
-							a.showToast(locales.SettingsAboutCopiedVersion(pageCx))
-						}),
+						func() string { return locales.SettingsDevShowMessageProperties(pageCx) },
 						nil,
+						a.showMessageProperties.Get,
+						nil,
+						a.setShowMessageProperties,
 					),
 				),
 				a.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsAboutGroupDiagnostics(pageCx) }, nil,
@@ -1326,6 +1334,26 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		}
 	}
 
+	buildAboutPage := func(pageCx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
+			Children: []core.Node{
+				a.adwPreferencesGroupFunc(pageCx, func() string { return locales.AppName(pageCx) }, nil,
+					a.adwMonoActionRowFunc(
+						pageCx,
+						func() string { return locales.SettingsAboutVersion(pageCx) },
+						func() string { return crychic.Version },
+						a.adwIconButtonFunc(pageCx, lucide.Copy, func() string { return locales.SettingsAboutCopyVersion(pageCx) }, nil, func() {
+							pageCx.SetClipboard(crychic.Version)
+							a.showToast(locales.SettingsAboutCopiedVersion(pageCx))
+						}),
+						nil,
+					),
+				),
+			},
+		}
+	}
+
 	sectionTitle := func(cx *core.Scope, sec string) string {
 		switch sec {
 		case "appearance":
@@ -1336,6 +1364,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			return locales.SettingsTabStorage(cx)
 		case "devices":
 			return locales.SettingsTabDevices(cx)
+		case "development":
+			return locales.SettingsTabDevelopment(cx)
 		case "about":
 			return locales.SettingsTabAbout(cx)
 		default:
@@ -1424,6 +1454,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								return buildStoragePage(cx)
 							case "devices":
 								return buildDevicesPage(cx)
+							case "development":
+								return buildDevelopmentPage(cx)
 							case "about":
 								return buildAboutPage(cx)
 							default:

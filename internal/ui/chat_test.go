@@ -3000,8 +3000,24 @@ func TestCopyMessageLinkAndPropertiesDialog(t *testing.T) {
 	if len(app.Query("label:Copy Message Link")) != 1 {
 		t.Fatalf("expected Copy Message Link in context menu")
 	}
+	if len(app.Query("label:Properties")) != 0 {
+		t.Fatalf("expected Properties hidden in context menu by default")
+	}
+	app.Key("escape")
+	app.Advance(0)
+
+	// Enable "Show message properties in right-click menu" via Development settings.
+	a.openSettingsTab("development")
+	app.Advance(0)
+	app.Press("role:switch")
+	app.Advance(0)
+	a.settingsOpen.Set(false)
+	app.Advance(0)
+
+	app.RightClick("text:Inspect this message")
+	app.Advance(0)
 	if len(app.Query("label:Properties")) != 1 {
-		t.Fatalf("expected Properties in context menu")
+		t.Fatalf("expected Properties in context menu when enabled")
 	}
 
 	app.Press("label:Properties")
@@ -3341,7 +3357,9 @@ func TestReplySnippetContextMenuTargetsRepliedMessage(t *testing.T) {
 		t.Fatalf("expected Reply from replied snippet menu to target $orig, got %+v", r)
 	}
 
-	// Clicking Properties in the replied snippet context menu opens properties for $orig.
+	// Clicking Properties in the replied snippet context menu opens properties for $orig when enabled.
+	a.setShowMessageProperties(true)
+	app.Advance(0)
 	app.RightClick("id:chat-timeline-scroll >> label:Jump to replied message")
 	app.Advance(0)
 	app.Press("label:Properties")

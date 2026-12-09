@@ -54,6 +54,13 @@ func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
 	a.openSettingsTab("about")
 	app.Advance(0)
 	app.Find("text:" + crychic.Version)
+	if app.Exists("text:Export Diagnostics…") {
+		t.Fatal("Export Diagnostics should live on Development tab, not About")
+	}
+
+	a.openSettingsTab("development")
+	app.Advance(0)
+	app.Find("text:Show message properties in right-click menu")
 	app.Find("text:Export Diagnostics…")
 	app.Find("text:Open Logs Folder")
 
@@ -120,7 +127,7 @@ func TestAboutOpenLogsFolder(t *testing.T) {
 	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir}, config.DefaultPreferences(), loggedInStoreForI18nTest())
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{OS: core.OSLinux}))
 
-	a.openSettingsTab("about")
+	a.openSettingsTab("development")
 	app.Advance(0)
 	app.Press("text:Open Logs Folder")
 	app.Settle()
@@ -137,7 +144,7 @@ func TestAboutOpenLogsFolderUnavailable(t *testing.T) {
 	a := NewApp(config.Dirs{Config: t.TempDir()}, config.DefaultPreferences(), loggedInStoreForI18nTest())
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
 
-	a.openSettingsTab("about")
+	a.openSettingsTab("development")
 	app.Advance(0)
 	app.Press("text:Open Logs Folder")
 	app.WaitFor("text:Logs folder is unavailable", 5*time.Second)

@@ -649,6 +649,8 @@ func TestStage4ChatTimelineAndMenusLocalized(t *testing.T) {
 	app.Find("text:" + enMsgs.TimeShort(ts))
 
 	// Right-click message header timestamp to open message context menu in English.
+	a.setShowMessageProperties(true)
+	app.Advance(0)
 	app.RightClick("text:" + enMsgs.TimeShort(ts))
 	app.Advance(0)
 	app.Find("text:Reply")
@@ -1033,7 +1035,7 @@ func TestPseudoLocaleCoversInvitesAndNotificationSettings(t *testing.T) {
 	a.selectedInvite.Set("")
 	app.Advance(0)
 
-	for _, tab := range []string{"profile", "appearance", "notifications", "storage", "devices", "about"} {
+	for _, tab := range []string{"profile", "appearance", "notifications", "storage", "devices", "development", "about"} {
 		a.openSettingsTab(tab)
 		app.Advance(0)
 		audit("settings " + tab)

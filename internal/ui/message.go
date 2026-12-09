@@ -280,6 +280,9 @@ func (a *App) adwReplySnippetContextMenu(
 		},
 		core.Show{
 			When: func() bool {
+				if a.showMessageProperties == nil || !a.showMessageProperties.Get() {
+					return false
+				}
 				m := targetMsgAt()
 				return m != nil && m.EventID != ""
 			},
@@ -943,6 +946,9 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 
 	propertiesMenuItem := core.Show{
 		When: func() bool {
+			if a.showMessageProperties == nil || !a.showMessageProperties.Get() {
+				return false
+			}
 			m := msgAt()
 			return m != nil && m.EventID != ""
 		},

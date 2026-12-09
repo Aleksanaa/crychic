@@ -262,6 +262,7 @@ settingsTabAppearance: Appearance
 settingsTabNotifications: Notifications
 settingsTabStorage: Storage
 settingsTabDevices: Devices
+settingsTabDevelopment: Development
 settingsTabAbout: About
 settingsConfirmLogOut: Confirm Log Out
 settingsCancelLogOut: Cancel log out
@@ -328,6 +329,8 @@ settingsDevicesGroup: Signed-in Devices
 settingsAboutVersion: Version
 settingsAboutCopyVersion: Copy version
 settingsAboutCopiedVersion: Copied version
+settingsDevGroupTools: Developer Tools
+settingsDevShowMessageProperties: Show message properties in right-click menu
 settingsAboutGroupDiagnostics: Diagnostics
 settingsAboutExportDiagnostics: Export Diagnostics…
 settingsAboutExportDiagnosticsDesc: Save recent logs and crash reports

@@ -219,6 +219,7 @@ settingsTabAppearance: 外观
 settingsTabNotifications: 通知
 settingsTabStorage: 存储
 settingsTabDevices: 设备
+settingsTabDevelopment: 开发
 settingsTabAbout: 关于
 settingsConfirmLogOut: 确认退出登录
 settingsCancelLogOut: 取消退出登录
@@ -283,6 +284,8 @@ settingsDevicesGroup: 已登录设备
 settingsAboutVersion: 版本
 settingsAboutCopyVersion: 复制版本号
 settingsAboutCopiedVersion: 已复制版本号
+settingsDevGroupTools: 开发者工具
+settingsDevShowMessageProperties: 在右键菜单中显示消息属性
 settingsAboutGroupDiagnostics: 诊断
 settingsAboutExportDiagnostics: 导出诊断信息…
 settingsAboutExportDiagnosticsDesc: 保存近期日志和崩溃报告
