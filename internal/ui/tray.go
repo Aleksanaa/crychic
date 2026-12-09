@@ -36,6 +36,21 @@ func (a *App) InstallTray(cx *core.Scope) {
 	}
 	tray := desktop.NewTray(cx, opts)
 
+	// On macOS, keep the app out of the Dock and app switcher while the main
+	// window is hidden to the tray, and restore it whenever any entry point
+	// shows the window again.
+	if mainWindow != nil && cx.Env().OS() == core.OSMacOS {
+		dockVisible := true
+		cx.Effect(func() {
+			visible := mainWindow.Visible()
+			if mainWindow.Closed() || visible == dockVisible {
+				return
+			}
+			dockVisible = visible
+			desktop.SetDockVisible(cx, visible)
+		})
+	}
+
 	// Without a visible icon, as on GNOME without AppIndicator support, a
 	// hidden window could not be brought back, so closing still quits.
 	mainWindow.OnClosing(cx, func(c *desktop.WindowClosing) {

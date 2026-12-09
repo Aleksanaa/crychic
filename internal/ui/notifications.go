@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
@@ -197,6 +198,9 @@ func (a *App) setNotificationsEnabled(cx *core.Scope, enabled bool) {
 
 func (a *App) handleNotificationPresses(cx *core.Scope) {
 	cx.OnNotificationPress(func(notificationID string) {
+		if w := desktop.MainWindow(cx); w != nil {
+			w.Focus()
+		}
 		if roomID, ok := roomOfNotification(notificationID); ok {
 			var inv state.Invite
 			var isInvite bool
