@@ -547,6 +547,9 @@ attachDownloading: 正在下载…
 attachDownloadingProgress: "正在下载 {downloaded} / {total}（{pct}%）"
 attachSaved: 已保存
 attachSavedWithMeta: "已保存 · {meta}"
+attachCopyImage: 复制图片
+attachCopiedImage: 已复制图片
+attachCopyImageFailed: "无法复制图片：{err}"
 attachCopyFileName: 复制文件名
 attachCopiedFileName: 已复制文件名
 

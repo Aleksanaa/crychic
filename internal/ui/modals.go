@@ -794,6 +794,27 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		return a.downloadForMXC(t.MXC)
 	}
 
+	copyingImage := core.NewSignal(cx, false)
+
+	copyImage := func() {
+		t := a.lightbox.Get()
+		if t == nil || copyingImage.GetUntracked() {
+			return
+		}
+		if t.LocalPath == "" && t.MXC == "" {
+			return
+		}
+		a.copyImageToClipboard(
+			cx,
+			t.LocalPath,
+			t.MXC,
+			t.EncFile,
+			t.MIME,
+			func() { copyingImage.Set(true) },
+			func() { copyingImage.Set(false) },
+		)
+	}
+
 	saveOrOpen := func() {
 		t := a.lightbox.Get()
 		if t == nil || t.MXC == "" {
@@ -1104,6 +1125,50 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 										FontSize:   12,
 										FontWeight: core.FontWeightMedium,
 										Color:      c,
+									}
+								},
+							},
+						},
+					}
+				},
+			},
+			// Copy image to clipboard button (hidden while editing)
+			core.Show{
+				When: func() bool {
+					t := a.lightbox.Get()
+					return !editing.Get() && t != nil && (t.LocalPath != "" || t.MXC != "")
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						LabelFunc: func() string { return locales.AttachCopyImage(cx) },
+						Tooltip:   a.tooltipFunc(func() string { return locales.AttachCopyImage(cx) }),
+						OnPress:   func(core.PressEvent) { copyImage() },
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Width:          core.Pt(32),
+								Height:         core.Pt(32),
+								CornerRadius:   7,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								Hover:          &core.Style{Background: a.palette().HoverBG},
+							}
+						},
+						Children: []core.Node{
+							core.Show{
+								When: copyingImage.Get,
+								Then: func(cx *core.Scope) core.Node {
+									return nsui.Spinner{
+										Size:      15,
+										LineWidth: 2,
+										Tint:      func() core.Color { return a.palette().Blue },
+									}
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return core.Icon{
+										SVG: lucide.Copy(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 16, Color: a.palette().Subtext1}
+										},
 									}
 								},
 							},
@@ -1794,6 +1859,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 						},
 					},
 				},
+				a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.AttachCopyImage(cx) }, copyImage),
 				a.adwContextMenuItemFunc(lucide.Download, func() string {
 					if dl, ok := dlState(); ok && dl.Status == downloadDone && dl.Path != "" {
 						return locales.AttachOpenInApp(cx)

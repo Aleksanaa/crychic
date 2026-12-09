@@ -4,12 +4,24 @@
 package ui
 
 import (
+	"bytes"
 	"container/list"
 	"context"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
+	"os"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	_ "golang.org/x/image/webp"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -297,4 +309,107 @@ func parseVector(src []byte) (doc *core.SVG) {
 		return nil
 	}
 	return doc
+}
+
+// copyImageFromMessage copies a timeline image or sticker message to the
+// system clipboard, fetching the original bytes from cache or homeserver
+// without saving to the user's Downloads folder.
+func (a *App) copyImageFromMessage(cx *core.Scope, m *state.Message) {
+	if m == nil || m.MediaMXC == "" {
+		return
+	}
+	a.copyImageToClipboard(cx, "", m.MediaMXC, m.MediaFile, m.MediaMime, nil, nil)
+}
+
+// copyImageToClipboard puts either a local file or a Matrix MXC image onto
+// the system clipboard. PNG/JPEG bytes are copied directly; other raster
+// formats (e.g. WebP, GIF) are encoded to PNG for universal clipboard support.
+func (a *App) copyImageToClipboard(
+	cx *core.Scope,
+	localPath string,
+	mxc id.ContentURIString,
+	encFile *event.EncryptedFileInfo,
+	mimeHint string,
+	onStart func(),
+	onDone func(),
+) {
+	if localPath == "" && (mxc == "" || a.matrix == nil) {
+		return
+	}
+	if onStart != nil {
+		onStart()
+	}
+	go func() {
+		var (
+			raw  []byte
+			mime string
+			err  error
+		)
+		if localPath != "" {
+			raw, err = os.ReadFile(localPath)
+			mime = mimeHint
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			raw, mime, err = a.matrix.Media().FetchOriginalBytes(ctx, mxc, encFile)
+			if mime == "" {
+				mime = mimeHint
+			}
+		}
+
+		var (
+			imgBytes []byte
+			isSVG    bool
+		)
+		if err == nil {
+			imgBytes, isSVG, err = normalizeClipboardImageBytes(raw, mime)
+		}
+
+		cx.Post(func() {
+			if onDone != nil {
+				onDone()
+			}
+			if err != nil {
+				a.showToast(locales.AttachCopyImageFailed(cx, formatMatrixError(locales.For(cx), err)))
+				return
+			}
+			if isSVG {
+				cx.WriteClipboardItems([]core.ClipboardItem{{
+					Representations: []core.ClipboardRepresentation{
+						{Type: "image/svg+xml", Data: imgBytes},
+						{Type: "text/plain", Data: imgBytes},
+					},
+				}})
+			} else {
+				cx.SetClipboardImage(imgBytes)
+			}
+			a.showToast(locales.AttachCopiedImage(cx))
+		})
+	}()
+}
+
+func normalizeClipboardImageBytes(raw []byte, mime string) (data []byte, isSVG bool, err error) {
+	if len(raw) == 0 {
+		return nil, false, os.ErrInvalid
+	}
+	// PNG and JPEG are supported natively by all desktop clipboards.
+	if bytes.HasPrefix(raw, []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}) ||
+		bytes.HasPrefix(raw, []byte{0xff, 0xd8, 0xff}) {
+		return raw, false, nil
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if strings.Contains(strings.ToLower(mime), "svg") ||
+		bytes.HasPrefix(trimmed, []byte("<svg")) ||
+		(bytes.HasPrefix(trimmed, []byte("<?xml")) && bytes.Contains(trimmed, []byte("<svg"))) {
+		return raw, true, nil
+	}
+	img, _, decErr := image.Decode(bytes.NewReader(raw))
+	if decErr != nil {
+		return nil, false, decErr
+	}
+	var buf bytes.Buffer
+	if encErr := png.Encode(&buf, img); encErr != nil {
+		return nil, false, encErr
+	}
+	return buf.Bytes(), false, nil
 }

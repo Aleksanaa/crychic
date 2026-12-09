@@ -584,6 +584,52 @@ func downloadAfterThumbnail(status int) bool {
 	return true
 }
 
+// FetchOriginalBytes returns the full-resolution decrypted bytes of a Matrix
+// media item from the disk cache, fetching from the homeserver if not yet
+// cached (without saving to the user's Downloads folder).
+func (m *MediaManager) FetchOriginalBytes(
+	ctx context.Context,
+	mxc id.ContentURIString,
+	encFile *event.EncryptedFileInfo,
+) ([]byte, string, error) {
+	if m == nil || mxc == "" {
+		return nil, "", errNoMedia
+	}
+	diskKey := mediaOrigDiskKey(mxc, encFile != nil)
+	if m.cache != nil {
+		if data, mime, ok, err := m.cache.GetMedia(ctx, diskKey); err == nil && ok && len(data) > 0 {
+			return data, mime, nil
+		}
+		if data, mime, ok, err := m.cache.GetMedia(ctx, "file:"+string(mxc)); err == nil && ok && len(data) > 0 {
+			return data, mime, nil
+		}
+	}
+	baseURL, token, ok := m.session()
+	if !ok {
+		return nil, "", ErrNotLoggedIn
+	}
+	parsed, err := mxc.Parse()
+	if err != nil || parsed.IsEmpty() {
+		return nil, "", fmt.Errorf("invalid media URI %q", mxc)
+	}
+	res := m.downloadFullMediaWithProgress(ctx, mediaEndpoint(baseURL, "download", parsed), token, maxImageDownloadBytes, 0, nil)
+	if len(res.data) == 0 {
+		if res.status > 0 {
+			return nil, "", fmt.Errorf("download failed (HTTP %d)", res.status)
+		}
+		return nil, "", errors.New("download failed")
+	}
+	if encFile != nil {
+		if err := encFile.DecryptInPlace(res.data); err != nil {
+			return nil, "", fmt.Errorf("decrypt media: %w", err)
+		}
+	}
+	if m.cache != nil && !res.noStore && int64(len(res.data)) <= maxAttachmentCacheBytes {
+		_ = m.cache.PutMedia(ctx, diskKey, res.mimeType, res.data)
+	}
+	return res.data, res.mimeType, nil
+}
+
 // DownloadAttachment fetches (and decrypts if E2EE) a Matrix file/audio/video
 // attachment with throttled progress updates, caches smaller files in cache.db,
 // and saves it to destDir under a sanitized unique filename.

@@ -315,6 +315,9 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 				nil,
 				tile,
 				a.adwContextMenuItemFunc(lucide.Maximize2, func() string { return locales.AttachViewImage(cx) }, openLightbox),
+				a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.AttachCopyImage(cx) }, func() {
+					a.copyImageFromMessage(cx, msgAt())
+				}),
 				a.adwContextMenuItemFunc(lucide.Download, func() string {
 					if isSaved() {
 						return locales.AttachOpenInApp(cx)

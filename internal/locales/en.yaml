@@ -592,6 +592,9 @@ attachDownloading: Downloading...
 attachDownloadingProgress: "Downloading {downloaded} / {total} ({pct}%)"
 attachSaved: Saved
 attachSavedWithMeta: "Saved · {meta}"
+attachCopyImage: Copy Image
+attachCopiedImage: Copied image
+attachCopyImageFailed: "Could not copy image: {err}"
 attachCopyFileName: Copy File Name
 attachCopiedFileName: Copied file name
 

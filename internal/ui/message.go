@@ -1665,6 +1665,9 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						a.lightbox.Set(lightboxTargetFromMessage(m))
 					}
 				}),
+				a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.AttachCopyImage(cx) }, func() {
+					a.copyImageFromMessage(cx, msgAt())
+				}),
 				a.adwContextMenuItemFunc(lucide.Download, func() string {
 					if isImageSaved() {
 						return locales.AttachOpenInApp(cx)
