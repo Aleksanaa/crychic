@@ -417,6 +417,7 @@ func messageSnapshotsEqual(a, b *state.Message) bool {
 		a.SenderAvatarMXC != b.SenderAvatarMXC ||
 		a.SenderColorIdx != b.SenderColorIdx ||
 		!a.Timestamp.Equal(b.Timestamp) ||
+		a.SenderDeviceInsecure != b.SenderDeviceInsecure ||
 		a.Body != b.Body ||
 		a.FormattedBody != b.FormattedBody ||
 		a.MsgType != b.MsgType ||

@@ -538,6 +538,7 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	if ev.DecryptionError != "" && len(ev.Decrypted) == 0 {
 		return msg
 	}
+	msg.SenderDeviceInsecure = s.senderDeviceInsecure(ev)
 
 	msg.MsgType = gjson.GetBytes(raw, "msgtype").Str
 	msg.IsSticker = evtType == event.EventSticker.Type

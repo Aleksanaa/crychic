@@ -324,13 +324,16 @@ type Message struct {
 	IsPending        bool
 	SendError        string
 	DecryptionError  string
-	IsStatus         bool
-	StatusKind       StatusKind
-	StatusTarget     id.UserID
-	StatusTargetName string
-	StatusValue      string
-	StatusPrevValue  string
-	StatusReason     string
+	// SenderDeviceInsecure marks messages from a device its owner has not
+	// cross-signed (MSC4153).
+	SenderDeviceInsecure bool
+	IsStatus             bool
+	StatusKind           StatusKind
+	StatusTarget         id.UserID
+	StatusTargetName     string
+	StatusValue          string
+	StatusPrevValue      string
+	StatusReason         string
 }
 
 // Location is a WGS-84 point from an m.location message.

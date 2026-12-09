@@ -954,6 +954,7 @@ msgPin: 置顶
 msgUnpin: 取消置顶
 msgEdited: 已编辑
 msgEditedAt: "编辑于 {time}"
+msgSenderDeviceInsecure: 由所有者未验证的设备发送
 msgRepliedUserLabel: "被回复用户 {name}"
 msgCustomReactionCount: "自定义回应 {count}"
 msgReactionCount: "回应 {emoji} {count}"

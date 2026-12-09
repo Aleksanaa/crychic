@@ -1002,6 +1002,7 @@ msgPin: Pin
 msgUnpin: Unpin
 msgEdited: Edited
 msgEditedAt: "Edited at {time}"
+msgSenderDeviceInsecure: Sent from a device its owner has not verified
 msgRepliedUserLabel: "Replied user {name}"
 msgCustomReactionCount: "Custom reaction {count}"
 msgReactionCount: "Reaction {emoji} {count}"

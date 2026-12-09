@@ -1103,6 +1103,35 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		}
 	}
 
+	insecureDeviceBadge := func() core.Node {
+		return core.View{
+			LabelFunc: func() string { return locales.MsgSenderDeviceInsecure(cx) },
+			Tooltip:   a.tooltipFunc(func() string { return locales.MsgSenderDeviceInsecure(cx) }),
+			OnPress: func(core.PressEvent) {
+				if m := msgAt(); m != nil && m.Sender != "" {
+					a.openUserDetails(cx, m.Sender, m.RoomID)
+				}
+			},
+			Style: core.Style{
+				AlignSelf:  core.AlignCenter,
+				FlexShrink: core.NoShrink,
+				Hover:      &core.Style{Opacity: core.Alpha(0.82)},
+			},
+			Children: []core.Node{
+				core.Icon{
+					SVG: lucide.ShieldAlert(),
+					StyleFunc: func() core.Style {
+						return core.Style{FontSize: 12, Color: a.palette().Overlay1}
+					},
+				},
+			},
+		}
+	}
+	showInsecureDevice := func(inBody bool) bool {
+		m := msgAt()
+		return m != nil && m.SenderDeviceInsecure && !m.IsRedacted && (isCompact() || isEmoteMessage(m)) == inBody
+	}
+
 	replyAction := func() { a.startReplyToMessage(msgAt()) }
 	reactWith := func(key string) { a.toggleMessageReaction(cx, msgAt(), key) }
 	senderIDFn := func() id.UserID {
@@ -2378,6 +2407,12 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 															},
 														},
 														core.Show{
+															When: func() bool { return showInsecureDevice(false) },
+															Then: func(*core.Scope) core.Node {
+																return insecureDeviceBadge()
+															},
+														},
+														core.Show{
 															When: func() bool {
 																m := msgAt()
 																return m != nil && m.IsPending && m.SendError == "" && !m.IsRedacted
@@ -2588,6 +2623,12 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 													},
 													Then: func(*core.Scope) core.Node {
 														return editedBadge()
+													},
+												},
+												core.Show{
+													When: func() bool { return showInsecureDevice(true) },
+													Then: func(*core.Scope) core.Node {
+														return insecureDeviceBadge()
 													},
 												},
 												receiptsRow,

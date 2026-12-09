@@ -89,6 +89,7 @@ type Service struct {
 	spaceHierarchyFetched  map[id.RoomID]time.Time
 	spaceHierarchyInflight map[id.RoomID]bool
 	serverCaps             ServerCapabilities
+	senderInsecure         senderTrustCache
 }
 
 // NewService opens the local database and initializes the Matrix client.
@@ -115,6 +116,7 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		spaceHierarchyFetched:  make(map[id.RoomID]time.Time),
 		spaceHierarchyInflight: make(map[id.RoomID]bool),
 		serverCaps:             defaultServerCapabilities(),
+		senderInsecure:         make(senderTrustCache),
 	}
 	svc.onSessionState = svc.handleEvent
 	svc.onSessionReload = svc.loadInitialFromDB
@@ -156,6 +158,7 @@ func (s *Service) openClient(ctx context.Context) error {
 		s.handleEvent,
 	)
 	s.client.InitialDeviceDisplayName = "Crychic Desktop"
+	s.client.Crypto.SendKeysMinTrust = sendKeysMinTrust
 	s.client.LogoutFunc = s.Logout
 	s.client.Client.UserAgent = userAgent()
 	s.seedInitialPresence()
@@ -164,6 +167,13 @@ func (s *Service) openClient(ctx context.Context) error {
 		client:     s.client.Client,
 		desired:    s.desiredPresence,
 		onPresence: s.ingestPresence,
+		onDevicesChanged: func(users []id.UserID) {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				s.refreshSenderTrust(ctx, users)
+			}()
+		},
 	}
 	if err := s.initVerification(ctx); err != nil {
 		_ = sqlDB.Close()
@@ -195,25 +205,33 @@ func (s *Service) openClient(ctx context.Context) error {
 // Client.SyncPresence on the sync goroutine before every request, so it is only
 // written from the callbacks that run on that goroutine.
 type presenceSyncer struct {
-	inner      mautrix.Syncer
-	client     *mautrix.Client
-	desired    func() event.Presence
-	onPresence func([]*event.Event)
+	inner            mautrix.Syncer
+	client           *mautrix.Client
+	desired          func() event.Presence
+	onPresence       func([]*event.Event)
+	onDevicesChanged func([]id.UserID)
 }
 
 func (p *presenceSyncer) ProcessResponse(ctx context.Context, resp *mautrix.RespSync, since string) error {
-	p.client.SyncPresence = p.desired()
+	if p.client != nil && p.desired != nil {
+		p.client.SyncPresence = p.desired()
+	}
 	if err := p.inner.ProcessResponse(ctx, resp, since); err != nil {
 		return err
 	}
 	if resp != nil && len(resp.Presence.Events) > 0 && p.onPresence != nil {
 		p.onPresence(resp.Presence.Events)
 	}
+	if resp != nil && len(resp.DeviceLists.Changed) > 0 && p.onDevicesChanged != nil {
+		p.onDevicesChanged(slices.Clone(resp.DeviceLists.Changed))
+	}
 	return nil
 }
 
 func (p *presenceSyncer) OnFailedSync(res *mautrix.RespSync, err error) (time.Duration, error) {
-	p.client.SyncPresence = p.desired()
+	if p.client != nil && p.desired != nil {
+		p.client.SyncPresence = p.desired()
+	}
 	return p.inner.OnFailedSync(res, err)
 }
 
