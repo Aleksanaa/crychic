@@ -425,7 +425,6 @@ func TestStage3LiveSwitchStatusRedactedPreviewAndMembers(t *testing.T) {
 			Preview:          state.MessagePreview{Kind: state.PreviewImage, SenderSelf: true},
 			SortingTimestamp: now,
 		}
-		s.SelectedRoom = rid
 		s.Members[rid] = []state.Member{
 			{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "A", PowerLevel: 100, ColorIndex: 1},
 			{UserID: "@bob:example.org", DisplayName: "Bob", Abbr: "B", PowerLevel: 50, ColorIndex: 2},
@@ -467,6 +466,7 @@ func TestStage3LiveSwitchStatusRedactedPreviewAndMembers(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 	app.Advance(0)
 
@@ -614,7 +614,6 @@ func TestStage4ChatTimelineAndMenusLocalized(t *testing.T) {
 			{EventID: "$m1", Sender: "@bob:example.org", SenderName: "Bob", Preview: state.MessagePreview{Kind: state.PreviewText, Text: "First pin"}, Timestamp: ts, Resolved: true},
 			{EventID: "$m2", Sender: "@carol:example.org", SenderName: "Carol", Preview: state.MessagePreview{Kind: state.PreviewText, Text: "Second pin"}, Timestamp: ts, Resolved: true},
 		}
-		s.SelectedRoom = rid
 		s.Typing[rid] = []string{"Bob", "Carol"}
 		s.Timelines[rid] = []*state.Message{
 			{
@@ -638,6 +637,7 @@ func TestStage4ChatTimelineAndMenusLocalized(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 	app.Advance(0)
 
@@ -689,7 +689,6 @@ func TestStage4ModalsAndPanesLocalized(t *testing.T) {
 			Name:        "Lobby",
 			MemberCount: 3,
 		}
-		s.SelectedRoom = rid
 		s.Members[rid] = []state.Member{
 			{UserID: "@alice:example.org", DisplayName: "Alice", PowerLevel: 100},
 			{UserID: "@bob:example.org", DisplayName: "Bob", PowerLevel: 50},
@@ -698,6 +697,7 @@ func TestStage4ModalsAndPanesLocalized(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
 	app.Advance(0)
 
@@ -840,13 +840,13 @@ func TestStage5PickerRecentAndFilterLocalized(t *testing.T) {
 	st := loggedInStoreForI18nTest()
 	st.WithLock(func(s *state.Store) {
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Picker"}
-		s.SelectedRoom = rid
 	})
 	prefs := config.DefaultPreferences()
 	prefs.RecentStickers = []config.RecentCustomItem{
 		{Shortcode: "wave", URL: "mxc://example.org/wave", PackName: "Cats"},
 	}
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 	a.stickerPacksFn = func(id.RoomID) []state.CustomEmojiPack {
 		return []state.CustomEmojiPack{
 			{
@@ -886,7 +886,6 @@ func TestStage5PseudoLocaleAndNarrowLayout(t *testing.T) {
 	st := loggedInStoreForI18nTest()
 	st.WithLock(func(s *state.Store) {
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "General", MemberCount: 2}
-		s.SelectedRoom = rid
 		s.Members[rid] = []state.Member{
 			{UserID: "@alice:example.org", DisplayName: "Alice", PowerLevel: 100},
 			{UserID: "@bob:example.org", DisplayName: "Bob", PowerLevel: 0},
@@ -907,6 +906,7 @@ func TestStage5PseudoLocaleAndNarrowLayout(t *testing.T) {
 
 	// 1. Wide en-XA pseudolocale check across main workspace and dialogs.
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "en-XA"}))
 	app.Advance(0)
 
@@ -984,7 +984,6 @@ func TestPseudoLocaleCoversInvitesAndNotificationSettings(t *testing.T) {
 	st := loggedInStoreForI18nTest()
 	st.WithLock(func(s *state.Store) {
 		s.Rooms[joined] = &state.Room{ID: joined, Name: "General", SortingTimestamp: now}
-		s.SelectedRoom = joined
 		s.Invites[roomInv] = state.Invite{
 			RoomID: roomInv, Name: "Book Club", Abbr: "B",
 			Inviter: "@bob:example.org", InviterName: "Bob", ReceivedAt: now,
@@ -1003,6 +1002,7 @@ func TestPseudoLocaleCoversInvitesAndNotificationSettings(t *testing.T) {
 	}
 	byteSize := regexp.MustCompile(`^\d+(\.\d+)? (B|KB|MB|GB)$`)
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(joined)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 760), nsgotest.Environment(core.Environment{Locale: "en-XA"}))
 	app.Advance(0)
 

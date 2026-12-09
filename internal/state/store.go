@@ -40,13 +40,6 @@ type Store struct {
 	Typing           map[id.RoomID][]string
 	Presence         map[id.UserID]PresenceState
 
-	// Active UI navigation state
-	SelectedSpace id.RoomID
-	SelectedRoom  id.RoomID
-
-	// Per-room draft text
-	Drafts map[id.RoomID]string
-
 	// Per-room persisted last read position
 	ReadPositions map[id.RoomID]ReadPosition
 
@@ -71,11 +64,9 @@ func NewStore() *Store {
 		MembersRev:       make(map[id.RoomID]uint64),
 		Typing:           make(map[id.RoomID][]string),
 		Presence:         make(map[id.UserID]PresenceState),
-		Drafts:           make(map[id.RoomID]string),
 		ReadPositions:    make(map[id.RoomID]ReadPosition),
 		ReadReceipts:     make(map[id.RoomID]map[id.UserID]Receipt),
 		PinnedMessages:   make(map[id.RoomID][]PinnedMessage),
-		SelectedSpace:    SpaceIDHome,
 	}
 	s.RebuildSpacesLocked()
 	return s
@@ -133,8 +124,6 @@ func (s *Store) Clear() {
 	s.ReadPositions = make(map[id.RoomID]ReadPosition)
 	s.ReadReceipts = make(map[id.RoomID]map[id.UserID]Receipt)
 	s.PinnedMessages = make(map[id.RoomID][]PinnedMessage)
-	s.SelectedRoom = ""
-	s.SelectedSpace = SpaceIDHome
 	s.RebuildSpacesLocked()
 }
 
@@ -339,13 +328,17 @@ type SubSpaceGroup struct {
 	Rooms []*Room
 }
 
-// RoomGroupsForSelectedSpace returns the rooms under the selected rail entry
-// grouped for the room sidebar. A room listed in several groups appears in each.
-func (s *Store) RoomGroupsForSelectedSpace(onlyUnread bool) RoomGroups {
+// RoomGroupsForSpace returns the rooms under spaceID grouped for the room
+// sidebar. A room listed in several groups appears in each.
+func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool) RoomGroups {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	favourites, rooms := s.roomsForSelectedSpaceLocked(onlyUnread)
+	selected := spaceID
+	if selected == "" {
+		selected = SpaceIDHome
+	}
+	favourites, rooms := s.roomsForSpaceLocked(selected, onlyUnread)
 	g := RoomGroups{Favourites: favourites}
 	var regular []*Room
 	for _, r := range rooms {
@@ -355,7 +348,6 @@ func (s *Store) RoomGroupsForSelectedSpace(onlyUnread bool) RoomGroups {
 			regular = append(regular, r)
 		}
 	}
-	selected := s.SelectedSpace
 	if selected == SpaceIDHome || selected == SpaceIDDMs {
 		g.Rooms = regular
 		return g
@@ -392,20 +384,23 @@ func (s *Store) RoomGroupsForSelectedSpace(onlyUnread bool) RoomGroups {
 	return g
 }
 
-// RoomsForSelectedSpace returns favourites and regular rooms sorted by latest
-// activity. In a Matrix space it includes the rooms of all its sub-spaces.
-func (s *Store) RoomsForSelectedSpace(onlyUnread bool) (favourites []*Room, rooms []*Room) {
+// RoomsForSpace returns favourites and regular rooms under spaceID sorted by
+// latest activity. In a Matrix space it includes the rooms of all its sub-spaces.
+func (s *Store) RoomsForSpace(spaceID id.RoomID, onlyUnread bool) (favourites []*Room, rooms []*Room) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.roomsForSelectedSpaceLocked(onlyUnread)
+	if spaceID == "" {
+		spaceID = SpaceIDHome
+	}
+	return s.roomsForSpaceLocked(spaceID, onlyUnread)
 }
 
-func (s *Store) roomsForSelectedSpaceLocked(onlyUnread bool) (favourites []*Room, rooms []*Room) {
+func (s *Store) roomsForSpaceLocked(spaceID id.RoomID, onlyUnread bool) (favourites []*Room, rooms []*Room) {
 	inAnySpace := s.roomsInAnySpaceLocked()
 
 	var allowed map[id.RoomID]struct{}
-	if s.SelectedSpace != SpaceIDHome && s.SelectedSpace != SpaceIDDMs {
-		allowed = s.spaceRoomsLocked(s.SelectedSpace)
+	if spaceID != SpaceIDHome && spaceID != SpaceIDDMs {
+		allowed = s.spaceRoomsLocked(spaceID)
 	}
 
 	for _, r := range s.Rooms {
@@ -415,7 +410,7 @@ func (s *Store) roomsForSelectedSpaceLocked(onlyUnread bool) (favourites []*Room
 		if onlyUnread && r.UnreadMessages == 0 && r.UnreadNotifs == 0 && !r.MarkedUnread {
 			continue
 		}
-		switch s.SelectedSpace {
+		switch spaceID {
 		case SpaceIDHome:
 			if r.DMUserID != "" {
 				continue
@@ -456,20 +451,23 @@ func (s *Store) roomsForSelectedSpaceLocked(onlyUnread bool) (favourites []*Room
 	return favourites, rooms
 }
 
-// InvitesForSelectedSpace returns the pending room invites listed under the
-// selected rail entry, newest first. An invite does not say which space the
-// room belongs to, so direct chat invites go to Direct Messages and the rest
-// to Home. Space invites are left out.
-func (s *Store) InvitesForSelectedSpace() []Invite {
+// InvitesForSpace returns the pending room invites listed under spaceID,
+// newest first. An invite does not say which space the room belongs to, so
+// direct chat invites go to Direct Messages and the rest to Home. Space
+// invites are left out.
+func (s *Store) InvitesForSpace(spaceID id.RoomID) []Invite {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	if spaceID == "" {
+		spaceID = SpaceIDHome
+	}
 	var out []Invite
 	for _, inv := range s.Invites {
 		if inv.IsSpace {
 			continue
 		}
-		switch s.SelectedSpace {
+		switch spaceID {
 		case SpaceIDHome:
 			if inv.IsDirect {
 				continue

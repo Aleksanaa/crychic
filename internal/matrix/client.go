@@ -65,6 +65,7 @@ type Service struct {
 	initialLoaded       bool
 	preferredSpace      id.RoomID
 	preferredRoom       id.RoomID
+	activeSpace         id.RoomID
 	activeRoom          id.RoomID
 	loadedRooms         map[id.RoomID]bool
 	paginating          map[id.RoomID]bool
@@ -535,7 +536,7 @@ func (s *Service) prewarmVisibleAvatars(ctx context.Context) {
 			}
 		})
 	}
-	favs, rooms := s.store.RoomsForSelectedSpace(false)
+	favs, rooms := s.store.RoomsForSpace(s.ActiveSpace(), false)
 	for _, r := range favs {
 		if r.AvatarMXC != "" {
 			mxcs = append(mxcs, r.AvatarMXC)
@@ -647,6 +648,44 @@ func (s *Service) ActiveRoom() id.RoomID {
 	return rid
 }
 
+// SetActiveSpace records the rail space currently shown by the UI.
+func (s *Service) SetActiveSpace(spaceID id.RoomID) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.activeSpace = spaceID
+	s.mu.Unlock()
+}
+
+// ActiveSpace returns the rail space currently selected, defaulting to Home.
+func (s *Service) ActiveSpace() id.RoomID {
+	if s == nil {
+		return state.SpaceIDHome
+	}
+	s.mu.Lock()
+	sid := s.activeSpace
+	s.mu.Unlock()
+	if sid == "" {
+		return state.SpaceIDHome
+	}
+	return sid
+}
+
+// InitialSelection returns the restored space and room resolved during local preload.
+func (s *Service) InitialSelection() (spaceID, roomID id.RoomID) {
+	if s == nil {
+		return state.SpaceIDHome, ""
+	}
+	s.mu.Lock()
+	spaceID, roomID = s.activeSpace, s.activeRoom
+	s.mu.Unlock()
+	if spaceID == "" {
+		spaceID = state.SpaceIDHome
+	}
+	return spaceID, roomID
+}
+
 // SetPreferredSelection sets the space and room to restore when loading local state.
 func (s *Service) SetPreferredSelection(spaceID, roomID id.RoomID) {
 	s.mu.Lock()
@@ -667,20 +706,27 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 	s.mu.Unlock()
 
 	// Restore last selected space & room if still present, else fall back to most recent room.
-	var firstRoom id.RoomID
-	s.store.WithLock(func(st *state.Store) {
-		if slices.ContainsFunc(st.Spaces, func(sp state.Space) bool { return sp.ID == prefSpace }) {
-			st.SelectedSpace = prefSpace
-		}
+	s.mu.Lock()
+	curSpace := s.activeSpace
+	curRoom := s.activeRoom
+	s.mu.Unlock()
 
-		if st.SelectedRoom == "" && prefRoom != "" {
+	var firstSpace, firstRoom id.RoomID
+	s.store.WithRLock(func(st *state.Store) {
+		firstSpace = curSpace
+		if slices.ContainsFunc(st.Spaces, func(sp state.Space) bool { return sp.ID == prefSpace }) {
+			firstSpace = prefSpace
+		}
+		if firstSpace == "" {
+			firstSpace = state.SpaceIDHome
+		}
+		firstRoom = curRoom
+		if firstRoom == "" && prefRoom != "" {
 			if r, ok := st.Rooms[prefRoom]; ok && !r.IsSpace {
-				st.SelectedRoom = prefRoom
 				firstRoom = prefRoom
 			}
 		}
-
-		if st.SelectedRoom == "" {
+		if firstRoom == "" {
 			for _, r := range st.Rooms {
 				if !r.IsSpace {
 					if firstRoom == "" || r.SortingTimestamp.After(st.Rooms[firstRoom].SortingTimestamp) {
@@ -688,15 +734,16 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 					}
 				}
 			}
-			st.SelectedRoom = firstRoom
-		}
-		if firstRoom == "" {
-			firstRoom = st.SelectedRoom
 		}
 	})
-	if firstRoom != "" {
-		s.SetActiveRoom(firstRoom)
+	s.mu.Lock()
+	if s.activeSpace == "" {
+		s.activeSpace = firstSpace
 	}
+	if s.activeRoom == "" && firstRoom != "" {
+		s.activeRoom = firstRoom
+	}
+	s.mu.Unlock()
 	s.notify()
 	if firstRoom != "" {
 		go s.EnsureRoomLoaded(ctx, firstRoom)
@@ -788,6 +835,7 @@ func (s *Service) Logout(ctx context.Context) error {
 	s.initialLoaded = false
 	s.preferredSpace = ""
 	s.preferredRoom = ""
+	s.activeSpace = ""
 	s.activeRoom = ""
 	s.mu.Unlock()
 	s.clearMemoryCaches()

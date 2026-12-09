@@ -178,7 +178,6 @@ func TestInviteSystemNotifications(t *testing.T) {
 	)
 	a, _, app := newInviteTestApp(t, 1100, 700, func(s *state.Store) {
 		s.Rooms[joinedRoom] = &state.Room{ID: joinedRoom, Name: "General", SortingTimestamp: now}
-		s.SelectedRoom = joinedRoom
 		s.Invites[dmInv] = state.Invite{
 			RoomID:      dmInv,
 			Name:        "Bob",

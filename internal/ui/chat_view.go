@@ -968,10 +968,10 @@ func (v *chatView) SyncFromStore(cx *core.Scope) {
 	var src chatTimelineSource
 	var stamp chatSourceStamp
 	unchanged := false
+	if !hasSelectedSig {
+		rid = v.app.initialRoom
+	}
 	v.app.store.WithRLock(func(st *state.Store) {
-		if !hasSelectedSig {
-			rid = st.SelectedRoom
-		}
 		src, stamp = readRoomSourceLocked(st, rid)
 		if prevStamp.valid && prevStamp == stamp {
 			unchanged = true

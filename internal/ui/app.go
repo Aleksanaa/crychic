@@ -97,6 +97,10 @@ type App struct {
 	scopeMu sync.RWMutex
 	rootCx  *core.Scope
 
+	initialSpace id.RoomID
+	initialRoom  id.RoomID
+	drafts       map[id.RoomID]string
+
 	// Reactive signals driving fine-grained UI updates
 	themeMode         *core.Signal[config.ThemeMode]
 	language          *core.Signal[string]
@@ -195,9 +199,21 @@ func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store) *App
 		dirs:       dirs,
 		prefsStore: ps,
 		store:      store,
+		drafts:     make(map[id.RoomID]string),
 	}
 	a.chatView = newChatView(a)
 	return a
+}
+
+// SetInitialSelection sets the space and room shown when Root mounts.
+func (a *App) SetInitialSelection(spaceID, roomID id.RoomID) {
+	a.initialSpace = spaceID
+	a.initialRoom = roomID
+}
+
+// SetInitialRoom sets the room shown when Root mounts.
+func (a *App) SetInitialRoom(roomID id.RoomID) {
+	a.initialRoom = roomID
 }
 
 // SetPrefsStore attaches a shared runtime preferences store before Root mounts.
@@ -243,14 +259,14 @@ func (a *App) NotifyStateChanged() {
 	}
 	cx.Post(func() {
 		a.rev.Update(func(n uint64) uint64 { return n + 1 })
-		a.store.WithRLock(func(st *state.Store) {
-			if st.SelectedRoom != "" && a.selectedRoom.Get() == "" {
-				if st.SelectedSpace != "" {
-					a.selectedSpace.Set(st.SelectedSpace)
+		if a.selectedRoom.Get() == "" && a.matrix != nil {
+			if initSpace, initRoom := a.matrix.InitialSelection(); initRoom != "" {
+				if initSpace != "" {
+					a.selectedSpace.Set(initSpace)
 				}
-				a.selectedRoom.Set(st.SelectedRoom)
+				a.selectedRoom.Set(initRoom)
 			}
-		})
+		}
 	})
 }
 
@@ -447,11 +463,11 @@ func (a *App) selectSpace(spaceID id.RoomID) {
 		"from_space": string(prevSpace),
 		"to_space":   string(spaceID),
 	})
-	a.store.WithLock(func(st *state.Store) {
-		st.SelectedSpace = spaceID
-	})
 	a.selectedInvite.Set("")
 	a.selectedSpace.Set(spaceID)
+	if a.matrix != nil {
+		a.matrix.SetActiveSpace(spaceID)
+	}
 	remembered := id.RoomID(a.prefsStore.Update(func(p *config.Preferences) {
 		p.LastSpace = string(spaceID)
 	}).LastSpaceRooms[string(spaceID)])
@@ -465,7 +481,7 @@ func (a *App) selectSpace(spaceID id.RoomID) {
 	}
 
 	// Restore the last opened room in this space if it still belongs to the space.
-	allFavs, allRooms := a.store.RoomsForSelectedSpace(false)
+	allFavs, allRooms := a.store.RoomsForSpace(spaceID, false)
 	if remembered != "" {
 		found := false
 		for _, r := range allFavs {
@@ -488,7 +504,7 @@ func (a *App) selectSpace(spaceID id.RoomID) {
 		}
 	}
 
-	favs, rooms := a.store.RoomsForSelectedSpace(a.onlyUnread.Get())
+	favs, rooms := a.store.RoomsForSpace(spaceID, a.onlyUnread.Get())
 	if len(rooms) > 0 {
 		a.selectRoom(rooms[0].ID)
 		return
@@ -532,18 +548,13 @@ func (a *App) selectRoom(roomID id.RoomID) {
 		return
 	}
 	if prev != "" {
-		draft := a.composerText.Get()
-		a.store.WithLock(func(st *state.Store) {
-			st.Drafts[prev] = draft
-		})
+		a.drafts[prev] = a.composerText.Get()
 	}
 	a.chatView.SnapshotAndLeaveRoom(prev, roomID)
 
-	var nextDraft string
-	a.store.WithLock(func(st *state.Store) {
-		st.SelectedRoom = roomID
-		nextDraft = st.Drafts[roomID]
-		if a.matrix == nil {
+	nextDraft := a.drafts[roomID]
+	if a.matrix == nil {
+		a.store.WithLock(func(st *state.Store) {
 			hasScrollAnchor := st.ReadPositions[roomID].ScrollAnchorID != ""
 			unreadAfterRead, _ := st.UnreadCountAfterReadLocked(roomID)
 			if unreadAfterRead == 0 && !hasScrollAnchor {
@@ -555,8 +566,8 @@ func (a *App) selectRoom(roomID id.RoomID) {
 				}
 				st.RebuildSpacesLocked()
 			}
-		}
-	})
+		})
+	}
 
 	a.selectedRoom.Set(roomID)
 	curSpace := a.selectedSpace.Get()
@@ -635,11 +646,16 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	}
 	base.SetScrollbarTheme(cx, sbTheme)
 
-	var initialSpace, initialRoom id.RoomID
-	a.store.WithRLock(func(st *state.Store) {
-		initialSpace = st.SelectedSpace
-		initialRoom = st.SelectedRoom
-	})
+	initialSpace, initialRoom := a.initialSpace, a.initialRoom
+	if a.matrix != nil {
+		ms, mr := a.matrix.InitialSelection()
+		if initialSpace == "" {
+			initialSpace = ms
+		}
+		if initialRoom == "" {
+			initialRoom = mr
+		}
+	}
 	if initialSpace == "" {
 		initialSpace = state.SpaceIDHome
 	}

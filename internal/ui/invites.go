@@ -137,7 +137,7 @@ func (a *App) inviteSidebarSection(cx *core.Scope) core.Node {
 	invitesFn := func() []state.Invite {
 		_ = a.rev.Get()
 		_ = a.selectedSpace.Get()
-		return a.store.InvitesForSelectedSpace()
+		return a.store.InvitesForSpace(a.selectedSpace.Get())
 	}
 	return core.Show{
 		When: func() bool { return len(invitesFn()) > 0 },

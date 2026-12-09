@@ -31,7 +31,6 @@ func TestComposerLayout(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@test:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
-		s.SelectedRoom = rid
 		for i := 0; i < 30; i++ {
 			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{
 				EventID:    id.EventID("$ev" + string(rune('a'+i))),
@@ -46,6 +45,7 @@ func TestComposerLayout(t *testing.T) {
 	prefs.WindowWidth = 900
 	prefs.WindowHeight = 600
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Type("text:Message Test Room", "line1\n")
@@ -101,11 +101,11 @@ func TestLightboxPrevNextButtons(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@test:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
-		s.SelectedRoom = rid
 		s.Timelines[rid] = []*state.Message{m1, m2, m3}
 	})
 	prefs := config.DefaultPreferences()
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1100, 760))
 	a.lightbox.Set(lightboxTargetFromMessage(m2))
@@ -134,12 +134,12 @@ func TestSidebarResizeHandles(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@test:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
-		s.SelectedRoom = rid
 	})
 	prefs := config.DefaultPreferences()
 	prefs.WindowWidth = 1200
 	prefs.WindowHeight = 700
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1200, 700))
 	lh := app.Find("label:Resize room sidebar")
@@ -186,7 +186,6 @@ func TestReplyClickableJumpsToMessage(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@test:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
-		s.SelectedRoom = rid
 		for i := 0; i < 20; i++ {
 			msg := &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$ev%d", i)),
@@ -210,6 +209,7 @@ func TestReplyClickableJumpsToMessage(t *testing.T) {
 	})
 	prefs := config.DefaultPreferences()
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Press("label:Jump to replied message")
@@ -238,11 +238,11 @@ func TestLightboxMessageClickableJumpsToMessage(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@test:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
-		s.SelectedRoom = rid
 		s.Timelines[rid] = []*state.Message{imgMsg}
 	})
 	prefs := config.DefaultPreferences()
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 700))
 	a.lightbox.Set(lightboxTargetFromMessage(imgMsg))
@@ -268,7 +268,6 @@ func TestNewMessagesPillButton(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@test:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
-		s.SelectedRoom = rid
 		for i := 0; i < 30; i++ {
 			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
@@ -287,6 +286,7 @@ func TestNewMessagesPillButton(t *testing.T) {
 	})
 	prefs := config.DefaultPreferences()
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	// Trigger initial restore effect.
@@ -323,7 +323,6 @@ func TestAutoFollowWhenFewNewMessages(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@test:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
-		s.SelectedRoom = rid
 		for i := 0; i < 30; i++ {
 			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
@@ -342,6 +341,7 @@ func TestAutoFollowWhenFewNewMessages(t *testing.T) {
 	})
 	prefs := config.DefaultPreferences()
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
@@ -366,7 +366,6 @@ func TestScrolledUpDoesNotAutoFollow(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@test:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
-		s.SelectedRoom = rid
 		for i := 0; i < 20; i++ {
 			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
@@ -384,6 +383,7 @@ func TestScrolledUpDoesNotAutoFollow(t *testing.T) {
 	})
 	prefs := config.DefaultPreferences()
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
@@ -465,7 +465,6 @@ func TestUserScrollYieldsAutoTransitions(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
-		s.SelectedRoom = rid
 		for i := 0; i < 20; i++ {
 			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
@@ -484,6 +483,7 @@ func TestUserScrollYieldsAutoTransitions(t *testing.T) {
 	})
 	prefs := config.DefaultPreferences()
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 
 	// User begins scrolling before restore runs -> restore must not override user.
 	a.chatView.OnDragStart(rid)
@@ -576,7 +576,6 @@ func TestScrollAnchorRestoredAcrossRoomSwitch(t *testing.T) {
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[roomA] = &state.Room{ID: roomA, Name: "Room A"}
 		s.Rooms[roomB] = &state.Room{ID: roomB, Name: "Room B"}
-		s.SelectedRoom = roomA
 		for i := 0; i < 30; i++ {
 			s.Timelines[roomA] = append(s.Timelines[roomA], &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$a%d", i)),
@@ -604,6 +603,7 @@ func TestScrollAnchorRestoredAcrossRoomSwitch(t *testing.T) {
 	})
 	prefs := config.DefaultPreferences()
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(roomA)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
@@ -639,7 +639,6 @@ func TestHydrationWaitsForSavedAnchor(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Hydrate Room"}
-		s.SelectedRoom = rid
 		// Initial sync stub: only the latest message is loaded so far.
 		s.Timelines[rid] = []*state.Message{{
 			EventID:    "$m29",
@@ -657,6 +656,7 @@ func TestHydrationWaitsForSavedAnchor(t *testing.T) {
 	})
 	prefs := config.DefaultPreferences()
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
@@ -702,7 +702,6 @@ func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Pag Room"}
-		s.SelectedRoom = rid
 		// Initial 30 messages: indices 0..29 (IDs $m40..$m69).
 		for i := 40; i < 70; i++ {
 			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{
@@ -722,6 +721,7 @@ func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 	})
 	prefs := config.DefaultPreferences()
 	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
@@ -885,7 +885,6 @@ func TestPositionPreservedAcrossAppRestart(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Restart Room"}
-		s.SelectedRoom = rid
 		s.Timelines[rid] = makeMsgs()
 		s.ReadPositions[rid] = state.ReadPosition{
 			EventID:   "$m39",
@@ -893,6 +892,7 @@ func TestPositionPreservedAcrossAppRestart(t *testing.T) {
 		}
 	})
 	a1 := NewApp(config.Dirs{}, config.DefaultPreferences(), st1)
+	a1.SetInitialRoom(rid)
 	app1 := nsgotest.Start(t, a1.Root, nsgotest.Size(1000, 640))
 	app1.Advance(0)
 
@@ -942,13 +942,13 @@ func TestPositionPreservedAcrossAppRestart(t *testing.T) {
 			s.Account.Verified = true
 			s.Account.UserID = "@me:example.org"
 			s.Rooms[rid] = &state.Room{ID: rid, Name: "Restart Room"}
-			s.SelectedRoom = rid
 			// Initial sync stub (1 message), followed by EnsureRoomLoaded hydrating all 40.
 			all := makeMsgs()
 			s.Timelines[rid] = []*state.Message{all[len(all)-1]}
 			s.ReadPositions[rid] = curPersisted
 		})
 		aN := NewApp(config.Dirs{}, config.DefaultPreferences(), stN)
+		aN.SetInitialRoom(rid)
 		appN := nsgotest.Start(t, aN.Root, nsgotest.Size(1000, 640))
 		appN.Advance(0)
 
@@ -1067,7 +1067,6 @@ func TestStartupShowsMessagesAtBottomNotBlankTopSpacer(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Startup Room"}
-		s.SelectedRoom = rid
 		// 1-message initial-sync stub (caught up at bottom).
 		s.Timelines[rid] = []*state.Message{{
 			EventID:    "$m49",
@@ -1083,6 +1082,7 @@ func TestStartupShowsMessagesAtBottomNotBlankTopSpacer(t *testing.T) {
 		}
 	})
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
 
@@ -1129,7 +1129,6 @@ func TestTopHistoryStatusHeader(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "History"}
-		s.SelectedRoom = rid
 		for i := 0; i < 5; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$h%d", i)),
@@ -1142,6 +1141,7 @@ func TestTopHistoryStatusHeader(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -1227,7 +1227,6 @@ func TestPaginateOlderAtExactZeroDoesNotBlankViewport(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "TopZero"}
-		s.SelectedRoom = rid
 		for i := 36; i < 80; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$z%d", i)),
@@ -1247,6 +1246,7 @@ func TestPaginateOlderAtExactZeroDoesNotBlankViewport(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
 	app.Advance(20 * time.Millisecond)
@@ -1299,7 +1299,6 @@ func TestClickingSameRoomTwiceKeepsChatVisible(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "SameRoom"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:    "$m1",
 			RoomID:     rid,
@@ -1311,6 +1310,7 @@ func TestClickingSameRoomTwiceKeepsChatVisible(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
 
@@ -1332,7 +1332,6 @@ func TestFastScrollbarDragDownDoesNotChaseBottomSpacer(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "FastDrag"}
-		s.SelectedRoom = rid
 		for i := 0; i < 200; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$fd%d", i)),
@@ -1351,6 +1350,7 @@ func TestFastScrollbarDragDownDoesNotChaseBottomSpacer(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	app.Advance(0)
 	app.Advance(20 * time.Millisecond)
@@ -1745,7 +1745,6 @@ func TestStickyAvatarFollowsGroupThenLeavesWithIt(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Sticky"}
-		s.SelectedRoom = rid
 		add := func(evID id.EventID, sender id.UserID, name, abbr string, at time.Time) {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID: evID, RoomID: rid, Sender: sender, SenderName: name, SenderAbbr: abbr,
@@ -1763,6 +1762,7 @@ func TestStickyAvatarFollowsGroupThenLeavesWithIt(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	settle := func() {
 		for i := 0; i < 4; i++ {
@@ -1852,7 +1852,6 @@ func TestTimelineStaysAlignedWhenMembersPaneNarrowsIt(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Narrow"}
-		s.SelectedRoom = rid
 		add := func(evID id.EventID, sender id.UserID, name, body string, at time.Time) {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID: evID, RoomID: rid, Sender: sender, SenderName: name, SenderAbbr: name[:1],
@@ -1870,6 +1869,7 @@ func TestTimelineStaysAlignedWhenMembersPaneNarrowsIt(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1100, 700))
 	settle := func() {
 		for i := 0; i < 4; i++ {
@@ -1916,7 +1916,6 @@ func TestCompactMessageRenderingAndNoInlineActionButtons(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Compact"}
-		s.SelectedRoom = rid
 		// 3 messages within 2 minutes of first -> 1 head + 2 collapsed,
 		// then 4th message at +2m10s -> new head.
 		offsets := []time.Duration{0, 45 * time.Second, 90 * time.Second, 2*time.Minute + 10*time.Second}
@@ -1934,6 +1933,7 @@ func TestCompactMessageRenderingAndNoInlineActionButtons(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -1980,7 +1980,6 @@ func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Markdown"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:       "$md1",
 			RoomID:        rid,
@@ -2010,6 +2009,7 @@ func TestFormattedMessageAndPlainLinksRender(t *testing.T) {
 	}
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600), nsgotest.Idiom(core.IdiomDesktop))
 	app.Advance(0)
 
@@ -2109,10 +2109,10 @@ func TestDetailsAboutRendersMarkdownAndLinks(t *testing.T) {
 				s.Account.Verified = true
 				s.Account.UserID = "@me:example.org"
 				s.Rooms[rid] = &state.Room{ID: rid, Name: "Test " + name, IsSpace: isSpace}
-				s.SelectedRoom = rid
 			})
 
 			a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+			a.SetInitialRoom(rid)
 			app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 			app.Advance(0)
 
@@ -2171,7 +2171,6 @@ func TestLongSenderNameEllipsizesWithoutPushingTimestamp(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "LongName"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:    "$ln1",
 			RoomID:     rid,
@@ -2183,6 +2182,7 @@ func TestLongSenderNameEllipsizesWithoutPushingTimestamp(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -2212,7 +2212,6 @@ func TestCustomMXCReactionPillDoesNotRenderRawURI(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "React"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:    "$cr1",
 			RoomID:     rid,
@@ -2228,6 +2227,7 @@ func TestCustomMXCReactionPillDoesNotRenderRawURI(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -2251,7 +2251,6 @@ func TestGoToBottomPillTransitionsToNewMessages(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "ScrollRoom"}
-		s.SelectedRoom = rid
 		for i := 0; i < 40; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$gb%d", i)),
@@ -2269,6 +2268,7 @@ func TestGoToBottomPillTransitionsToNewMessages(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	for i := 0; i < 4; i++ {
 		app.Advance(0)
@@ -2350,7 +2350,6 @@ func TestMessageContextMenuReactionGridAndPicker(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "ReactMenu"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:    "$rm1",
 			RoomID:     rid,
@@ -2362,6 +2361,7 @@ func TestMessageContextMenuReactionGridAndPicker(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -2404,7 +2404,6 @@ func TestCustomReactionsFreeformAndCustomPacks(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "CustomReact"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:    "$cr1",
 			RoomID:     rid,
@@ -2416,6 +2415,7 @@ func TestCustomReactionsFreeformAndCustomPacks(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	a.customEmojiPacksFn = func(id.RoomID) []state.CustomEmojiPack {
 		return []state.CustomEmojiPack{
 			{
@@ -2470,10 +2470,10 @@ func TestComposerEmojiButtonInsertsEmoji(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "EmojiRoom"}
-		s.SelectedRoom = rid
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -2508,7 +2508,6 @@ func TestComposerCustomEmojiAndInlineEmoticonRender(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "EmoteRoom"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:       "$ie1",
 			RoomID:        rid,
@@ -2521,6 +2520,7 @@ func TestComposerCustomEmojiAndInlineEmoticonRender(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	a.customEmojiPacksFn = func(id.RoomID) []state.CustomEmojiPack {
 		return []state.CustomEmojiPack{
 			{
@@ -2573,7 +2573,6 @@ func TestDeleteAndEditMessageUI(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "EditDelRoom"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:    "$own1",
 			RoomID:     rid,
@@ -2617,6 +2616,7 @@ func TestDeleteAndEditMessageUI(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -2688,7 +2688,6 @@ func TestHeaderTimestampStaysBesideStatusBadges(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "HeaderBadges"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:    "$edited",
 			RoomID:     rid,
@@ -2712,6 +2711,7 @@ func TestHeaderTimestampStaysBesideStatusBadges(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -2746,7 +2746,6 @@ func TestSendingAndFailedMessageStates(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "SendStateRoom"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:       "~hicli-1",
 			TransactionID: "hicli-1",
@@ -2771,6 +2770,7 @@ func TestSendingAndFailedMessageStates(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -2812,7 +2812,6 @@ func TestCopyMessageLinkAndPropertiesDialog(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "PropsRoom"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:    "$evt99",
 			RoomID:     rid,
@@ -2825,6 +2824,7 @@ func TestCopyMessageLinkAndPropertiesDialog(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -2863,10 +2863,10 @@ func TestSlashCommandAutocompleteTabAndEnter(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "SlashRoom"}
-		s.SelectedRoom = rid
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -2904,7 +2904,6 @@ func TestMentionAutocompleteWithAvatars(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "MentionRoom"}
-		s.SelectedRoom = rid
 		s.Members[rid] = []state.Member{
 			{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "AL", ColorIndex: 1},
 			{UserID: "@bob:example.org", DisplayName: "Bob", Abbr: "BO", ColorIndex: 2},
@@ -2912,6 +2911,7 @@ func TestMentionAutocompleteWithAvatars(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -2943,7 +2943,6 @@ func TestUserMentionPillRendersAndInteractive(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "PillRoom"}
-		s.SelectedRoom = rid
 		s.Members[rid] = []state.Member{
 			{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "AL", ColorIndex: 1},
 		}
@@ -2959,6 +2958,7 @@ func TestUserMentionPillRendersAndInteractive(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -2991,7 +2991,6 @@ func TestReplyPreviewUnifiedUserPill(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "ReplyPillRoom"}
-		s.SelectedRoom = rid
 		s.Members[rid] = []state.Member{
 			{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "AL", ColorIndex: 1},
 		}
@@ -3023,6 +3022,7 @@ func TestReplyPreviewUnifiedUserPill(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -3069,13 +3069,13 @@ func TestDetailsCreatorUnifiedUserPill(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "CreatorRoom"}
-		s.SelectedRoom = rid
 		s.Members[rid] = []state.Member{
 			{UserID: "@founder:example.org", DisplayName: "Justin Chen a.k.a. StarryReverie", Abbr: "JC", ColorIndex: 3},
 		}
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -3123,7 +3123,6 @@ func TestReplySnippetContextMenuTargetsRepliedMessage(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "ReplyCtxRoom"}
-		s.SelectedRoom = rid
 		// Original message is sent by @me (so Edit and Delete are available on $orig,
 		// whereas $rep is sent by @bob and is not editable by @me).
 		s.UpsertMessageLocked(rid, &state.Message{
@@ -3154,6 +3153,7 @@ func TestReplySnippetContextMenuTargetsRepliedMessage(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -3211,7 +3211,6 @@ func TestRoomAndSpacePillsRenderAndInteractive(t *testing.T) {
 			IsSpace:        true,
 			ColorIndex:     4,
 		}
-		s.SelectedRoom = curRoom
 		s.UpsertMessageLocked(curRoom, &state.Message{
 			EventID:    "$rm1",
 			RoomID:     curRoom,
@@ -3223,6 +3222,7 @@ func TestRoomAndSpacePillsRenderAndInteractive(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(curRoom)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
 
@@ -3290,10 +3290,10 @@ func TestRoomAutocompleteInComposer(t *testing.T) {
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Lobby"}
 		s.Rooms[genRoom] = &state.Room{ID: genRoom, CanonicalAlias: "#general:foo.bar", Name: "General", Abbr: "GE"}
 		s.Rooms[spRoom] = &state.Room{ID: spRoom, CanonicalAlias: "#space:foo.bar", Name: "SpaceOne", Abbr: "SP", IsSpace: true}
-		s.SelectedRoom = rid
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -3326,7 +3326,6 @@ func TestBareMatrixURIsRenderAsPills(t *testing.T) {
 		s.Rooms[curRoom] = &state.Room{ID: curRoom, Name: "Lobby"}
 		s.Rooms[genRoom] = &state.Room{ID: genRoom, CanonicalAlias: "#general:foo.bar", Name: "General"}
 		s.Rooms[spRoom] = &state.Room{ID: spRoom, CanonicalAlias: "#community:foo.bar", Name: "Community", IsSpace: true}
-		s.SelectedRoom = curRoom
 		s.UpsertMessageLocked(curRoom, &state.Message{
 			EventID:    "$uri1",
 			RoomID:     curRoom,
@@ -3347,6 +3346,7 @@ func TestBareMatrixURIsRenderAsPills(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(curRoom)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
 
@@ -3380,7 +3380,6 @@ func TestMatrixEventLinksRenderAsPills(t *testing.T) {
 		s.Account.UserID = "@me:foo.bar"
 		s.Rooms[curRoom] = &state.Room{ID: curRoom, Name: "Lobby"}
 		s.Rooms[genRoom] = &state.Room{ID: genRoom, CanonicalAlias: "#general:foo.bar", Name: "General"}
-		s.SelectedRoom = curRoom
 		s.UpsertMessageLocked(genRoom, &state.Message{
 			EventID:    "$target",
 			RoomID:     genRoom,
@@ -3408,6 +3407,7 @@ func TestMatrixEventLinksRenderAsPills(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(curRoom)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
 
@@ -3453,7 +3453,6 @@ func TestReactionPillRightClickMenuAndUserProfile(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "ReactRoom"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:    "$m1",
 			RoomID:     rid,
@@ -3468,6 +3467,7 @@ func TestReactionPillRightClickMenuAndUserProfile(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	a.reactionDetailsFn = func(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails {
 		return matrix.ReactionDetails{
 			Key: key,
@@ -3544,10 +3544,10 @@ func TestSidebarRoomRowShowsPreviewSenderAndText(t *testing.T) {
 			UnreadNotifs:     3,
 			SortingTimestamp: time.Now(),
 		}
-		s.SelectedRoom = rid1
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid1)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
 
@@ -3574,10 +3574,10 @@ func TestRoomContextMenuFavoriteAndLeave(t *testing.T) {
 			Name: "FavRoom",
 			Abbr: "FR",
 		}
-		s.SelectedRoom = rid
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
 
@@ -3628,10 +3628,10 @@ func TestComposerPasteAndFileDropEnqueueUploads(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "DropRoom"}
-		s.SelectedRoom = rid
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -3674,10 +3674,10 @@ func TestComposerStickerTabRendersPacks(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "StickerRoom"}
-		s.SelectedRoom = rid
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	a.stickerPacksFn = func(id.RoomID) []state.CustomEmojiPack {
 		return []state.CustomEmojiPack{
 			{
@@ -3718,7 +3718,6 @@ func TestStickerTimelineRightClickPackActions(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "StickerChat"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:     "$st1",
 			RoomID:      rid,
@@ -3735,6 +3734,7 @@ func TestStickerTimelineRightClickPackActions(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	a.reactionDetailsFn = func(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails {
 		return matrix.ReactionDetails{
 			Key: key,
@@ -3772,7 +3772,6 @@ func TestPinnedMessageBarCycleAndPinUnpin(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "PinnedRoom"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID:    "$p1",
 			RoomID:     rid,
@@ -3792,6 +3791,7 @@ func TestPinnedMessageBarCycleAndPinUnpin(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
 
@@ -3866,7 +3866,6 @@ func TestInlineStatusMessageRendersPillsAndWraps(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@alice:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test", Abbr: "T"}
-		s.SelectedRoom = rid
 		s.Members[rid] = []state.Member{
 			{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "A", ColorIndex: 1},
 			{UserID: "@bob:example.org", DisplayName: "Bob", Abbr: "B", ColorIndex: 2},
@@ -3922,6 +3921,7 @@ func TestInlineStatusMessageRendersPillsAndWraps(t *testing.T) {
 	}
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(420, 600))
 	app.Advance(0)
 
@@ -3944,7 +3944,6 @@ func TestStatusGroupCollapsesMoreThanThreeAndToggles(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@alice:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test", Abbr: "T"}
-		s.SelectedRoom = rid
 		s.Members[rid] = []state.Member{
 			{UserID: "@alice:example.org", DisplayName: "Alice", Abbr: "A", ColorIndex: 1},
 			{UserID: "@bob:example.org", DisplayName: "Bob", Abbr: "B", ColorIndex: 2},
@@ -3961,6 +3960,7 @@ func TestStatusGroupCollapsesMoreThanThreeAndToggles(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(640, 600))
 	app.Advance(0)
 
@@ -4004,10 +4004,10 @@ func TestStickerPickerVirtualizesLargePacks(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@alice:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Stickers", Abbr: "S"}
-		s.SelectedRoom = rid
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	a.stickerPacksFn = func(id.RoomID) []state.CustomEmojiPack {
 		return []state.CustomEmojiPack{
 			{Name: "Mega Pack", RoomID: rid, StateKey: "mega", Emojis: emojis},
@@ -4052,10 +4052,10 @@ func TestStickerPickerScrollRecyclingShowsCorrectPacks(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@alice:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Stickers", Abbr: "S"}
-		s.SelectedRoom = rid
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	a.stickerPacksFn = func(id.RoomID) []state.CustomEmojiPack {
 		return []state.CustomEmojiPack{
 			makePack("Personal", "user", 20),
@@ -4111,11 +4111,11 @@ func TestRoomDetailsMembersRowShowsAvatarStackAndOpensMembers(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@u0:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Group", Abbr: "G", MemberCount: 15}
-		s.SelectedRoom = rid
 		s.Members[rid] = members
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1100, 700))
 	app.Advance(0)
 
@@ -4153,7 +4153,6 @@ func TestUpArrowEditsLastOwnMessage(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "UpRoom"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID: "$old", RoomID: rid, Sender: "@me:example.org", SenderName: "Me",
 			Body: "Older own text", Timestamp: t0,
@@ -4169,6 +4168,7 @@ func TestUpArrowEditsLastOwnMessage(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -4228,10 +4228,10 @@ func TestPickerPackTabsRecentCapsAndFilter(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@alice:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Picker", Abbr: "P"}
-		s.SelectedRoom = rid
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	a.stickerPacksFn = func(id.RoomID) []state.CustomEmojiPack {
 		return []state.CustomEmojiPack{
 			makePack("Cats", "cats", 12),
@@ -4363,7 +4363,6 @@ func TestReplyFocusesComposerInput(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "ReplyRoom", Abbr: "R"}
-		s.SelectedRoom = rid
 		s.UpsertMessageLocked(rid, &state.Message{
 			EventID: "$m1", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice",
 			Body: "Hello there", Timestamp: t0,
@@ -4371,6 +4370,7 @@ func TestReplyFocusesComposerInput(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -4397,7 +4397,6 @@ func TestPageKeysScrollTimeline(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "PageRoom"}
-		s.SelectedRoom = rid
 		for i := 0; i < 80; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID: id.EventID(fmt.Sprintf("$p%d", i)), RoomID: rid,
@@ -4408,6 +4407,7 @@ func TestPageKeysScrollTimeline(t *testing.T) {
 		s.ReadPositions[rid] = state.ReadPosition{EventID: "$p79", Timestamp: t0.Add(79 * time.Hour)}
 	})
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1200, 700))
 	settle := func() {
 		for i := 0; i < 4; i++ {
@@ -4513,7 +4513,6 @@ func TestFocusedTimelinePillFooterAndReadIsolation(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Focused", HistoryStart: state.HistoryReached}
-		s.SelectedRoom = rid
 		for i := 50; i < 60; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$live%d", i)),
@@ -4531,6 +4530,7 @@ func TestFocusedTimelinePillFooterAndReadIsolation(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -4605,7 +4605,6 @@ func TestFocusedTimelineSeamlessReturnToLivePreservesUnread(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Seamless", HistoryStart: state.HistoryReached}
-		s.SelectedRoom = rid
 		// Live has $m25..$m55, with $m50..$m55 unread (arrived while viewing focused).
 		for i := 25; i <= 55; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
@@ -4642,6 +4641,7 @@ func TestFocusedTimelineSeamlessReturnToLivePreservesUnread(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
 
@@ -4672,7 +4672,6 @@ func TestGoToBottomAnimatedDoesNotFlashWindowOrPill(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "AnimBottom", HistoryStart: state.HistoryReached}
-		s.SelectedRoom = rid
 		for i := 0; i < 60; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$ab%d", i)),
@@ -4690,6 +4689,7 @@ func TestGoToBottomAnimatedDoesNotFlashWindowOrPill(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	for i := 0; i < 4; i++ {
 		app.Advance(0)
@@ -4779,7 +4779,6 @@ func TestGoToBottomFarDistanceDowngradesToInstantJump(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "FarBottom", HistoryStart: state.HistoryReached}
-		s.SelectedRoom = rid
 		for i := 0; i < 120; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$fb%d", i)),
@@ -4797,6 +4796,7 @@ func TestGoToBottomFarDistanceDowngradesToInstantJump(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	for i := 0; i < 4; i++ {
 		app.Advance(0)
@@ -4838,7 +4838,6 @@ func TestGoToBottomAnimatedYieldsToUserInterrupt(t *testing.T) {
 			s.Account.Verified = true
 			s.Account.UserID = "@me:example.org"
 			s.Rooms[rid] = &state.Room{ID: rid, Name: "Interrupt", HistoryStart: state.HistoryReached}
-			s.SelectedRoom = rid
 			for i := 0; i < 60; i++ {
 				s.UpsertMessageLocked(rid, &state.Message{
 					EventID:    id.EventID(fmt.Sprintf("$in%d", i)),
@@ -4855,6 +4854,7 @@ func TestGoToBottomAnimatedYieldsToUserInterrupt(t *testing.T) {
 			}
 		})
 		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+		a.SetInitialRoom(rid)
 		app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 		for i := 0; i < 4; i++ {
 			app.Advance(0)
@@ -4956,7 +4956,6 @@ func TestJumpToMessageAnimatedPreservesWindowAndSyncsPill(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "AnimJump", HistoryStart: state.HistoryReached}
-		s.SelectedRoom = rid
 		for i := 0; i < 80; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$aj%d", i)),
@@ -4974,6 +4973,7 @@ func TestJumpToMessageAnimatedPreservesWindowAndSyncsPill(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	for i := 0; i < 4; i++ {
 		app.Advance(0)
@@ -5051,7 +5051,6 @@ func TestGoToBottomAnimatedRowMeasurementRebasesAndRetargetsSmoothly(t *testing.
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "AnimMeasure", HistoryStart: state.HistoryReached}
-		s.SelectedRoom = rid
 		for i := 0; i < 60; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$am%d", i)),
@@ -5069,6 +5068,7 @@ func TestGoToBottomAnimatedRowMeasurementRebasesAndRetargetsSmoothly(t *testing.
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	for i := 0; i < 4; i++ {
 		app.Advance(0)

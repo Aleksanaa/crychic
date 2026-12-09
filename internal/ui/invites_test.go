@@ -33,6 +33,14 @@ func newInviteTestApp(t *testing.T, w, h int, seed func(s *state.Store)) (*App, 
 	prefs.WindowWidth = w
 	prefs.WindowHeight = h
 	a := NewApp(config.Dirs{}, prefs, st)
+	st.WithRLock(func(s *state.Store) {
+		for rid, r := range s.Rooms {
+			if !r.IsSpace {
+				a.SetInitialRoom(rid)
+				break
+			}
+		}
+	})
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(core.Points(w), core.Points(h)))
 	return a, st, app
 }
@@ -55,7 +63,6 @@ func TestInviteSidebarSectionsAndCollapse(t *testing.T) {
 	a, _, app := newInviteTestApp(t, 1100, 700, func(s *state.Store) {
 		s.Rooms["!joined:example.org"] = &state.Room{ID: "!joined:example.org", Name: "General", SortingTimestamp: now}
 		s.Rooms["!sp:example.org"] = &state.Room{ID: "!sp:example.org", Name: "Work Space", IsSpace: true}
-		s.SelectedRoom = "!joined:example.org"
 		s.Invites["!old:example.org"] = state.Invite{
 			RoomID:      "!old:example.org",
 			Name:        "Older Club",
@@ -146,7 +153,6 @@ func TestInvitePreviewAndAcceptFlow(t *testing.T) {
 	const invID = id.RoomID("!book:example.org")
 	a, st, app := newInviteTestApp(t, 1200, 720, func(s *state.Store) {
 		s.Rooms["!joined:example.org"] = &state.Room{ID: "!joined:example.org", Name: "General", SortingTimestamp: now}
-		s.SelectedRoom = "!joined:example.org"
 		s.Invites[invID] = state.Invite{
 			RoomID:         invID,
 			Name:           "Book Club",
@@ -222,7 +228,6 @@ func TestInviteDeclineAndBlockConfirmationFlow(t *testing.T) {
 	const invID = id.RoomID("!spam:example.org")
 	a, st, app := newInviteTestApp(t, 1100, 700, func(s *state.Store) {
 		s.Rooms["!joined:example.org"] = &state.Room{ID: "!joined:example.org", Name: "General", SortingTimestamp: now}
-		s.SelectedRoom = "!joined:example.org"
 		s.Invites[invID] = state.Invite{
 			RoomID:      invID,
 			Name:        "Promo Room",

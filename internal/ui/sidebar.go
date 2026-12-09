@@ -50,7 +50,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 		_ = a.rev.Get()
 		_ = a.selectedSpace.Get()
 		alpha := a.sortAlpha.Get()
-		g := a.store.RoomGroupsForSelectedSpace(a.onlyUnread.Get())
+		g := a.store.RoomGroupsForSpace(a.selectedSpace.Get(), a.onlyUnread.Get())
 		out := sidebarGroups{
 			favourites:  sidebarRoomList(g.Favourites, alpha),
 			rooms:       sidebarRoomList(g.Rooms, alpha),

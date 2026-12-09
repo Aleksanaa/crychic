@@ -28,7 +28,7 @@ func TestRoomsAndTimelineOrdering(t *testing.T) {
 		s.UpsertMessageLocked(rid, &state.Message{EventID: "$2", Timestamp: now.Add(2 * time.Second), Body: "second-edited"})
 	})
 
-	favs, rooms := st.RoomsForSelectedSpace(false)
+	favs, rooms := st.RoomsForSpace(state.SpaceIDHome, false)
 	if len(favs) != 1 || len(rooms) != 1 {
 		t.Fatalf("expected 1 favourite and 1 room, got favs=%d rooms=%d", len(favs), len(rooms))
 	}
@@ -200,7 +200,7 @@ func TestApplyReceiptsSingleLatestPerUser(t *testing.T) {
 	})
 }
 
-func TestInvitesForSelectedSpace(t *testing.T) {
+func TestInvitesForSpace(t *testing.T) {
 	st := state.NewStore()
 	now := time.Now()
 	st.WithLock(func(s *state.Store) {
@@ -209,23 +209,21 @@ func TestInvitesForSelectedSpace(t *testing.T) {
 		s.Invites["!dm:example.org"] = state.Invite{RoomID: "!dm:example.org", IsDirect: true, ReceivedAt: now}
 		s.Invites["!space:example.org"] = state.Invite{RoomID: "!space:example.org", IsSpace: true, ReceivedAt: now}
 	})
-	ids := func() []id.RoomID {
+	ids := func(space id.RoomID) []id.RoomID {
 		var out []id.RoomID
-		for _, inv := range st.InvitesForSelectedSpace() {
+		for _, inv := range st.InvitesForSpace(space) {
 			out = append(out, inv.RoomID)
 		}
 		return out
 	}
 
-	if got, want := ids(), []id.RoomID{"!new:example.org", "!old:example.org"}; !slices.Equal(got, want) {
+	if got, want := ids(state.SpaceIDHome), []id.RoomID{"!new:example.org", "!old:example.org"}; !slices.Equal(got, want) {
 		t.Fatalf("Home invites = %v, want %v", got, want)
 	}
-	st.WithLock(func(s *state.Store) { s.SelectedSpace = state.SpaceIDDMs })
-	if got, want := ids(), []id.RoomID{"!dm:example.org"}; !slices.Equal(got, want) {
+	if got, want := ids(state.SpaceIDDMs), []id.RoomID{"!dm:example.org"}; !slices.Equal(got, want) {
 		t.Fatalf("DM invites = %v, want %v", got, want)
 	}
-	st.WithLock(func(s *state.Store) { s.SelectedSpace = "!space:example.org" })
-	if got := ids(); len(got) != 0 {
+	if got := ids("!space:example.org"); len(got) != 0 {
 		t.Fatalf("Matrix space invites = %v, want none", got)
 	}
 }
@@ -304,8 +302,7 @@ func TestNestedSpaces(t *testing.T) {
 		return ids, unread
 	}
 	roomIDs := func(space id.RoomID) []id.RoomID {
-		st.WithLock(func(s *state.Store) { s.SelectedSpace = space })
-		favs, rooms := st.RoomsForSelectedSpace(false)
+		favs, rooms := st.RoomsForSpace(space, false)
 		var out []id.RoomID
 		for _, r := range append(favs, rooms...) {
 			out = append(out, r.ID)
@@ -359,7 +356,6 @@ func TestSpaceCycleStaysReachable(t *testing.T) {
 		s.SpaceEdges[a] = []id.RoomID{b}
 		s.SpaceEdges[b] = []id.RoomID{a, room}
 		s.RebuildSpacesLocked()
-		s.SelectedSpace = a
 	})
 	var ids []id.RoomID
 	st.WithRLock(func(s *state.Store) {
@@ -372,12 +368,12 @@ func TestSpaceCycleStaysReachable(t *testing.T) {
 	if !slices.Equal(ids, []id.RoomID{a}) {
 		t.Fatalf("rail spaces = %v, want exactly one entry for the cycle", ids)
 	}
-	if _, rooms := st.RoomsForSelectedSpace(false); len(rooms) != 1 || rooms[0].ID != room {
+	if _, rooms := st.RoomsForSpace(a, false); len(rooms) != 1 || rooms[0].ID != room {
 		t.Fatalf("rooms in cyclic space = %v, want [%s]", rooms, room)
 	}
 }
 
-func TestRoomGroupsForSelectedSpace(t *testing.T) {
+func TestRoomGroupsForSpace(t *testing.T) {
 	const (
 		parent  = id.RoomID("!parent:example.org")
 		alpha   = id.RoomID("!alpha:example.org")
@@ -408,7 +404,6 @@ func TestRoomGroupsForSelectedSpace(t *testing.T) {
 		s.SpaceEdges[alpha] = []id.RoomID{shared, nested, saved, quiet}
 		s.SpaceEdges[nested] = []id.RoomID{deep}
 		s.SpaceEdges[beta] = []id.RoomID{shared, parent}
-		s.SelectedSpace = parent
 	})
 
 	ids := func(rooms []*state.Room) []id.RoomID {
@@ -419,7 +414,7 @@ func TestRoomGroupsForSelectedSpace(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	g := st.RoomGroupsForSelectedSpace(false)
+	g := st.RoomGroupsForSpace(parent, false)
 	if got := ids(g.Favourites); !slices.Equal(got, []id.RoomID{saved}) {
 		t.Fatalf("favourites = %v", got)
 	}
@@ -439,8 +434,7 @@ func TestRoomGroupsForSelectedSpace(t *testing.T) {
 		t.Fatalf("Beta rooms = %v, want [%s]", got, shared)
 	}
 
-	st.WithLock(func(s *state.Store) { s.SelectedSpace = state.SpaceIDHome })
-	if g := st.RoomGroupsForSelectedSpace(false); len(g.SubSpaces) != 0 {
+	if g := st.RoomGroupsForSpace(state.SpaceIDHome, false); len(g.SubSpaces) != 0 {
 		t.Fatalf("Home should have no sub-space groups, got %+v", g.SubSpaces)
 	}
 }

@@ -28,7 +28,6 @@ func TestChatViewAsyncAnchorRestoreWithCollapsedStatusGroupStaysAligned(t *testi
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test"}
-		s.SelectedRoom = rid
 		// Initially only the latest message is loaded; saved anchor "$target" is older.
 		s.Timelines[rid] = []*state.Message{
 			{EventID: "$latest", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", SenderAbbr: "A", Timestamp: t0.Add(10 * time.Minute), Body: "latest"},
@@ -43,6 +42,7 @@ func TestChatViewAsyncAnchorRestoreWithCollapsedStatusGroupStaysAligned(t *testi
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	cv := newChatView(a)
 	cv.loadMessageContextFn = func(_ context.Context, roomID id.RoomID, target id.EventID) bool {
 		if target != "$target" {
@@ -147,7 +147,6 @@ func TestChatViewFineGrainedRowSignalsIsolateSingleRowUpdate(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Fine"}
-		s.SelectedRoom = rid
 		for i := 0; i < 6; i++ {
 			s.UpsertMessageLocked(rid, &state.Message{
 				EventID:    id.EventID(fmt.Sprintf("$m%d", i)),
@@ -162,6 +161,7 @@ func TestChatViewFineGrainedRowSignalsIsolateSingleRowUpdate(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	cv := newChatView(a)
 	runs := make(map[string]int)
 
@@ -262,7 +262,6 @@ func TestChatViewUnreadAutoFollowMapsLastReadThroughCollapsedStatusGroup(t *test
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Unread"}
-		s.SelectedRoom = rid
 		// 5 consecutive status events (collapses 5 -> 1 row at index 0), followed by $read (row 1),
 		// then 10 unread messages ($u0..$u9 -> rows 2..11).
 		msgs := []*state.Message{
@@ -289,6 +288,7 @@ func TestChatViewUnreadAutoFollowMapsLastReadThroughCollapsedStatusGroup(t *test
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	cv := newChatView(a)
 	cv.OnLayout(nil, core.Bounds{Size: core.Size{Width: 800, Height: 200}})
 	cv.SyncFromStore(nil)
@@ -426,7 +426,6 @@ func TestChatViewLegacySyntheticAnchorNormalizesAndReadWatermarkUsesRealEventID(
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Legacy"}
-		s.SelectedRoom = rid
 		s.Timelines[rid] = []*state.Message{
 			{EventID: "$m9", RoomID: rid, Sender: "@a:example.org", Timestamp: t0.Add(time.Hour), Body: "latest"},
 		}
@@ -440,6 +439,7 @@ func TestChatViewLegacySyntheticAnchorNormalizesAndReadWatermarkUsesRealEventID(
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	cv := newChatView(a)
 	var requestedTarget id.EventID
 	cv.loadMessageContextFn = func(_ context.Context, roomID id.RoomID, target id.EventID) bool {
@@ -510,7 +510,6 @@ func TestChatViewEndToEndAsyncAnchorWithCollapsedStatusGroupAvatarAlignment(t *t
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "General", HistoryStart: state.HistoryReached}
-		s.SelectedRoom = rid
 		// Initial 1-message stub while saved scroll anchor ($aleksana0) is older.
 		s.Timelines[rid] = []*state.Message{
 			{
@@ -533,6 +532,7 @@ func TestChatViewEndToEndAsyncAnchorWithCollapsedStatusGroupAvatarAlignment(t *t
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	a.chatView.loadMessageContextFn = func(_ context.Context, roomID id.RoomID, target id.EventID) bool {
 		if target != "$aleksana0" {
 			return false
@@ -624,7 +624,6 @@ func TestChatViewEndToEndInPlaceEditAndReactionUpdateRenderedRow(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "EditRoom", HistoryStart: state.HistoryReached}
-		s.SelectedRoom = rid
 		s.Timelines[rid] = []*state.Message{
 			{
 				EventID:       "$m0",
@@ -651,6 +650,7 @@ func TestChatViewEndToEndInPlaceEditAndReactionUpdateRenderedRow(t *testing.T) {
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	for i := 0; i < 3; i++ {
 		app.Advance(0)
@@ -694,7 +694,6 @@ func TestChatViewEndToEndStatusGroupAnchorPersistsRealEventIDAcrossRoomSwitch(t 
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[roomA] = &state.Room{ID: roomA, Name: "Room A", HistoryStart: state.HistoryReached}
 		s.Rooms[roomB] = &state.Room{ID: roomB, Name: "Room B", HistoryStart: state.HistoryReached}
-		s.SelectedRoom = roomA
 
 		tl := []*state.Message{
 			{EventID: "$s1", RoomID: roomA, Sender: "@alice:example.org", SenderName: "Alice", Timestamp: t0, IsStatus: true, StatusKind: state.StatusRoomCreated},
@@ -726,6 +725,7 @@ func TestChatViewEndToEndStatusGroupAnchorPersistsRealEventIDAcrossRoomSwitch(t 
 	})
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(roomA)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	for i := 0; i < 4; i++ {
 		app.Advance(0)

@@ -79,7 +79,6 @@ func TestLocalUploadPreviewAndEditor(t *testing.T) {
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "PhotoRoom"}
-		s.SelectedRoom = rid
 	})
 
 	// Create a real 40x20 PNG on disk.
@@ -94,6 +93,7 @@ func TestLocalUploadPreviewAndEditor(t *testing.T) {
 	}
 
 	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
 	app.Advance(0)
 
