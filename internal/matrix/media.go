@@ -13,8 +13,8 @@ import (
 	"image"
 	"image/draw"
 	"image/gif"
-	_ "image/jpeg"
-	_ "image/png"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"mime"
 	"net/http"
@@ -1493,6 +1493,64 @@ func (m *MediaManager) uploadLimit() int64 {
 	return maxUploadBytes
 }
 
+// uploadThumbnailEdge bounds the thumbnails encrypted pictures carry,
+// within Element's 800×600.
+const uploadThumbnailEdge = 800
+
+// pictureThumbnail is an encoded thumbnail to upload with a picture.
+type pictureThumbnail struct {
+	data          []byte
+	mime          string
+	width, height int
+}
+
+// makeThumbnail returns a thumbnail of the picture in raw, or nil when the
+// picture is small enough to show itself, animated or a vector document,
+// which a bitmap thumbnail would not show as it is.
+func makeThumbnail(raw []byte) *pictureThumbnail {
+	if isSVG(raw) || isAnimatedImage(raw) {
+		return nil
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || max(cfg.Width, cfg.Height) <= uploadThumbnailEdge {
+		return nil
+	}
+	rgba, err := decodeAndScaleToRGBA(raw, uploadThumbnailEdge)
+	if err != nil {
+		return nil
+	}
+	var buf bytes.Buffer
+	t := &pictureThumbnail{mime: "image/jpeg", width: rgba.Bounds().Dx(), height: rgba.Bounds().Dy()}
+	if rgba.Opaque() {
+		err = jpeg.Encode(&buf, rgba, &jpeg.Options{Quality: 85})
+	} else {
+		t.mime = "image/png"
+		err = png.Encode(&buf, rgba)
+	}
+	if err != nil || buf.Len() >= len(raw) {
+		return nil
+	}
+	t.data = buf.Bytes()
+	return t
+}
+
+// uploadThumbnail encrypts and uploads t and records it in info.
+func (m *MediaManager) uploadThumbnail(ctx context.Context, info *event.FileInfo, t *pictureThumbnail) error {
+	enc := attachment.NewEncryptedFile()
+	cipher := bytes.Clone(t.data)
+	enc.EncryptInPlace(cipher)
+	resp, err := m.client.Client.UploadMedia(ctx, mautrix.ReqUploadMedia{
+		ContentBytes: cipher,
+		ContentType:  "application/octet-stream",
+	})
+	if err != nil {
+		return err
+	}
+	info.ThumbnailFile = &event.EncryptedFileInfo{EncryptedFile: *enc, URL: resp.ContentURI.CUString()}
+	info.ThumbnailInfo = &event.FileInfo{MimeType: t.mime, Width: t.width, Height: t.height, Size: len(t.data)}
+	return nil
+}
+
 // UploadMedia uploads a local file to the Matrix homeserver (encrypting it
 // when encrypt is true), reporting byte progress via onProgress, and returns
 // the ready-to-send MessageEventContent.
@@ -1617,14 +1675,29 @@ func (m *MediaManager) UploadMedia(
 		content.URL = mxc
 	}
 
+	var thumb *pictureThumbnail
+	if encFile != nil && len(raw) > 0 {
+		// The homeserver cannot thumbnail ciphertext, so without one every
+		// client downloads the whole picture to show it in the timeline.
+		if t := makeThumbnail(raw); t != nil && m.uploadThumbnail(ctx, info, t) == nil {
+			thumb = t
+		}
+	}
+
 	// Pre-populate the cache the timeline reads, so the sent image renders
 	// immediately.
 	if len(raw) > 0 {
-		req := MediaRef{MXC: mxc, File: content.File, MIME: mimeType, Animated: &info.IsAnimated, Use: MediaInline, Size: InlineImageMaxEdge}.request()
-		if m.cache != nil && int64(len(raw)) <= maxAttachmentCacheBytes {
-			_ = m.cache.PutMedia(context.Background(), req.diskKey, mimeType, raw)
+		ref := MediaRef{MXC: mxc, File: content.File, MIME: mimeType, Animated: &info.IsAnimated, Use: MediaInline, Size: InlineImageMaxEdge}
+		shown, shownMIME := raw, mimeType
+		if thumb != nil {
+			ref.ThumbMXC, ref.ThumbFile = info.ThumbnailFile.URL, info.ThumbnailFile
+			shown, shownMIME = thumb.data, thumb.mime
 		}
-		if mi, err := decodeMedia(raw, req.maxEdge, req.animated); err == nil {
+		req := ref.request()
+		if m.cache != nil && int64(len(shown)) <= maxAttachmentCacheBytes {
+			_ = m.cache.PutMedia(context.Background(), req.diskKey, shownMIME, shown)
+		}
+		if mi, err := decodeMedia(shown, req.maxEdge, req.animated); err == nil {
 			m.storeMem(req.memKey, mi)
 		}
 	}

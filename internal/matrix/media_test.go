@@ -13,6 +13,7 @@ import (
 	"image/color"
 	"image/gif"
 	"image/png"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -330,5 +331,34 @@ func TestDecodeRefusesPicturesOverTheAreaLimit(t *testing.T) {
 	}
 	if _, err := decodeAndScaleToRGBA(encodeTestPNG(t, 64, 32), 720); err != nil {
 		t.Fatalf("decode of a small picture: %v", err)
+	}
+}
+
+func TestMakeThumbnail(t *testing.T) {
+	// Noise, so the PNG is as large as a photo's.
+	photo := image.NewRGBA(image.Rect(0, 0, 1600, 1200))
+	rng := rand.New(rand.NewPCG(1, 2))
+	for i := range photo.Pix {
+		photo.Pix[i] = byte(rng.Uint32())
+		if i%4 == 3 {
+			photo.Pix[i] = 0xff
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, photo); err != nil {
+		t.Fatal(err)
+	}
+	thumb := makeThumbnail(buf.Bytes())
+	if thumb == nil || thumb.mime != "image/jpeg" || thumb.width != 800 || thumb.height != 600 {
+		t.Fatalf("thumbnail of an opaque 1600x1200 photo = %+v, want an 800x600 JPEG", thumb)
+	}
+	if cfg, format, err := image.DecodeConfig(bytes.NewReader(thumb.data)); err != nil || format != "jpeg" || cfg.Width != 800 {
+		t.Fatalf("thumbnail decodes as %v %q %v", cfg, format, err)
+	}
+	if makeThumbnail(encodeTestPNG(t, 640, 480)) != nil {
+		t.Fatal("thumbnail made for a picture that fits the thumbnail size")
+	}
+	if makeThumbnail(makeTestGIF(t, 2)) != nil {
+		t.Fatal("thumbnail made for an animation")
 	}
 }
