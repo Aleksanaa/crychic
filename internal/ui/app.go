@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	nsui "github.com/nsgo-dev/nsgo/ui"
+	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -390,7 +391,9 @@ func (a *App) writePrefs(seq uint64, snap config.Preferences) {
 		return
 	}
 	a.prefsWritten = seq
-	_ = config.SavePreferences(a.dirs.Config, snap)
+	if err := config.SavePreferences(a.dirs.Config, snap); err != nil {
+		zerolog.Ctx(context.Background()).Warn().Err(err).Msg("Failed to save preferences")
+	}
 }
 
 // trackWindowFrame keeps the window's last normal frame and maximized state

@@ -351,6 +351,7 @@ func (s *Service) loginSSOBrowser(ctx context.Context, info *LoginInfo, lang str
 		return ctx.Err()
 	case res := <-resCh:
 		if res.err != nil {
+			s.log.Error().Err(res.err).Msg("SSO browser callback error")
 			return res.err
 		}
 		go func() {
@@ -366,8 +367,10 @@ func (s *Service) loginSSOBrowser(ctx context.Context, info *LoginInfo, lang str
 				Token: res.token,
 			},
 		}); err != nil {
+			s.log.Error().Err(err).Msg("SSO login failed")
 			return fmt.Errorf("complete SSO login: %w", err)
 		}
+		s.log.Info().Bool("logged_in", s.client.IsLoggedIn()).Bool("verified", s.client.VerificationState.IsVerified).Msg("SSO login completed")
 		s.finishLogin()
 		return nil
 	}

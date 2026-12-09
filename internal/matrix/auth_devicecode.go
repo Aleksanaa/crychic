@@ -85,6 +85,9 @@ func (s *Service) LoginDeviceCode(ctx context.Context, info *LoginInfo, onCode f
 			})
 		})
 	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			s.log.Warn().Err(err).Str("server", info.ServerName).Msg("Device code login failed")
+		}
 		return err
 	}
 	s.log.Info().Bool("verified", s.client.VerificationState.IsVerified).Msg("Device code login completed")

@@ -57,6 +57,9 @@ func main() {
 		Timestamp().
 		Logger().
 		Level(level)
+	// Fall back to log when callers pass a context without a logger, so
+	// hicli and mautrix zerolog.Ctx(ctx) diagnostics are not dropped.
+	zerolog.DefaultContextLogger = &log
 	applog.RouteStdlib(log)
 	if levelErr != nil {
 		log.Warn().Err(levelErr).Msg("Ignoring invalid log level")

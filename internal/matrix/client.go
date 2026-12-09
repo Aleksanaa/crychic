@@ -550,7 +550,7 @@ func (s *Service) Start(ctx context.Context) error {
 	s.preloadStoredCrossSigningSecrets(ctx)
 	if err := s.client.Start(ctx); err != nil {
 		if errors.Is(err, mautrix.MUnknownToken) || errors.Is(err, mautrix.ErrOAuthInvalidGrant) {
-			s.log.Info().Err(err).Msg("Stored session token is no longer valid, logging out")
+			s.log.Warn().Err(err).Msg("Stored session token is no longer valid, logging out")
 			return s.Logout(ctx)
 		}
 		if s.client.Account != nil && s.awaitingSecrets(ctx) {
@@ -711,7 +711,9 @@ func (s *Service) Logout(ctx context.Context) error {
 		s.media.Clear()
 	}
 	if s.cache != nil {
-		_ = s.cache.ClearMedia(ctx)
+		if err := s.cache.ClearMedia(ctx); err != nil {
+			s.log.Warn().Err(err).Msg("Failed to clear media cache on logout")
+		}
 	}
 
 	if err := s.openClient(ctx); err != nil {
@@ -821,7 +823,7 @@ func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 		defer wg.Done()
 		resp, err := s.client.Paginate(ctx, roomID, 0, 50, false)
 		if err != nil {
-			s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("Failed to paginate room")
+			s.log.Warn().Err(err).Stringer("room_id", roomID).Msg("Failed to paginate room")
 			return
 		}
 		if s.ingestPagination(roomID, resp) {
@@ -835,7 +837,7 @@ func (s *Service) EnsureRoomLoaded(ctx context.Context, roomID id.RoomID) {
 			defer wg.Done()
 			evts, err := s.client.GetRoomState(ctx, roomID, true, true, false)
 			if err != nil {
-				s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("Failed to fetch room members")
+				s.log.Warn().Err(err).Stringer("room_id", roomID).Msg("Failed to fetch room members")
 				return
 			}
 			s.ingestRoomState(roomID, evts)
@@ -929,7 +931,7 @@ func (s *Service) PaginateOlder(ctx context.Context, roomID id.RoomID) error {
 	for {
 		resp, err := s.client.Paginate(ctx, roomID, cursor, 40, false)
 		if err != nil {
-			s.log.Debug().Err(err).Stringer("room_id", roomID).Msg("PaginateOlder failed")
+			s.log.Warn().Err(err).Stringer("room_id", roomID).Msg("PaginateOlder failed")
 			return err
 		}
 		s.ingestPagination(roomID, resp)
@@ -979,6 +981,7 @@ func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targ
 	for page := 0; page < maxPages; page++ {
 		resp, err := s.client.Paginate(ctx, roomID, cursor, 50, false)
 		if err != nil {
+			s.log.Warn().Err(err).Stringer("room_id", roomID).Stringer("target_event_id", targetEventID).Msg("Failed to load message context")
 			return false
 		}
 		if s.ingestPagination(roomID, resp) {
@@ -1528,7 +1531,9 @@ func (s *Service) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.Eve
 		return
 	}
 	go func() {
-		_ = s.client.MarkRead(ctx, roomID, eventID, event.ReceiptTypeRead, "")
+		if err := s.client.MarkRead(ctx, roomID, eventID, event.ReceiptTypeRead, ""); err != nil {
+			s.log.Warn().Err(err).Stringer("room_id", roomID).Msg("Failed to send read receipt")
+		}
 	}()
 }
 
