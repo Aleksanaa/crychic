@@ -36,7 +36,7 @@ func messageMediaRef(m *state.Message, size int) matrix.MediaRef {
 	if m.IsSticker {
 		use = matrix.MediaEmoji
 	}
-	return matrix.MediaRef{MXC: m.MediaMXC, File: m.MediaFile, MIME: m.MediaMime, Use: use, Size: size}
+	return matrix.MediaRef{MXC: m.MediaMXC, File: m.MediaFile, MIME: m.MediaMime, Animated: m.MediaAnimated, Use: use, Size: size}
 }
 
 // fetchedMedia is a fetched picture with the ref it answers, since a

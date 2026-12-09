@@ -348,7 +348,9 @@ type MediaRef struct {
 	File *event.EncryptedFileInfo
 	// MIME is the event's info.mimetype, when known.
 	MIME string
-	Use  MediaUse
+	// Animated is the event's info.is_animated, when set.
+	Animated *bool
+	Use      MediaUse
 	// Size bounds the picture's longer side in pixels.
 	Size int
 }
@@ -375,7 +377,14 @@ func (ref MediaRef) request() mediaRequest {
 	case MediaOriginal:
 		return originalRequest(ref.MXC, ref.File)
 	}
-	if animatableMIME(ref.MIME) || vectorMIME(ref.MIME) {
+	animated := animatableMIME(ref.MIME)
+	if ref.Animated != nil {
+		// is_animated beats the MIME guess: a static GIF or WebP gets a
+		// thumbnail, an APNG sent as image/png still plays. decodeMedia
+		// re-checks the bytes, so a wrong true only costs the full download.
+		animated = *ref.Animated
+	}
+	if animated || vectorMIME(ref.MIME) {
 		return uploadRequest(ref.MXC, ref.File, ref.Size)
 	}
 	return imageRequest(ref.MXC, ref.File, ref.Size, true)
@@ -1044,7 +1053,10 @@ const maxUploadBytes = 100 * 1024 * 1024 // 100 MiB safety cap per upload
 // UploadedMedia holds the Matrix event content produced by uploading a local file.
 type UploadedMedia struct {
 	Content *event.MessageEventContent
-	MXC     id.ContentURIString
+	// Extra is merged into Content when sending, for fields FileInfo
+	// cannot carry: it omits is_animated when false.
+	Extra map[string]any
+	MXC   id.ContentURIString
 }
 
 // DecodeLocalMedia decodes a local picture for previews: an SVG stays a
@@ -1202,6 +1214,8 @@ func (m *MediaManager) UploadMedia(
 	mimeType := detectUploadMIME(f, filename, mimeHint)
 
 	msgType := event.MsgFile
+	var raw []byte
+	var extra map[string]any
 	info := &event.FileInfo{
 		MimeType: mimeType,
 		Size:     int(fileSize),
@@ -1211,6 +1225,17 @@ func (m *MediaManager) UploadMedia(
 		msgType = event.MsgImage
 		info.Width, info.Height = imageDimensions(f, mimeType)
 		_, _ = f.Seek(0, io.SeekStart)
+		// Larger images stay without is_animated, which the spec reserves
+		// for when the sender cannot tell.
+		if fileSize <= maxImageDownloadBytes {
+			if b, err := os.ReadFile(filePath); err == nil {
+				raw = b
+				info.IsAnimated = isAnimatedImage(raw)
+				if !info.IsAnimated {
+					extra = map[string]any{"info": map[string]any{"is_animated": false}}
+				}
+			}
+		}
 	case strings.HasPrefix(mimeType, "video/"):
 		msgType = event.MsgVideo
 	case strings.HasPrefix(mimeType, "audio/"):
@@ -1271,20 +1296,19 @@ func (m *MediaManager) UploadMedia(
 
 	// Pre-populate the cache the timeline reads, so the sent image renders
 	// immediately.
-	if msgType == event.MsgImage && fileSize <= maxImageDownloadBytes {
-		req := MediaRef{MXC: mxc, File: content.File, MIME: mimeType, Use: MediaInline, Size: InlineImageMaxEdge}.request()
-		if raw, err := os.ReadFile(filePath); err == nil && len(raw) > 0 {
-			if m.cache != nil && int64(len(raw)) <= maxAttachmentCacheBytes {
-				_ = m.cache.PutMedia(context.Background(), req.diskKey, mimeType, raw)
-			}
-			if mi, err := decodeMedia(raw, req.maxEdge, req.animated); err == nil {
-				m.storeMem(req.memKey, mi)
-			}
+	if len(raw) > 0 {
+		req := MediaRef{MXC: mxc, File: content.File, MIME: mimeType, Animated: &info.IsAnimated, Use: MediaInline, Size: InlineImageMaxEdge}.request()
+		if m.cache != nil && int64(len(raw)) <= maxAttachmentCacheBytes {
+			_ = m.cache.PutMedia(context.Background(), req.diskKey, mimeType, raw)
+		}
+		if mi, err := decodeMedia(raw, req.maxEdge, req.animated); err == nil {
+			m.storeMem(req.memKey, mi)
 		}
 	}
 
 	return &UploadedMedia{
 		Content: content,
+		Extra:   extra,
 		MXC:     mxc,
 	}, nil
 }

@@ -1173,17 +1173,17 @@ func (s *Service) UploadMedia(
 func (s *Service) SendMedia(
 	ctx context.Context,
 	roomID id.RoomID,
-	content *event.MessageEventContent,
+	media *UploadedMedia,
 	caption string,
 	replyTo *state.ReplyRef,
 ) error {
-	if content == nil || roomID == "" {
+	if media == nil || media.Content == nil || roomID == "" {
 		return nil
 	}
 	relatesTo, mentions := replyRelation(replyTo)
-	contentCopy := *content
+	contentCopy := *media.Content
 	caption = strings.TrimSpace(caption)
-	evt, err := s.client.SendMessage(ctx, roomID, &contentCopy, nil, caption, relatesTo, mentions, nil)
+	evt, err := s.client.SendMessage(ctx, roomID, &contentCopy, media.Extra, caption, relatesTo, mentions, nil)
 	if err != nil {
 		return err
 	}

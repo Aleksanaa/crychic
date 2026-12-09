@@ -43,3 +43,30 @@ func TestConvertEventSendState(t *testing.T) {
 		t.Fatalf("failed local echo: pending=%v err=%q, want pending with error", pending, errText)
 	}
 }
+
+func TestConvertEventIsAnimated(t *testing.T) {
+	s := &Service{}
+	conv := func(info string) *bool {
+		t.Helper()
+		msg := s.convertEvent(&database.Event{
+			ID:      "$img",
+			RoomID:  "!img:example.org",
+			Sender:  "@a:example.org",
+			Type:    event.EventMessage.Type,
+			Content: []byte(`{"msgtype":"m.image","body":"a.gif","url":"mxc://example.org/a","info":` + info + `}`),
+		})
+		if msg == nil {
+			t.Fatalf("convertEvent(%s) returned nil", info)
+		}
+		return msg.MediaAnimated
+	}
+	if got := conv(`{"is_animated":true}`); got == nil || !*got {
+		t.Fatalf("is_animated true: got %v", got)
+	}
+	if got := conv(`{"is_animated":false}`); got == nil || *got {
+		t.Fatalf("is_animated false: got %v", got)
+	}
+	if got := conv(`{"mimetype":"image/gif"}`); got != nil {
+		t.Fatalf("is_animated unset: got %v, want nil", *got)
+	}
+}

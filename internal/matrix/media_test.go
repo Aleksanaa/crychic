@@ -14,6 +14,8 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -121,6 +123,34 @@ func newServedMediaManager(t *testing.T, handler http.HandlerFunc) *MediaManager
 		t.Fatal(err)
 	}
 	return NewMediaManager(&hicli.HiClient{Client: cli, Account: &database.Account{}}, nil)
+}
+
+func TestUploadMediaSerializesIsAnimated(t *testing.T) {
+	mm := newServedMediaManager(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"content_uri":"mxc://example.org/u"}`))
+	})
+	upload := func(name string, data []byte) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		up, err := mm.UploadMedia(context.Background(), path, name, "", false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := (&event.Content{Parsed: up.Content, Raw: up.Extra}).MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	if out := upload("still.png", encodeTestPNG(t, 4, 4)); !strings.Contains(out, `"is_animated":false`) || !strings.Contains(out, `"mimetype":"image/png"`) {
+		t.Fatalf("static image content = %s, want info with is_animated false", out)
+	}
+	if out := upload("anim.gif", makeTestGIF(t, 2)); !strings.Contains(out, `"is_animated":true`) {
+		t.Fatalf("animated image content = %s, want is_animated true", out)
+	}
 }
 
 func encodeTestPNG(t *testing.T, w, h int) []byte {
@@ -255,6 +285,8 @@ func TestMediaRefChoosesSourceAndRetention(t *testing.T) {
 	}{
 		{"static inline", MediaRef{MXC: mxc, MIME: "image/png", Use: MediaInline, Size: 720}, sourceThumbnailScale, false, true},
 		{"animated inline", MediaRef{MXC: mxc, MIME: "image/gif", Use: MediaInline, Size: 720}, sourceOriginal, true, true},
+		{"static gif per is_animated", MediaRef{MXC: mxc, MIME: "image/gif", Animated: new(false), Use: MediaInline, Size: 720}, sourceThumbnailScale, false, true},
+		{"apng per is_animated", MediaRef{MXC: mxc, MIME: "image/png", Animated: new(true), Use: MediaInline, Size: 720}, sourceOriginal, true, true},
 		{"encrypted inline", MediaRef{MXC: mxc, File: &event.EncryptedFileInfo{}, Use: MediaInline, Size: 720}, sourceOriginal, false, true},
 		{"emoji", MediaRef{MXC: mxc, MIME: "image/png", Use: MediaEmoji, Size: 64}, sourceOriginal, true, true},
 		{"avatar", MediaRef{MXC: mxc, Use: MediaAvatar, Size: 96}, sourceThumbnailCrop, false, true},

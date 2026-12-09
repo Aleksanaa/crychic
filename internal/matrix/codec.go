@@ -560,6 +560,10 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	msg.MediaWidth = int(gjson.GetBytes(raw, "info.w").Int())
 	msg.MediaHeight = int(gjson.GetBytes(raw, "info.h").Int())
 	msg.MediaSize = gjson.GetBytes(raw, "info.size").Int()
+	if res := gjson.GetBytes(raw, "info.is_animated"); res.IsBool() {
+		animated := res.Bool()
+		msg.MediaAnimated = &animated
+	}
 
 	// Reply reference + legacy reply fallback stripping (using hicli's GetReplyTo)
 	if replyID := ev.GetReplyTo(); replyID != "" {

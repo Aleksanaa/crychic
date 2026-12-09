@@ -286,27 +286,29 @@ type ReadPosition struct {
 
 // Message represents a single timeline item in a room.
 type Message struct {
-	EventID          id.EventID
-	RowID            database.EventRowID
-	TimelineRowID    database.TimelineRowID
-	TransactionID    string
-	RoomID           id.RoomID
-	Sender           id.UserID
-	SenderName       string
-	SenderAbbr       string
-	SenderAvatarMXC  id.ContentURIString
-	SenderColorIdx   int
-	Timestamp        time.Time
-	Body             string
-	FormattedBody    string
-	MsgType          string
-	MediaMXC         id.ContentURIString
-	MediaMime        string
-	MediaFilename    string
-	MediaWidth       int
-	MediaHeight      int
-	MediaSize        int64
-	MediaFile        *event.EncryptedFileInfo
+	EventID         id.EventID
+	RowID           database.EventRowID
+	TimelineRowID   database.TimelineRowID
+	TransactionID   string
+	RoomID          id.RoomID
+	Sender          id.UserID
+	SenderName      string
+	SenderAbbr      string
+	SenderAvatarMXC id.ContentURIString
+	SenderColorIdx  int
+	Timestamp       time.Time
+	Body            string
+	FormattedBody   string
+	MsgType         string
+	MediaMXC        id.ContentURIString
+	MediaMime       string
+	MediaFilename   string
+	MediaWidth      int
+	MediaHeight     int
+	MediaSize       int64
+	MediaFile       *event.EncryptedFileInfo
+	// MediaAnimated is info.is_animated; nil when the sender left it unset.
+	MediaAnimated    *bool
 	IsSticker        bool
 	ReplyTo          *ReplyRef
 	Reactions        []Reaction

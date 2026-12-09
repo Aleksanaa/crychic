@@ -261,7 +261,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 				}
 			case 1:
-				if err := a.matrix.SendMedia(ctx, rid, uploads[0].Content, text, reply); err != nil {
+				if err := a.matrix.SendMedia(ctx, rid, uploads[0], text, reply); err != nil {
 					errCopy := err
 					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 				}
@@ -271,7 +271,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 					if i == 0 {
 						r = reply
 					}
-					if err := a.matrix.SendMedia(ctx, rid, u.Content, "", r); err != nil {
+					if err := a.matrix.SendMedia(ctx, rid, u, "", r); err != nil {
 						errCopy := err
 						cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 						return
