@@ -1195,7 +1195,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 	composing := core.NewSignal(cx, false)
 	composerHeight := core.NewSignal(cx, composerMinH)
 	emojiPickerOpen := core.NewSignal(cx, false)
-	dragOver := core.NewSignal(cx, false)
+	isFileDragging := func() bool { return a.fileDragOver != nil && a.fileDragOver.Get() }
 	cx.Effect(func() {
 		if a.replyTo.Get() != nil || a.editingMsg.Get() != nil {
 			cx.Post(func() {
@@ -1247,16 +1247,6 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 	})
 	return core.View{
 		TestID: "chat-composer",
-		OnFileDragEnter: func() {
-			dragOver.Set(true)
-		},
-		OnFileDragLeave: func() {
-			dragOver.Set(false)
-		},
-		OnFileDrop: func(uris []string) {
-			dragOver.Set(false)
-			a.enqueueDroppedURIs(cx, a.selectedRoom.Get(), uris)
-		},
 		Style: core.Style{
 			FlexShrink: core.NoShrink,
 			Padding:    core.Edges{Left: 18, Top: 6, Right: 18, Bottom: 16},
@@ -1267,7 +1257,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 				StyleFunc: func() core.Style {
 					p := a.palette()
 					bc := p.CardBorder
-					if dragOver.Get() || composerFocused.Get() {
+					if isFileDragging() || composerFocused.Get() {
 						bc = p.Blue
 					}
 					return core.Style{
@@ -1280,18 +1270,18 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 					}
 				},
 				Children: []core.Node{
-					// Expanded drag-and-drop prompt when files are dragged over the composer
+					// Expanded drag-and-drop prompt when files are dragged into the window
 					core.Show{
-						When: dragOver.Get,
+						When: isFileDragging,
 						Then: func(*core.Scope) core.Node {
 							return core.View{
 								TestID: "composer-drop-zone",
 								StyleFunc: func() core.Style {
 									p := a.palette()
 									return core.Style{
-										MinHeight:      core.Pt(96),
-										Padding:        edgesXY(16, 16),
-										Gap:            6,
+										MinHeight:      core.Pt(144),
+										Padding:        edgesXY(20, 24),
+										Gap:            8,
 										Background:     p.SidebarBG,
 										Borders:        core.Edges{Bottom: 1},
 										BorderColor:    p.Hairline,
@@ -1303,14 +1293,14 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 									core.Icon{
 										SVG: lucide.Upload(),
 										StyleFunc: func() core.Style {
-											return core.Style{FontSize: 22, Color: a.palette().Subtext1}
+											return core.Style{FontSize: 26, Color: a.palette().Subtext1}
 										},
 									},
 									core.Text{
 										ContentFunc: func() string { return locales.ChatDropTitle(cx) },
 										StyleFunc: func() core.Style {
 											return core.Style{
-												FontSize:   14,
+												FontSize:   15,
 												FontWeight: core.FontWeightSemibold,
 												Color:      a.palette().Text,
 											}
@@ -1320,7 +1310,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										ContentFunc: func() string { return locales.ChatDropDesc(cx) },
 										StyleFunc: func() core.Style {
 											return core.Style{
-												FontSize: 12,
+												FontSize: 12.5,
 												Color:    a.palette().Subtext0,
 											}
 										},

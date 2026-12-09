@@ -86,6 +86,7 @@ type App struct {
 	selectScrollSpeed   core.Points
 	selectScrollGen     uint64
 	exportJob           *core.Signal[*messageExportJob]
+	fileDragOver        *core.Signal[bool]
 
 	dismissedPinMu  sync.Mutex
 	dismissedPin    map[id.RoomID]id.EventID
@@ -477,6 +478,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.msgPropsData = core.NewSignal[*matrix.MessageSource](cx, nil)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
 	a.exportJob = core.NewSignal[*messageExportJob](cx, nil)
+	a.fileDragOver = core.NewSignal(cx, false)
 	a.detailsRoom = core.NewSignal[id.RoomID](cx, "")
 	a.detailsData = core.NewSignal[*matrix.RoomDetails](cx, nil)
 	a.userDetailsID = core.NewSignal[id.UserID](cx, "")
@@ -545,6 +547,20 @@ func (a *App) Root(cx *core.Scope) core.Node {
 			// Root application surface (1:1 pixel coordinates for crisp Pango
 			// rendering and exact text-selection / context-menu hit testing).
 			core.View{
+				OnFileDragEnter: func() {
+					if a.selectedRoom.GetUntracked() != "" {
+						a.fileDragOver.Set(true)
+					}
+				},
+				OnFileDragLeave: func() {
+					a.fileDragOver.Set(false)
+				},
+				OnFileDrop: func(uris []string) {
+					a.fileDragOver.Set(false)
+					if rid := a.selectedRoom.GetUntracked(); rid != "" {
+						a.enqueueDroppedURIs(cx, rid, uris)
+					}
+				},
 				StyleFunc: func() core.Style {
 					p := a.palette()
 					return core.Style{
