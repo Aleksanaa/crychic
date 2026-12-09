@@ -957,28 +957,7 @@ func (a *App) chatMessageGroup(cx *core.Scope, itemFn func() chatGroupItem, high
 			core.Show{
 				When: func() bool { return itemFn().HasAvatar },
 				Then: func(avatarCx *core.Scope) core.Node {
-					return core.View{
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Position:      core.Absolute,
-								Top:           core.Pt(avatarTop.Get()),
-								Bottom:        core.Pt(messageRowPadBottom),
-								Left:          core.Pt(messageRowPadLeft),
-								Width:         core.Pt(messageAvatarSize),
-								PointerEvents: core.PointerEventsBoxNone,
-							}
-						},
-						Children: []core.Node{
-							core.View{
-								TestID: "sticky-avatar:" + groupKey,
-								Style: core.Style{
-									Position: core.Sticky,
-									Top:      core.Pt(chatAvatarStickyInset),
-								},
-								Children: []core.Node{a.messageSenderAvatar(avatarCx, headFn)},
-							},
-						},
-					}
+					return a.messageGroupAvatarGutter(avatarCx, avatarTop, groupKey, headFn)
 				},
 			},
 		},

@@ -668,8 +668,7 @@ func buildExportMessageGroups(tl []*state.Message, selected map[id.EventID]bool)
 			continue
 		}
 
-		cp := *m
-		msg := &cp
+		msg := cloneMessageSnapshot(m)
 		key := chatMessageKey(msg)
 		if key == "" {
 			key = fmt.Sprintf("export-%d", i)
@@ -704,11 +703,7 @@ func buildExportMessageGroups(tl []*state.Message, selected map[id.EventID]bool)
 		canCompact := len(groups) > 0 &&
 			lastOrig == i-1 &&
 			dateLabel == "" &&
-			headSender != "" &&
-			msg.Sender == headSender &&
-			!headTS.IsZero() &&
-			!msg.Timestamp.IsZero() &&
-			msg.Timestamp.Sub(headTS) <= chatGroupWindow
+			canCompactChatMessage(msg, headSender, headTS)
 
 		if canCompact {
 			lastOrig = i
@@ -729,14 +724,7 @@ func buildExportMessageGroups(tl []*state.Message, selected map[id.EventID]bool)
 			Key:       key,
 			HasAvatar: true,
 			DateLabel: dateLabel,
-			Head: chatHeadSnapshot{
-				HeadKey:   key,
-				RoomID:    msg.RoomID,
-				Sender:    msg.Sender,
-				Abbr:      msg.SenderAbbr,
-				AvatarMXC: msg.SenderAvatarMXC,
-				ColorIdx:  msg.SenderColorIdx,
-			},
+			Head:      snapshotChatHead(chatRow{Key: key, Msg: msg}),
 			Rows: []chatRowSnapshot{{
 				Key:     key,
 				Kind:    chatRowMessage,
@@ -1140,19 +1128,7 @@ func (a *App) messageExportOverlay(cx *core.Scope) core.Node {
 
 				groupChildren := rowNodes
 				if g.HasAvatar {
-					groupChildren = append(groupChildren, core.View{
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Position:      core.Absolute,
-								Top:           core.Pt(avatarTop.Get()),
-								Bottom:        core.Pt(messageRowPadBottom),
-								Left:          core.Pt(messageRowPadLeft),
-								Width:         core.Pt(messageAvatarSize),
-								PointerEvents: core.PointerEventsBoxNone,
-							}
-						},
-						Children: []core.Node{a.messageSenderAvatar(ovCx, headFn)},
-					})
+					groupChildren = append(groupChildren, a.messageGroupAvatarGutter(ovCx, avatarTop, "", headFn))
 				}
 
 				groupNodes = append(groupNodes, core.View{

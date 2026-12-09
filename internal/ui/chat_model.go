@@ -111,6 +111,19 @@ func isRealPersistableEvent(m *state.Message) bool {
 	return m != nil && !m.IsPending && m.EventID != "" && !strings.HasPrefix(string(m.EventID), "~")
 }
 
+// canCompactChatMessage reports whether cur can visually collapse under a
+// preceding same-sender group head (headSender, headTS). Replies never compact.
+func canCompactChatMessage(cur *state.Message, headSender id.UserID, headTS time.Time) bool {
+	if cur == nil || cur.IsStatus || cur.ReplyTo != nil || cur.Sender == "" || headSender == "" || cur.Sender != headSender {
+		return false
+	}
+	if headTS.IsZero() || cur.Timestamp.IsZero() {
+		return false
+	}
+	d := cur.Timestamp.Sub(headTS)
+	return d >= 0 && d <= chatGroupWindow
+}
+
 // buildChatTimelineModel compiles raw Matrix messages into a single immutable
 // display model with status-run collapsing, 2-minute sender compaction, and
 // bidirectional real EventID lookup.
@@ -234,11 +247,7 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 		compact := false
 		groupHead := rowIdx
 		if cur.Sender != "" && !cur.Timestamp.IsZero() {
-			if cur.ReplyTo == nil && cur.Sender == headSender && !headTS.IsZero() {
-				if d := cur.Timestamp.Sub(headTS); d >= 0 && d <= chatGroupWindow {
-					compact = true
-				}
-			}
+			compact = canCompactChatMessage(cur, headSender, headTS)
 			if compact {
 				groupHead = headIdx
 			} else {

@@ -160,4 +160,14 @@ func TestBuildExportMessageGroups(t *testing.T) {
 	if groups[1].DateLabel == "" || !groups[1].HasAvatar || groups[1].Rows[0].Compact {
 		t.Fatalf("expected next-day $4 to have DateLabel and avatar, got %+v", groups[1])
 	}
+
+	// A reply from the same sender within 2 minutes must NOT compact under the previous message.
+	tlReply := []*state.Message{
+		{EventID: "$r1", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", SenderAbbr: "A", Body: "first", Timestamp: t0},
+		{EventID: "$r2", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice", SenderAbbr: "A", Body: "reply", Timestamp: t0.Add(30 * time.Second), ReplyTo: &state.ReplyRef{EventID: "$r1"}},
+	}
+	groups = buildExportMessageGroups(tlReply, map[id.EventID]bool{"$r1": true, "$r2": true})
+	if len(groups) != 2 || !groups[1].HasAvatar || groups[1].Rows[0].Compact {
+		t.Fatalf("expected reply message to start a new group with avatar, got %+v", groups)
+	}
 }

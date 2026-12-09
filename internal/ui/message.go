@@ -343,6 +343,41 @@ func (a *App) messageSenderAvatar(cx *core.Scope, headFn func() chatHeadSnapshot
 	)
 }
 
+// messageGroupAvatarGutter positions a message group's sender avatar in the
+// left gutter aligned with avatarTop. When stickyKey is non-empty, the avatar
+// sticks while scrolling through tall message groups.
+func (a *App) messageGroupAvatarGutter(
+	cx *core.Scope,
+	avatarTop *core.Signal[core.Points],
+	stickyKey string,
+	headFn func() chatHeadSnapshot,
+) core.Node {
+	child := a.messageSenderAvatar(cx, headFn)
+	if stickyKey != "" {
+		child = core.View{
+			TestID: "sticky-avatar:" + stickyKey,
+			Style: core.Style{
+				Position: core.Sticky,
+				Top:      core.Pt(chatAvatarStickyInset),
+			},
+			Children: []core.Node{child},
+		}
+	}
+	return core.View{
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Position:      core.Absolute,
+				Top:           core.Pt(avatarTop.Get()),
+				Bottom:        core.Pt(messageRowPadBottom),
+				Left:          core.Pt(messageRowPadLeft),
+				Width:         core.Pt(messageAvatarSize),
+				PointerEvents: core.PointerEventsBoxNone,
+			}
+		},
+		Children: []core.Node{child},
+	}
+}
+
 type statusGroupActor struct {
 	UserID     id.UserID
 	AvatarMXC  id.ContentURIString
