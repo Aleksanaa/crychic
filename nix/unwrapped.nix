@@ -1,7 +1,7 @@
 {
   lib,
   stdenvNoCC,
-  buildGoModule,
+  buildGoLatestModule,
   pkgsBuildBuild,
   callPackage,
   # Release build: no store references, runs outside Nix.
@@ -9,9 +9,9 @@
 }:
 
 # CGO is off, so Go cross-compiles without a C toolchain.
-(buildGoModule.override {
+(buildGoLatestModule.override {
   stdenv = stdenvNoCC;
-  inherit (pkgsBuildBuild) go;
+  go = pkgsBuildBuild.go_latest;
 })
   (finalAttrs: {
     pname = "crychic-unwrapped";
