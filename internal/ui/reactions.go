@@ -2024,7 +2024,7 @@ func (a *App) adwReactionPillContextMenu(
 					if joined {
 						a.navigateRoom(rid)
 					} else {
-						a.openJoinRoom(string(rid), d.SourcePack.Via)
+						a.openUnjoinedDetails(cx, string(rid), d.SourcePack.Via)
 					}
 				})
 			},

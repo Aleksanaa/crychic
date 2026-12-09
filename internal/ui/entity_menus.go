@@ -790,7 +790,7 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 			return
 		}
 		if r.target != "" {
-			a.openJoinRoom(r.target, opts.Via)
+			a.openUnjoinedDetails(cx, r.target, opts.Via)
 		}
 	}
 	openRoom := func() { openTarget(false) }

@@ -32,6 +32,8 @@ type joinVia struct {
 	servers []string
 }
 
+// joinRoomDialog is the manual "Join room" address dialog.
+// NOTE: Subject to removal; a unified search will replace this dialog.
 func (a *App) openJoinRoom(target string, via []string) {
 	target = strings.TrimSpace(target)
 	a.joinVia = joinVia{target: target, servers: via}

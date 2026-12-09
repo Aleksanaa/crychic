@@ -404,6 +404,24 @@ func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool) RoomGroup
 	return g
 }
 
+// FindSpaceChildRoom looks up a cached space hierarchy room by room ID or
+// canonical alias.
+func (s *Store) FindSpaceChildRoom(target string) (SpaceChildRoom, bool) {
+	if target == "" {
+		return SpaceChildRoom{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, list := range s.SpaceHierarchy {
+		for _, ch := range list {
+			if string(ch.ID) == target || (ch.CanonicalAlias != "" && string(ch.CanonicalAlias) == target) {
+				return ch, true
+			}
+		}
+	}
+	return SpaceChildRoom{}, false
+}
+
 // RoomsForSpace returns favourites and regular rooms under spaceID sorted by
 // latest activity. In a Matrix space it includes the rooms of all its sub-spaces.
 func (s *Store) RoomsForSpace(spaceID id.RoomID, onlyUnread bool) (favourites []*Room, rooms []*Room) {

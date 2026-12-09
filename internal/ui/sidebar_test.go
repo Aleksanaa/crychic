@@ -110,16 +110,23 @@ func TestSidebarUnjoinedSpaceRooms(t *testing.T) {
 	app.Key("escape")
 	app.Advance(0)
 
-	// Clicking opens the Join Room dialog pre-filled with the canonical alias & via servers.
+	// Clicking opens the immersive Room Details card in unjoined mode with About & Join button.
 	app.Press("text:Off-Topic")
 	app.Advance(0)
-	if !a.joinOpen.Get() {
-		t.Fatal("expected clicking unjoined room to open Join Room dialog")
+	d := a.detailsData.Get()
+	if d == nil || !d.Unjoined {
+		t.Fatalf("expected clicking unjoined room to open unjoined details card, got %+v", d)
 	}
-	if got := a.joinTarget.Get(); got != "#offtopic:example.org" {
-		t.Fatalf("joinTarget = %q, want #offtopic:example.org", got)
+	if d.JoinTarget != "#offtopic:example.org" {
+		t.Fatalf("details.JoinTarget = %q, want #offtopic:example.org", d.JoinTarget)
 	}
-	if !slices.Equal(a.joinVia.servers, []string{"example.org"}) {
-		t.Fatalf("joinVia = %v, want [example.org]", a.joinVia.servers)
+	if !slices.Equal(d.JoinVia, []string{"example.org"}) {
+		t.Fatalf("details.JoinVia = %v, want [example.org]", d.JoinVia)
 	}
+	app.Find("role:dialog >> text:About")
+	app.Find("role:dialog >> text:Random chat")
+	if app.Exists("role:dialog >> text:Leave Room") {
+		t.Fatal("unjoined details card should not show Leave Room")
+	}
+	app.Find("role:dialog >> text:Join")
 }

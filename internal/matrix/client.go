@@ -1730,6 +1730,9 @@ func (s *Service) EnsureSpaceHierarchy(spaceID id.RoomID) {
 				Topic:            strings.TrimSpace(ch.Topic),
 				AvatarMXC:        ch.AvatarURL,
 				NumJoinedMembers: ch.NumJoinedMembers,
+				JoinRule:         ch.JoinRule,
+				Encryption:       ch.Encryption,
+				RoomVersion:      string(ch.RoomVersion),
 				ColorIndex:       state.ColorIndexFor(string(ch.RoomID)),
 				Via:              via,
 			})
@@ -1740,4 +1743,61 @@ func (s *Service) EnsureSpaceHierarchy(spaceID id.RoomID) {
 		})
 		s.notify()
 	}()
+}
+
+// GetRoomSummary fetches public metadata for an unjoined room or space
+// (name, topic, avatar, canonical alias, member count) via MSC3266 / Matrix
+// room summary.
+func (s *Service) GetRoomSummary(ctx context.Context, roomIDOrAlias string, via []string) (*state.SpaceChildRoom, error) {
+	if s == nil || s.client == nil || !s.client.IsLoggedIn() || s.client.Client == nil || s.client.Client.HomeserverURL == nil {
+		return nil, ErrNotLoggedIn
+	}
+	target := strings.TrimSpace(roomIDOrAlias)
+	if target == "" {
+		return nil, errors.New("empty room target")
+	}
+	resp, err := s.client.Client.GetRoomSummary(ctx, target, via...)
+	if err != nil || resp == nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(resp.Name)
+	if name == "" {
+		if resp.CanonicalAlias != "" {
+			name = string(resp.CanonicalAlias)
+		} else if resp.RoomID != "" {
+			name = string(resp.RoomID)
+		} else {
+			name = target
+		}
+	}
+	colorKey := string(resp.RoomID)
+	if colorKey == "" {
+		colorKey = target
+	}
+	enc := resp.Encryption
+	if enc == "" {
+		enc = resp.UnstableEncryption
+	}
+	ver := resp.RoomVersion
+	if ver == "" {
+		ver = resp.UnstableRoomVersion
+	}
+	if ver == "" {
+		ver = resp.UnstableRoomVersionOld
+	}
+	return &state.SpaceChildRoom{
+		ID:               resp.RoomID,
+		CanonicalAlias:   resp.CanonicalAlias,
+		Name:             name,
+		Abbr:             state.AbbrFor(name),
+		Topic:            strings.TrimSpace(resp.Topic),
+		AvatarMXC:        resp.AvatarURL,
+		NumJoinedMembers: resp.NumJoinedMembers,
+		IsSpace:          resp.RoomType == event.RoomTypeSpace,
+		JoinRule:         resp.JoinRule,
+		Encryption:       enc,
+		RoomVersion:      string(ver),
+		ColorIndex:       state.ColorIndexFor(colorKey),
+		Via:              via,
+	}, nil
 }

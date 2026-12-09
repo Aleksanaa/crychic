@@ -55,6 +55,10 @@ type SpaceChildRoom struct {
 	Topic            string
 	AvatarMXC        id.ContentURIString
 	NumJoinedMembers int
+	IsSpace          bool
+	JoinRule         event.JoinRule
+	Encryption       id.Algorithm
+	RoomVersion      string
 	ColorIndex       int
 	Via              []string
 }

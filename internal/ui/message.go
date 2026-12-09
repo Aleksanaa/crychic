@@ -1650,7 +1650,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 							if joined {
 								a.navigateRoom(rid)
 							} else {
-								a.openJoinRoom(string(rid), d.SourcePack.Via)
+								a.openUnjoinedDetails(cx, string(rid), d.SourcePack.Via)
 							}
 						})
 					},

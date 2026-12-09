@@ -381,17 +381,8 @@ func sidebarRoomList(rooms []*state.Room, alpha bool) []state.Room {
 }
 
 func (a *App) unjoinedRoomRow(cx *core.Scope, item func() state.SpaceChildRoom) core.Node {
-	joinTarget := func(r state.SpaceChildRoom) string {
-		if r.CanonicalAlias != "" {
-			return string(r.CanonicalAlias)
-		}
-		return string(r.ID)
-	}
 	openJoin := func() {
-		r := item()
-		if t := joinTarget(r); t != "" {
-			a.openJoinRoom(t, r.Via)
-		}
+		a.openUnjoinedRoomDetails(cx, item())
 	}
 
 	row := core.View{

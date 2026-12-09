@@ -6,8 +6,10 @@ package ui
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview"
@@ -37,6 +39,124 @@ func (a *App) openDetails(cx *core.Scope, roomID id.RoomID) {
 	a.detailsData.Set(d)
 }
 
+func roomDetailsFromSpaceChild(ch state.SpaceChildRoom) *matrix.RoomDetails {
+	target := string(ch.CanonicalAlias)
+	if target == "" {
+		target = string(ch.ID)
+	}
+	name := strings.TrimSpace(ch.Name)
+	if name == "" {
+		name = target
+	}
+	abbr := ch.Abbr
+	if abbr == "" {
+		abbr = state.AbbrFor(name)
+	}
+	colorIdx := ch.ColorIndex
+	if colorIdx == 0 && target != "" {
+		colorIdx = state.ColorIndexFor(target)
+	}
+	return &matrix.RoomDetails{
+		ID:             ch.ID,
+		IsSpace:        ch.IsSpace,
+		Name:           name,
+		Abbr:           abbr,
+		Topic:          strings.TrimSpace(ch.Topic),
+		AvatarMXC:      ch.AvatarMXC,
+		ColorIndex:     colorIdx,
+		CanonicalAlias: ch.CanonicalAlias,
+		JoinedMembers:  ch.NumJoinedMembers,
+		IsEncrypted:    ch.Encryption != "",
+		EncryptionAlg:  ch.Encryption,
+		JoinRule:       ch.JoinRule,
+		RoomVersion:    ch.RoomVersion,
+		Unjoined:       true,
+		JoinTarget:     target,
+		JoinVia:        slices.Clone(ch.Via),
+	}
+}
+
+// openUnjoinedRoomDetails opens the immersive room details card for an
+// unjoined room whose metadata is already known (e.g. from space hierarchy).
+func (a *App) openUnjoinedRoomDetails(cx *core.Scope, ch state.SpaceChildRoom) {
+	if a.detailsRoom == nil {
+		return
+	}
+	d := roomDetailsFromSpaceChild(ch)
+	if d.JoinTarget == "" {
+		return
+	}
+	key := d.ID
+	if key == "" {
+		key = id.RoomID(d.JoinTarget)
+	}
+	a.detailsData.Set(d)
+	a.detailsRoom.Set(key)
+}
+
+// openUnjoinedDetails opens the immersive room details card for an unjoined
+// room or space referenced by room ID or alias (e.g. from a pill). If cached
+// space hierarchy metadata exists it renders immediately; otherwise it shows
+// what is known and enriches in place via GetRoomSummary.
+func (a *App) openUnjoinedDetails(cx *core.Scope, target string, via []string) {
+	target = strings.TrimSpace(target)
+	if target == "" || a.detailsRoom == nil {
+		return
+	}
+	if a.store != nil {
+		if ch, ok := a.store.FindSpaceChildRoom(target); ok {
+			if len(ch.Via) == 0 && len(via) > 0 {
+				ch.Via = via
+			}
+			a.openUnjoinedRoomDetails(cx, ch)
+			return
+		}
+	}
+	var roomID id.RoomID
+	var alias id.RoomAlias
+	if strings.HasPrefix(target, "!") {
+		roomID = id.RoomID(target)
+	} else if strings.HasPrefix(target, "#") {
+		alias = id.RoomAlias(target)
+	}
+	d := roomDetailsFromSpaceChild(state.SpaceChildRoom{
+		ID:             roomID,
+		CanonicalAlias: alias,
+		Name:           target,
+		Abbr:           state.AbbrFor(target),
+		ColorIndex:     state.ColorIndexFor(target),
+		Via:            via,
+	})
+	key := id.RoomID(target)
+	a.detailsData.Set(d)
+	a.detailsRoom.Set(key)
+
+	if a.matrix == nil || cx == nil {
+		return
+	}
+	go func() {
+		reqCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		summary, err := a.matrix.GetRoomSummary(reqCtx, target, via)
+		if err != nil || summary == nil {
+			return
+		}
+		cx.Post(func() {
+			if a.detailsRoom.GetUntracked() != key {
+				return
+			}
+			next := roomDetailsFromSpaceChild(*summary)
+			if next.JoinTarget == "" {
+				next.JoinTarget = target
+			}
+			if len(next.JoinVia) == 0 {
+				next.JoinVia = slices.Clone(via)
+			}
+			a.detailsData.Set(next)
+		})
+	}()
+}
+
 func clamp01(v float32) float32 {
 	if v < 0 {
 		return 0
@@ -50,6 +170,7 @@ func clamp01(v float32) float32 {
 func (a *App) detailsDialog(cx *core.Scope) core.Node {
 	confirmLeave := core.NewSignal(cx, false)
 	leaving := core.NewSignal(cx, false)
+	joining := core.NewSignal(cx, false)
 	scrollProgress := core.NewSignal[float32](cx, 0)
 	addressesExpanded := core.NewSignal(cx, false)
 	generalCtrl := core.NewSignal[*roomGeneralController](cx, nil)
@@ -63,6 +184,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 		rid := a.detailsRoom.Get()
 		scrollProgress.Set(0)
 		confirmLeave.Set(false)
+		joining.Set(false)
 		addressesExpanded.Set(false)
 		if rid == "" {
 			generalCtrl.Set(nil)
@@ -89,8 +211,51 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 	closePopup := func() {
 		confirmLeave.Set(false)
 		leaving.Set(false)
+		joining.Set(false)
 		scrollProgress.Set(0)
 		a.detailsRoom.Set("")
+	}
+
+	doJoin := func() {
+		d := getDetails()
+		if d == nil || !d.Unjoined || a.matrix == nil || joining.Get() {
+			return
+		}
+		target := d.JoinTarget
+		if target == "" {
+			if d.CanonicalAlias != "" {
+				target = string(d.CanonicalAlias)
+			} else {
+				target = string(d.ID)
+			}
+		}
+		if target == "" {
+			return
+		}
+		via := slices.Clone(d.JoinVia)
+		isSpace := d.IsSpace
+		displayName := d.Name
+		if displayName == "" {
+			displayName = target
+		}
+		joining.Set(true)
+		go func() {
+			rid, err := a.matrix.JoinRoom(context.Background(), target, via)
+			cx.Post(func() {
+				joining.Set(false)
+				if err != nil {
+					a.showToast(formatMatrixError(locales.For(cx), err))
+					return
+				}
+				closePopup()
+				if isSpace {
+					a.navigateSpace(rid)
+				} else {
+					a.navigateRoom(rid)
+				}
+				a.showToast(locales.ModalJoinedTarget(cx, displayName))
+			})
+		}()
 	}
 
 	doLeave := func() {
@@ -273,10 +438,15 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							}
 						}
 
-						rs := a.buildRoomSettingsSections(cx, d, refreshDetails, func(ctrl roomGeneralController) {
-							c := ctrl
-							generalCtrl.Set(&c)
-						})
+						var rs roomSettingsSections
+						if !d.Unjoined {
+							rs = a.buildRoomSettingsSections(cx, d, refreshDetails, func(ctrl roomGeneralController) {
+								c := ctrl
+								generalCtrl.Set(&c)
+							})
+						} else {
+							generalCtrl.Set(nil)
+						}
 
 						var sections []core.Node
 
@@ -548,7 +718,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							}
 						}
 
-						if !d.IsSpace {
+						if !d.IsSpace && !d.Unjoined {
 							sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsTabNotifications(cx) }, nil, a.adwRoomNotifyRows(cx, d.ID)...))
 						}
 
@@ -723,20 +893,22 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						}
 						isSpace := d.IsSpace
 						idStr := string(d.ID)
-						idRows = append(idRows, a.adwMonoActionRowFunc(
-							cx,
-							func() string {
-								if isSpace {
-									return locales.DetailsSpaceID(cx)
-								}
-								return locales.DetailsRoomID(cx)
-							},
-							func() string { return idStr },
-							a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.DetailsCopyID(cx) }, nil, func() {
-								copyValue(locales.DetailsCopiedID(cx), idStr)
-							}),
-							nil,
-						))
+						if idStr != "" {
+							idRows = append(idRows, a.adwMonoActionRowFunc(
+								cx,
+								func() string {
+									if isSpace {
+										return locales.DetailsSpaceID(cx)
+									}
+									return locales.DetailsRoomID(cx)
+								},
+								func() string { return idStr },
+								a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.DetailsCopyID(cx) }, nil, func() {
+									copyValue(locales.DetailsCopiedID(cx), idStr)
+								}),
+								nil,
+							))
+						}
 						if !d.IsSpace && (len(d.ParentSpaceIDs) > 0 || len(d.ParentSpaces) > 0) {
 							if len(d.ParentSpaceIDs) > 0 {
 								pills := make([]core.Node, 0, len(d.ParentSpaceIDs))
@@ -774,7 +946,9 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 								))
 							}
 						}
-						sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsAddresses(cx) }, nil, idRows...))
+						if len(idRows) > 0 {
+							sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsAddresses(cx) }, nil, idRows...))
+						}
 
 						// 6. Access & Privacy (interactive controls first, deduplicated with read-only fields)
 						var accessRows []core.Node
@@ -787,7 +961,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						if rs.directoryRow != nil {
 							accessRows = append(accessRows, rs.directoryRow)
 						}
-						if !d.IsSpace {
+						if !d.IsSpace && (!d.Unjoined || d.IsEncrypted) {
 							isEnc := d.IsEncrypted
 							alg := d.EncryptionAlg
 							accessRows = append(accessRows, a.adwActionRowFunc(cx, func() string { return locales.DetailsEncryption(cx) }, func() string {
@@ -818,7 +992,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						}
 
 						// 7. Custom emoji & sticker packs published in this room
-						if a.matrix != nil && !d.IsSpace {
+						if a.matrix != nil && !d.IsSpace && !d.Unjoined {
 							if packs := a.matrix.GetRoomEmotePacks(context.Background(), d.ID); len(packs) > 0 {
 								roomID := d.ID
 								packRows := make([]core.Node, 0, len(packs))
@@ -937,6 +1111,12 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						if d.JoinedMembers > 0 || d.InvitedMembers > 0 {
 							joined := d.JoinedMembers
 							invited := d.InvitedMembers
+							var trailing core.Node
+							var onPress func()
+							if !d.Unjoined {
+								trailing = a.adwIconButtonFunc(cx, lucide.Users, func() string { return locales.DetailsViewMembers(cx) }, nil, openMembers)
+								onPress = openMembers
+							}
 							metaRows = append(metaRows, a.adwActionRowFunc(
 								cx,
 								func() string { return locales.MembersTitle(cx) },
@@ -946,8 +1126,8 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 									}
 									return locales.DetailsMembersJoined(cx, strconv.Itoa(joined))
 								},
-								a.adwIconButtonFunc(cx, lucide.Users, func() string { return locales.DetailsViewMembers(cx) }, nil, openMembers),
-								openMembers,
+								trailing,
+								onPress,
 							))
 						}
 						if d.Creator != "" {
@@ -997,27 +1177,51 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			a.adwCompactButton(cx, func() string {
-				if leaving.Get() {
-					return locales.DetailsLeaving(cx)
-				}
-				if confirmLeave.Get() {
-					return locales.DetailsConfirmLeave(cx)
-				}
-				if d := getDetails(); d != nil && d.IsSpace {
-					return locales.DetailsLeaveSpace(cx)
-				}
-				return locales.RoomLeave(cx)
-			}, adwButtonDestructive, doLeave),
 			core.Show{
-				When: confirmLeave.Get,
+				When: func() bool {
+					d := getDetails()
+					return d != nil && !d.Unjoined
+				},
 				Then: func(cx *core.Scope) core.Node {
-					return a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, func() {
-						confirmLeave.Set(false)
-					})
+					return core.Group{
+						a.adwCompactButton(cx, func() string {
+							if leaving.Get() {
+								return locales.DetailsLeaving(cx)
+							}
+							if confirmLeave.Get() {
+								return locales.DetailsConfirmLeave(cx)
+							}
+							if d := getDetails(); d != nil && d.IsSpace {
+								return locales.DetailsLeaveSpace(cx)
+							}
+							return locales.RoomLeave(cx)
+						}, adwButtonDestructive, doLeave),
+						core.Show{
+							When: confirmLeave.Get,
+							Then: func(cx *core.Scope) core.Node {
+								return a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, func() {
+									confirmLeave.Set(false)
+								})
+							},
+						},
+					}
 				},
 			},
 			core.View{Style: core.Style{FlexGrow: 1}},
+			core.Show{
+				When: func() bool {
+					d := getDetails()
+					return d != nil && d.Unjoined
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return a.adwCompactButton(cx, func() string {
+						if joining.Get() {
+							return locales.ModalJoining(cx)
+						}
+						return locales.ModalJoinButton(cx)
+					}, adwButtonSuggested, doJoin)
+				},
+			},
 			core.Show{
 				When: func() bool {
 					ctrl := generalCtrl.Get()

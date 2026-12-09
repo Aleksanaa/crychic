@@ -59,6 +59,11 @@ type RoomDetails struct {
 	ChildSpaces    int
 	ParentSpaces   []string
 	ParentSpaceIDs []id.RoomID
+
+	// Unjoined is true when previewing a room or space the user has not joined yet.
+	Unjoined   bool
+	JoinTarget string
+	JoinVia    []string
 }
 
 // GetRoomDetails aggregates room or space details from hicli's local database
