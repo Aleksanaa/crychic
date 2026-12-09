@@ -885,6 +885,13 @@ msgCopiedMessage: 已复制消息
 msgCopyMessageLink: 复制消息链接
 msgCopiedMessageLink: 已复制消息链接
 msgProperties: 属性
+msgSelect: 选择
+msgSelectCount:
+  message: "已选择 {count} 条"
+msgSelectCopy: 复制
+msgSelectCopyConversation: 复制对话
+msgSelectCopied:
+  message: "已复制 {count} 条消息"
 msgDelete: 删除
 msgViewUserDetails: 查看用户详情
 msgRoomUpdates:

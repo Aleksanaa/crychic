@@ -73,6 +73,14 @@ type App struct {
 	composerText       *core.Signal[string]
 	replyTo            *core.Signal[*state.ReplyRef]
 	editingMsg         *core.Signal[*state.EditRef]
+	selectedMsgs       *core.Signal[map[id.EventID]bool]
+	selectionActive    *core.Signal[bool]
+	selectAnchor       id.EventID
+	selectDragActive   bool
+	selectDragValue    bool
+	selectDragBase     map[id.EventID]bool
+	selectScrollSpeed  core.Points
+	selectScrollGen    uint64
 
 	dismissedPinMu  sync.Mutex
 	dismissedPin    map[id.RoomID]id.EventID
@@ -432,6 +440,12 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.replyTo = core.NewSignal[*state.ReplyRef](cx, nil)
 	a.editingMsg = core.NewSignal[*state.EditRef](cx, nil)
 	a.highlightedEvent = core.NewSignal[id.EventID](cx, "")
+	a.selectedMsgs = core.NewSignalFunc(cx, map[id.EventID]bool(nil), nil)
+	a.selectionActive = core.NewSignal(cx, false)
+	cx.Effect(func() {
+		_ = a.selectedRoom.Get()
+		cx.Untrack(a.clearMessageSelection)
+	})
 	a.toastText = core.NewSignal(cx, "")
 	a.exitReport = core.NewSignal(cx, a.exitReportAtStart)
 	a.diagnosticsExporting = core.NewSignal(cx, false)

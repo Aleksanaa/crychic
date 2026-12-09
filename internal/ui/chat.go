@@ -301,7 +301,22 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 			a.pinnedMessageBar(cx),
 			a.chatTimeline(cx, newMessagesCount, newMsgSenders),
 			a.chatTypingStrip(typingText),
-			a.chatComposer(cx, currentRoom, canSend, sendCurrent),
+			core.Show{
+				When: a.hasSelectedMessages,
+				Then: a.messageSelectionBar,
+			},
+			core.View{
+				StyleFunc: func() core.Style {
+					st := core.Style{FlexShrink: core.NoShrink}
+					if a.hasSelectedMessages() {
+						st.Display = core.DisplayNone
+					}
+					return st
+				},
+				Children: []core.Node{
+					a.chatComposer(cx, currentRoom, canSend, sendCurrent),
+				},
+			},
 		},
 	}
 }
@@ -714,7 +729,19 @@ func (a *App) chatTimeline(
 	highlighter := highlight.New(cx)
 	cx.OnKeyWith("pageup", core.KeyOptions{Repeat: true}, func() { a.chatView.PageScroll(cx, -1) })
 	cx.OnKeyWith("pagedown", core.KeyOptions{Repeat: true}, func() { a.chatView.PageScroll(cx, 1) })
+	var timelineH core.Points
 	return core.View{
+		OnLayout: func(b core.Bounds) { timelineH = b.Size.Height },
+		OnMouseMove: func(e core.MouseEvent) {
+			if a.selectDragActive {
+				a.updateSelectionEdgeScroll(cx, e.Position.Y, timelineH, e.PressedButton)
+			}
+		},
+		OnMouseLeave: func(e core.MouseEvent) {
+			if a.selectDragActive {
+				a.updateSelectionEdgeScroll(cx, e.Position.Y, timelineH, e.PressedButton)
+			}
+		},
 		Style: core.Style{
 			FlexGrow:   1,
 			FlexShrink: core.Shrink(1),

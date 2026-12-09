@@ -930,6 +930,13 @@ msgCopiedMessage: Copied message
 msgCopyMessageLink: Copy Message Link
 msgCopiedMessageLink: Copied message link
 msgProperties: Properties
+msgSelect: Select
+msgSelectCount:
+  message: "{count, plural, one {# selected} other {# selected}}"
+msgSelectCopy: Copy
+msgSelectCopyConversation: Copy Conversation
+msgSelectCopied:
+  message: "{count, plural, one {Copied # message} other {Copied # messages}}"
 msgDelete: Delete
 msgViewUserDetails: View user details
 msgRoomUpdates:

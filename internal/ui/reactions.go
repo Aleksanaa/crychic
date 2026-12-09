@@ -1777,8 +1777,36 @@ func (a *App) adwMessageContextMenu(
 						},
 					})
 				},
-				Else: func(*core.Scope) core.Node {
-					return core.Group(normalItems)
+				Else: func(menuCx *core.Scope) core.Node {
+					return core.Show{
+						When: func() bool {
+							m := msgAt()
+							return a.hasSelectedMessages() && m != nil && a.isMessageSelected(m.EventID)
+						},
+						Then: func(selCx *core.Scope) core.Node {
+							return core.Group{
+								a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.MsgSelectCopyConversation(selCx) }, func() {
+									closeMenu()
+									a.copySelectedConversation(selCx)
+								}),
+								core.Show{
+									When: a.canDeleteSelectedMessages,
+									Then: func(delCx *core.Scope) core.Node {
+										return core.Group{
+											a.adwContextMenuSeparator(),
+											a.adwContextMenuDestructiveItemFunc(lucide.Trash, func() string { return locales.MsgDelete(delCx) }, func() {
+												closeMenu()
+												a.deleteSelectedMessages(delCx)
+											}),
+										}
+									},
+								},
+							}
+						},
+						Else: func(*core.Scope) core.Node {
+							return core.Group(normalItems)
+						},
+					}
 				},
 			},
 		},

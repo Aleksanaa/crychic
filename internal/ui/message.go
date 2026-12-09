@@ -1902,6 +1902,13 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 	}
 
 	selectedText := core.NewSignal(cx, "")
+	rowSelected := core.NewMemo(cx, func() bool {
+		if m := msgAt(); m != nil {
+			return a.isMessageSelected(m.EventID)
+		}
+		return false
+	})
+	isMsgSelected := rowSelected.Get
 	// hoveredLink is the link under the pointer, which the context menu
 	// snapshots as it opens, as the pointer leaves the link for the menu.
 	hoveredLink := core.NewSignal(cx, "")
@@ -1911,11 +1918,28 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 	// on mouse-down before MenuItem.OnSelect runs on mouse-up.
 	menuSelection := core.NewSignal(cx, "")
 
+	rowMouseEnter := func(e core.MouseEvent) {
+		if m := msgAt(); m != nil && m.EventID != "" {
+			a.handleMessageRowMouseEnter(m.RoomID, m.EventID, e)
+		}
+	}
+	rowMouseLeave := func(e core.MouseEvent) {
+		if m := msgAt(); m != nil && m.EventID != "" {
+			a.handleMessageRowMouseLeave(cx, m.RoomID, m.EventID, e)
+		}
+	}
+
 	rowView := core.View{
+		OnMouseEnter: rowMouseEnter,
+		OnMouseLeave: rowMouseLeave,
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			bg := core.Transparent
-			if m := msgAt(); m != nil && m.EventID != "" && a.highlightedEvent != nil && a.highlightedEvent.Get() == m.EventID {
+			hoverBG := p.HoverBG
+			if isMsgSelected() {
+				bg = p.messageSelectedBG()
+				hoverBG = p.messageSelectedHoverBG()
+			} else if m := msgAt(); m != nil && m.EventID != "" && a.highlightedEvent != nil && a.highlightedEvent.Get() == m.EventID {
 				bg = p.ActiveBG
 			}
 			pad := core.Edges{Left: messageRowPadLeft, Right: 20, Top: messageRowPadTop, Bottom: messageRowPadBottom}
@@ -1927,7 +1951,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				Position:   core.Relative,
 				Padding:    pad,
 				Background: bg,
-				Hover:      &core.Style{Background: p.HoverBG},
+				Hover:      &core.Style{Background: hoverBG},
 				Transition: core.Transition{
 					Duration:   220 * time.Millisecond,
 					Easing:     snappyCurve,
@@ -2027,39 +2051,46 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 													a.adwRoleShieldBadge(cx, senderPowerLevel.Get),
 												},
 											},
-											core.Text{
-												ContentFunc: func() string {
-													if m := msgAt(); m != nil {
-														return locales.TimeShort(cx, m.Timestamp.Local())
-													}
-													return ""
-												},
-												MaxLines: 1,
-												StyleFunc: func() core.Style {
-													return core.Style{
-														FlexShrink: core.NoShrink,
-														AutoMargin: core.SideLeft,
-														FontSize:   11.5,
-														Color:      a.palette().Overlay1,
-													}
-												},
-											},
 											core.Show{
-												When: func() bool {
-													m := msgAt()
-													return m != nil && m.IsPending && m.SendError == "" && !m.IsRedacted
-												},
+												When: func() bool { return !a.hasSelectedMessages() },
 												Then: func(*core.Scope) core.Node {
-													return sendingBadge(true)
-												},
-											},
-											core.Show{
-												When: func() bool {
-													m := msgAt()
-													return m != nil && m.IsEdited && !m.IsRedacted
-												},
-												Then: func(*core.Scope) core.Node {
-													return editedBadge()
+													return core.Group{
+														core.Text{
+															ContentFunc: func() string {
+																if m := msgAt(); m != nil {
+																	return locales.TimeShort(cx, m.Timestamp.Local())
+																}
+																return ""
+															},
+															MaxLines: 1,
+															StyleFunc: func() core.Style {
+																return core.Style{
+																	FlexShrink: core.NoShrink,
+																	AutoMargin: core.SideLeft,
+																	FontSize:   11.5,
+																	Color:      a.palette().Overlay1,
+																}
+															},
+														},
+														core.Show{
+															When: func() bool {
+																m := msgAt()
+																return m != nil && m.IsPending && m.SendError == "" && !m.IsRedacted
+															},
+															Then: func(*core.Scope) core.Node {
+																return sendingBadge(true)
+															},
+														},
+														core.Show{
+															When: func() bool {
+																m := msgAt()
+																return m != nil && m.IsEdited && !m.IsRedacted
+															},
+															Then: func(*core.Scope) core.Node {
+																return editedBadge()
+															},
+														},
+													}
 												},
 											},
 										},
@@ -2222,30 +2253,89 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 										},
 									},
 									core.Show{
-										When: func() bool {
-											m := msgAt()
-											return m != nil && m.IsPending && m.SendError == "" && !m.IsRedacted && isCompact()
-										},
+										When: func() bool { return !a.hasSelectedMessages() },
 										Then: func(*core.Scope) core.Node {
-											return sendingBadge(false)
+											return core.Group{
+												core.Show{
+													When: func() bool {
+														m := msgAt()
+														return m != nil && m.IsPending && m.SendError == "" && !m.IsRedacted && isCompact()
+													},
+													Then: func(*core.Scope) core.Node {
+														return sendingBadge(false)
+													},
+												},
+												core.Show{
+													When: func() bool {
+														m := msgAt()
+														return m != nil && m.IsEdited && !m.IsRedacted && isCompact()
+													},
+													Then: func(*core.Scope) core.Node {
+														return editedBadge()
+													},
+												},
+												receiptsRow,
+											}
 										},
 									},
-									core.Show{
-										When: func() bool {
-											m := msgAt()
-											return m != nil && m.IsEdited && !m.IsRedacted && isCompact()
-										},
-										Then: func(*core.Scope) core.Node {
-											return editedBadge()
-										},
-									},
-									receiptsRow,
 								},
 							},
 							sendErrorBar,
 							reactionsRow,
 						},
 					},
+					core.Show{
+						When: a.hasSelectedMessages,
+						Then: func(cbCx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{
+									AlignSelf:      core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+									AlignItems:     core.AlignCenter,
+									FlexShrink:     core.NoShrink,
+									Margin:         core.Edges{Left: 8},
+								},
+								Children: []core.Node{
+									a.adwMessageSelectCheckbox(cbCx, isMsgSelected),
+								},
+							}
+						},
+					},
+				},
+			},
+			core.Show{
+				When: a.hasSelectedMessages,
+				Then: func(ovCx *core.Scope) core.Node {
+					downed := false
+					return core.View{
+						OnPressDown: func(core.PressEvent) {
+							if m := msgAt(); m != nil && m.EventID != "" {
+								downed = true
+								a.beginSelectionDrag(m.RoomID, m.EventID)
+							}
+						},
+						OnPressUp: func(core.PressEvent) {
+							a.endSelectionDrag()
+						},
+						OnPress: func(core.PressEvent) {
+							if !downed {
+								if m := msgAt(); m != nil && m.EventID != "" {
+									a.toggleMessageSelection(m.EventID)
+								}
+							}
+							downed = false
+						},
+						OnMouseEnter: rowMouseEnter,
+						OnMouseLeave: func(core.MouseEvent) { downed = false },
+						Style: core.Style{
+							Position: core.Absolute,
+							Top:      core.Pt(0),
+							Right:    core.Pt(0),
+							Bottom:   core.Pt(0),
+							Left:     core.Pt(0),
+							Cursor:   core.CursorPointer,
+						},
+					}
 				},
 			},
 		},
@@ -2257,6 +2347,19 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 			Then: func(*core.Scope) core.Node { return a.adwContextMenuSeparator() },
 		},
 		a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
+		core.Show{
+			When: func() bool {
+				m := msgAt()
+				return m != nil && m.EventID != ""
+			},
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.CircleCheck, func() string { return locales.MsgSelect(menuCx) }, func() {
+					if m := msgAt(); m != nil && m.EventID != "" {
+						a.startMessageSelection(menuCx, m.EventID)
+					}
+				})
+			},
+		},
 		retryMenuItem,
 		cancelFailedMenuItem,
 		editMenuItem,

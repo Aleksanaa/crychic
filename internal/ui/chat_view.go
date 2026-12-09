@@ -1929,6 +1929,42 @@ func (v *chatView) PageScroll(cx *core.Scope, dir int) {
 	v.syncAwayFromBottom()
 }
 
+// NudgeScroll scrolls the timeline by deltaY points as user input (used by
+// edge auto-scrolling during multi-message drag selection).
+func (v *chatView) NudgeScroll(deltaY core.Points) bool {
+	if deltaY == 0 {
+		return false
+	}
+	v.mu.Lock()
+	rid, prof := v.roomID, v.prof
+	if v.model.Len() == 0 || v.layout.viewportH <= 0 {
+		v.mu.Unlock()
+		return false
+	}
+	v.restored = true
+	v.userMoved = true
+	v.hasExpectedY = false
+	v.needsSync = false
+	v.syncSeq++
+	v.cancelJumpLocked()
+	target := v.layout.ClampY(v.scrollY + deltaY)
+	moves := math.Abs(float64(target-v.scrollY)) > 0.5
+	if moves {
+		v.mode = chatModeFreeScroll
+		v.pin = chatPinTarget{}
+		v.anim = chatAnimState{}
+		v.page = chatPageState{}
+		v.scrollY = target
+	}
+	v.mu.Unlock()
+	if !moves {
+		return false
+	}
+	v.applyScrollTo(prof, "SelectAutoScroll", rid, target, false, false, nil)
+	v.syncAwayFromBottom()
+	return true
+}
+
 // ClearPin cancels any active programmatic pin or animated jump.
 func (v *chatView) ClearPin() {
 	v.mu.Lock()
