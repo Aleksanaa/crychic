@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -12,12 +13,15 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix/id"
 
+	"crychic"
+	"crychic/internal/applog"
 	"crychic/internal/cache"
 	"crychic/internal/config"
 	"crychic/internal/instance"
@@ -30,19 +34,30 @@ import (
 func main() {
 	traceFlag := flag.Bool("trace", false, "record UI/user flight trace JSONL for glitch analysis (or set CRYCHIC_TRACE=1)")
 	traceOut := flag.String("trace-out", "", "optional output path for the UI flight trace JSONL")
+	logLevelFlag := flag.String("log-level", "", "log level: trace, debug, info, warn or error (or set CRYCHIC_LOG_LEVEL)")
 	flag.Parse()
 
-	dirs, err := config.ResolveDirs()
+	dirs, err := config.ResolveDirs(core.App().ID)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "crychic: failed to resolve directories: %v\n", err)
 		os.Exit(1)
 	}
 
-	log := zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr}).
+	level, levelErr := zerolog.ParseLevel(strings.ToLower(strings.TrimSpace(cmp.Or(*logLevelFlag, os.Getenv("CRYCHIC_LOG_LEVEL"), "info"))))
+	if levelErr != nil {
+		level = zerolog.InfoLevel
+	}
+	zerolog.TimeFieldFormat = "2006-01-02T15:04:05.000Z07:00"
+	logFile := &applog.File{}
+	log := zerolog.New(zerolog.MultiLevelWriter(zerolog.ConsoleWriter{Out: os.Stderr}, logFile)).
 		With().
 		Timestamp().
 		Logger().
-		Level(zerolog.InfoLevel)
+		Level(level)
+	applog.RouteStdlib(log)
+	if levelErr != nil {
+		log.Warn().Err(levelErr).Msg("Ignoring invalid log level")
+	}
 
 	// On Linux and Windows with an app ID, nsgo claims the single-instance lock
 	// and hands duplicate launches to the running window inside nsgo.Run.
@@ -103,6 +118,19 @@ func main() {
 				cx.Quit()
 				return
 			}
+		}
+
+		if err := applog.Prune(dirs.Logs); err != nil {
+			log.Warn().Err(err).Str("dir", dirs.Logs).Msg("Failed to remove old log files")
+		}
+		if path, err := logFile.Open(dirs.Logs, time.Now()); err != nil {
+			log.Warn().Err(err).Str("dir", dirs.Logs).Msg("Failed to open log file")
+		} else {
+			log.Info().
+				Str("path", path).
+				Str("version", crychic.Version).
+				Str("platform", runtime.GOOS+"/"+runtime.GOARCH).
+				Msg("Logging to file")
 		}
 
 		traceEnv := strings.TrimSpace(os.Getenv("CRYCHIC_TRACE"))
@@ -185,6 +213,9 @@ func main() {
 	}
 	if initErr != nil {
 		log.Error().Err(initErr).Msg("Failed to start Crychic")
+	}
+	_ = logFile.Close()
+	if initErr != nil {
 		os.Exit(1)
 	}
 }

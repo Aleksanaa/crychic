@@ -130,8 +130,9 @@ func DefaultPreferences() Preferences {
 	}
 }
 
-// ResolveDirs determines and creates the application directories.
-func ResolveDirs() (Dirs, error) {
+// ResolveDirs determines and creates the application directories. appID
+// names the logs directory; it is "" in builds the nsgo tool did not make.
+func ResolveDirs(appID string) (Dirs, error) {
 	if root := os.Getenv("CRYCHIC_ROOT"); root != "" {
 		d := Dirs{
 			Config: filepath.Join(root, "config"),
@@ -166,25 +167,33 @@ func ResolveDirs() (Dirs, error) {
 		}
 	}
 
-	stateDir := os.Getenv("XDG_STATE_HOME")
-	if stateDir == "" {
-		switch runtime.GOOS {
-		case "darwin":
-			stateDir = filepath.Join(home, "Library", "Logs")
-		case "windows":
-			stateDir = cacheDir
-		default:
-			stateDir = filepath.Join(home, ".local", "state")
-		}
-	}
-
 	d := Dirs{
 		Config: filepath.Join(cfgDir, "crychic"),
 		Data:   filepath.Join(dataDir, "crychic"),
 		Cache:  filepath.Join(cacheDir, "crychic"),
-		Logs:   filepath.Join(stateDir, "crychic"),
+		Logs:   logsDir(home, cacheDir, appID),
 	}
 	return d, ensureDirs(d)
+}
+
+// logsDir mirrors nsgo's core.Scope.LogsDir, which keeps crash reports, so
+// the log files sit beside them.
+func logsDir(home, cacheDir, appID string) string {
+	if appID == "" {
+		appID = "crychic"
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		return filepath.Join(home, "Library", "Logs", appID)
+	case "windows":
+		return filepath.Join(cacheDir, appID, "Logs")
+	default:
+		state := os.Getenv("XDG_STATE_HOME")
+		if state == "" {
+			state = filepath.Join(home, ".local", "state")
+		}
+		return filepath.Join(state, appID)
+	}
 }
 
 func ensureDirs(d Dirs) error {

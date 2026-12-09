@@ -6,8 +6,38 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+func TestResolveDirsLogsBesideCrashReports(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG layout")
+	}
+	root := t.TempDir()
+	t.Setenv("CRYCHIC_ROOT", "")
+	t.Setenv("HOME", root)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
+
+	for _, tc := range []struct{ id, want string }{
+		{"moe.aleksana.crychic", filepath.Join(root, "state", "moe.aleksana.crychic")},
+		{"", filepath.Join(root, "state", "crychic")},
+	} {
+		dirs, err := ResolveDirs(tc.id)
+		if err != nil {
+			t.Fatalf("ResolveDirs(%q): %v", tc.id, err)
+		}
+		if dirs.Logs != tc.want {
+			t.Fatalf("ResolveDirs(%q).Logs = %q, want %q", tc.id, dirs.Logs, tc.want)
+		}
+		if _, err := os.Stat(dirs.Logs); err != nil {
+			t.Fatalf("logs dir not created: %v", err)
+		}
+	}
+}
 
 func TestLanguagePreferenceRoundTrip(t *testing.T) {
 	dir := t.TempDir()
