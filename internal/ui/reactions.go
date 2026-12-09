@@ -1982,7 +1982,7 @@ func (a *App) adwReactionPillContextMenu(
 						})
 					}
 					if joined {
-						a.selectRoom(rid)
+						a.navigateRoom(rid)
 					} else {
 						a.openJoinRoom(string(rid), d.SourcePack.Via)
 					}

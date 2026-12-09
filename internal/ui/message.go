@@ -23,19 +23,6 @@ import (
 	"crychic/internal/state"
 )
 
-func mediaImageSource(mi *matrix.MediaImage) core.ImageSource {
-	if mi == nil {
-		return core.ImageSource{}
-	}
-	if len(mi.Animated) > 0 {
-		return core.ImageSource{Data: mi.Animated}
-	}
-	if mi.RGBA != nil {
-		return core.ImageSource{Pixels: mi.RGBA, Version: 1}
-	}
-	return core.ImageSource{}
-}
-
 func wantsAnimatedMediaImage(m *state.Message) bool {
 	if m == nil {
 		return false
@@ -1722,7 +1709,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 								})
 							}
 							if joined {
-								a.selectRoom(rid)
+								a.navigateRoom(rid)
 							} else {
 								a.openJoinRoom(string(rid), d.SourcePack.Via)
 							}

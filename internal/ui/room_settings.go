@@ -518,7 +518,7 @@ func (a *App) buildRoomSettingsSections(
 						a.detailsRoom.Set("")
 						a.showToast(locales.RoomSettingsUpgradedTo(cx, string(targetVersion)))
 						if newRoomID != "" {
-							a.selectRoom(newRoomID)
+							a.navigateRoom(newRoomID)
 						}
 					})
 				}()

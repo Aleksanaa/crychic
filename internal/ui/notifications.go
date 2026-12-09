@@ -204,13 +204,13 @@ func (a *App) handleNotificationPresses(cx *core.Scope) {
 						targetSpace = state.SpaceIDDMs
 					}
 					if a.selectedSpace.Get() != targetSpace {
-						a.selectSpace(targetSpace)
+						a.navigateSpace(targetSpace)
 					}
 				}
-				a.selectInvite(roomID)
+				a.navigateInvite(roomID)
 				return
 			}
-			a.selectRoom(roomID)
+			a.navigateRoom(roomID)
 		}
 	})
 	cx.OnNotificationAction(func(r core.NotificationResponse) {

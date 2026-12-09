@@ -416,7 +416,7 @@ func (a *App) downloadRow(cx *core.Scope, item func() downloadItem) core.Node {
 							return core.View{
 								OnPress: func(core.PressEvent) {
 									if rid := item().RoomID; rid != "" {
-										a.selectRoom(rid)
+										a.navigateRoom(rid)
 										a.downloadsOpen.Set(false)
 									}
 								},

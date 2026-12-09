@@ -113,10 +113,10 @@ func (a *App) mainPane(cx *core.Scope) core.Node {
 			})
 			if joined {
 				if isSpace {
-					a.selectSpace(rid)
+					a.navigateSpace(rid)
 					return
 				}
-				a.selectRoom(rid)
+				a.navigateRoom(rid)
 				return
 			}
 			a.selectedInvite.Set("")

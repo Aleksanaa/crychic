@@ -39,6 +39,11 @@ type App struct {
 	initialRoom  id.RoomID
 	drafts       map[id.RoomID]string
 
+	// Navigation hooks wired by App shell so lower UI modules never depend on shell methods.
+	onSelectSpace  func(id.RoomID)
+	onSelectRoom   func(id.RoomID)
+	onSelectInvite func(id.RoomID)
+
 	// Reactive signals driving fine-grained UI updates
 	themeMode         *core.Signal[config.ThemeMode]
 	language          *core.Signal[string]
@@ -139,6 +144,9 @@ func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store) *App
 		store:      store,
 		drafts:     make(map[id.RoomID]string),
 	}
+	a.onSelectSpace = a.selectSpace
+	a.onSelectRoom = a.selectRoom
+	a.onSelectInvite = a.selectInvite
 	a.chatView = newChatView(a)
 	return a
 }
@@ -187,27 +195,6 @@ func (a *App) BindMatrix(svc *matrix.Service) {
 	}
 }
 
-// NotifyStateChanged schedules a coalesced UI update on the main thread.
-func (a *App) NotifyStateChanged() {
-	a.scopeMu.RLock()
-	cx := a.rootCx
-	a.scopeMu.RUnlock()
-	if cx == nil || a.rev == nil {
-		return
-	}
-	cx.Post(func() {
-		a.rev.Update(func(n uint64) uint64 { return n + 1 })
-		if a.selectedRoom.Get() == "" && a.matrix != nil {
-			if initSpace, initRoom := a.matrix.InitialSelection(); initRoom != "" {
-				if initSpace != "" {
-					a.selectedSpace.Set(initSpace)
-				}
-				a.selectedRoom.Set(initRoom)
-			}
-		}
-	})
-}
-
 const appTitle = "Crychic"
 
 // windowTitle names the app, followed by the room the window shows if any.
@@ -231,74 +218,6 @@ func (a *App) windowTitle() string {
 		}
 	})
 	return title
-}
-
-func (a *App) logicalWidth() float32 {
-	if a.rawWidth == nil {
-		return 0
-	}
-	w := a.rawWidth.Get()
-	if w <= 0 {
-		return 0
-	}
-	return w
-}
-
-func (a *App) isCompact() bool {
-	w := a.logicalWidth()
-	return w > 0 && w < 720
-}
-
-func (a *App) isWide() bool {
-	w := a.logicalWidth()
-	return w == 0 || w >= 1080
-}
-
-func (a *App) setMediaCacheMB(next int) {
-	if next < 128 {
-		next = 128
-	}
-	if next > 8192 {
-		next = 8192
-	}
-	if a.mediaCacheMB.Get() == next {
-		return
-	}
-	a.mediaCacheMB.Set(next)
-	if a.matrix != nil {
-		a.matrix.SetMediaCacheMaxBytes(int64(next) * 1024 * 1024)
-	}
-	a.prefsStore.Save(func(p *config.Preferences) {
-		p.MediaCacheMB = next
-	})
-}
-
-func (a *App) toggleTheme(cx *core.Scope) {
-	next := config.ThemeLatte
-	if a.themeMode.Get() == config.ThemeLatte {
-		next = config.ThemeMocha
-	}
-	a.themeMode.Set(next)
-	if next == config.ThemeLatte {
-		cx.SetAppearance(core.AppearanceLight)
-		a.showToast(locales.ThemeToastLatte(cx))
-	} else {
-		cx.SetAppearance(core.AppearanceDark)
-		a.showToast(locales.ThemeToastMocha(cx))
-	}
-	a.prefsStore.Save(func(p *config.Preferences) {
-		p.Theme = next
-	})
-}
-
-func (a *App) setLanguage(cx *core.Scope, lang string) {
-	if a.language != nil {
-		a.language.Set(lang)
-	}
-	cx.SetLocale(lang)
-	a.prefsStore.Save(func(p *config.Preferences) {
-		p.Language = lang
-	})
 }
 
 // spaceDisplayName returns the localized label for virtual spaces and the raw
@@ -337,50 +256,6 @@ func (a *App) trackWindowFrame(cx *core.Scope) {
 			}
 		})
 	})
-}
-
-func (a *App) toggleRightPane(pane string) {
-	if a.isWide() {
-		if a.rightPane == nil {
-			return
-		}
-		next := pane
-		if a.rightPane.Get() == pane {
-			next = ""
-		}
-		a.rightPane.Set(next)
-		a.prefsStore.Save(func(p *config.Preferences) {
-			p.ShowMembers = next == "members"
-		})
-		return
-	}
-	if a.rightPopup == nil {
-		return
-	}
-	next := pane
-	if a.rightPopup.Get() == pane {
-		next = ""
-	}
-	a.rightPopup.Set(next)
-}
-
-func (a *App) openRightPane(pane string) {
-	if a.isWide() {
-		if a.rightPane != nil {
-			a.rightPane.Set(pane)
-		}
-		return
-	}
-	if a.rightPopup != nil {
-		a.rightPopup.Set(pane)
-	}
-}
-
-func (a *App) isRightPaneActive(pane string) bool {
-	if a.isWide() {
-		return a.rightPane != nil && a.rightPane.Get() == pane
-	}
-	return a.rightPopup != nil && a.rightPopup.Get() == pane
 }
 
 func (a *App) selectSpace(spaceID id.RoomID) {
@@ -524,30 +399,6 @@ func (a *App) selectRoom(roomID id.RoomID) {
 		a.matrix.MarkRoomEnteredRead(context.Background(), roomID)
 		go a.matrix.EnsureRoomLoaded(context.Background(), roomID)
 	}
-}
-
-func (a *App) showToast(msg string) {
-	a.scopeMu.RLock()
-	cx := a.rootCx
-	a.scopeMu.RUnlock()
-	if cx == nil || a.toastText == nil {
-		return
-	}
-	cx.Post(func() {
-		a.toastText.Set(msg)
-	})
-	a.toastMu.Lock()
-	if a.toastTimer != nil {
-		a.toastTimer.Stop()
-	}
-	a.toastTimer = time.AfterFunc(2600*time.Millisecond, func() {
-		cx.Post(func() {
-			if a.toastText.Get() == msg {
-				a.toastText.Set("")
-			}
-		})
-	})
-	a.toastMu.Unlock()
 }
 
 // Root builds the root component tree once; signals drive all updates.

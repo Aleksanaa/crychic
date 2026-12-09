@@ -1,0 +1,245 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package ui
+
+import (
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/config"
+	"crychic/internal/locales"
+	"crychic/internal/matrix"
+	"crychic/internal/state"
+)
+
+// chatHost is the narrow UI contract chatView needs from the hosting shell.
+type chatHost interface {
+	chatStore() *state.Store
+	chatMatrix() *matrix.Service
+	chatRevSignal() *core.Signal[uint64]
+	chatSelectedRoomSignal() *core.Signal[id.RoomID]
+	chatInitialRoom() id.RoomID
+	chatMobilePaneSignal() *core.Signal[string]
+	chatRootScope() *core.Scope
+	isCompact() bool
+	showToast(msg string)
+	navigateRoom(roomID id.RoomID)
+	highlightMessage(eventID id.EventID)
+}
+
+func (a *App) chatStore() *state.Store                         { return a.store }
+func (a *App) chatMatrix() *matrix.Service                     { return a.matrix }
+func (a *App) chatRevSignal() *core.Signal[uint64]             { return a.rev }
+func (a *App) chatSelectedRoomSignal() *core.Signal[id.RoomID] { return a.selectedRoom }
+func (a *App) chatInitialRoom() id.RoomID                      { return a.initialRoom }
+func (a *App) chatMobilePaneSignal() *core.Signal[string]      { return a.mobilePane }
+
+func (a *App) chatRootScope() *core.Scope {
+	a.scopeMu.RLock()
+	cx := a.rootCx
+	a.scopeMu.RUnlock()
+	return cx
+}
+
+func (a *App) navigateSpace(spaceID id.RoomID) {
+	if a.onSelectSpace != nil {
+		a.onSelectSpace(spaceID)
+	}
+}
+
+func (a *App) navigateRoom(roomID id.RoomID) {
+	if a.onSelectRoom != nil {
+		a.onSelectRoom(roomID)
+	}
+}
+
+func (a *App) navigateInvite(roomID id.RoomID) {
+	if a.onSelectInvite != nil {
+		a.onSelectInvite(roomID)
+	}
+}
+
+// NotifyStateChanged schedules a coalesced UI update on the main thread.
+func (a *App) NotifyStateChanged() {
+	a.scopeMu.RLock()
+	cx := a.rootCx
+	a.scopeMu.RUnlock()
+	if cx == nil || a.rev == nil {
+		return
+	}
+	cx.Post(func() {
+		a.rev.Update(func(n uint64) uint64 { return n + 1 })
+		if a.selectedRoom.Get() == "" && a.matrix != nil {
+			if initSpace, initRoom := a.matrix.InitialSelection(); initRoom != "" {
+				if initSpace != "" {
+					a.selectedSpace.Set(initSpace)
+				}
+				a.selectedRoom.Set(initRoom)
+			}
+		}
+	})
+}
+
+func (a *App) logicalWidth() float32 {
+	if a.rawWidth == nil {
+		return 0
+	}
+	w := a.rawWidth.Get()
+	if w <= 0 {
+		return 0
+	}
+	return w
+}
+
+func (a *App) isCompact() bool {
+	w := a.logicalWidth()
+	return w > 0 && w < 720
+}
+
+func (a *App) isWide() bool {
+	w := a.logicalWidth()
+	return w == 0 || w >= 1080
+}
+
+func (a *App) setMediaCacheMB(next int) {
+	if next < 128 {
+		next = 128
+	}
+	if next > 8192 {
+		next = 8192
+	}
+	if a.mediaCacheMB.Get() == next {
+		return
+	}
+	a.mediaCacheMB.Set(next)
+	if a.matrix != nil {
+		a.matrix.SetMediaCacheMaxBytes(int64(next) * 1024 * 1024)
+	}
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.MediaCacheMB = next
+	})
+}
+
+func (a *App) toggleTheme(cx *core.Scope) {
+	next := config.ThemeLatte
+	if a.themeMode.Get() == config.ThemeLatte {
+		next = config.ThemeMocha
+	}
+	a.themeMode.Set(next)
+	if next == config.ThemeLatte {
+		cx.SetAppearance(core.AppearanceLight)
+		a.showToast(locales.ThemeToastLatte(cx))
+	} else {
+		cx.SetAppearance(core.AppearanceDark)
+		a.showToast(locales.ThemeToastMocha(cx))
+	}
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.Theme = next
+	})
+}
+
+func (a *App) setLanguage(cx *core.Scope, lang string) {
+	if a.language != nil {
+		a.language.Set(lang)
+	}
+	cx.SetLocale(lang)
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.Language = lang
+	})
+}
+
+func (a *App) toggleRightPane(pane string) {
+	if a.isWide() {
+		if a.rightPane == nil {
+			return
+		}
+		next := pane
+		if a.rightPane.Get() == pane {
+			next = ""
+		}
+		a.rightPane.Set(next)
+		a.prefsStore.Save(func(p *config.Preferences) {
+			p.ShowMembers = next == "members"
+		})
+		return
+	}
+	if a.rightPopup == nil {
+		return
+	}
+	next := pane
+	if a.rightPopup.Get() == pane {
+		next = ""
+	}
+	a.rightPopup.Set(next)
+}
+
+func (a *App) openRightPane(pane string) {
+	if a.isWide() {
+		if a.rightPane != nil {
+			a.rightPane.Set(pane)
+		}
+		return
+	}
+	if a.rightPopup != nil {
+		a.rightPopup.Set(pane)
+	}
+}
+
+func (a *App) isRightPaneActive(pane string) bool {
+	if a.isWide() {
+		return a.rightPane != nil && a.rightPane.Get() == pane
+	}
+	return a.rightPopup != nil && a.rightPopup.Get() == pane
+}
+
+func (a *App) showToast(msg string) {
+	a.scopeMu.RLock()
+	cx := a.rootCx
+	a.scopeMu.RUnlock()
+	if cx == nil || a.toastText == nil {
+		return
+	}
+	cx.Post(func() {
+		a.toastText.Set(msg)
+	})
+	a.toastMu.Lock()
+	if a.toastTimer != nil {
+		a.toastTimer.Stop()
+	}
+	a.toastTimer = time.AfterFunc(2600*time.Millisecond, func() {
+		cx.Post(func() {
+			if a.toastText.Get() == msg {
+				a.toastText.Set("")
+			}
+		})
+	})
+	a.toastMu.Unlock()
+}
+
+func (a *App) highlightMessage(eventID id.EventID) {
+	if eventID == "" || a.highlightedEvent == nil {
+		return
+	}
+	a.scopeMu.RLock()
+	cx := a.rootCx
+	a.scopeMu.RUnlock()
+
+	a.highlightedEvent.Set(eventID)
+	a.highlightMu.Lock()
+	if a.highlightTimer != nil {
+		a.highlightTimer.Stop()
+	}
+	a.highlightTimer = time.AfterFunc(1800*time.Millisecond, func() {
+		if cx != nil {
+			cx.Post(func() {
+				if a.highlightedEvent != nil && a.highlightedEvent.Get() == eventID {
+					a.highlightedEvent.Set("")
+				}
+			})
+		}
+	})
+	a.highlightMu.Unlock()
+}

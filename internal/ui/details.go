@@ -322,7 +322,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						openMembers := func() {
 							closePopup()
 							if a.selectedRoom.Get() != roomIDForMembers {
-								a.selectRoom(roomIDForMembers)
+								a.navigateRoom(roomIDForMembers)
 							}
 							a.openRightPane("members")
 						}
@@ -498,7 +498,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 								rep := d.TombstoneReplacement
 								tombChildren = append(tombChildren, a.adwCompactButton(cx, func() string { return locales.DetailsOpenNewRoom(cx) }, adwButtonRegular, func() {
 									closePopup()
-									a.selectRoom(rep)
+									a.navigateRoom(rep)
 								}))
 							}
 							sections = append(sections, core.View{
@@ -1166,7 +1166,7 @@ func (a *App) startDirectChat(cx *core.Scope, uid id.UserID) {
 		})
 	}
 	if existing != "" {
-		a.selectRoom(existing)
+		a.navigateRoom(existing)
 		return
 	}
 	a.showToast(locales.DetailsStartingDM(cx))
@@ -1177,7 +1177,7 @@ func (a *App) startDirectChat(cx *core.Scope, uid id.UserID) {
 				a.showToast(locales.DetailsStartDMFailed(cx, formatMatrixError(locales.For(cx), err)))
 				return
 			}
-			a.selectRoom(rid)
+			a.navigateRoom(rid)
 		})
 	}()
 }
@@ -1272,7 +1272,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 		if d.ExistingDM != "" {
 			rid := d.ExistingDM
 			closePopup()
-			a.selectRoom(rid)
+			a.navigateRoom(rid)
 			return
 		}
 		startingDM.Set(true)
@@ -1286,7 +1286,7 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 					return
 				}
 				closePopup()
-				a.selectRoom(rid)
+				a.navigateRoom(rid)
 			})
 		}()
 	}

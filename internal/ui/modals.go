@@ -72,7 +72,7 @@ func (a *App) joinRoomDialog(cx *core.Scope) core.Node {
 				}
 				alias.Set("")
 				a.joinOpen.Set(false)
-				a.selectRoom(rid)
+				a.navigateRoom(rid)
 				a.showToast(locales.ModalJoinedTarget(cx, target))
 			})
 		}()
@@ -393,7 +393,7 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 							return core.View{
 								OnPress: func(core.PressEvent) {
 									h := item()
-									a.selectRoom(h.RoomID)
+									a.navigateRoom(h.RoomID)
 									if h.EventID != "" {
 										a.jumpToMessage(h.RoomID, h.EventID)
 									}

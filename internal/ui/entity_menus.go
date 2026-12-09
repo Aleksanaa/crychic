@@ -747,11 +747,11 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 		if r.joined && r.roomID != "" {
 			switch {
 			case r.isSpace:
-				a.selectSpace(r.roomID)
+				a.navigateSpace(r.roomID)
 			case jump && opts.EventID != "":
 				a.jumpToMessage(r.roomID, opts.EventID)
 			default:
-				a.selectRoom(r.roomID)
+				a.navigateRoom(r.roomID)
 			}
 			return
 		}

@@ -252,7 +252,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 					}
 					if res.JoinedRoom != "" {
 						joined := res.JoinedRoom
-						cx.Post(func() { a.selectRoom(joined) })
+						cx.Post(func() { a.navigateRoom(joined) })
 					}
 					return
 				}
