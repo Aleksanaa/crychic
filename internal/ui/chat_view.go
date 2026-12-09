@@ -209,8 +209,12 @@ type chatView struct {
 	hasEndFooterSig   *core.Signal[bool]
 	focusedSig        *core.Signal[bool]
 	awayFromBottomSig *core.Signal[bool]
-	groupSlots        map[string]*chatGroupSlot
-	rowSlots          map[string]*chatRowSlot
+	// dragHeldSig is true while a pointer or finger holds the scroll view.
+	// Store changes wait for its release: growing the content mid-drag would
+	// move the scroll bar thumb away from the pointer that holds it.
+	dragHeldSig *core.Signal[bool]
+	groupSlots  map[string]*chatGroupSlot
+	rowSlots    map[string]*chatRowSlot
 }
 
 func newChatView(host chatHost) *chatView {
@@ -235,6 +239,7 @@ func (v *chatView) BindSignals(cx *core.Scope) {
 	v.hasEndFooterSig = core.NewSignal(cx, false)
 	v.focusedSig = core.NewSignal(cx, false)
 	v.awayFromBottomSig = core.NewSignal(cx, false)
+	v.dragHeldSig = core.NewSignal(cx, false)
 	v.groupSlots = make(map[string]*chatGroupSlot)
 	v.rowSlots = make(map[string]*chatRowSlot)
 	v.mu.Unlock()
@@ -957,16 +962,22 @@ func (v *chatView) SyncFromStore(cx *core.Scope) {
 		rid = v.host.chatSelectedRoomSignal().Get()
 	}
 
+	if !hasSelectedSig {
+		rid = v.host.chatInitialRoom()
+	}
+	held := v.dragHeldSig != nil && v.dragHeldSig.Get()
+
 	v.mu.Lock()
 	prevStamp := v.lastStamp
+	deferred := held && rid == v.roomID && v.model.Len() > 0
 	v.mu.Unlock()
+	if deferred {
+		return
+	}
 
 	var src chatTimelineSource
 	var stamp chatSourceStamp
 	unchanged := false
-	if !hasSelectedSig {
-		rid = v.host.chatInitialRoom()
-	}
 	v.host.chatStore().WithRLock(func(st *state.Store) {
 		src, stamp = readRoomSourceLocked(st, rid)
 		if prevStamp.valid && prevStamp == stamp {
@@ -1790,19 +1801,29 @@ func (v *chatView) OnDragStart(roomID id.RoomID) {
 		v.roomID = roomID
 	}
 	v.mu.Unlock()
+	v.setDragHeld(true)
 }
 
+// OnDragEnd releases the store changes held back during the drag.
 func (v *chatView) OnDragEnd(roomID id.RoomID, ev core.ScrollEvent) {
 	v.prof.Record(uiprof.ActorUser, "user.drag_end", string(roomID), map[string]any{
 		"offset_y":  float32(ev.Offset.Y),
 		"content_h": float32(ev.ContentSize.Height),
 		"stale":     ev.Stale,
 	})
+	v.setDragHeld(false)
+}
+
+func (v *chatView) setDragHeld(held bool) {
+	if v.dragHeldSig != nil {
+		v.dragHeldSig.Set(held)
+	}
 }
 
 // OnScrollEnd clears dragging, finalizes any interrupted scroll animation,
 // snapshots the top-visible anchor, and flushes to SQLite.
 func (v *chatView) OnScrollEnd() {
+	v.setDragHeld(false)
 	v.mu.Lock()
 	v.userDragging = false
 	rid := v.roomID

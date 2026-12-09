@@ -693,6 +693,80 @@ func TestHydrationWaitsForSavedAnchor(t *testing.T) {
 	}
 }
 
+func TestDragHoldsOlderHistoryUntilRelease(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!draghold:example.org")
+	base := time.Now().Add(-2 * time.Hour)
+	older := func(from, to int) []*state.Message {
+		var msgs []*state.Message
+		for i := from; i < to; i++ {
+			msgs = append(msgs, &state.Message{
+				EventID:       id.EventID(fmt.Sprintf("$m%d", i)),
+				TimelineRowID: database.TimelineRowID(i - 50),
+				RoomID:        rid,
+				Sender:        "@alice:example.org",
+				SenderName:    "Alice",
+				Timestamp:     base.Add(time.Duration(i) * time.Second),
+				Body:          fmt.Sprintf("Message %d", i),
+			})
+		}
+		return msgs
+	}
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Drag Room"}
+		s.Timelines[rid] = older(40, 70)
+		s.ReadPositions[rid] = state.ReadPosition{EventID: "$m69", Timestamp: base.Add(69 * time.Second)}
+	})
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.SetInitialRoom(rid)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
+	app.Advance(0)
+	app.Advance(0)
+
+	a.chatView.OnDragStart(rid)
+	a.chatView.ScrollToIndexAt(5, 0, 0, false, false)
+	app.Advance(0)
+	_, keyBefore, _, ok := a.chatView.TopPosition()
+	if !ok {
+		t.Fatal("expected valid TopPosition before pagination")
+	}
+	_, contentBefore, _ := a.chatView.Metrics()
+
+	st.WithLock(func(s *state.Store) {
+		for _, m := range older(0, 40) {
+			s.UpsertMessageLocked(rid, m)
+		}
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+
+	a.chatView.mu.Lock()
+	heldLen := a.chatView.model.Len()
+	a.chatView.mu.Unlock()
+	if heldLen != 30 {
+		t.Fatalf("older history installed while the drag holds the view: rows=%d, want 30", heldLen)
+	}
+	if _, contentHeld, _ := a.chatView.Metrics(); contentHeld != contentBefore {
+		t.Fatalf("content height changed while the drag holds the view: %.1f -> %.1f", contentBefore, contentHeld)
+	}
+
+	a.chatView.OnDragEnd(rid, core.ScrollEvent{})
+	app.Advance(0)
+
+	a.chatView.mu.Lock()
+	releasedLen := a.chatView.model.Len()
+	a.chatView.mu.Unlock()
+	if releasedLen != 70 {
+		t.Fatalf("older history not installed after release: rows=%d, want 70", releasedLen)
+	}
+	if _, keyAfter, _, ok := a.chatView.TopPosition(); !ok || keyAfter != keyBefore {
+		t.Fatalf("release moved the viewport: before=%s after=%s ok=%v", keyBefore, keyAfter, ok)
+	}
+}
+
 func TestPaginateOlderKeepsVisibleMessageAnchored(t *testing.T) {
 	st := state.NewStore()
 	rid := id.RoomID("!pag:example.org")
