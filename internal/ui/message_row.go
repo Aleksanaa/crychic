@@ -2047,7 +2047,6 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 																Style: core.Style{
 																	FlexGrow: 1,
 																	MinWidth: core.Pt(0),
-																	Cursor:   core.CursorText,
 																},
 																Children: []core.Node{
 																	core.Text{
@@ -2075,7 +2074,6 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 																				FontStyle:      noticeFontStyle(msgAt()),
 																				Color:          c,
 																				SelectionColor: p.SelectionBG,
-																				Cursor:         core.CursorText,
 																			}
 																		},
 																	},
