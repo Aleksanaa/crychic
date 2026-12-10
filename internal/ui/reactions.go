@@ -89,10 +89,14 @@ type emojiPickerOptions struct {
 	AllowFreeform    bool
 	AllowCustomPacks bool
 	AllowStickers    bool
-	OnSelect         func(key string)
-	OnSelectCustom   func(pack state.CustomEmojiPack, em state.CustomEmoji)
-	OnSelectSticker  func(pack state.CustomEmojiPack, em state.CustomEmoji)
-	OnCancel         func()
+	// Docked fills the right sidebar and leaves the focus where it is.
+	Docked bool
+	// NoAutoFocus leaves the focus where it is, as for a picker opened by hovering.
+	NoAutoFocus     bool
+	OnSelect        func(key string)
+	OnSelectCustom  func(pack state.CustomEmojiPack, em state.CustomEmoji)
+	OnSelectSticker func(pack state.CustomEmojiPack, em state.CustomEmoji)
+	OnCancel        func()
 }
 
 // emojiPickerPanel renders Crychic's unified picker inside a popover:

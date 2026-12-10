@@ -36,7 +36,16 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 	showTabs := showStickerTab || showInlineTab
 
 	recentEmoji := a.syncedRecentEmoji()
-	activeTab := core.NewSignal(cx, "emoji") // "emoji", "sticker", or "inline"
+	initialTab := "emoji"
+	switch last := a.prefsStore.Get().LastPickerTab; {
+	case last == "sticker" && showStickerTab, last == "inline" && showInlineTab:
+		initialTab = last
+	}
+	activeTab := core.NewSignal(cx, initialTab) // "emoji", "sticker", or "inline"
+	// A search field takes the focus when the picker was opened to type in, or
+	// once a tab is pressed, never when it only opened under the pointer.
+	tabPressed := false
+	autoFocus := func() bool { return tabPressed || (!opts.Docked && !opts.NoAutoFocus) }
 	searchQuery := core.NewSignal(cx, "")
 	customQuery := core.NewSignal(cx, "")
 	stickerQuery := core.NewSignal(cx, "")
@@ -53,7 +62,13 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 			TestID:    "emoji-picker-tab-" + idStr,
 			Role:      core.RoleTab,
 			OnPress: func(core.PressEvent) {
+				tabPressed = true
 				activeTab.Set(idStr)
+				if a.prefsStore.Get().LastPickerTab != idStr {
+					a.prefsStore.Save(func(p *config.Preferences) {
+						p.LastPickerTab = idStr
+					})
+				}
 			},
 			StyleFunc: func() core.Style {
 				p := a.palette()
@@ -121,13 +136,13 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 	}
 
 	emojiTab := core.View{
-		Style: core.Style{
+		Style: dockedPickerStyle(opts.Docked, core.Style{
 			Direction: core.Column,
 			Width:     core.Pt(320),
-		},
+		}),
 		Children: []core.Node{
 			nsui.EmojiPicker{
-				AutoFocus:       true,
+				AutoFocus:       autoFocus(),
 				Recent:          func() []string { return recentEmoji },
 				DefaultCategory: parseEmojiCategory(a.prefsStore.Get().LastEmojiCategory),
 				OnCategoryChange: func(c base.EmojiCategory) {
@@ -142,11 +157,15 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 					searchQuery.Set(q)
 				},
 				StyleFunc: func() core.Style {
-					return core.Style{
-						CornerRadius: 0,
-						Background:   core.Transparent,
-						BorderColor:  core.Transparent,
+					st := core.Style{CornerRadius: 0, Background: core.Transparent, BorderColor: core.Transparent}
+					if opts.Docked {
+						st.Width = core.Pct(100)
+						st.FlexGrow = 1
+						st.FlexBasis = core.Pt(0)
+						st.MinHeight = core.Pt(0)
+						st.BorderWidth = 0
 					}
+					return st
 				},
 				OnCancel: opts.OnCancel,
 				OnSelect: func(em base.Emoji) {
@@ -225,7 +244,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		},
 	}
 
-	customEmojiTile := func(tileCx *core.Scope, itemAt func() (state.CustomEmojiPack, state.CustomEmoji, bool)) core.Node {
+	customEmojiTile := func(tileCx *core.Scope, edge func() core.Points, itemAt func() (state.CustomEmojiPack, state.CustomEmoji, bool)) core.Node {
 		emoji := a.trackMedia(tileCx, func() matrix.MediaRef {
 			_, em, ok := itemAt()
 			if !ok {
@@ -263,8 +282,8 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 				p := a.palette()
 				_, _, ok := itemAt()
 				st := core.Style{
-					Width:          core.Pt(40),
-					Height:         core.Pt(40),
+					Width:          core.Pt(edge()),
+					Height:         core.Pt(edge()),
 					CornerRadius:   7,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifyCenter,
@@ -279,7 +298,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 			Children: []core.Node{
 				emoji.View(mediaViewSpec{
 					Fit:   core.Contain,
-					Style: core.Style{Width: core.Pt(28), Height: core.Pt(28)},
+					Style: core.Style{Width: core.Pct(70), Height: core.Pct(70)},
 					Placeholder: func(*core.Scope) core.Node {
 						return core.Icon{
 							SVG: lucide.Image(),
@@ -332,7 +351,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 						},
 						core.Input{
 							Ref:             inputRef,
-							AutoFocus:       true,
+							AutoFocus:       autoFocus(),
 							Value:           query.Get,
 							PlaceholderFunc: placeholder,
 							LabelFunc:       label,
@@ -574,15 +593,20 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		listRef := new(core.Ref)
 		appliedInitial := false
 		pinnedPack := initialPack
+		gridWidth := core.NewSignal(tabCx, core.Points(0))
+		grid := core.NewMemoFunc(tabCx, func() pickerGrid {
+			return pickerGridFor(opts.Docked, gridWidth.Get(), 40, 2, 7, 3)
+		}, func(a, b pickerGrid) bool { return a == b })
+		inlineEdge := func() core.Points { return grid.Get().tile }
 
 		rowsMemo := core.NewMemoFunc(tabCx, func() []pickerGridRow {
-			return buildPickerGridRows(inlinePacks, recentInline, customQuery.Get(), 7, true)
+			return buildPickerGridRows(inlinePacks, recentInline, customQuery.Get(), grid.Get().cols, true)
 		}, func(a, b []pickerGridRow) bool {
 			if len(a) != len(b) {
 				return false
 			}
 			for i := range a {
-				if a[i].key != b[i].key {
+				if a[i].key != b[i].key || len(a[i].items) != len(b[i].items) {
 					return false
 				}
 			}
@@ -630,11 +654,16 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		}
 
 		return core.View{
-			Style: core.Style{
+			OnLayout: func(b core.Bounds) {
+				if w := b.Size.Width; w != gridWidth.GetUntracked() {
+					gridWidth.Set(w)
+				}
+			},
+			Style: dockedPickerStyle(opts.Docked, core.Style{
 				Direction: core.Column,
 				Width:     core.Pt(320),
 				Height:    core.Pt(360),
-			},
+			}),
 			Children: []core.Node{
 				pickerFilterBar(tabCx, customQuery, func() string { return locales.PickerFilterCustomEmojis(tabCx) }, func() string { return locales.PickerSearchCustomEmojis(tabCx) }, submitFirstInline),
 				pickerPackTabBar(tabCx, "inline", hasRecent, inlinePacks, activePack, customQuery, selectInlinePack),
@@ -677,7 +706,8 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 								if i >= 0 && i < len(rows) && rows[i].header != "" {
 									return "header"
 								}
-								return "grid"
+								// Cells recycle by column count, as it follows the width.
+								return grid.GetUntracked().cols
 							},
 							OnLayout: func(core.Bounds) {
 								if appliedInitial {
@@ -755,10 +785,11 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 										},
 									}
 								}
-								tiles := make([]core.Node, 7)
-								for col := range 7 {
+								inlineCols := grid.GetUntracked().cols
+								tiles := make([]core.Node, inlineCols)
+								for col := range inlineCols {
 									c := col
-									tiles[c] = customEmojiTile(rowCx, func() (state.CustomEmojiPack, state.CustomEmoji, bool) {
+									tiles[c] = customEmojiTile(rowCx, inlineEdge, func() (state.CustomEmojiPack, state.CustomEmoji, bool) {
 										row := rowAt()
 										if row.header != "" || c >= len(row.items) {
 											return state.CustomEmojiPack{}, state.CustomEmoji{}, false
@@ -786,7 +817,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		}
 	}
 
-	stickerTile := func(tileCx *core.Scope, itemAt func() (state.CustomEmojiPack, state.CustomEmoji, bool)) core.Node {
+	stickerTile := func(tileCx *core.Scope, edge func() core.Points, itemAt func() (state.CustomEmojiPack, state.CustomEmoji, bool)) core.Node {
 		sticker := a.trackMedia(tileCx, func() matrix.MediaRef {
 			_, em, ok := itemAt()
 			if !ok {
@@ -827,8 +858,8 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 				p := a.palette()
 				_, _, ok := itemAt()
 				st := core.Style{
-					Width:          core.Pt(72),
-					Height:         core.Pt(72),
+					Width:          core.Pt(edge()),
+					Height:         core.Pt(edge()),
 					CornerRadius:   9,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifyCenter,
@@ -843,7 +874,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 			Children: []core.Node{
 				sticker.View(mediaViewSpec{
 					Fit:   core.Contain,
-					Style: core.Style{Width: core.Pt(62), Height: core.Pt(62)},
+					Style: core.Style{Width: core.Pct(stickerImagePct), Height: core.Pct(stickerImagePct)},
 					Placeholder: func(*core.Scope) core.Node {
 						return core.Icon{
 							SVG: lucide.Image(),
@@ -866,15 +897,20 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		listRef := new(core.Ref)
 		appliedInitial := false
 		pinnedPack := initialPack
+		gridWidth := core.NewSignal(tabCx, core.Points(0))
+		grid := core.NewMemoFunc(tabCx, func() pickerGrid {
+			return pickerGridFor(opts.Docked, gridWidth.Get(), 72, 4, 4, 1)
+		}, func(a, b pickerGrid) bool { return a == b })
+		stickerEdge := func() core.Points { return grid.Get().tile }
 
 		rowsMemo := core.NewMemoFunc(tabCx, func() []pickerGridRow {
-			return buildPickerGridRows(stickerPacks, recentStickers, stickerQuery.Get(), 4, true)
+			return buildPickerGridRows(stickerPacks, recentStickers, stickerQuery.Get(), grid.Get().cols, true)
 		}, func(a, b []pickerGridRow) bool {
 			if len(a) != len(b) {
 				return false
 			}
 			for i := range a {
-				if a[i].key != b[i].key {
+				if a[i].key != b[i].key || len(a[i].items) != len(b[i].items) {
 					return false
 				}
 			}
@@ -920,11 +956,16 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		}
 
 		return core.View{
-			Style: core.Style{
+			OnLayout: func(b core.Bounds) {
+				if w := b.Size.Width; w != gridWidth.GetUntracked() {
+					gridWidth.Set(w)
+				}
+			},
+			Style: dockedPickerStyle(opts.Docked, core.Style{
 				Direction: core.Column,
 				Width:     core.Pt(320),
 				Height:    core.Pt(360),
-			},
+			}),
 			Children: []core.Node{
 				pickerFilterBar(tabCx, stickerQuery, func() string { return locales.PickerFilterStickers(tabCx) }, func() string { return locales.PickerSearchStickers(tabCx) }, submitFirstSticker),
 				pickerPackTabBar(tabCx, "sticker", hasRecent, stickerPacks, activePack, stickerQuery, selectStickerPack),
@@ -972,7 +1013,8 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 								if i >= 0 && i < len(rows) && rows[i].header != "" {
 									return "header"
 								}
-								return "grid"
+								// Cells recycle by column count, as it follows the width.
+								return grid.GetUntracked().cols
 							},
 							OnLayout: func(core.Bounds) {
 								if appliedInitial {
@@ -1050,10 +1092,11 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 										},
 									}
 								}
-								tiles := make([]core.Node, 4)
-								for col := range 4 {
+								stickerCols := grid.GetUntracked().cols
+								tiles := make([]core.Node, stickerCols)
+								for col := range stickerCols {
 									c := col
-									tiles[c] = stickerTile(rowCx, func() (state.CustomEmojiPack, state.CustomEmoji, bool) {
+									tiles[c] = stickerTile(rowCx, stickerEdge, func() (state.CustomEmojiPack, state.CustomEmoji, bool) {
 										row := rowAt()
 										if row.header != "" || c >= len(row.items) {
 											return state.CustomEmojiPack{}, state.CustomEmoji{}, false
@@ -1098,10 +1141,46 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 	}
 
 	return core.View{
-		Style: core.Style{
+		Style: dockedPickerStyle(opts.Docked, core.Style{
 			Direction: core.Column,
 			Width:     core.Pt(320),
-		},
+		}),
 		Children: children,
 	}
+}
+
+// dockedPickerStyle lets a picker container fill the right sidebar instead of
+// keeping its popover size.
+func dockedPickerStyle(docked bool, st core.Style) core.Style {
+	if !docked {
+		return st
+	}
+	st.Width = core.Pct(100)
+	st.Height = core.Style{}.Height
+	st.FlexGrow = 1
+	st.FlexBasis = core.Pt(0)
+	st.MinHeight = core.Pt(0)
+	return st
+}
+
+// stickerImagePct is how much of a sticker tile its picture fills.
+const stickerImagePct = 62.0 / 72 * 100
+
+// pickerGrid is a sticker or inline emoji grid's column count and tile edge.
+type pickerGrid struct {
+	cols int
+	tile core.Points
+}
+
+// pickerGridFor lays a docked grid out across width: its tiles grow from
+// base until one more column fits at base, up to extra more columns than the
+// popover's cols, and then keep growing. The popover keeps its fixed grid.
+func pickerGridFor(docked bool, width, base, gap core.Points, cols, extra int) pickerGrid {
+	const pad = 8 // each side of a grid row
+	inner := width - 2*pad
+	if !docked || inner <= 0 {
+		return pickerGrid{cols: cols, tile: base}
+	}
+	n := max(cols, min(int((inner+gap)/(base+gap)), cols+extra))
+	return pickerGrid{cols: n, tile: (inner - gap*core.Points(n-1)) / core.Points(n)}
 }

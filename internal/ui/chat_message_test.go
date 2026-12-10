@@ -157,7 +157,7 @@ func TestComposerEmojiButtonInsertsEmoji(t *testing.T) {
 	app.Advance(0)
 
 	uploadBtn := app.Find("label:Upload")
-	emojiBtn := app.Find("id:composer-emoji-button")
+	emojiBtn := app.Find("id:composer-emoji-hover")
 	if emojiBtn.Frame.Origin.X <= uploadBtn.Frame.Origin.X {
 		t.Fatalf("expected emoji button (%v) to sit to the right of upload button (%v)", emojiBtn.Frame.Origin.X, uploadBtn.Frame.Origin.X)
 	}
@@ -175,6 +175,98 @@ func TestComposerEmojiButtonInsertsEmoji(t *testing.T) {
 	app.Advance(0)
 	if got := a.composerText.Get(); got != "😀" {
 		t.Fatalf("expected composer text %q after selecting emoji, got %q", "😀", got)
+	}
+}
+
+func TestComposerEmojiCardHoverVsPress(t *testing.T) {
+	rid := id.RoomID("!composerhover:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "HoverRoom"}
+	})
+	// A remembered Sticker tab has a search field of its own.
+	prefs := config.NewPrefsStore("", config.DefaultPreferences())
+	prefs.Save(func(p *config.Preferences) { p.LastPickerTab = "sticker" })
+
+	a := NewApp(config.Dirs{}, prefs, st)
+	a.SetInitialRoom(rid)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600), nsgotest.Idiom(core.IdiomDesktop))
+	app.Advance(0)
+	pickerOpen := func() bool { return len(app.Query("id:emoji-picker-tab-sticker")) > 0 }
+
+	// Opened by hovering: leaving the button closes it.
+	app.Hover("id:composer-emoji-button")
+	app.Advance(time.Second)
+	if !pickerOpen() {
+		t.Fatalf("expected hovering the emoji button to open the picker")
+	}
+	app.HoverOut()
+	app.Advance(time.Second)
+	if pickerOpen() {
+		t.Fatalf("expected the hover-opened picker to close once the pointer left")
+	}
+
+	// Opened by a press: leaving keeps it open.
+	app.Hover("id:composer-emoji-button")
+	app.Press("id:composer-emoji-button")
+	app.HoverOut()
+	app.Advance(time.Second)
+	if !pickerOpen() {
+		t.Fatalf("expected the press-opened picker to stay open after the pointer left")
+	}
+}
+
+func TestComposerEmojiButtonDocksOnWideWindow(t *testing.T) {
+	rid := id.RoomID("!composerdock:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "DockRoom"}
+	})
+
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
+	a.SetInitialRoom(rid)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1400, 800))
+	app.Advance(0)
+
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	if got := a.rightPane.Get(); got != emojiRightPane {
+		t.Fatalf("expected picker docked in right pane, got %q", got)
+	}
+	app.Press("text:😀")
+	app.Advance(0)
+	app.Press("text:😀 >> nth=1")
+	app.Advance(0)
+	if got := a.composerText.Get(); got != "😀😀" {
+		t.Fatalf("expected docked picker to stay open across picks, got %q", got)
+	}
+
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	if got := a.rightPane.Get(); got != "" {
+		t.Fatalf("expected second press to undock the picker, got %q", got)
+	}
+
+	// The picker reopens on the tab chosen last.
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	app.Press("id:emoji-picker-tab-sticker")
+	app.Advance(0)
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	app.Press("id:composer-emoji-button")
+	app.Advance(0)
+	if got := a.prefsStore.Get().LastPickerTab; got != "sticker" {
+		t.Fatalf("expected the sticker tab remembered, got %q", got)
+	}
+	if len(app.Query("label:Search emoji")) != 0 {
+		t.Fatalf("expected the picker to reopen on the sticker tab, not emoji")
 	}
 }
 

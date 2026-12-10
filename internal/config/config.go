@@ -152,10 +152,12 @@ type Preferences struct {
 	LastRoom          string            `json:"last_room,omitempty"`
 	LastSpaceRooms    map[string]string `json:"last_space_rooms,omitempty"`
 	// CollapsedSubSpaces lists the sub-spaces whose room sidebar group is collapsed.
-	CollapsedSubSpaces         []string           `json:"collapsed_sub_spaces,omitempty"`
-	LastEmojiCategory          string             `json:"last_emoji_category,omitempty"`
-	LastStickerPack            string             `json:"last_sticker_pack,omitempty"`
-	LastInlinePack             string             `json:"last_inline_pack,omitempty"`
+	CollapsedSubSpaces []string `json:"collapsed_sub_spaces,omitempty"`
+	LastEmojiCategory  string   `json:"last_emoji_category,omitempty"`
+	LastStickerPack    string   `json:"last_sticker_pack,omitempty"`
+	LastInlinePack     string   `json:"last_inline_pack,omitempty"`
+	// LastPickerTab is the emoji picker tab last chosen: "emoji", "sticker" or "inline".
+	LastPickerTab              string             `json:"last_picker_tab,omitempty"`
 	RecentStickers             []RecentCustomItem `json:"recent_stickers,omitempty"`
 	RecentInlineEmoji          []RecentCustomItem `json:"recent_inline_emoji,omitempty"`
 	RecentReactions            []string           `json:"recent_reactions,omitempty"`

@@ -1067,6 +1067,8 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 								return locales.ModalSearchTitle(cx)
 							case "attachments":
 								return locales.AttachTitle(cx)
+							case emojiRightPane:
+								return locales.ChatEmojisStickers(cx)
 							default:
 								return locales.MembersTitle(cx)
 							}
@@ -1097,6 +1099,11 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 					return core.View{
 						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
 						Children: a.searchPaneBody(cx),
+					}
+				case emojiRightPane:
+					return core.View{
+						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
+						Children: []core.Node{a.emojiPaneBody(cx)},
 					}
 				case "attachments":
 					return core.View{

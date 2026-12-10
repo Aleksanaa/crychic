@@ -6,12 +6,9 @@ package ui
 import (
 	"context"
 	"crychic/internal/locales"
-	"crychic/internal/matrix"
 	"crychic/internal/state"
 	"strings"
-	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
@@ -495,114 +492,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								},
 							},
 							// Emojis & stickers picker (.flat circular, right-anchored)
-							base.Popover{
-								Open: emojiPickerOpen.Get,
-								OnOpenChange: func(open bool, _ base.Reason) {
-									emojiPickerOpen.Set(open)
-								},
-								Placement:     core.PlaceTop,
-								Align:         core.AlignEnd,
-								Offset:        8,
-								Margin:        8,
-								LabelFunc:     func() string { return locales.ChatEmojisStickers(cx) },
-								TestID:        "composer-emoji-button",
-								Tooltip:       a.tooltipFunc(func() string { return locales.ChatEmojisStickers(cx) }),
-								StartingStyle: core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.96, TranslateY: 6}},
-								EndingStyle:   core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.97}},
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									bg := core.Transparent
-									if emojiPickerOpen.Get() {
-										bg = p.ActiveBG
-									}
-									return core.Style{
-										Width:          core.Pt(32),
-										Height:         core.Pt(32),
-										FlexShrink:     core.NoShrink,
-										CornerRadius:   999,
-										Background:     bg,
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
-										Cursor:         core.CursorPointer,
-										Hover:          &core.Style{Background: p.HoverBG},
-									}
-								},
-								PopupStyleFunc: func() core.Style {
-									p := a.palette()
-									return core.Style{
-										Padding:      core.All(0),
-										CornerRadius: 10,
-										Background:   p.PopoverBG,
-										BorderWidth:  1,
-										BorderColor:  p.CardBorder,
-										Overflow:     core.Hidden,
-										Shadows:      []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: p.ShadowColor}},
-										Transition: core.Transition{
-											Duration:   140 * time.Millisecond,
-											Easing:     snappyCurve,
-											Properties: core.TransitionOpacity | core.TransitionTransform,
-										},
-									}
-								},
-								Trigger: core.Icon{
-									SVG: lucide.FaceSlightlySmiling(),
-									StyleFunc: func() core.Style {
-										p := a.palette()
-										c := p.Subtext1
-										if emojiPickerOpen.Get() {
-											c = p.Text
-										}
-										return core.Style{FontSize: 16, Color: c}
-									},
-								},
-								Children: []core.Node{
-									core.Show{
-										When: emojiPickerOpen.Get,
-										Then: func(pickerCx *core.Scope) core.Node {
-											return a.emojiPickerPanel(pickerCx, emojiPickerOptions{
-												RoomID:           a.selectedRoom.Get,
-												AllowFreeform:    false,
-												AllowCustomPacks: true,
-												AllowStickers:    true,
-												OnCancel:         func() { emojiPickerOpen.Set(false) },
-												OnSelect: func(emoji string) {
-													a.composerText.Set(a.composerText.Get() + emoji)
-													emojiPickerOpen.Set(false)
-												},
-												OnSelectCustom: func(pack state.CustomEmojiPack, em state.CustomEmoji) {
-													a.composerText.Set(appendComposerCustomEmoji(a.composerText.Get(), matrix.QualifiedEmojiShortcode(pack, em.Shortcode)))
-													emojiPickerOpen.Set(false)
-												},
-												OnSelectSticker: func(pack state.CustomEmojiPack, em state.CustomEmoji) {
-													emojiPickerOpen.Set(false)
-													rid := a.selectedRoom.Get()
-													if rid == "" || a.matrix == nil {
-														return
-													}
-													replyRef := a.replyTo.Get()
-													if replyRef != nil {
-														a.replyTo.Set(nil)
-													}
-													var srcRef *matrix.ImageSourcePackRef
-													if pack.RoomID != "" {
-														srcRef = &matrix.ImageSourcePackRef{
-															RoomID:    pack.RoomID,
-															StateKey:  pack.StateKey,
-															Shortcode: em.Shortcode,
-														}
-													}
-													go func() {
-														if err := a.matrix.SendSticker(context.Background(), rid, em, srcRef, replyRef); err != nil {
-															errCopy := err
-															cx.Post(func() { a.showToast(locales.ChatSendStickerFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
-														}
-													}()
-												},
-											})
-										},
-									},
-								},
-							},
+							a.composerEmojiButton(cx, emojiPickerOpen),
 							// Circular Send / Save Edit button (.suggested-action when active, calm .flat when empty)
 							core.View{
 								LabelFunc: func() string {
