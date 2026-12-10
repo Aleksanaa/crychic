@@ -87,6 +87,13 @@ func TestServerSettingsShowsDetails(t *testing.T) {
 		"OAuth 2.0 · Password", "https://auth.example.org/account",
 		"Administrator", "@admin:example.org", "org.example.abuse", "abuse@example.org", "https://example.org/help",
 	)
+	app.Press("id:server-contact-pill")
+	app.Settle()
+	if got := a.userDetailsID.Get(); got != "@admin:example.org" {
+		t.Fatalf("contact pill opened details for %q", got)
+	}
+	a.userDetailsID.Set("")
+	app.Settle()
 	if got := len(app.Query("text:Allowed")); got != 1 {
 		t.Fatalf("Allowed rows = %d, want 1", got)
 	}

@@ -344,14 +344,13 @@ func (a *App) serverSupportGroup(cx *core.Scope, support *matrix.ServerSupport) 
 		label := func() string { return serverContactRoleLabel(cx, role) }
 		if c.MatrixID != "" {
 			uid := c.MatrixID
-			rows = append(rows, a.adwMonoActionRowFunc(cx, label, func() string { return string(uid) },
-				adwRowTrailingIcon(core.Icon{
-					SVG: lucide.ChevronRight(),
-					StyleFunc: func() core.Style {
-						return core.Style{FontSize: 15, Color: a.palette().Subtext1}
-					},
+			rows = append(rows, a.adwActionRowFunc(cx, label, nil,
+				a.adwUserPill(cx, adwUserPillOptions{
+					UserID: func() id.UserID { return uid },
+					RoomID: func() id.RoomID { return "" },
+					TestID: "server-contact-pill",
 				}),
-				func() { a.openUserDetails(cx, uid, id.RoomID("")) },
+				nil,
 			))
 		}
 		if c.Email != "" {
