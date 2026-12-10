@@ -24,7 +24,10 @@ const (
 	inviteDeclining
 )
 
-func inviteAvatarMXC(inv state.Invite) id.ContentURIString {
+func (a *App) inviteAvatarMXC(inv state.Invite) id.ContentURIString {
+	if !a.inviteAvatarsShown() {
+		return ""
+	}
 	if inv.AvatarMXC != "" {
 		return inv.AvatarMXC
 	}
@@ -187,7 +190,7 @@ func (a *App) inviteRow(cx *core.Scope, item func() state.Invite) core.Node {
 				Children: []core.Node{
 					a.adwAvatar(
 						cx,
-						func() id.ContentURIString { return inviteAvatarMXC(item()) },
+						func() id.ContentURIString { return a.inviteAvatarMXC(item()) },
 						func() string { return item().Abbr },
 						func() int { return item().ColorIndex },
 						40, 999, 15,
@@ -352,7 +355,7 @@ func (a *App) invitePane(cx *core.Scope) core.Node {
 								Children: []core.Node{
 									a.adwAvatar(
 										cx,
-										func() id.ContentURIString { return inviteAvatarMXC(invite()) },
+										func() id.ContentURIString { return a.inviteAvatarMXC(invite()) },
 										func() string { return invite().Abbr },
 										func() int { return invite().ColorIndex },
 										96, 999, 36,
@@ -509,8 +512,13 @@ func (a *App) inviterLine(cx *core.Scope, invite func() state.Invite) core.Node 
 				UserID:       func() id.UserID { return invite().Inviter },
 				RoomID:       func() id.RoomID { return invite().RoomID },
 				FallbackName: func() string { return invite().InviterName },
-				FallbackMXC:  func() id.ContentURIString { return invite().InviterAvatarMXC },
-				LabelFormat:  func(name string) string { return locales.InviteInviterLabel(cx, name) },
+				FallbackMXC: func() id.ContentURIString {
+					if !a.inviteAvatarsShown() {
+						return ""
+					}
+					return invite().InviterAvatarMXC
+				},
+				LabelFormat: func(name string) string { return locales.InviteInviterLabel(cx, name) },
 			}),
 			core.Show{
 				When: func() bool {

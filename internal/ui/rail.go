@@ -325,7 +325,7 @@ func (a *App) spaceInviteRailButton(cx *core.Scope, item func() state.Invite) co
 				Children: []core.Node{
 					a.adwAvatar(
 						cx,
-						func() id.ContentURIString { return item().AvatarMXC },
+						func() id.ContentURIString { return a.inviteAvatarMXC(item()) },
 						func() string { return item().Abbr },
 						func() int { return item().ColorIndex },
 						40, 10, 14,

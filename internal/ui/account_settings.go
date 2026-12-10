@@ -1651,6 +1651,9 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						a.setSendTypingNotifications,
 					),
 				),
+				a.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsPrivacyGroupMedia(pageCx) }, nil,
+					a.mediaPreviewSettingRows(pageCx, accountSnapshot)...,
+				),
 				a.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsPrivacyGroupInvites(pageCx) }, nil,
 					a.adwActionRowFunc(
 						pageCx,

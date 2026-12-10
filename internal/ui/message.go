@@ -1666,9 +1666,10 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 	inlineImageNode := core.Show{
 		When: func() bool { return isInlineMedia(msgAt()) },
 		Then: func(cx *core.Scope) core.Node {
+			shown := func() bool { return a.mediaShown(msgAt()) }
 			picture := a.trackMedia(cx, func() matrix.MediaRef {
 				m := msgAt()
-				if !isInlineMedia(m) {
+				if !isInlineMedia(m) || !a.mediaShown(m) {
 					return matrix.MediaRef{}
 				}
 				return messageMediaRef(m, inlineImageMaxEdge)
@@ -1717,6 +1718,9 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				},
 				core.View{
 					LabelFunc: func() string {
+						if !shown() {
+							return locales.MediaShowHidden(cx)
+						}
 						m := msgAt()
 						switch {
 						case m != nil && m.IsSticker:
@@ -1727,9 +1731,15 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						return locales.AttachViewImageLabel(cx)
 					},
 					OnPress: func(core.PressEvent) {
-						if m := msgAt(); isInlineMedia(m) {
-							a.lightbox.Set(lightboxTargetFromMessage(m))
+						m := msgAt()
+						if !isInlineMedia(m) {
+							return
 						}
+						if !a.mediaShown(m) {
+							a.revealMedia(m)
+							return
+						}
+						a.lightbox.Set(lightboxTargetFromMessage(m))
 					},
 					StyleFunc: func() core.Style {
 						p := a.palette()
@@ -1739,7 +1749,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						bw := core.Points(1)
 						if m != nil {
 							w, h = inlineImageBoxSize(m.MediaWidth, m.MediaHeight, m.IsSticker)
-							if m.IsSticker {
+							if m.IsSticker && shown() {
 								bg = core.Transparent
 								bw = 0
 							}
@@ -1759,35 +1769,41 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						}
 					},
 					Children: []core.Node{
-						picture.View(mediaViewSpec{
-							Fit:   core.Contain,
-							Style: fillBox,
-							Backdrop: func() bool {
-								m := msgAt()
-								return m != nil && !m.IsSticker
-							},
-							Loading: func(*core.Scope) core.Node {
-								return nsui.Spinner{
-									Size:      20,
-									LineWidth: 2,
-									Tint:      func() core.Color { return a.palette().Overlay1 },
-								}
-							},
-							Placeholder: func(*core.Scope) core.Node {
-								if isVideoMessage(msgAt()) {
-									// The play button marks a video without a thumbnail.
-									return core.Group{}
-								}
-								return core.Icon{
-									SVG: lucide.Image(),
-									StyleFunc: func() core.Style {
-										return core.Style{FontSize: 22, Color: a.palette().Overlay0}
-									},
-								}
-							},
-						}),
 						core.Show{
-							When: func() bool { return isVideoMessage(msgAt()) },
+							When: shown,
+							Then: func(*core.Scope) core.Node {
+								return picture.View(mediaViewSpec{
+									Fit:   core.Contain,
+									Style: fillBox,
+									Backdrop: func() bool {
+										m := msgAt()
+										return m != nil && !m.IsSticker
+									},
+									Loading: func(*core.Scope) core.Node {
+										return nsui.Spinner{
+											Size:      20,
+											LineWidth: 2,
+											Tint:      func() core.Color { return a.palette().Overlay1 },
+										}
+									},
+									Placeholder: func(*core.Scope) core.Node {
+										if isVideoMessage(msgAt()) {
+											// The play button marks a video without a thumbnail.
+											return core.Group{}
+										}
+										return core.Icon{
+											SVG: lucide.Image(),
+											StyleFunc: func() core.Style {
+												return core.Style{FontSize: 22, Color: a.palette().Overlay0}
+											},
+										}
+									},
+								})
+							},
+							Else: a.hiddenMediaPlaceholder,
+						},
+						core.Show{
+							When: func() bool { return shown() && isVideoMessage(msgAt()) },
 							Then: func(*core.Scope) core.Node {
 								return a.videoBadges(func() time.Duration {
 									if m := msgAt(); m != nil {
@@ -2065,17 +2081,29 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 					return isLocationMessage(m) && m.Location.ThumbMXC != ""
 				},
 				Then: func(cx *core.Scope) core.Node {
+					shown := func() bool { return a.mediaShown(msgAt()) }
 					picture := a.trackMedia(cx, func() matrix.MediaRef {
 						m := msgAt()
-						if !isLocationMessage(m) || m.Location.ThumbMXC == "" {
+						if !isLocationMessage(m) || m.Location.ThumbMXC == "" || !a.mediaShown(m) {
 							return matrix.MediaRef{}
 						}
 						loc := m.Location
 						return matrix.MediaRef{MXC: loc.ThumbMXC, File: loc.ThumbFile, MIME: loc.ThumbMime, Use: matrix.MediaInline, Size: inlineImageMaxEdge}
 					}, nil)
 					return core.View{
-						LabelFunc: func() string { return locales.MsgLocationOpenMapLabel(cx, title()) },
-						OnPress:   func(core.PressEvent) { openMap() },
+						LabelFunc: func() string {
+							if !shown() {
+								return locales.MediaShowHidden(cx)
+							}
+							return locales.MsgLocationOpenMapLabel(cx, title())
+						},
+						OnPress: func(core.PressEvent) {
+							if m := msgAt(); !a.mediaShown(m) {
+								a.revealMedia(m)
+								return
+							}
+							openMap()
+						},
 						StyleFunc: func() core.Style {
 							w, h := core.Points(240), core.Points(160)
 							if m := msgAt(); isLocationMessage(m) {
@@ -2096,25 +2124,31 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 							}
 						},
 						Children: []core.Node{
-							picture.View(mediaViewSpec{
-								Fit:   core.Contain,
-								Style: fillBox,
-								Loading: func(*core.Scope) core.Node {
-									return nsui.Spinner{
-										Size:      20,
-										LineWidth: 2,
-										Tint:      func() core.Color { return a.palette().Overlay1 },
-									}
-								},
-								Placeholder: func(*core.Scope) core.Node {
-									return core.Icon{
-										SVG: lucide.MapPin(),
-										StyleFunc: func() core.Style {
-											return core.Style{FontSize: 22, Color: a.palette().Overlay0}
+							core.Show{
+								When: shown,
+								Then: func(*core.Scope) core.Node {
+									return picture.View(mediaViewSpec{
+										Fit:   core.Contain,
+										Style: fillBox,
+										Loading: func(*core.Scope) core.Node {
+											return nsui.Spinner{
+												Size:      20,
+												LineWidth: 2,
+												Tint:      func() core.Color { return a.palette().Overlay1 },
+											}
 										},
-									}
+										Placeholder: func(*core.Scope) core.Node {
+											return core.Icon{
+												SVG: lucide.MapPin(),
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 22, Color: a.palette().Overlay0}
+												},
+											}
+										},
+									})
 								},
-							}),
+								Else: a.hiddenMediaPlaceholder,
+							},
 						},
 					}
 				},

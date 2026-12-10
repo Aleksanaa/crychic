@@ -108,6 +108,7 @@ type App struct {
 	setBlockInvitesFn      func(ctx context.Context, block bool) error
 	ignoreUserFn           func(ctx context.Context, userID id.UserID) error
 	unignoreUserFn         func(ctx context.Context, userID id.UserID) error
+	mediaPreviewHook       mediaPreviewPolicy
 	mutualRoomsFn          func(ctx context.Context, userID id.UserID) (*matrix.MutualRoomsResult, error)
 	jumpToDateFn           func(ctx context.Context, roomID id.RoomID, day time.Time) (id.EventID, error)
 	serverCapsFn           func() matrix.ServerCapabilities

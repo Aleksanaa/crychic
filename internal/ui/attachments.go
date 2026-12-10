@@ -254,7 +254,7 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 	ref := func(size int) matrix.MediaRef {
 		m := msgAt()
 		switch {
-		case m == nil:
+		case m == nil || !a.mediaShown(m):
 			return matrix.MediaRef{}
 		case isVideoMessage(m):
 			return videoThumbRef(m, size)
@@ -287,14 +287,24 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 				dl, ok := a.downloadForMXC(m.MediaMXC)
 				return ok && dl.Status == downloadDone && dl.Path != ""
 			}
+			shown := func() bool { return a.mediaShown(msgAt()) }
 			tile := core.View{
 				LabelFunc: func() string {
-					if isVideoMessage(msgAt()) {
+					switch {
+					case !shown():
+						return locales.MediaShowHidden(cx)
+					case isVideoMessage(msgAt()):
 						return locales.AttachPlayVideoLabel(cx)
 					}
 					return locales.AttachViewImageLabel(cx)
 				},
-				OnPress: func(core.PressEvent) { openLightbox() },
+				OnPress: func(core.PressEvent) {
+					if m := msgAt(); !a.mediaShown(m) {
+						a.revealMedia(m)
+						return
+					}
+					openLightbox()
+				},
 				StyleFunc: func() core.Style {
 					return core.Style{
 						Width:          core.Pct(100),
@@ -309,23 +319,29 @@ func (a *App) attachmentImageTile(cx *core.Scope, msgAt func() *state.Message, t
 					}
 				},
 				Children: []core.Node{
-					picture.View(mediaViewSpec{
-						Fit:      core.Cover,
-						Style:    fillBox,
-						Backdrop: func() bool { return true },
-						Placeholder: func(*core.Scope) core.Node {
-							if isVideoMessage(msgAt()) && !picture.Loading() {
-								return core.Group{}
-							}
-							return nsui.Spinner{
-								Size:      18,
-								LineWidth: 2,
-								Tint:      func() core.Color { return a.palette().Overlay1 },
-							}
-						},
-					}),
 					core.Show{
-						When: func() bool { return isVideoMessage(msgAt()) },
+						When: shown,
+						Then: func(*core.Scope) core.Node {
+							return picture.View(mediaViewSpec{
+								Fit:      core.Cover,
+								Style:    fillBox,
+								Backdrop: func() bool { return true },
+								Placeholder: func(*core.Scope) core.Node {
+									if isVideoMessage(msgAt()) && !picture.Loading() {
+										return core.Group{}
+									}
+									return nsui.Spinner{
+										Size:      18,
+										LineWidth: 2,
+										Tint:      func() core.Color { return a.palette().Overlay1 },
+									}
+								},
+							})
+						},
+						Else: a.hiddenMediaPlaceholder,
+					},
+					core.Show{
+						When: func() bool { return shown() && isVideoMessage(msgAt()) },
 						Then: func(*core.Scope) core.Node {
 							return a.videoBadges(func() time.Duration {
 								if m := msgAt(); m != nil {

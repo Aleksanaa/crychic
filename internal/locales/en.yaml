@@ -374,6 +374,18 @@ settingsPrivacyBlockInvitesDesc: Automatically reject incoming room invites from
 settingsPrivacyBlockInvitesFailed: "Could not update invite setting: {err}"
 settingsPrivacyGroupIgnored: Ignored Users
 settingsPrivacyNoIgnored: No ignored users
+settingsPrivacyGroupMedia: Media
+settingsMediaPreviews: Show Media Previews
+settingsMediaPreviewOn: Always
+settingsMediaPreviewPrivate: Private Rooms
+settingsMediaPreviewOff: Never
+settingsInviteAvatars: Show invite avatars
+settingsInviteAvatarsDesc: Show pictures of rooms and people that invite you
+settingsMediaPreviewFailed: "Could not update media setting: {err}"
+roomMediaPreviewDefault: Default
+roomMediaPreviewShow: Show
+roomMediaPreviewHide: Hide
+mediaShowHidden: Show media
 settingsStorageGroupCache: Media Cache
 settingsStorageCacheLimit: Cache Limit
 settingsStorageCachedMedia: Cached Media

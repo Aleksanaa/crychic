@@ -735,6 +735,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 
 						if !d.IsSpace && !d.Unjoined {
 							sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsTabNotifications(cx) }, nil, a.adwRoomNotifyRows(cx, d.ID)...))
+							sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsPrivacyGroupMedia(cx) }, nil, a.roomMediaPreviewRow(cx, d.ID)))
 						}
 
 						// 5. Addresses & Identity (expressive unified list: Primary badge + all addresses copyable + Room/Space ID)
