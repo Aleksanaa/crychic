@@ -602,6 +602,8 @@ errInvalidTimeZone: 请输入有效的时区名称，例如 Asia/Shanghai
 errTimeZoneUnsupported: 你的主服务器不支持个人资料时区
 errIgnoreSelf: 你不能忽略自己
 errCannotLeaveServerNoticeRoom: 你的主服务器不允许退出服务器通知房间
+errJumpDateNoMessages: 此日期前后没有消息
+errJumpDateUnsupported: 你的主服务器不支持跳转到日期
 
 # Attachments & downloads
 attachTitle: 附件
@@ -924,6 +926,8 @@ chatRoomDetails: 房间详情
 chatSelectRoom: 选择一个房间
 chatServerNoticesRoom: 来自你的主服务器的官方通知
 chatSearchMessages: 搜索消息
+chatJumpToDate: 跳转到日期
+chatJumpingToDate: 正在加载消息…
 chatNoMessagesTitle: 暂无消息
 chatNoMessagesDesc: 此房间中的消息会显示在这里。
 chatLoadingEarlier: 正在加载更早的消息…

@@ -109,6 +109,7 @@ type App struct {
 	ignoreUserFn           func(ctx context.Context, userID id.UserID) error
 	unignoreUserFn         func(ctx context.Context, userID id.UserID) error
 	mutualRoomsFn          func(ctx context.Context, userID id.UserID) (*matrix.MutualRoomsResult, error)
+	jumpToDateFn           func(ctx context.Context, roomID id.RoomID, day time.Time) (id.EventID, error)
 	serverCapsFn           func() matrix.ServerCapabilities
 	getUserTimeZoneFn      func(ctx context.Context, userID id.UserID) (string, error)
 	getOwnTimeZoneFn       func(ctx context.Context) (string, error)

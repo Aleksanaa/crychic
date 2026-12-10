@@ -723,6 +723,7 @@ func (a *App) chatHeaderBar(cx *core.Scope, currentRoom func() state.Room) core.
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 				Children: []core.Node{
+					a.jumpDateButton(cx),
 					a.adwIconButtonFunc(cx, lucide.Search, func() string { return locales.ChatSearchMessages(cx) }, func() bool {
 						return a.isRightPaneActive("search")
 					}, func() {

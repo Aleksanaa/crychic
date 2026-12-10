@@ -834,6 +834,10 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 		return msgs.ErrIgnoreSelf()
 	case errors.Is(err, matrix.ErrCannotLeaveServerNoticeRoom):
 		return msgs.ErrCannotLeaveServerNoticeRoom()
+	case errors.Is(err, matrix.ErrJumpDateNoMessages):
+		return msgs.ErrJumpDateNoMessages()
+	case errors.Is(err, matrix.ErrJumpDateUnsupported):
+		return msgs.ErrJumpDateUnsupported()
 	default:
 		return err.Error()
 	}

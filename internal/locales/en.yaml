@@ -650,6 +650,8 @@ errInvalidTimeZone: Enter a valid time zone name, such as Europe/London
 errTimeZoneUnsupported: Your homeserver does not support profile time zones
 errIgnoreSelf: You cannot ignore yourself
 errCannotLeaveServerNoticeRoom: Your homeserver does not allow leaving the server notices room
+errJumpDateNoMessages: No messages around this date
+errJumpDateUnsupported: Your homeserver does not support jumping to a date
 
 # Attachments & downloads
 attachTitle: Attachments
@@ -972,6 +974,8 @@ chatRoomDetails: Room details
 chatSelectRoom: Select a room
 chatServerNoticesRoom: Official notices from your homeserver
 chatSearchMessages: Search messages
+chatJumpToDate: Jump to date
+chatJumpingToDate: Loading messages…
 chatNoMessagesTitle: No Messages
 chatNoMessagesDesc: Messages in this room will appear here.
 chatLoadingEarlier: Loading earlier messages…
