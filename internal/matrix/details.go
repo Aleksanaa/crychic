@@ -543,12 +543,6 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 				}
 			}
 		}
-		if !d.HasRoomRole && roomID != "" {
-			if pl := s.powerLevels[roomID]; pl != nil {
-				d.PowerLevel = pl.GetUserLevel(userID)
-				d.HasRoomRole = true
-			}
-		}
 		s.mu.Unlock()
 	}
 
