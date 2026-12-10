@@ -6,6 +6,7 @@ package ui
 import (
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 
 	"crychic/internal/locales"
@@ -21,12 +22,14 @@ const (
 
 // chatDayPill is the floating date pill's state. A user scroll shows it with
 // the day under it, and it fades chatDayPillHold after the last scroll unless
-// the pointer rests on it. It is touched only on the UI thread.
+// the pointer rests on it or its calendar is open. It is touched only on the
+// UI thread.
 type chatDayPill struct {
 	cx         *core.Scope
 	day        *core.Signal[time.Time]
 	shown      *core.Signal[bool]
 	hovered    bool
+	opened     bool
 	lastActive time.Time
 	stop       func() bool
 }
@@ -46,10 +49,35 @@ func (p *chatDayPill) Show(day time.Time) {
 }
 
 func (p *chatDayPill) SetHovered(hovered bool) {
-	p.hovered = hovered
-	if !hovered && p.shown.GetUntracked() {
+	if p.hovered != hovered {
+		p.hovered = hovered
+		p.release()
+	}
+}
+
+func (p *chatDayPill) SetOpened(opened bool) {
+	if p.opened != opened {
+		p.opened = opened
+		p.release()
+	}
+}
+
+// release restarts the hold once neither the pointer nor the calendar keeps
+// the pill.
+func (p *chatDayPill) release() {
+	if !p.hovered && !p.opened && p.shown.GetUntracked() {
 		p.keep()
 	}
+}
+
+// selected is the pill's day as a calendar value.
+func (p *chatDayPill) selected() base.DateValue {
+	day := p.day.GetUntracked()
+	if day.IsZero() {
+		return base.DateValue{}
+	}
+	y, m, d := day.Date()
+	return base.DateValue{Start: base.NewDate(y, m, d, base.TimeOfDay{})}
 }
 
 func (p *chatDayPill) Hide() {
@@ -66,17 +94,24 @@ func (p *chatDayPill) keep() {
 	p.lastActive = p.cx.Now()
 	p.shown.Set(true)
 	if p.stop == nil {
-		p.stop = p.cx.AfterFunc(chatDayPillHold, p.expire)
+		p.arm(chatDayPillHold)
 	}
+}
+
+// arm starts the hold timer under the pill's own scope. AfterFunc belongs to
+// whichever owner runs now, and the calendar popup's owner, which closes the
+// popover, is disposed with it.
+func (p *chatDayPill) arm(d time.Duration) {
+	p.cx.Run(func() { p.stop = p.cx.AfterFunc(d, p.expire) })
 }
 
 func (p *chatDayPill) expire() {
 	p.stop = nil
-	if p.hovered {
+	if p.hovered || p.opened {
 		return
 	}
 	if left := chatDayPillHold - p.cx.Now().Sub(p.lastActive); left > 0 {
-		p.stop = p.cx.AfterFunc(left, p.expire)
+		p.arm(left)
 		return
 	}
 	p.shown.Set(false)
@@ -134,11 +169,30 @@ func formatDayPill(msgs locales.Messages, day, now time.Time) string {
 
 func (a *App) chatDayPillView(cx *core.Scope) core.Node {
 	pill := a.chatView.dayPill
+	picker := a.newJumpDatePicker(cx, func(jumped bool) {
+		// The timeline moves to the picked day, so the old day would mislead.
+		if jumped {
+			pill.opened = false
+			pill.Hide()
+			return
+		}
+		pill.SetOpened(false)
+	})
 	cx.Effect(func() {
 		a.selectedRoom.Get()
-		cx.Untrack(pill.Hide)
+		cx.Untrack(func() {
+			picker.SetOpen(false, base.DateValue{})
+			pill.Hide()
+		})
 	})
 	hidden := func() bool { return !pill.shown.Get() }
+	dayText := func() string {
+		day := pill.day.Get()
+		if day.IsZero() {
+			return ""
+		}
+		return formatDayPill(locales.For(cx), day, cx.WallTime())
+	}
 	return core.View{
 		Style: core.Style{
 			Position:      core.Absolute,
@@ -151,22 +205,11 @@ func (a *App) chatDayPillView(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			core.View{
-				TestID:                      "chat-day-pill",
 				AccessibilityElementsHidden: hidden,
 				OnMouseEnter:                func(core.MouseEvent) { pill.SetHovered(true) },
 				OnMouseLeave:                func(core.MouseEvent) { pill.SetHovered(false) },
 				StyleFunc: func() core.Style {
-					p := a.palette()
 					s := core.Style{
-						Height:         core.Pt(chatDayPillHeight),
-						Padding:        edgesXY(12, 0),
-						CornerRadius:   999,
-						Background:     p.PopoverBG,
-						BorderWidth:    1,
-						BorderColor:    p.CardBorder,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
-						Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 4}, Blur: 14, Color: p.ShadowColor}},
 						Transition: core.Transition{
 							Duration:   160 * time.Millisecond,
 							Easing:     snappyCurve,
@@ -181,18 +224,55 @@ func (a *App) chatDayPillView(cx *core.Scope) core.Node {
 					return s
 				},
 				Children: []core.Node{
-					core.Text{
-						ContentFunc: func() string {
-							day := pill.day.Get()
-							if day.IsZero() {
-								return ""
+					base.Popover{
+						Open: picker.open.Get,
+						OnOpenChange: func(v bool, _ base.Reason) {
+							if v {
+								pill.SetOpened(true)
+								picker.SetOpen(true, pill.selected())
+								return
 							}
-							return formatDayPill(locales.For(cx), day, cx.WallTime())
+							picker.SetOpen(false, base.DateValue{})
 						},
-						MaxLines: 1,
+						Placement:      core.PlaceBottom,
+						Align:          core.AlignCenter,
+						Offset:         8,
+						Margin:         8,
+						LabelFunc:      dayText,
+						TestID:         "chat-day-pill",
+						Tooltip:        a.tooltipFunc(func() string { return locales.ChatJumpToDate(cx) }),
+						StartingStyle:  jumpDateStartingStyle,
+						EndingStyle:    jumpDateEndingStyle,
+						PopupStyleFunc: picker.popupStyle,
 						StyleFunc: func() core.Style {
-							return core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, Color: a.palette().Text}
+							p := a.palette()
+							bg := p.PopoverBG
+							if picker.open.Get() {
+								bg = p.Surface1
+							}
+							return core.Style{
+								Height:         core.Pt(chatDayPillHeight),
+								Padding:        edgesXY(12, 0),
+								CornerRadius:   999,
+								Background:     bg,
+								BorderWidth:    1,
+								BorderColor:    p.CardBorder,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								Cursor:         core.CursorPointer,
+								Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 4}, Blur: 14, Color: p.ShadowColor}},
+								Hover:          &core.Style{Background: p.Surface0},
+								Active:         &core.Style{Background: p.Surface1},
+							}
 						},
+						Trigger: core.Text{
+							ContentFunc: dayText,
+							MaxLines:    1,
+							StyleFunc: func() core.Style {
+								return core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, Color: a.palette().Text}
+							},
+						},
+						Children: []core.Node{picker.content("chat-day-pill")},
 					},
 				},
 			},
