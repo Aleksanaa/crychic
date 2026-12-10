@@ -199,7 +199,7 @@ func (s *Service) openClient(ctx context.Context) error {
 		s.sqlDB = nil
 		return err
 	}
-	s.media = NewMediaManager(s.client, s.cache)
+	s.media = NewMediaManager(&hicliSession{svc: s}, s.cache)
 	if err := s.ensureReadPositionTable(ctx); err != nil {
 		_ = sqlDB.Close()
 		s.sqlDB = nil

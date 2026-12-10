@@ -14,8 +14,6 @@ import (
 
 	_ "golang.org/x/image/webp"
 
-	"go.mau.fi/gomuks/pkg/hicli"
-
 	"crychic/internal/cache"
 )
 
@@ -95,7 +93,7 @@ type failedFetch struct {
 // with single-flight deduplication, E2EE decryption, HTTP Cache-Control awareness,
 // and bounded negative caching.
 type MediaManager struct {
-	client      *hicli.HiClient
+	client      mediaSession
 	cache       *cache.Store
 	httpClient  *http.Client
 	imageClient *http.Client
@@ -123,7 +121,7 @@ type MediaManager struct {
 }
 
 // NewMediaManager creates a MediaManager with bounded L1/L2 caches.
-func NewMediaManager(client *hicli.HiClient, cacheStore *cache.Store) *MediaManager {
+func NewMediaManager(client mediaSession, cacheStore *cache.Store) *MediaManager {
 	return &MediaManager{
 		client: client,
 		cache:  cacheStore,

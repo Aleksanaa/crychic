@@ -232,7 +232,7 @@ func (m *MediaManager) uploadThumbnail(ctx context.Context, info *event.FileInfo
 		enc.EncryptInPlace(data)
 		contentType = "application/octet-stream"
 	}
-	resp, err := m.client.Client.UploadMedia(ctx, mautrix.ReqUploadMedia{
+	resp, err := m.client.UploadMedia(ctx, &mautrix.ReqUploadMedia{
 		ContentBytes: data,
 		ContentType:  contentType,
 	})
@@ -259,7 +259,7 @@ func (m *MediaManager) UploadMedia(
 	encrypt bool,
 	onProgress func(sent, total int64),
 ) (*UploadedMedia, error) {
-	if m == nil || m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
+	if m == nil || m.client == nil {
 		return nil, ErrNotLoggedIn
 	}
 	if filePath == "" {
@@ -341,7 +341,7 @@ func (m *MediaManager) UploadMedia(
 		}
 	}
 
-	resp, err := m.client.Client.UploadMedia(ctx, mautrix.ReqUploadMedia{
+	resp, err := m.client.UploadMedia(ctx, &mautrix.ReqUploadMedia{
 		Content:       reader,
 		ContentLength: fileSize,
 		ContentType:   uploadMIME,

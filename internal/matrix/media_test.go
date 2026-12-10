@@ -26,9 +26,6 @@ import (
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
-
-	"go.mau.fi/gomuks/pkg/hicli"
-	"go.mau.fi/gomuks/pkg/hicli/database"
 )
 
 func makeTestGIF(t *testing.T, frames int) []byte {
@@ -116,6 +113,23 @@ func TestMediaManagerPeekAnimatedAndStatic(t *testing.T) {
 
 // newServedMediaManager returns a logged-in MediaManager whose homeserver is
 // handler.
+// fakeMediaSession is a mediaSession backed by a plain mautrix client,
+// standing in for the hicli-backed session in media tests.
+type fakeMediaSession struct {
+	cli *mautrix.Client
+}
+
+func (f *fakeMediaSession) Session() (baseURL, token string, ok bool) {
+	if f.cli == nil || f.cli.HomeserverURL == nil || f.cli.AccessToken == "" {
+		return "", "", false
+	}
+	return f.cli.HomeserverURL.String(), f.cli.AccessToken, true
+}
+
+func (f *fakeMediaSession) UploadMedia(ctx context.Context, req *mautrix.ReqUploadMedia) (*mautrix.RespMediaUpload, error) {
+	return f.cli.UploadMedia(ctx, *req)
+}
+
 func newServedMediaManager(t *testing.T, handler http.HandlerFunc) *MediaManager {
 	t.Helper()
 	srv := httptest.NewServer(handler)
@@ -124,7 +138,7 @@ func newServedMediaManager(t *testing.T, handler http.HandlerFunc) *MediaManager
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewMediaManager(&hicli.HiClient{Client: cli, Account: &database.Account{}}, nil)
+	return NewMediaManager(&fakeMediaSession{cli: cli}, nil)
 }
 
 func TestUploadMediaSerializesIsAnimated(t *testing.T) {

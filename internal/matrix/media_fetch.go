@@ -10,7 +10,6 @@ import (
 	"image"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"maunium.net/go/mautrix/id"
@@ -176,14 +175,10 @@ func decodeMedia(data []byte, maxEdge int, animated bool) (*MediaImage, error) {
 // session returns the homeserver base URL and access token media requests
 // authenticate with.
 func (m *MediaManager) session() (baseURL, token string, ok bool) {
-	if m.client == nil || m.client.Client == nil || !m.client.IsLoggedIn() {
+	if m.client == nil {
 		return "", "", false
 	}
-	cli := m.client.Client
-	if cli.HomeserverURL == nil || cli.AccessToken == "" {
-		return "", "", false
-	}
-	return strings.TrimRight(cli.HomeserverURL.String(), "/"), cli.AccessToken, true
+	return m.client.Session()
 }
 
 func mediaEndpoint(baseURL, endpoint string, parsed id.ContentURI) string {
