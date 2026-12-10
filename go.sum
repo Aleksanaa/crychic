@@ -20,8 +20,8 @@ github.com/clipperhouse/displaywidth v0.11.0 h1:lBc6kY44VFw+TDx4I8opi/EtL9m20WSE
 github.com/clipperhouse/displaywidth v0.11.0/go.mod h1:bkrFNkf81G8HyVqmKGxsPufD3JhNl3dSqnGhOoSD/o0=
 github.com/clipperhouse/uax29/v2 v2.7.0 h1:+gs4oBZ2gPfVrKPthwbMzWZDaAFPGYK72F0NJv2v7Vk=
 github.com/clipperhouse/uax29/v2 v2.7.0/go.mod h1:EFJ2TJMRUaplDxHKj1qAEhCtQPW2tJSwu5BF98AuoVM=
-github.com/crychic-dev/nsgo v0.0.0-20261210171344-3264ea9b1ca9 h1:Zn6GEcQaXKa4/0zqfdatDX/e7H7EBrOUdCJxpExEVtk=
-github.com/crychic-dev/nsgo v0.0.0-20261210171344-3264ea9b1ca9/go.mod h1:nRL6nY1efAdxqXrF4zgMnGsyPgLIdwUhAAy7DjlOByo=
+github.com/crychic-dev/nsgo v0.0.0-20261210173115-79986011b098 h1:Wm62Ll4FituLcD7ILQGAi5eNSNDhn0y2yYUKIXc3bpg=
+github.com/crychic-dev/nsgo v0.0.0-20261210173115-79986011b098/go.mod h1:nRL6nY1efAdxqXrF4zgMnGsyPgLIdwUhAAy7DjlOByo=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=

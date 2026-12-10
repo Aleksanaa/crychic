@@ -60,6 +60,6 @@ require (
 	rsc.io/qr v0.2.0 // indirect
 )
 
-replace github.com/nsgo-dev/nsgo => github.com/crychic-dev/nsgo v0.0.0-20261210171344-3264ea9b1ca9
+replace github.com/nsgo-dev/nsgo => github.com/crychic-dev/nsgo v0.0.0-20261210173115-79986011b098
 
 tool github.com/nsgo-dev/nsgo/cmd/nsgo
