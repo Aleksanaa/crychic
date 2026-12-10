@@ -171,28 +171,28 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		if rid == "" {
 			return false
 		}
-		if a.editingMsg.Get() != nil {
-			return strings.TrimSpace(a.composerText.Get()) != ""
+		if a.composer.editing.Get() != nil {
+			return strings.TrimSpace(a.composer.text.Get()) != ""
 		}
 		total, active, failed := a.roomUploadReadiness(rid)
 		if active > 0 || failed > 0 {
 			return false
 		}
-		return total > 0 || strings.TrimSpace(a.composerText.Get()) != ""
+		return total > 0 || strings.TrimSpace(a.composer.text.Get()) != ""
 	}
 
 	sendCurrent := func(formatted bool) {
 		rid := a.selectedRoom.Get()
-		text := strings.TrimSpace(a.composerText.Get())
+		text := strings.TrimSpace(a.composer.text.Get())
 		if rid == "" || a.matrix == nil {
 			return
 		}
-		if edit := a.editingMsg.Get(); edit != nil {
+		if edit := a.composer.editing.Get(); edit != nil {
 			if text == "" {
 				return
 			}
-			a.editingMsg.Set(nil)
-			a.composerText.Set("")
+			a.composer.editing.Set(nil)
+			a.composer.text.Set("")
 			if text == strings.TrimSpace(edit.OrigBody) {
 				return
 			}
@@ -221,10 +221,10 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		if text == "" && total == 0 {
 			return
 		}
-		reply := a.replyTo.Get()
+		reply := a.composer.replyTo.Get()
 		uploads := a.takeRoomReadyUploads(cx, rid)
-		a.composerText.Set("")
-		a.replyTo.Set(nil)
+		a.composer.text.Set("")
+		a.composer.replyTo.Set(nil)
 		a.prof.Record(uiprof.ActorUser, "user.send_message", string(rid), map[string]any{
 			"has_text":     text != "",
 			"upload_count": len(uploads),

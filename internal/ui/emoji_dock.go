@@ -151,11 +151,11 @@ func (a *App) composerPickerOptions(cx *core.Scope, done func(), docked bool) em
 		Docked:           docked,
 		OnCancel:         done,
 		OnSelect: func(emoji string) {
-			a.composerText.Set(a.composerText.Get() + emoji)
+			a.composer.text.Set(a.composer.text.Get() + emoji)
 			finish()
 		},
 		OnSelectCustom: func(pack state.CustomEmojiPack, em state.CustomEmoji) {
-			a.composerText.Set(appendComposerCustomEmoji(a.composerText.Get(), matrix.QualifiedEmojiShortcode(pack, em.Shortcode)))
+			a.composer.text.Set(appendComposerCustomEmoji(a.composer.text.Get(), matrix.QualifiedEmojiShortcode(pack, em.Shortcode)))
 			finish()
 		},
 		OnSelectSticker: func(pack state.CustomEmojiPack, em state.CustomEmoji) {
@@ -164,9 +164,9 @@ func (a *App) composerPickerOptions(cx *core.Scope, done func(), docked bool) em
 			if rid == "" || a.matrix == nil {
 				return
 			}
-			replyRef := a.replyTo.Get()
+			replyRef := a.composer.replyTo.Get()
 			if replyRef != nil {
-				a.replyTo.Set(nil)
+				a.composer.replyTo.Set(nil)
 			}
 			var srcRef *matrix.ImageSourcePackRef
 			if pack.RoomID != "" {

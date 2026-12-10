@@ -173,7 +173,7 @@ func TestComposerEmojiButtonInsertsEmoji(t *testing.T) {
 	}
 	app.Press("text:😀")
 	app.Advance(0)
-	if got := a.composerText.Get(); got != "😀" {
+	if got := a.composer.text.Get(); got != "😀" {
 		t.Fatalf("expected composer text %q after selecting emoji, got %q", "😀", got)
 	}
 }
@@ -243,7 +243,7 @@ func TestComposerEmojiButtonDocksOnWideWindow(t *testing.T) {
 	app.Advance(0)
 	app.Press("text:😀 >> nth=1")
 	app.Advance(0)
-	if got := a.composerText.Get(); got != "😀😀" {
+	if got := a.composer.text.Get(); got != "😀😀" {
 		t.Fatalf("expected docked picker to stay open across picks, got %q", got)
 	}
 
@@ -324,7 +324,7 @@ func TestComposerCustomEmojiAndInlineEmoticonRender(t *testing.T) {
 	app.Advance(0)
 	app.Press("label::Cat_Pack_partycat:")
 	app.Advance(0)
-	if got := a.composerText.Get(); got != " :Cat_Pack_partycat: " {
+	if got := a.composer.text.Get(); got != " :Cat_Pack_partycat: " {
 		t.Fatalf("expected composer text %q after picking custom emoji, got %q", " :Cat_Pack_partycat: ", got)
 	}
 	if got := appendComposerCustomEmoji("hello", "foo"); got != "hello :foo: " {
@@ -413,7 +413,7 @@ func TestDeleteAndEditMessageUI(t *testing.T) {
 	// Clicking Edit enters composer edit mode.
 	app.Press("label:Edit")
 	app.Advance(0)
-	if got := a.composerText.Get(); got != "Original own message" {
+	if got := a.composer.text.Get(); got != "Original own message" {
 		t.Fatalf("expected composer populated with %q, got %q", "Original own message", got)
 	}
 	if len(app.Query("text:Editing message: Original own message")) != 1 {
@@ -424,7 +424,7 @@ func TestDeleteAndEditMessageUI(t *testing.T) {
 	}
 	app.Press("label:Cancel edit")
 	app.Advance(0)
-	if a.editingMsg.Get() != nil || a.composerText.Get() != "" {
+	if a.composer.editing.Get() != nil || a.composer.text.Get() != "" {
 		t.Fatalf("expected Cancel edit to clear edit state and composer")
 	}
 
@@ -675,7 +675,7 @@ func TestSlashCommandAutocompleteTabAndEnter(t *testing.T) {
 	}
 	app.Key("enter")
 	app.Advance(0)
-	if got := a.composerText.Get(); got != "/notice " {
+	if got := a.composer.text.Get(); got != "/notice " {
 		t.Fatalf("expected composer text %q after Tab+Enter, got %q", "/notice ", got)
 	}
 	if len(app.Query("id:composer-suggest-popup")) != 0 {
@@ -716,7 +716,7 @@ func TestMentionAutocompleteWithAvatars(t *testing.T) {
 	app.Advance(0)
 	app.Key("enter")
 	app.Advance(0)
-	if got := a.composerText.Get(); got != "hi @bob:example.org " {
+	if got := a.composer.text.Get(); got != "hi @bob:example.org " {
 		t.Fatalf("expected composer text %q after @ mention select, got %q", "hi @bob:example.org ", got)
 	}
 }
@@ -957,7 +957,7 @@ func TestReplySnippetContextMenuTargetsRepliedMessage(t *testing.T) {
 	// Clicking Reply in the replied snippet context menu replies to $orig, not $rep.
 	app.Press("label:Reply")
 	app.Advance(0)
-	if r := a.replyTo.Get(); r == nil || r.EventID != "$orig" {
+	if r := a.composer.replyTo.Get(); r == nil || r.EventID != "$orig" {
 		t.Fatalf("expected Reply from replied snippet menu to target $orig, got %+v", r)
 	}
 
@@ -1096,7 +1096,7 @@ func TestRoomAutocompleteInComposer(t *testing.T) {
 	}
 	app.Key("enter")
 	app.Advance(0)
-	if got := a.composerText.Get(); got != "see #general:foo.bar " {
+	if got := a.composer.text.Get(); got != "see #general:foo.bar " {
 		t.Fatalf("expected composer text %q after '#' room select, got %q", "see #general:foo.bar ", got)
 	}
 }

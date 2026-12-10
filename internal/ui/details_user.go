@@ -37,11 +37,11 @@ func (a *App) mentionUser(uid id.UserID) {
 	if uid == "" {
 		return
 	}
-	cur := a.composerText.Get()
+	cur := a.composer.text.Get()
 	if cur != "" && !strings.HasSuffix(cur, " ") && !strings.HasSuffix(cur, "\n") {
 		cur += " "
 	}
-	a.composerText.Set(cur + string(uid) + " ")
+	a.composer.text.Set(cur + string(uid) + " ")
 }
 
 // startDirectChat opens an existing DM with uid or creates a new one.
@@ -314,11 +314,11 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 			return
 		}
 		mention := string(d.UserID)
-		cur := a.composerText.Get()
+		cur := a.composer.text.Get()
 		if cur != "" && !strings.HasSuffix(cur, " ") && !strings.HasSuffix(cur, "\n") {
 			cur += " "
 		}
-		a.composerText.Set(cur + mention + " ")
+		a.composer.text.Set(cur + mention + " ")
 		closePopup()
 	}
 

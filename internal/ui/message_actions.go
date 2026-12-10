@@ -95,8 +95,8 @@ func (a *App) startReplyToMessage(m *state.Message) {
 			snippet = string(runes[:80]) + "…"
 		}
 	}
-	a.editingMsg.Set(nil)
-	a.replyTo.Set(&state.ReplyRef{
+	a.composer.editing.Set(nil)
+	a.composer.replyTo.Set(&state.ReplyRef{
 		EventID:         m.EventID,
 		Sender:          m.Sender,
 		SenderName:      m.SenderName,
@@ -115,13 +115,13 @@ func (a *App) startEditMessage(m *state.Message) {
 	if !a.canEditMessage(m) {
 		return
 	}
-	a.replyTo.Set(nil)
-	a.editingMsg.Set(&state.EditRef{
+	a.composer.replyTo.Set(nil)
+	a.composer.editing.Set(&state.EditRef{
 		EventID:  m.EventID,
 		RoomID:   m.RoomID,
 		OrigBody: m.Body,
 	})
-	a.composerText.Set(m.Body)
+	a.composer.text.Set(m.Body)
 }
 
 func (a *App) startDeleteMessage(m *state.Message) {

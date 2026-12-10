@@ -524,15 +524,15 @@ func TestUpArrowEditsLastOwnMessage(t *testing.T) {
 	app.Focus("text:Message UpRoom")
 	app.Key("up")
 	app.Advance(0)
-	if e := a.editingMsg.Get(); e == nil || e.EventID != "$old" {
+	if e := a.composer.editing.Get(); e == nil || e.EventID != "$old" {
 		t.Fatalf("expected Up to edit $old, got %+v", e)
 	}
-	if got := a.composerText.Get(); got != "Older own text" {
+	if got := a.composer.text.Get(); got != "Older own text" {
 		t.Fatalf("expected composer populated with own text, got %q", got)
 	}
 	app.Key("escape")
 	app.Advance(0)
-	if a.editingMsg.Get() != nil || a.composerText.Get() != "" {
+	if a.composer.editing.Get() != nil || a.composer.text.Get() != "" {
 		t.Fatalf("expected Escape to cancel edit")
 	}
 
@@ -540,7 +540,7 @@ func TestUpArrowEditsLastOwnMessage(t *testing.T) {
 	app.Compose("text:Message UpRoom", "ni")
 	app.Key("up")
 	app.Advance(0)
-	if a.editingMsg.Get() != nil {
+	if a.composer.editing.Get() != nil {
 		t.Fatalf("expected Up to be ignored while composing")
 	}
 	app.Compose("text:Message UpRoom", "")
@@ -551,8 +551,8 @@ func TestUpArrowEditsLastOwnMessage(t *testing.T) {
 	app.Advance(0)
 	app.Key("up")
 	app.Advance(0)
-	if a.editingMsg.Get() != nil || a.composerText.Get() != "draft" {
-		t.Fatalf("expected Up with a draft to leave it alone, editing=%+v text=%q", a.editingMsg.Get(), a.composerText.Get())
+	if a.composer.editing.Get() != nil || a.composer.text.Get() != "draft" {
+		t.Fatalf("expected Up with a draft to leave it alone, editing=%+v text=%q", a.composer.editing.Get(), a.composer.text.Get())
 	}
 }
 

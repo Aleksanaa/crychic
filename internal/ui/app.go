@@ -78,9 +78,7 @@ type App struct {
 	// collapsedSubSpaces mirrors prefs.CollapsedSubSpaces.
 	collapsedSubSpaces  *core.Signal[[]string]
 	memberQuery         *core.Signal[string]
-	composerText        *core.Signal[string]
-	replyTo             *core.Signal[*state.ReplyRef]
-	editingMsg          *core.Signal[*state.EditRef]
+	composer            *composerState
 	selectedMsgs        *core.Signal[map[id.EventID]bool]
 	selectionActive     *core.Signal[bool]
 	selectAnchor        id.EventID
@@ -408,7 +406,7 @@ func (a *App) selectRoom(roomID id.RoomID) {
 		return
 	}
 	if prev != "" {
-		a.drafts[prev] = a.composerText.Get()
+		a.drafts[prev] = a.composer.text.Get()
 	}
 	a.chatView.SnapshotAndLeaveRoom(prev, roomID)
 
@@ -432,9 +430,9 @@ func (a *App) selectRoom(roomID id.RoomID) {
 		}
 		p.LastSpaceRooms[string(curSpace)] = string(roomID)
 	})
-	a.composerText.Set(nextDraft)
-	a.replyTo.Set(nil)
-	a.editingMsg.Set(nil)
+	a.composer.text.Set(nextDraft)
+	a.composer.replyTo.Set(nil)
+	a.composer.editing.Set(nil)
 	if a.rightPopup != nil && a.rightPopup.Get() != "" {
 		a.rightPopup.Set("")
 	}
@@ -520,9 +518,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.inviteCollapsed = core.NewSignal(cx, false)
 	a.collapsedSubSpaces = core.NewSignalFunc(cx, slices.Clone(prefs.CollapsedSubSpaces), slices.Equal[[]string])
 	a.memberQuery = core.NewSignal(cx, "")
-	a.composerText = core.NewSignal(cx, "")
-	a.replyTo = core.NewSignal[*state.ReplyRef](cx, nil)
-	a.editingMsg = core.NewSignal[*state.EditRef](cx, nil)
+	a.composer = newComposerState(cx)
 	a.highlightedEvent = core.NewSignal[id.EventID](cx, "")
 	a.selectedMsgs = core.NewSignalFunc(cx, map[id.EventID]bool(nil), nil)
 	a.selectionActive = core.NewSignal(cx, false)
