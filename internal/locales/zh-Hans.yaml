@@ -256,6 +256,13 @@ settingsAvatarRemoved: 头像已移除
 settingsGroupAccount: 账号
 settingsAvatar: 头像
 settingsAvatarDesc: 显示在房间与成员列表中
+settingsTimeZone: 时区
+settingsUseSystemTimeZoneNamed: "使用系统时区（{tz}）"
+settingsSaveTimeZone: 保存时区
+settingsClearTimeZone: 清除时区
+settingsTimeZoneUpdated: 时区已更新
+settingsTimeZoneCleared: 时区已清除
+settingsTimeZonePreview: "当地时间：{time}（{offset}）"
 settingsStatusMessage: 状态
 settingsStatusPlaceholder: 你在做什么？
 settingsSetStatus: 设置状态
@@ -578,6 +585,8 @@ errNotifyRulesNotLoaded: 通知设置尚未加载
 errVerifyEmojiUnavailable: 当前无法使用表情符号核对
 errReportUnsupported: 你的主服务器不支持此类举报
 errInviteBlocked: 该用户已屏蔽房间邀请
+errInvalidTimeZone: 请输入有效的时区名称，例如 Asia/Shanghai
+errTimeZoneUnsupported: 你的主服务器不支持个人资料时区
 
 # Attachments & downloads
 attachTitle: 附件
@@ -836,6 +845,9 @@ detailsMutualRoomsEmpty: 暂无共同房间
 detailsMutualRoomsLoadFailed: 无法加载共同房间
 detailsMutualRoomsShowAll: "显示全部（{count}）"
 detailsMutualRoomsShowFewer: 收起
+detailsLocalTime: 当地时间
+detailsLocalTimeWeekday: "{t, date, ::E} {t, time, short}"
+detailsTimeZoneOffset: "{tz}（{offset}）"
 detailsRoleMember: 成员
 detailsRoleModerator: 版主
 detailsRoleAdmin: 管理员

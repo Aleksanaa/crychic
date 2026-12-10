@@ -106,6 +106,12 @@ type App struct {
 	rejectInviteAndBlockFn func(ctx context.Context, roomID id.RoomID) error
 	setBlockInvitesFn      func(ctx context.Context, block bool) error
 	mutualRoomsFn          func(ctx context.Context, userID id.UserID) (*matrix.MutualRoomsResult, error)
+	serverCapsFn           func() matrix.ServerCapabilities
+	getUserTimeZoneFn      func(ctx context.Context, userID id.UserID) (string, error)
+	getOwnTimeZoneFn       func(ctx context.Context) (string, error)
+	setOwnTimeZoneFn       func(ctx context.Context, tz string) error
+	detectSystemTimeZoneFn func() string
+	nowFn                  func() time.Time
 
 	chatView *chatView
 
@@ -118,6 +124,60 @@ type App struct {
 	diagState
 	feedbackState
 	mediaState
+}
+
+func (a *App) now() time.Time {
+	if a.nowFn != nil {
+		return a.nowFn()
+	}
+	return time.Now()
+}
+
+func (a *App) detectSystemTimeZone() string {
+	if a.detectSystemTimeZoneFn != nil {
+		return a.detectSystemTimeZoneFn()
+	}
+	return matrix.DetectSystemTimeZone()
+}
+
+func (a *App) serverCapabilities() matrix.ServerCapabilities {
+	if a.serverCapsFn != nil {
+		return a.serverCapsFn()
+	}
+	if a.matrix == nil {
+		return matrix.ServerCapabilities{}
+	}
+	return a.matrix.ServerCapabilities()
+}
+
+func (a *App) getUserTimeZone(ctx context.Context, userID id.UserID) (string, error) {
+	if a.getUserTimeZoneFn != nil {
+		return a.getUserTimeZoneFn(ctx, userID)
+	}
+	if a.matrix == nil {
+		return "", matrix.ErrClientUnavailable
+	}
+	return a.matrix.GetUserTimeZone(ctx, userID)
+}
+
+func (a *App) getOwnTimeZone(ctx context.Context) (string, error) {
+	if a.getOwnTimeZoneFn != nil {
+		return a.getOwnTimeZoneFn(ctx)
+	}
+	if a.matrix == nil {
+		return "", matrix.ErrClientUnavailable
+	}
+	return a.matrix.GetOwnTimeZone(ctx)
+}
+
+func (a *App) setOwnTimeZone(ctx context.Context, tz string) error {
+	if a.setOwnTimeZoneFn != nil {
+		return a.setOwnTimeZoneFn(ctx, tz)
+	}
+	if a.matrix == nil {
+		return matrix.ErrClientUnavailable
+	}
+	return a.matrix.SetOwnTimeZone(ctx, tz)
 }
 
 // NewApp constructs the UI controller.

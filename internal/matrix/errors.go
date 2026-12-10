@@ -25,6 +25,8 @@ var (
 	ErrNotifyKeywordSlash     = errors.New("keywords cannot contain slashes")
 	ErrReportUnsupported      = errors.New("this homeserver does not support this kind of report")
 	ErrInviteBlocked          = errors.New("this user has blocked room invites")
+	ErrInvalidTimeZone        = errors.New("invalid time zone")
+	ErrTimeZoneUnsupported    = errors.New("this homeserver does not support profile time zones")
 )
 
 // UploadTooLargeError reports a file over the upload size limit, detected

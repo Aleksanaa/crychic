@@ -445,6 +445,7 @@ type AccountState struct {
 	HomeserverURL       string
 	DisplayName         string
 	AvatarMXC           id.ContentURIString
+	TimeZone            string
 	SyncStatus          string
 	SyncError           string
 }

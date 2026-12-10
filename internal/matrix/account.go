@@ -106,6 +106,54 @@ func (s *Service) ClearOwnAvatar(ctx context.Context) error {
 	return nil
 }
 
+// GetOwnTimeZone fetches the current account's m.tz profile field from the
+// homeserver, refreshing the local cache and state store.
+func (s *Service) GetOwnTimeZone(ctx context.Context) (string, error) {
+	if s == nil || s.client == nil || s.client.Client == nil {
+		return "", ErrClientUnavailable
+	}
+	uid := s.ownUserID()
+	if uid == "" {
+		return "", ErrNotLoggedIn
+	}
+	return s.fetchUserTimeZone(ctx, uid)
+}
+
+// SetOwnTimeZone sets or clears the current account's m.tz profile field
+// (MSC4175 / Matrix v1.16). Passing an empty or whitespace-only string removes
+// the field via DELETE /profile/{userId}/m.tz.
+func (s *Service) SetOwnTimeZone(ctx context.Context, tz string) error {
+	if s == nil || s.client == nil || s.client.Client == nil {
+		return ErrClientUnavailable
+	}
+	if s.client.Client.UserID == "" {
+		return ErrNotLoggedIn
+	}
+	trimmed := strings.TrimSpace(tz)
+	if trimmed == "" {
+		if err := s.client.Client.DeleteProfileField(ctx, profileFieldTimeZone); err != nil {
+			return classifyTimeZoneError(err)
+		}
+	} else {
+		if _, ok := ParseTimeZone(trimmed); !ok {
+			return ErrInvalidTimeZone
+		}
+		if err := s.client.Client.SetProfileField(ctx, profileFieldTimeZone, trimmed); err != nil {
+			return classifyTimeZoneError(err)
+		}
+	}
+	if uid := s.ownUserID(); uid != "" {
+		s.storeCachedUserTimeZone(uid, trimmed)
+	}
+	if s.store != nil {
+		s.store.WithLock(func(st *state.Store) {
+			st.Account.TimeZone = trimmed
+		})
+	}
+	s.notify()
+	return nil
+}
+
 // GetOwnDevices lists the current account's devices merged with verification status.
 func (s *Service) GetOwnDevices(ctx context.Context) ([]OwnDeviceInfo, error) {
 	if s.client == nil || s.client.API == nil {

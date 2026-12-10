@@ -1340,6 +1340,9 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 	mutualLoading := core.NewSignal(cx, false)
 	mutualErr := core.NewSignal(cx, false)
 	mutualExpanded := core.NewSignal(cx, false)
+	userTZ := core.NewSignal(cx, "")
+	tzUser := core.NewSignal[id.UserID](cx, "")
+	clockNow := core.NewSignal(cx, a.now())
 	resettingTOFU := core.NewSignal(cx, false)
 	devicesExpanded := core.NewSignal(cx, false)
 	scrollProgress := core.NewSignal[float32](cx, 0)
@@ -1387,12 +1390,56 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 		}
 	}
 
+	effectiveUserTZ := func() string {
+		if tz := userTZ.Get(); tz != "" {
+			return tz
+		}
+		if d := getUser(); d != nil && tzUser.Get() != d.UserID {
+			return d.TimeZone
+		}
+		return ""
+	}
+
 	cx.Effect(func() {
 		uid := a.userDetailsID.Get()
 		scrollProgress.Set(0)
 		devicesExpanded.Set(false)
-
-		if uid == "" || a.matrix == nil {
+		if uid == "" {
+			encInfo.Set(nil)
+			encUser.Set("")
+			encLoading.Set(false)
+			userTZ.Set("")
+			tzUser.Set("")
+			return
+		}
+		if tzUser.GetUntracked() != uid {
+			tzUser.Set(uid)
+			initialTZ := ""
+			if d := a.userDetailsData.GetUntracked(); d != nil && d.UserID == uid {
+				if _, ok := matrix.ParseTimeZone(d.TimeZone); ok {
+					initialTZ = d.TimeZone
+				}
+			}
+			userTZ.Set(initialTZ)
+			if a.matrix != nil || a.getUserTimeZoneFn != nil {
+				go func() {
+					tz, err := a.getUserTimeZone(context.Background(), uid)
+					cx.Post(func() {
+						if a.userDetailsID.GetUntracked() != uid {
+							return
+						}
+						if err == nil {
+							if _, ok := matrix.ParseTimeZone(tz); ok {
+								userTZ.Set(tz)
+							} else {
+								userTZ.Set("")
+							}
+						}
+					})
+				}()
+			}
+		}
+		if a.matrix == nil {
 			encInfo.Set(nil)
 			encUser.Set("")
 			encLoading.Set(false)
@@ -1456,12 +1503,44 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 		}()
 	})
 
+	cx.Effect(func() {
+		if a.userDetailsID.Get() == "" {
+			return
+		}
+		if _, ok := matrix.ParseTimeZone(effectiveUserTZ()); !ok {
+			return
+		}
+		now := a.now()
+		clockNow.Set(now)
+		var stop func() bool
+		var schedule func(time.Time)
+		schedule = func(cur time.Time) {
+			rem := time.Minute - time.Duration(cur.Second())*time.Second - time.Duration(cur.Nanosecond())
+			if rem < time.Second {
+				rem = time.Minute
+			}
+			stop = cx.AfterFunc(rem, func() {
+				next := a.now()
+				clockNow.Set(next)
+				schedule(next)
+			})
+		}
+		schedule(now)
+		cx.Cleanup(func() {
+			if stop != nil {
+				stop()
+			}
+		})
+	})
+
 	closePopup := func() {
 		cancelMutualFetch()
 		startingDM.Set(false)
 		resettingTOFU.Set(false)
 		devicesExpanded.Set(false)
 		mutualExpanded.Set(false)
+		userTZ.Set("")
+		tzUser.Set("")
 		scrollProgress.Set(0)
 		a.userDetailsID.Set("")
 	}
@@ -1743,6 +1822,55 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 						if d.HasRoomRole {
 							pl := d.PowerLevel
 							rows = append(rows, a.adwActionRowFunc(cx, func() string { return locales.DetailsRoleInRoom(cx) }, func() string { return formatPowerLevelRole(locales.For(cx), pl) }, nil, nil))
+						}
+						tzRow := core.Show{
+							When: func() bool {
+								_, ok := matrix.ParseTimeZone(effectiveUserTZ())
+								return ok
+							},
+							Then: func(cx *core.Scope) core.Node {
+								return core.Group{
+									core.View{
+										StyleFunc: func() core.Style {
+											return core.Style{Height: core.Pt(1), Background: a.palette().Hairline}
+										},
+									},
+									a.adwActionRowFunc(
+										cx,
+										func() string { return locales.DetailsLocalTime(cx) },
+										func() string {
+											_, zoneText, ok := formatUserLocalTime(locales.For(cx), effectiveUserTZ(), clockNow.Get())
+											if !ok {
+												return ""
+											}
+											return zoneText
+										},
+										core.Text{
+											TestID: "user-details-local-time",
+											ContentFunc: func() string {
+												clockText, _, ok := formatUserLocalTime(locales.For(cx), effectiveUserTZ(), clockNow.Get())
+												if !ok {
+													return ""
+												}
+												return clockText
+											},
+											MaxLines: 1,
+											StyleFunc: func() core.Style {
+												return core.Style{
+													FontSize:   14,
+													FontWeight: core.FontWeightSemibold,
+													Color:      a.palette().Text,
+													FlexShrink: core.NoShrink,
+												}
+											},
+										},
+										nil,
+									),
+								}
+							},
+						}
+						rows[len(rows)-1] = core.View{
+							Children: []core.Node{rows[len(rows)-1], tzRow},
 						}
 
 						groups := []core.Node{

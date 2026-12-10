@@ -444,6 +444,7 @@ type UserDetails struct {
 	PowerLevel  int
 	ExistingDM  id.RoomID
 	IsSelf      bool
+	TimeZone    string
 }
 
 // GetUserDetails gathers known details for userID (optionally in roomID) from
@@ -467,6 +468,9 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 			}
 			if st.Account.AvatarMXC != "" {
 				d.AvatarMXC = st.Account.AvatarMXC
+			}
+			if _, ok := ParseTimeZone(st.Account.TimeZone); ok {
+				d.TimeZone = st.Account.TimeZone
 			}
 		}
 		// Check members in the active room first for display name, avatar, and role.
@@ -562,6 +566,9 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 		}
 	}
 
+	if tz, ok := s.cachedUserTimeZone(userID); ok {
+		d.TimeZone = tz
+	}
 	if d.DisplayName == "" {
 		d.DisplayName = string(userID)
 	}

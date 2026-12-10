@@ -122,6 +122,7 @@ func (s *Service) clearMemoryCaches() {
 	clear(s.presenceInflight)
 	s.presenceUnsupported = false
 	clear(s.senderInsecure)
+	clear(s.userProfiles)
 	s.mu.Unlock()
 }
 

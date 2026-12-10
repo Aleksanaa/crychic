@@ -97,6 +97,7 @@ type Service struct {
 	spaceHierarchyInflight map[id.RoomID]bool
 	serverCaps             ServerCapabilities
 	senderInsecure         senderTrustCache
+	userProfiles           map[id.UserID]cachedUserProfile
 }
 
 // NewService opens the local database and initializes the Matrix client.
@@ -126,6 +127,7 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		spaceHierarchyInflight: make(map[id.RoomID]bool),
 		serverCaps:             defaultServerCapabilities(),
 		senderInsecure:         make(senderTrustCache),
+		userProfiles:           make(map[id.UserID]cachedUserProfile),
 	}
 	svc.onSessionState = svc.handleEvent
 	svc.onSessionReload = svc.loadInitialFromDB

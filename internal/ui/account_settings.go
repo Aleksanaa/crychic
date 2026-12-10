@@ -88,6 +88,10 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	savingName := core.NewSignal(cx, false)
 	statusInput := core.NewSignal(cx, "")
 	savingStatus := core.NewSignal(cx, false)
+	timeZoneInput := core.NewSignal(cx, "")
+	savingTimeZone := core.NewSignal(cx, false)
+	timeZoneErr := core.NewSignal(cx, "")
+	timeZoneDirty := false
 	uploadingAvatar := core.NewSignal(cx, false)
 	savingBlockInvites := core.NewSignal(cx, false)
 	pendingBlockInvites := core.NewSignal[*bool](cx, nil)
@@ -142,10 +146,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 
 	serverCaps := func() matrix.ServerCapabilities {
 		_ = a.rev.Get()
-		if a.matrix == nil {
-			return matrix.ServerCapabilities{}
-		}
-		return a.matrix.ServerCapabilities()
+		return a.serverCapabilities()
 	}
 
 	activeSection := func() string {
@@ -184,14 +185,46 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		return msg
 	}
 
+	ownTimeZone := func() string {
+		tz := accountSnapshot().TimeZone
+		if _, ok := matrix.ParseTimeZone(tz); !ok {
+			return ""
+		}
+		return tz
+	}
+
 	syncProfileInputs := func() {
-		var name, status string
+		var name, status, tz string
 		a.store.WithRLock(func(st *state.Store) {
 			name = st.Account.DisplayName
 			status = st.StatusMessages[st.Account.UserID]
+			if _, ok := matrix.ParseTimeZone(st.Account.TimeZone); ok {
+				tz = st.Account.TimeZone
+			}
 		})
 		displayNameInput.Set(name)
 		statusInput.Set(status)
+		timeZoneInput.Set(tz)
+		timeZoneErr.Set("")
+		timeZoneDirty = false
+	}
+
+	refreshOwnTimeZone := func() {
+		if a.matrix == nil && a.getOwnTimeZoneFn == nil {
+			return
+		}
+		go func() {
+			tz, err := a.getOwnTimeZone(context.Background())
+			cx.Post(func() {
+				if err != nil || !a.settingsOpen.GetUntracked() || timeZoneDirty || savingTimeZone.GetUntracked() {
+					return
+				}
+				if _, ok := matrix.ParseTimeZone(tz); !ok {
+					tz = ""
+				}
+				timeZoneInput.Set(tz)
+			})
+		}()
 	}
 
 	refreshDevices := func() {
@@ -219,6 +252,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			confirmLogout.Set(false)
 			compactShowPage.Set(false)
 			syncProfileInputs()
+			refreshOwnTimeZone()
 			refreshStats()
 			if activeSection() == "devices" && devices.GetUntracked() == nil {
 				refreshDevices()
@@ -303,6 +337,54 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		}()
 	}
 
+	saveTimeZone := func(raw string) {
+		if savingTimeZone.Get() || (a.matrix == nil && a.setOwnTimeZoneFn == nil) {
+			return
+		}
+		next := strings.TrimSpace(raw)
+		if next != "" {
+			if _, ok := matrix.ParseTimeZone(next); !ok {
+				timeZoneErr.Set(locales.ErrInvalidTimeZone(cx))
+				return
+			}
+		}
+		timeZoneErr.Set("")
+		if next == ownTimeZone() {
+			timeZoneInput.Set(next)
+			timeZoneDirty = false
+			return
+		}
+		savingTimeZone.Set(true)
+		go func() {
+			err := a.setOwnTimeZone(context.Background(), next)
+			cx.Post(func() {
+				savingTimeZone.Set(false)
+				if err != nil {
+					timeZoneErr.Set(formatMatrixError(locales.For(cx), err))
+					return
+				}
+				timeZoneInput.Set(next)
+				timeZoneErr.Set("")
+				timeZoneDirty = false
+				if next == "" {
+					a.showToast(locales.SettingsTimeZoneCleared(cx))
+				} else {
+					a.showToast(locales.SettingsTimeZoneUpdated(cx))
+				}
+			})
+		}()
+	}
+
+	useSystemTimeZone := func() {
+		sysTZ := a.detectSystemTimeZone()
+		if sysTZ == "" {
+			return
+		}
+		timeZoneDirty = true
+		timeZoneInput.Set(sysTZ)
+		saveTimeZone(sysTZ)
+	}
+
 	presenceModeOption := func(label func() string, mode config.PresenceMode) adwToggleOption {
 		return adwToggleOption{
 			LabelFunc: label,
@@ -367,6 +449,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 
 	closePopup := func() {
 		editingName.Set(false)
+		timeZoneErr.Set("")
+		timeZoneDirty = false
 		confirmLogout.Set(false)
 		compactShowPage.Set(false)
 		a.settingsOpen.Set(false)
@@ -955,11 +1039,188 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						},
 					},
 				},
-				// Avatar & Identity rows
+				// Avatar, Time Zone & Identity rows
 				core.Func(func(cx *core.Scope) core.Node {
 					canSetAvatar := core.NewMemo(cx, func() bool { return serverCaps().CanSetAvatar })
+					canSetTZ := core.NewMemo(cx, func() bool { return serverCaps().CanSetTimeZone })
+					hasReadOnlyTZ := core.NewMemo(cx, func() bool { return !canSetTZ.Get() && ownTimeZone() != "" })
+					timeZoneRow := func(cx *core.Scope) core.Node {
+						inputRef := new(core.Ref)
+						sysTZ := a.detectSystemTimeZone()
+						placeholder := func() string {
+							if sysTZ != "" {
+								return sysTZ
+							}
+							return "Europe/London"
+						}
+						return core.View{
+							NoFocus: true,
+							OnPress: func(core.PressEvent) { inputRef.Focus() },
+							StyleFunc: func() core.Style {
+								return core.Style{
+									Padding: core.Edges{Left: 14, Right: 10, Top: 8, Bottom: 6},
+									Gap:     4,
+									Hover:   &core.Style{Background: a.palette().HoverBG},
+								}
+							},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{
+										Direction:  core.Row,
+										AlignItems: core.AlignCenter,
+										Gap:        8,
+									},
+									Children: []core.Node{
+										core.View{
+											Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2},
+											Children: []core.Node{
+												core.Text{
+													ContentFunc: func() string { return locales.SettingsTimeZone(cx) },
+													StyleFunc: func() core.Style {
+														return core.Style{
+															FontSize:   11.5,
+															FontWeight: core.FontWeightMedium,
+															Color:      a.palette().Subtext0,
+														}
+													},
+												},
+												core.Input{
+													Ref:             inputRef,
+													TestID:          "settings-timezone-input",
+													Value:           timeZoneInput.Get,
+													PlaceholderFunc: placeholder,
+													OnChange: func(s string) {
+														timeZoneDirty = true
+														timeZoneErr.Set("")
+														timeZoneInput.Set(s)
+													},
+													OnSubmit: func(string) { saveTimeZone(timeZoneInput.Get()) },
+													StyleFunc: func() core.Style {
+														return core.Style{
+															Height:   core.Pt(24),
+															FontSize: 14,
+															Color:    a.palette().Text,
+														}
+													},
+												},
+											},
+										},
+										core.Show{
+											When: savingTimeZone.Get,
+											Then: func(cx *core.Scope) core.Node {
+												return adwRowTrailingIcon(nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }})
+											},
+											Else: func(cx *core.Scope) core.Node {
+												return core.View{
+													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
+													Children: []core.Node{
+														core.Show{
+															When: func() bool {
+																return sysTZ != "" && strings.TrimSpace(timeZoneInput.Get()) != sysTZ
+															},
+															Then: func(cx *core.Scope) core.Node {
+																return a.adwIconButtonFunc(
+																	cx,
+																	lucide.LocateFixed,
+																	func() string { return locales.SettingsUseSystemTimeZoneNamed(cx, sysTZ) },
+																	nil,
+																	useSystemTimeZone,
+																)
+															},
+														},
+														core.Show{
+															When: func() bool { return strings.TrimSpace(timeZoneInput.Get()) != ownTimeZone() },
+															Then: func(cx *core.Scope) core.Node {
+																return a.adwIconButtonFunc(
+																	cx,
+																	lucide.Check,
+																	func() string { return locales.SettingsSaveTimeZone(cx) },
+																	nil,
+																	func() { saveTimeZone(timeZoneInput.Get()) },
+																)
+															},
+														},
+														core.Show{
+															When: func() bool { return ownTimeZone() != "" },
+															Then: func(cx *core.Scope) core.Node {
+																return a.adwIconButtonFunc(
+																	cx,
+																	lucide.X,
+																	func() string { return locales.SettingsClearTimeZone(cx) },
+																	nil,
+																	func() { saveTimeZone("") },
+																)
+															},
+														},
+													},
+												}
+											},
+										},
+									},
+								},
+								// Reserved inline feedback slot (zero layout shift): shows validation/server error or live local-time preview.
+								core.View{
+									Style: core.Style{
+										MinHeight:      core.Pt(16),
+										JustifyContent: core.JustifyCenter,
+									},
+									Children: []core.Node{
+										core.Show{
+											When: func() bool { return timeZoneErr.Get() != "" },
+											Then: func(cx *core.Scope) core.Node {
+												return core.Text{
+													TestID:      "settings-timezone-error",
+													ContentFunc: timeZoneErr.Get,
+													StyleFunc: func() core.Style {
+														return core.Style{
+															FontSize:   11.5,
+															FontWeight: core.FontWeightMedium,
+															Color:      a.palette().Red,
+														}
+													},
+												}
+											},
+											Else: func(cx *core.Scope) core.Node {
+												return core.Show{
+													When: func() bool {
+														_, ok := matrix.ParseTimeZone(strings.TrimSpace(timeZoneInput.Get()))
+														return ok
+													},
+													Then: func(cx *core.Scope) core.Node {
+														return core.Text{
+															TestID: "settings-timezone-preview",
+															ContentFunc: func() string {
+																raw := strings.TrimSpace(timeZoneInput.Get())
+																loc, ok := matrix.ParseTimeZone(raw)
+																if !ok {
+																	return ""
+																}
+																nowInLoc := a.now().In(loc)
+																_, offsetSec := nowInLoc.Zone()
+																return locales.SettingsTimeZonePreview(
+																	cx,
+																	locales.TimeShort(cx, nowInLoc),
+																	matrix.FormatUTCOffset(offsetSec),
+																)
+															},
+															StyleFunc: func() core.Style {
+																return core.Style{
+																	FontSize: 11.5,
+																	Color:    a.palette().Subtext0,
+																}
+															},
+														}
+													},
+												}
+											},
+										},
+									},
+								},
+							},
+						}
+					}
 					return core.Dynamic(func(cx *core.Scope) core.Node {
-						rows := make([]core.Node, 0, 4)
+						rows := make([]core.Node, 0, 5)
 						if canSetAvatar.Get() {
 							rows = append(rows, a.adwActionRowFunc(
 								cx,
@@ -983,6 +1244,35 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 												return a.adwIconButtonFunc(cx, lucide.Upload, func() string { return locales.SettingsChangeAvatar(cx) }, nil, pickAvatar)
 											},
 										},
+									},
+								},
+								nil,
+							))
+						}
+						if canSetTZ.Get() {
+							rows = append(rows, timeZoneRow(cx))
+						} else if hasReadOnlyTZ.Get() {
+							rows = append(rows, a.adwActionRowFunc(
+								cx,
+								func() string { return locales.DetailsLocalTime(cx) },
+								func() string {
+									_, zoneText, ok := formatUserLocalTime(locales.For(cx), ownTimeZone(), a.now())
+									if !ok {
+										return ""
+									}
+									return zoneText
+								},
+								core.Text{
+									ContentFunc: func() string {
+										clockText, _, ok := formatUserLocalTime(locales.For(cx), ownTimeZone(), a.now())
+										if !ok {
+											return ""
+										}
+										return clockText
+									},
+									MaxLines: 1,
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold, Color: a.palette().Text, FlexShrink: core.NoShrink}
 									},
 								},
 								nil,

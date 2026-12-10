@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"maunium.net/go/mautrix/event"
@@ -821,9 +822,36 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 		return msgs.ErrReportUnsupported()
 	case errors.Is(err, matrix.ErrInviteBlocked), matrix.IsInviteBlockedError(err):
 		return msgs.ErrInviteBlocked()
+	case errors.Is(err, matrix.ErrInvalidTimeZone):
+		return msgs.ErrInvalidTimeZone()
+	case errors.Is(err, matrix.ErrTimeZoneUnsupported):
+		return msgs.ErrTimeZoneUnsupported()
 	default:
 		return err.Error()
 	}
+}
+
+// formatUserLocalTime formats a validated IANA time zone and the user's current
+// local clock time in the active UI locale. Invalid or empty values return ok=false.
+func formatUserLocalTime(msgs locales.Messages, tz string, now time.Time) (clockText, zoneText string, ok bool) {
+	loc, valid := matrix.ParseTimeZone(tz)
+	if !valid {
+		return "", "", false
+	}
+	inLoc := now.In(loc)
+	if inLoc.Year() == now.Year() && inLoc.YearDay() == now.YearDay() {
+		clockText = msgs.TimeShort(inLoc)
+	} else {
+		clockText = msgs.DetailsLocalTimeWeekday(inLoc)
+	}
+	_, offsetSec := inLoc.Zone()
+	offset := matrix.FormatUTCOffset(offsetSec)
+	if tz == offset {
+		zoneText = tz
+	} else {
+		zoneText = msgs.DetailsTimeZoneOffset(tz, offset)
+	}
+	return clockText, zoneText, true
 }
 
 func formatTrustStateLabel(msgs locales.Messages, t id.TrustState) string {

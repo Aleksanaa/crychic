@@ -300,6 +300,13 @@ settingsAvatarRemoved: Profile avatar removed
 settingsGroupAccount: Account
 settingsAvatar: Avatar
 settingsAvatarDesc: Shown in rooms and member lists
+settingsTimeZone: Time Zone
+settingsUseSystemTimeZoneNamed: "Use system time zone ({tz})"
+settingsSaveTimeZone: Save time zone
+settingsClearTimeZone: Clear time zone
+settingsTimeZoneUpdated: Time zone updated
+settingsTimeZoneCleared: Time zone cleared
+settingsTimeZonePreview: "Local time: {time} ({offset})"
 settingsStatusMessage: Status
 settingsStatusPlaceholder: What are you up to?
 settingsSetStatus: Set status
@@ -626,6 +633,8 @@ errVerifyEmojiUnavailable: Emoji comparison is not available
 errReportUnsupported: Your homeserver does not support this kind of report
 errInviteBlocked: This user has blocked room invites
 errNotifyRulesNotLoaded: Notification settings have not loaded yet
+errInvalidTimeZone: Enter a valid time zone name, such as Europe/London
+errTimeZoneUnsupported: Your homeserver does not support profile time zones
 
 # Attachments & downloads
 attachTitle: Attachments
@@ -884,6 +893,9 @@ detailsMutualRoomsEmpty: No mutual rooms
 detailsMutualRoomsLoadFailed: Could not load mutual rooms
 detailsMutualRoomsShowAll: "Show all ({count})"
 detailsMutualRoomsShowFewer: Show fewer
+detailsLocalTime: Local Time
+detailsLocalTimeWeekday: "{t, date, ::E} {t, time, short}"
+detailsTimeZoneOffset: "{tz} ({offset})"
 detailsRoleMember: Member
 detailsRoleModerator: Moderator
 detailsRoleAdmin: Admin

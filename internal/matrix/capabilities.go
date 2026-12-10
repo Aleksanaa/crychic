@@ -22,6 +22,7 @@ type ServerCapabilities struct {
 	Loaded            bool
 	CanSetDisplayName bool
 	CanSetAvatar      bool
+	CanSetTimeZone    bool
 	// DefaultRoomVersion is empty when the server does not advertise
 	// m.room_versions. The spec fallback ("1" as the only stable version)
 	// would turn every upgrade offer into a downgrade, so none is offered.
@@ -70,7 +71,7 @@ func (p *capProfileFields) canSet(field string) bool {
 	return !slices.Contains(p.Disallowed, field)
 }
 
-func parseServerCapabilities(caps *mautrix.RespCapabilities, media *mautrix.RespMediaConfig) ServerCapabilities {
+func parseServerCapabilities(caps *mautrix.RespCapabilities, media *mautrix.RespMediaConfig, versions *mautrix.RespVersions) ServerCapabilities {
 	out := defaultServerCapabilities()
 	out.Loaded = true
 	if media != nil && media.UploadSize > 0 {
@@ -80,12 +81,21 @@ func parseServerCapabilities(caps *mautrix.RespCapabilities, media *mautrix.Resp
 		return out
 	}
 	// m.profile_fields supersedes the deprecated m.set_displayname and m.set_avatar_url.
-	if pf, ok := parseProfileFields(caps.Custom["m.profile_fields"]); ok {
+	rawPF := caps.Custom["m.profile_fields"]
+	if rawPF == nil {
+		rawPF = caps.Custom["uk.tcpip.msc4133.profile_fields"]
+	}
+	if pf, ok := parseProfileFields(rawPF); ok {
 		out.CanSetDisplayName = pf.canSet("displayname")
 		out.CanSetAvatar = pf.canSet("avatar_url")
+		out.CanSetTimeZone = pf.canSet(profileFieldTimeZone)
 	} else {
 		out.CanSetDisplayName = caps.SetDisplayname.IsEnabled()
 		out.CanSetAvatar = caps.SetAvatarURL.IsEnabled()
+		// Per Matrix v1.16, when m.profile_fields is absent, custom profile fields are
+		// supported if /versions advertises v1.16+ or MSC4133.
+		out.CanSetTimeZone = versions.Supports(mautrix.FeatureArbitraryProfileFields) ||
+			versions.Supports(mautrix.FeatureUnstableProfileFields)
 	}
 	if rv := caps.RoomVersions; rv != nil && rv.Default != "" {
 		out.DefaultRoomVersion = id.RoomVersion(rv.Default)
@@ -130,11 +140,16 @@ func (s *Service) fetchServerCapabilities(ctx context.Context) {
 		s.log.Warn().Err(err).Msg("Failed to fetch server capabilities")
 		return
 	}
+	if s.client.Client.SpecVersions == nil {
+		if err := s.client.CheckServerVersions(ctx); err != nil {
+			s.log.Warn().Err(err).Msg("Failed to fetch server versions")
+		}
+	}
 	media, err := s.client.Client.GetMediaConfig(ctx)
 	if err != nil {
 		s.log.Warn().Err(err).Msg("Failed to fetch media config, upload limit unknown")
 	}
-	sc := parseServerCapabilities(caps, media)
+	sc := parseServerCapabilities(caps, media, s.client.Client.SpecVersions)
 	s.mu.Lock()
 	s.serverCaps = sc
 	s.mu.Unlock()
