@@ -306,6 +306,10 @@ settingsPrivacyPrivateReadReceipts: 私密已读回执
 settingsPrivacyPrivateReadReceiptsDesc: 清除未读计数，但不向他人显示已读状态
 settingsPrivacyTypingNotifications: 发送输入状态
 settingsPrivacyTypingNotificationsDesc: 向他人显示你正在输入消息
+settingsPrivacyGroupInvites: 邀请
+settingsPrivacyBlockInvites: 屏蔽所有房间邀请
+settingsPrivacyBlockInvitesDesc: 自动拒绝来自所有用户的房间邀请，跨设备同步
+settingsPrivacyBlockInvitesFailed: "无法更新邀请设置：{err}"
 settingsStorageGroupCache: 媒体缓存
 settingsStorageCacheLimit: 缓存上限
 settingsStorageCachedMedia: 已缓存媒体
@@ -564,6 +568,7 @@ errVerifyNothingConfirm: 没有可确认的内容
 errNotifyRulesNotLoaded: 通知设置尚未加载
 errVerifyEmojiUnavailable: 当前无法使用表情符号核对
 errReportUnsupported: 你的主服务器不支持此类举报
+errInviteBlocked: 该用户已屏蔽房间邀请
 
 # Attachments & downloads
 attachTitle: 附件

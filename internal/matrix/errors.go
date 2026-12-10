@@ -24,6 +24,7 @@ var (
 	ErrNotifyRulesNotLoaded   = errors.New("notification rules not loaded yet")
 	ErrNotifyKeywordSlash     = errors.New("keywords cannot contain slashes")
 	ErrReportUnsupported      = errors.New("this homeserver does not support this kind of report")
+	ErrInviteBlocked          = errors.New("this user has blocked room invites")
 )
 
 // UploadTooLargeError reports a file over the upload size limit, detected

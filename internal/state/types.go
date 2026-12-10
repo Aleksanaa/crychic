@@ -412,6 +412,7 @@ type AccountState struct {
 	VerificationChecked bool
 	HasCrossSigning     bool
 	HasSSSS             bool
+	BlockInvites        bool
 	UserID              id.UserID
 	DeviceID            id.DeviceID
 	HomeserverURL       string

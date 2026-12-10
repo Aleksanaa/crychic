@@ -110,6 +110,9 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 			s.media.Clear()
 		}
 		s.store.Clear()
+		s.store.WithLock(func(st *state.Store) {
+			st.Account.BlockInvites = false
+		})
 		s.loadReadPositions(context.Background())
 	}
 
@@ -408,6 +411,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 			}
 		}
 
+		applyInvitePermissionConfigLocked(st, syncEvt.AccountData)
 		addedInvites, removedInvites = applyInvitesLocked(st, syncEvt)
 		st.RebuildSpacesLocked()
 	})

@@ -606,7 +606,7 @@ func (s *Service) OpenOrCreateDM(ctx context.Context, userID id.UserID) (id.Room
 		},
 	})
 	if err != nil {
-		return "", err
+		return "", classifyInviteError(err)
 	}
 	return resp.RoomID, nil
 }

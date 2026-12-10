@@ -104,6 +104,7 @@ type App struct {
 	acceptInviteFn         func(ctx context.Context, roomID id.RoomID) error
 	rejectInviteFn         func(ctx context.Context, roomID id.RoomID) error
 	rejectInviteAndBlockFn func(ctx context.Context, roomID id.RoomID) error
+	setBlockInvitesFn      func(ctx context.Context, block bool) error
 
 	chatView *chatView
 

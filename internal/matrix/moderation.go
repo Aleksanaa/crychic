@@ -192,7 +192,7 @@ func (s *Service) InviteUser(ctx context.Context, roomID id.RoomID, userID id.Us
 		return fmt.Errorf("enter a full Matrix ID (e.g. @user:example.org)")
 	}
 	_, err := s.client.Client.InviteUser(ctx, roomID, &mautrix.ReqInviteUser{UserID: uid})
-	return err
+	return classifyInviteError(err)
 }
 
 // KickUser removes userID from roomID with an optional reason.

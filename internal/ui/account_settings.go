@@ -89,6 +89,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	statusInput := core.NewSignal(cx, "")
 	savingStatus := core.NewSignal(cx, false)
 	uploadingAvatar := core.NewSignal(cx, false)
+	savingBlockInvites := core.NewSignal(cx, false)
+	pendingBlockInvites := core.NewSignal[*bool](cx, nil)
 
 	devices := core.NewSignal[*[]matrix.OwnDeviceInfo](cx, nil)
 	devicesLoading := core.NewSignal(cx, false)
@@ -103,6 +105,39 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		var acc state.AccountState
 		a.store.WithRLock(func(st *state.Store) { acc = st.Account })
 		return acc
+	}
+
+	blockInvitesValue := func() bool {
+		if p := pendingBlockInvites.Get(); p != nil {
+			return *p
+		}
+		return accountSnapshot().BlockInvites
+	}
+
+	setBlockInvites := func(on bool) {
+		if savingBlockInvites.Get() {
+			return
+		}
+		fn := a.setBlockInvitesFn
+		if fn == nil {
+			if a.matrix == nil {
+				return
+			}
+			fn = a.matrix.SetBlockInvites
+		}
+		want := on
+		pendingBlockInvites.Set(&want)
+		savingBlockInvites.Set(true)
+		go func() {
+			err := fn(context.Background(), want)
+			cx.Post(func() {
+				savingBlockInvites.Set(false)
+				pendingBlockInvites.Set(nil)
+				if err != nil {
+					a.showToast(locales.SettingsPrivacyBlockInvitesFailed(cx, formatMatrixError(locales.For(cx), err)))
+				}
+			})
+		}()
 	}
 
 	serverCaps := func() matrix.ServerCapabilities {
@@ -1324,6 +1359,48 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						func() bool { return !a.disableTypingNotifications.Get() },
 						nil,
 						a.setSendTypingNotifications,
+					),
+				),
+				a.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsPrivacyGroupInvites(pageCx) }, nil,
+					a.adwActionRowFunc(
+						pageCx,
+						func() string { return locales.SettingsPrivacyBlockInvites(pageCx) },
+						func() string { return locales.SettingsPrivacyBlockInvitesDesc(pageCx) },
+						core.View{
+							Style: core.Style{
+								Direction:  core.Row,
+								AlignItems: core.AlignCenter,
+								Gap:        8,
+								FlexShrink: core.NoShrink,
+							},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{
+										Width:          core.Pt(16),
+										Height:         core.Pt(16),
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+										FlexShrink:     core.NoShrink,
+									},
+									Children: []core.Node{
+										core.Show{
+											When: savingBlockInvites.Get,
+											Then: func(pageCx *core.Scope) core.Node {
+												return nsui.Spinner{Size: 14, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }}
+											},
+										},
+									},
+								},
+								a.adwSwitch(
+									pageCx,
+									func() string { return locales.SettingsPrivacyBlockInvites(pageCx) },
+									blockInvitesValue,
+									savingBlockInvites.Get,
+									setBlockInvites,
+								),
+							},
+						},
+						nil,
 					),
 				),
 			},

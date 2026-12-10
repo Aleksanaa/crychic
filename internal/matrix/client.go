@@ -54,7 +54,8 @@ type Service struct {
 
 	// pushRulesMu serializes multi-request push rule writes so that two quick
 	// changes to one room cannot interleave into a mixed rule set.
-	pushRulesMu sync.Mutex
+	pushRulesMu  sync.Mutex
+	invitePermMu sync.Mutex
 
 	readSaveMu       sync.Mutex
 	pendingReadPos   map[id.RoomID]state.ReadPosition
@@ -662,6 +663,7 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 		s.applySyncComplete(batch)
 	}
 	s.loadReadPositions(ctx)
+	s.loadInvitePermissionConfig(ctx)
 	go s.fetchServerCapabilities(ctx)
 	s.mu.Lock()
 	s.initialLoaded = true

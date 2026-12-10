@@ -267,7 +267,7 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUsage, Cmd: "invite"}
 		}
 		if _, err := s.client.Client.InviteUser(ctx, roomID, &mautrix.ReqInviteUser{UserID: id.UserID(target)}); err != nil {
-			return CommandResult{Handled: true}, err
+			return CommandResult{Handled: true}, classifyInviteError(err)
 		}
 		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackInvited, FeedbackTarget: target}, nil
 	case "kick":

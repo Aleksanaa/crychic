@@ -801,6 +801,8 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 		return msgs.SettingsNotifKeywordSlash()
 	case errors.Is(err, matrix.ErrReportUnsupported):
 		return msgs.ErrReportUnsupported()
+	case errors.Is(err, matrix.ErrInviteBlocked), matrix.IsInviteBlockedError(err):
+		return msgs.ErrInviteBlocked()
 	default:
 		return err.Error()
 	}

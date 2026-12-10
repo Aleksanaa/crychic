@@ -352,6 +352,10 @@ settingsPrivacyPrivateReadReceipts: Private Read Receipts
 settingsPrivacyPrivateReadReceiptsDesc: Clear unread counts without showing others you read their messages
 settingsPrivacyTypingNotifications: Send Typing Notifications
 settingsPrivacyTypingNotificationsDesc: Let others see when you are typing a message
+settingsPrivacyGroupInvites: Invites
+settingsPrivacyBlockInvites: Block all room invites
+settingsPrivacyBlockInvitesDesc: Automatically reject incoming room invites from all users, synced across devices
+settingsPrivacyBlockInvitesFailed: "Could not update invite setting: {err}"
 settingsStorageGroupCache: Media Cache
 settingsStorageCacheLimit: Cache Limit
 settingsStorageCachedMedia: Cached Media
@@ -611,6 +615,7 @@ errVerifyNoRequest: No verification request to accept
 errVerifyNothingConfirm: Nothing to confirm
 errVerifyEmojiUnavailable: Emoji comparison is not available
 errReportUnsupported: Your homeserver does not support this kind of report
+errInviteBlocked: This user has blocked room invites
 errNotifyRulesNotLoaded: Notification settings have not loaded yet
 
 # Attachments & downloads
