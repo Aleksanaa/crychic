@@ -52,6 +52,10 @@ type Store struct {
 
 	// Per-room pinned messages (most recently pinned first).
 	PinnedMessages map[id.RoomID][]PinnedMessage
+
+	// Per-room thread summaries keyed by thread root.
+	Threads    map[id.RoomID]map[id.EventID]ThreadSummary
+	ThreadsRev map[id.RoomID]uint64
 }
 
 // NewStore creates an initialized empty state store.
@@ -72,6 +76,8 @@ func NewStore() *Store {
 		ReadPositions:    make(map[id.RoomID]ReadPosition),
 		ReadReceipts:     make(map[id.RoomID]map[id.UserID]Receipt),
 		PinnedMessages:   make(map[id.RoomID][]PinnedMessage),
+		Threads:          make(map[id.RoomID]map[id.EventID]ThreadSummary),
+		ThreadsRev:       make(map[id.RoomID]uint64),
 	}
 	s.RebuildSpacesLocked()
 	return s
@@ -131,6 +137,8 @@ func (s *Store) Clear() {
 	s.ReadPositions = make(map[id.RoomID]ReadPosition)
 	s.ReadReceipts = make(map[id.RoomID]map[id.UserID]Receipt)
 	s.PinnedMessages = make(map[id.RoomID][]PinnedMessage)
+	s.Threads = make(map[id.RoomID]map[id.EventID]ThreadSummary)
+	s.ThreadsRev = make(map[id.RoomID]uint64)
 	s.RebuildSpacesLocked()
 }
 
@@ -618,6 +626,42 @@ func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {
 	})
 	s.Timelines[roomID] = list
 	s.TimelineRev[roomID]++
+}
+
+// SetThreadSummariesLocked replaces the summaries of roots in roomID with
+// sums; roots missing from sums have no known replies and are removed.
+func (s *Store) SetThreadSummariesLocked(roomID id.RoomID, roots []id.EventID, sums map[id.EventID]ThreadSummary) bool {
+	byRoot := s.Threads[roomID]
+	changed := false
+	for _, root := range roots {
+		next, ok := sums[root]
+		prev, had := byRoot[root]
+		switch {
+		case ok && (!had || prev != next):
+			if byRoot == nil {
+				byRoot = make(map[id.EventID]ThreadSummary)
+				s.Threads[roomID] = byRoot
+			}
+			byRoot[root] = next
+			changed = true
+		case !ok && had:
+			delete(byRoot, root)
+			changed = true
+		}
+	}
+	if changed {
+		s.ThreadsRev[roomID]++
+	}
+	return changed
+}
+
+// DropThreadsLocked forgets every thread summary of roomID.
+func (s *Store) DropThreadsLocked(roomID id.RoomID) {
+	if _, ok := s.Threads[roomID]; !ok {
+		return
+	}
+	delete(s.Threads, roomID)
+	s.ThreadsRev[roomID]++
 }
 
 // MessageIndexInSlice returns the index of eventID in msgs, or -1 if absent.

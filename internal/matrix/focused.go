@@ -166,6 +166,7 @@ func (s *Service) focusEvent(ctx context.Context, roomID id.RoomID, targetEventI
 	}
 
 	s.cacheEvents(roomID, resp.RelatedEvents, resp.Before, []*database.Event{resp.Event}, resp.After)
+	s.refreshThreadSummariesFor(ctx, roomID, resp.Before, []*database.Event{resp.Event}, resp.After)
 
 	resolvedTarget := targetEventID
 	if resp.Event.RelationType == event.RelReplace && resp.Event.RelatesTo != "" {
@@ -324,6 +325,7 @@ func (s *Service) PaginateFocusedOlder(ctx context.Context, roomID id.RoomID) er
 			return err
 		}
 		s.cacheEvents(roomID, resp.RelatedEvents, resp.Events)
+		s.refreshThreadSummariesFor(ctx, roomID, resp.Events)
 
 		// DirectionBackward returns newest first; reverse into chronological order.
 		converted := make([]*state.Message, 0, len(resp.Events))
@@ -433,6 +435,7 @@ func (s *Service) PaginateFocusedNewer(ctx context.Context, roomID id.RoomID) er
 			return err
 		}
 		s.cacheEvents(roomID, resp.RelatedEvents, resp.Events)
+		s.refreshThreadSummariesFor(ctx, roomID, resp.Events)
 
 		// DirectionForward returns events in chronological order.
 		converted := make([]*state.Message, 0, len(resp.Events))

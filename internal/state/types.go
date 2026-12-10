@@ -278,6 +278,15 @@ type ReplyRef struct {
 	Resolved        bool
 }
 
+// ThreadSummary aggregates the known replies of a thread root.
+type ThreadSummary struct {
+	Count int
+	// Participated is true when the user sent the root or any reply.
+	Participated bool
+	Latest       ReplyRef
+	LatestAt     time.Time
+}
+
 // EditRef identifies the message currently being edited in the composer.
 type EditRef struct {
 	EventID  id.EventID
@@ -348,13 +357,15 @@ type Message struct {
 	Location      *Location
 	// MediaThumbMXC, MediaThumbFile and MediaThumbMime name the thumbnail
 	// a video carries, when it has one.
-	MediaThumbMXC    id.ContentURIString
-	MediaThumbFile   *event.EncryptedFileInfo
-	MediaThumbMime   string
-	MediaDuration    time.Duration
-	ServerNotice     *ServerNotice
-	IsSticker        bool
-	ReplyTo          *ReplyRef
+	MediaThumbMXC  id.ContentURIString
+	MediaThumbFile *event.EncryptedFileInfo
+	MediaThumbMime string
+	MediaDuration  time.Duration
+	ServerNotice   *ServerNotice
+	IsSticker      bool
+	ReplyTo        *ReplyRef
+	// ThreadRoot is the thread root this event belongs to (m.thread relation).
+	ThreadRoot       id.EventID
 	Reactions        []Reaction
 	Receipts         []Receipt
 	IsEdited         bool

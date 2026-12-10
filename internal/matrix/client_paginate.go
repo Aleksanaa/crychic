@@ -35,6 +35,7 @@ func (s *Service) evictInactiveRooms(roomIDs []id.RoomID) {
 			delete(st.Members, rid)
 			st.MembersRev[rid]++
 			trimTimelineHeadLocked(st, rid, maxInactiveTimelineMsgs)
+			st.DropThreadsLocked(rid)
 		}
 	})
 }

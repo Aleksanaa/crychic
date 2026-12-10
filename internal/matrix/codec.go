@@ -584,6 +584,7 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		IsPending:       strings.HasPrefix(string(ev.ID), "~"),
 		SendError:       sendErr,
 		DecryptionError: ev.DecryptionError,
+		ThreadRoot:      threadRootOf(ev),
 	}
 
 	if msg.IsRedacted {

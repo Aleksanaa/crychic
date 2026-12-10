@@ -68,9 +68,14 @@ func (s *Service) handleEvent(raw any) {
 		}
 
 	case *jsoncmd.EventsDecrypted:
+		roots := make(map[id.EventID]struct{})
 		for _, dbEvt := range evt.Events {
 			s.ingestDecryptedEvent(evt.RoomID, dbEvt)
+			if root := threadRootOf(dbEvt); root != "" {
+				roots[root] = struct{}{}
+			}
 		}
+		s.refreshTouchedThreads(context.Background(), map[id.RoomID]map[id.EventID]struct{}{evt.RoomID: roots})
 		s.notify()
 		s.releaseDecryptedNotifications(evt.RoomID, evt.Events)
 
@@ -126,6 +131,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 	missingPreviewRows := make(map[database.EventRowID]id.RoomID)
 	pinnedUpdateRooms := make(map[id.RoomID]struct{})
 	readMarkers := make(map[id.RoomID]id.EventID)
+	threadRoots := make(map[id.RoomID]map[id.EventID]struct{})
 	var unignored []id.UserID
 	addTarget := func(m map[id.RoomID]map[id.EventID]struct{}, roomID id.RoomID, evtID id.EventID) {
 		if roomID == "" || evtID == "" {
@@ -178,6 +184,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 				delete(st.MembersRev, rid)
 				delete(st.Typing, rid)
 				delete(st.ReadPositions, rid)
+				st.DropThreadsLocked(rid)
 			}
 		}
 
@@ -200,6 +207,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 				localEvents[ev.RowID] = ev
 				s.eventCache.Put(ev.RowID, ev)
 				s.cacheStateEventLocked(roomID, ev)
+				addTarget(threadRoots, roomID, threadRootOf(ev))
 				if ev.StateKey != nil {
 					switch ev.Type {
 					case event.StateMember.Type, event.StatePowerLevels.Type, event.StateCreate.Type:
@@ -455,6 +463,19 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 		pCancel()
 	}
 
+	threadCtx := context.Background()
+	for roomID, edits := range editUpdates {
+		for _, ev := range edits {
+			addTarget(threadRoots, roomID, s.threadRootOfEventID(threadCtx, roomID, ev.RelatesTo))
+		}
+	}
+	for roomID, ids := range redactionTargets {
+		for evtID := range ids {
+			addTarget(threadRoots, roomID, s.threadRootOfEventID(threadCtx, roomID, evtID))
+		}
+	}
+	s.refreshTouchedThreads(threadCtx, threadRoots)
+
 	if len(reactionTargets) > 0 || len(redactionTargets) > 0 {
 		s.applySyncReactionAndRedactionUpdates(reactionTargets, redactionTargets)
 	}
@@ -699,6 +720,9 @@ func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationRes
 		}
 		changed = historyChanged || st.TimelineRev[roomID] != beforeRev
 	})
+	if s.refreshThreadSummariesFor(context.Background(), roomID, resp.Events) {
+		changed = true
+	}
 
 	s.resolvePendingRepliesAsync(roomID, missingReplies)
 	return changed
