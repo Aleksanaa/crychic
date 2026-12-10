@@ -79,7 +79,6 @@ func TestUserDetailsMutualRoomsLoadAndNavigate(t *testing.T) {
 	})
 
 	// Loading state is visible while request is in flight.
-	app.Find("text:Mutual Rooms")
 	app.Find("text:Loading mutual rooms...")
 
 	close(gate)

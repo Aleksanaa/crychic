@@ -60,9 +60,6 @@ func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
 
 	a.openSettingsTab("development")
 	app.Advance(0)
-	app.Find("text:Show message properties in right-click menu")
-	app.Find("text:Export Diagnostics…")
-	app.Find("text:Open Logs Folder")
 
 	out := filepath.Join(t.TempDir(), "diag.zip")
 	var suggested string

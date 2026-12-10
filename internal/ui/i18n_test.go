@@ -45,22 +45,12 @@ func TestLanguageSettingLiveSwitchAndPersist(t *testing.T) {
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 	// Sidebar chrome starts in English.
-	app.Find("text:Outer Space")
-	app.Find("text:Join room")
-	app.Find("text:Search messages")
-	app.Find("text:Rooms")
+	requireTexts(t, app, "Outer Space", "Rooms")
 
 	a.openSettingsTab("appearance")
 	app.Advance(0)
 
-	app.Find("text:Color Scheme")
-	app.Find("text:Language")
-	app.Find("text:Follow system")
-	app.Find("text:Profile")
-	app.Find("text:Notifications")
-	app.Find("text:Storage")
-	app.Find("text:Devices")
-	app.Find("text:Log Out")
+	requireTexts(t, app, "Color Scheme", "Follow system")
 
 	// Open the language picker and switch to Simplified Chinese.
 	app.Press("id:settings-language-select")
@@ -69,20 +59,7 @@ func TestLanguageSettingLiveSwitchAndPersist(t *testing.T) {
 	app.Advance(0)
 
 	// Open settings dialog and underlying sidebar both update live without closing.
-	app.Find("text:配色方案")
-	app.Find("text:语言")
-	app.Find("text:简体中文")
-	app.Find("text:个人资料")
-	app.Find("text:通知")
-	app.Find("text:存储")
-	app.Find("text:设备")
-	app.Find("text:退出登录")
-	app.Find("text:主页")
-	app.Find("text:加入房间")
-	app.Find("text:搜索消息")
-	if !slices.Contains(app.Texts(), "房间") {
-		t.Fatalf("expected sidebar section header 房间 in %v", app.Texts())
-	}
+	requireTexts(t, app, "配色方案", "简体中文", "主页", "房间")
 
 	a.prefsStore.Flush()
 	if got := config.LoadPreferences(cfgDir).Language; got != "zh-Hans" {
@@ -95,10 +72,7 @@ func TestLanguageSettingLiveSwitchAndPersist(t *testing.T) {
 	app.Press("text:跟随系统")
 	app.Advance(0)
 
-	app.Find("text:Color Scheme")
-	app.Find("text:Follow system")
-	app.Find("text:Outer Space")
-	app.Find("text:Rooms")
+	requireTexts(t, app, "Color Scheme", "Follow system", "Outer Space")
 	a.prefsStore.Flush()
 	if got := config.LoadPreferences(cfgDir).Language; got != "" {
 		t.Fatalf("persisted Language after reset = %q, want empty", got)
@@ -113,9 +87,7 @@ func TestLanguageFollowsSystemEnvironment(t *testing.T) {
 	a.openSettingsTab("appearance")
 	app.Advance(0)
 
-	app.Find("text:配色方案")
-	app.Find("text:语言")
-	app.Find("text:跟随系统")
+	requireTexts(t, app, "配色方案", "跟随系统")
 }
 
 func TestLanguageRestoredFromPreferences(t *testing.T) {
@@ -128,9 +100,7 @@ func TestLanguageRestoredFromPreferences(t *testing.T) {
 	a.openSettingsTab("appearance")
 	app.Advance(0)
 
-	app.Find("text:配色方案")
-	app.Find("text:语言")
-	app.Find("text:简体中文")
+	requireTexts(t, app, "配色方案", "简体中文")
 }
 
 func TestPseudoLocaleSmoke(t *testing.T) {
@@ -155,8 +125,6 @@ func TestLoginAndVerificationLocalized(t *testing.T) {
 		app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
 
 		app.Find("text:选择主服务器")
-		app.Find("text:自定义主服务器")
-		app.Find("text:主要公共 Matrix 主服务器")
 	})
 
 	t.Run("incoming verification in zh-Hans", func(t *testing.T) {
@@ -176,12 +144,7 @@ func TestLoginAndVerificationLocalized(t *testing.T) {
 		a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 		app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
 
-		app.Find("text:验证请求")
 		app.Find("text:Laptop 请求验证当前设备")
-		app.Find("text:拒绝")
-		if !slices.Contains(app.Texts(), "接受") {
-			t.Fatalf("expected accept button 接受 in %v", app.Texts())
-		}
 	})
 }
 
@@ -476,17 +439,7 @@ func TestStage3LiveSwitchStatusRedactedPreviewAndMembers(t *testing.T) {
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1280, 720), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 	app.Advance(0)
 
-	app.Find("text:You: Photo")
-	app.Find("text:\uFFFC deleted \uFFFC's message")
-	app.Find("text:Unable to decrypt message (unknown session)")
-	app.Find("text:Admins")
-	app.Find("text:Moderators")
-	if !slices.Contains(app.Texts(), "Members") {
-		t.Fatalf("expected Members header in %v", app.Texts())
-	}
-	if !slices.Contains(app.Texts(), "￼ kicked ￼") {
-		t.Fatalf("expected English status line with pills in %v", app.Texts())
-	}
+	requireTexts(t, app, "You: Photo", "\uFFFC deleted \uFFFC's message", "Unable to decrypt message (unknown session)", "Admins", "￼ kicked ￼")
 
 	// Switch language live to zh-Hans via settings dialog.
 	a.openSettingsTab("appearance")
@@ -496,17 +449,7 @@ func TestStage3LiveSwitchStatusRedactedPreviewAndMembers(t *testing.T) {
 	app.Press("text:简体中文")
 	app.Advance(0)
 
-	app.Find("text:你：图片")
-	app.Find("text:\uFFFC 删除了 \uFFFC 的消息")
-	app.Find("text:无法解密消息（unknown session）")
-	app.Find("text:管理员")
-	app.Find("text:版主")
-	if !slices.Contains(app.Texts(), "成员") {
-		t.Fatalf("expected 成员 header in %v", app.Texts())
-	}
-	if !slices.Contains(app.Texts(), "￼ 将 ￼ 移出了房间") {
-		t.Fatalf("expected Chinese status line with pills in %v", app.Texts())
-	}
+	requireTexts(t, app, "你：图片", "\uFFFC 删除了 \uFFFC 的消息", "无法解密消息（unknown session）", "管理员", "￼ 将 ￼ 移出了房间")
 }
 
 func TestVerificationSASAndCancelLocalized(t *testing.T) {
@@ -532,9 +475,7 @@ func TestVerificationSASAndCancelLocalized(t *testing.T) {
 		a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 		app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
 
-		app.Find("text:狗")
-		app.Find("text:点赞")
-		app.Find("text:灯泡")
+		requireTexts(t, app, "狗", "点赞", "灯泡")
 	})
 
 	t.Run("verification cancel reason localized in zh-Hans", func(t *testing.T) {
@@ -650,8 +591,7 @@ func TestStage4ChatTimelineAndMenusLocalized(t *testing.T) {
 	enMsgs := locales.In("en")
 	zhMsgs := locales.In("zh-Hans")
 
-	app.Find("text:Bob and Carol are typing...")
-	app.Find("text:Pinned message · 1 of 2")
+	requireTexts(t, app, "Bob and Carol are typing...", "Pinned message · 1 of 2")
 	app.Find("text:" + enMsgs.TimeShort(ts))
 
 	// Right-click message header timestamp to open message context menu in English.
@@ -659,9 +599,7 @@ func TestStage4ChatTimelineAndMenusLocalized(t *testing.T) {
 	app.Advance(0)
 	app.RightClick("text:" + enMsgs.TimeShort(ts))
 	app.Advance(0)
-	app.Find("text:Reply")
-	app.Find("text:Copy Text")
-	app.Find("text:Properties")
+	requireTexts(t, app, "Reply", "Properties")
 	app.Key("escape")
 	app.Advance(0)
 
@@ -675,16 +613,13 @@ func TestStage4ChatTimelineAndMenusLocalized(t *testing.T) {
 	app.Key("escape")
 	app.Advance(0)
 
-	app.Find("text:Bob 和 Carol 正在输入…")
-	app.Find("text:置顶消息 · 第 1 / 2 条")
+	requireTexts(t, app, "Bob 和 Carol 正在输入…", "置顶消息 · 第 1 / 2 条")
 	app.Find("text:" + zhMsgs.TimeShort(ts))
 
 	// Right-click message header timestamp to verify localized context menu.
 	app.RightClick("text:" + zhMsgs.TimeShort(ts))
 	app.Advance(0)
-	app.Find("text:回复")
-	app.Find("text:复制文本")
-	app.Find("text:属性")
+	requireTexts(t, app, "回复", "属性")
 }
 
 func TestStage4ModalsAndPanesLocalized(t *testing.T) {

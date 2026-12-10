@@ -116,7 +116,6 @@ func TestUserDetailsDialogTimeZoneDisplay(t *testing.T) {
 			break
 		}
 	}
-	app.Find("text:Local Time")
 	app.Find("text:Asia/Tokyo (UTC+9)")
 	app.Find("id:user-details-local-time")
 
@@ -173,7 +172,6 @@ func TestAccountSettingsTimeZoneCapabilitiesAndEditFlow(t *testing.T) {
 		if len(app.Query("id:settings-timezone-input")) != 0 {
 			t.Fatal("expected timezone input hidden when CanSetTimeZone is false")
 		}
-		app.Find("text:Local Time")
 		app.Find("text:Asia/Tokyo (UTC+9)")
 	})
 

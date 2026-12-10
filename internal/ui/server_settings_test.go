@@ -38,16 +38,6 @@ func newServerSettingsTestApp(t *testing.T, fetch func(context.Context) (matrix.
 	return a, app
 }
 
-func requireTexts(t *testing.T, app *nsgotest.App, want ...string) {
-	t.Helper()
-	texts := app.Texts()
-	for _, w := range want {
-		if !slices.Contains(texts, w) {
-			t.Fatalf("expected %q in texts %v", w, texts)
-		}
-	}
-}
-
 func TestServerSettingsShowsDetails(t *testing.T) {
 	var calls atomic.Int32
 	a, app := newServerSettingsTestApp(t, func(context.Context) (matrix.ServerInfo, error) {

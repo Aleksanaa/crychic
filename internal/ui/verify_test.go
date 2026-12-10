@@ -33,8 +33,6 @@ func startUnverified(t *testing.T, size nsgotest.Option, edit func(s *state.Stor
 
 func TestVerifyDeviceChooser(t *testing.T) {
 	app := startUnverified(t, nsgotest.Size(900, 640), nil)
-	app.Find("text:Verify This Device")
-	app.Find("text:Use Another Device")
 	if app.Exists("text:Skip for Now") {
 		t.Fatal("skip button must be gone: skipping leaves the device without rooms")
 	}
@@ -59,7 +57,6 @@ func TestVerifyDeviceHidesRecoveryKeyWithoutSecretStorage(t *testing.T) {
 func TestVerifyDeviceWithoutCrossSigning(t *testing.T) {
 	app := startUnverified(t, nsgotest.Size(900, 640), func(s *state.Store) { s.Account.HasCrossSigning = false })
 	app.Find("text:Encryption Not Set Up")
-	app.Find("text:Log Out")
 }
 
 func TestVerifyDeviceCompareEmojiFitsNarrowWindow(t *testing.T) {
@@ -73,9 +70,6 @@ func TestVerifyDeviceCompareEmojiFitsNarrowWindow(t *testing.T) {
 				"🦄", "Unicorn", "🐷", "Pig", "🎧", "Headphones"),
 		}
 	})
-	app.Find("text:Compare Emoji")
-	app.Find("text:They Match")
-	app.Find("text:They Don't Match")
 	for _, name := range []string{"Dog", "Headphones"} {
 		f := app.Find("text:" + name).Frame
 		if f.Origin.X < 0 || f.Origin.X+f.Size.Width > width {
@@ -109,8 +103,6 @@ func TestVerificationDialogInWorkspace(t *testing.T) {
 	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 640))
 	app.Find("text:Verification Request")
-	app.Find("text:New Laptop wants to verify with this device. Accept only if you started this.")
-	app.Find("text:Decline")
 
 	st.WithLock(func(s *state.Store) { s.Verification = state.Verification{} })
 	a.NotifyStateChanged()

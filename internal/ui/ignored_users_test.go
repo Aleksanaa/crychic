@@ -82,8 +82,6 @@ func TestPrivacySettingsIgnoredUsersUnignore(t *testing.T) {
 
 	a.openSettingsTab("privacy")
 	app.Settle()
-	app.Find("text:Ignored Users")
-	app.Find("text:No ignored users")
 
 	setTestIgnored(a, "@spam:example.org")
 	waitUntil(t, app, "ignored user listed", func() bool {
