@@ -383,19 +383,13 @@ func (s *Service) SetRoomMarkedUnread(ctx context.Context, roomID id.RoomID, unr
 	}); err != nil {
 		return err
 	}
-	var latestEventID id.EventID
 	s.store.WithLock(func(st *state.Store) {
 		if r := st.Rooms[roomID]; r != nil {
 			r.SetMarkedUnread(unread)
 		}
-		if !unread {
-			if tl := st.Timelines[roomID]; len(tl) > 0 {
-				latestEventID = tl[len(tl)-1].EventID
-			}
-		}
 	})
-	if !unread && latestEventID != "" {
-		go s.MarkRead(context.Background(), roomID, latestEventID)
+	if !unread {
+		go s.markRoomFullyRead(context.Background(), roomID)
 	}
 	s.notify()
 	return nil

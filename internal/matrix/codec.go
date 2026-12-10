@@ -156,6 +156,11 @@ func (s *Service) convertRoom(r *database.Room, prev *state.Room) *state.Room {
 		out.NotifyLevel = prev.NotifyLevel
 		out.Preview = prev.Preview
 		out.MemberCount = prev.MemberCount
+		// hicli's counts ignore threads; refreshUnreadCounts keeps these.
+		out.UnreadMessages = prev.UnreadMessages
+		out.UnreadNotifs = prev.UnreadNotifs
+		out.UnreadHighlights = prev.UnreadHighlights
+		out.UnreadMainMessages = prev.UnreadMainMessages
 	}
 	if r.CanonicalAlias != nil {
 		out.CanonicalAlias = *r.CanonicalAlias

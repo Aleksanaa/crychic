@@ -365,17 +365,17 @@ func (s *Service) readReceiptType() event.ReceiptType {
 	return event.ReceiptTypeRead
 }
 
-// MarkRead sends a read receipt for the latest event in roomID.
+// MarkRead sends a read receipt for eventID in roomID's main timeline, which
+// leaves its threads unread on servers with threaded receipts.
 func (s *Service) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.EventID) {
-	if s == nil || roomID == "" || eventID == "" || s.client == nil || !s.client.IsLoggedIn() {
+	if s == nil {
 		return
 	}
-	receiptType := s.readReceiptType()
-	go func() {
-		if err := s.client.MarkRead(ctx, roomID, eventID, receiptType, ""); err != nil {
-			s.log.Warn().Err(err).Stringer("room_id", roomID).Msg("Failed to send read receipt")
-		}
-	}()
+	var threadID string
+	if s.threadedReceipts() {
+		threadID = string(event.ReadReceiptThreadMain)
+	}
+	s.sendReceipt(ctx, roomID, eventID, threadID)
 }
 
 // SaveReadPositionAsync persists pos in the background.

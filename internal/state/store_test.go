@@ -572,7 +572,7 @@ func TestUnreadCountUsesServerCountForUntimedPositionOutsideWindow(t *testing.T)
 	rid := id.RoomID("!r:example.org")
 	st := state.NewStore()
 	st.WithLock(func(s *state.Store) {
-		s.Rooms[rid] = &state.Room{ID: rid, UnreadMessages: 30}
+		s.Rooms[rid] = &state.Room{ID: rid, UnreadMessages: 30, UnreadMainMessages: 30}
 		for i := range 10 {
 			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{EventID: id.EventID(fmt.Sprintf("$m%d", i)), RoomID: rid, Timestamp: time.Now()})
 		}

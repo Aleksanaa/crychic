@@ -38,6 +38,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 	}
 	isCompact := func() bool { return slot.sig.Get().Compact }
 	threadAt := func() *state.ThreadSummary { return slot.sig.Get().Thread }
+	threadUnreadAt := func() state.UnreadCounts { return slot.sig.Get().ThreadUnread }
 
 	canEditMsg := a.canEditMessage
 	canDeleteMsg := a.canDeleteMessage
@@ -2152,7 +2153,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 							},
 							sendErrorBar,
 							reactionsRow,
-							a.threadSummaryRow(cx, threadAt, msgAt),
+							a.threadSummaryRow(cx, threadAt, threadUnreadAt, msgAt),
 						},
 					},
 					core.Show{

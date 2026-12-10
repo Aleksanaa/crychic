@@ -6,6 +6,7 @@ package state
 import (
 	"cmp"
 	"hash/fnv"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -58,6 +59,8 @@ type Store struct {
 	// Per-room thread summaries keyed by thread root.
 	Threads    map[id.RoomID]map[id.EventID]ThreadSummary
 	ThreadsRev map[id.RoomID]uint64
+	// Per-room unread counts of threads with unread replies, keyed by root.
+	ThreadUnread map[id.RoomID]map[id.EventID]UnreadCounts
 }
 
 // NewStore creates an initialized empty state store.
@@ -81,6 +84,7 @@ func NewStore() *Store {
 		PinnedMessages:   make(map[id.RoomID][]PinnedMessage),
 		Threads:          make(map[id.RoomID]map[id.EventID]ThreadSummary),
 		ThreadsRev:       make(map[id.RoomID]uint64),
+		ThreadUnread:     make(map[id.RoomID]map[id.EventID]UnreadCounts),
 	}
 	s.RebuildSpacesLocked()
 	return s
@@ -143,6 +147,7 @@ func (s *Store) Clear() {
 	s.PinnedMessages = make(map[id.RoomID][]PinnedMessage)
 	s.Threads = make(map[id.RoomID]map[id.EventID]ThreadSummary)
 	s.ThreadsRev = make(map[id.RoomID]uint64)
+	s.ThreadUnread = make(map[id.RoomID]map[id.EventID]UnreadCounts)
 	s.RebuildSpacesLocked()
 }
 
@@ -723,6 +728,19 @@ func (s *Store) SetThreadSummariesLocked(roomID id.RoomID, roots []id.EventID, s
 	return changed
 }
 
+// SetThreadUnreadLocked replaces the unread counts of roomID's threads.
+func (s *Store) SetThreadUnreadLocked(roomID id.RoomID, counts map[id.EventID]UnreadCounts) {
+	if maps.Equal(s.ThreadUnread[roomID], counts) {
+		return
+	}
+	if len(counts) == 0 {
+		delete(s.ThreadUnread, roomID)
+	} else {
+		s.ThreadUnread[roomID] = counts
+	}
+	s.ThreadsRev[roomID]++
+}
+
 // DropThreadsLocked forgets every thread summary of roomID.
 func (s *Store) DropThreadsLocked(roomID id.RoomID) {
 	if _, ok := s.Threads[roomID]; !ok {
@@ -883,20 +901,20 @@ func (s *Store) UnreadCountAfterReadLocked(roomID id.RoomID) (count int, lastRea
 				}
 			}
 			unread, effectiveIdx := countAfter(lastIdx)
-			if r, ok := s.Rooms[roomID]; ok && effectiveIdx == lastIdx && r.UnreadMessages > unread {
-				unread = r.UnreadMessages
+			if r, ok := s.Rooms[roomID]; ok && effectiveIdx == lastIdx && r.UnreadMainMessages > unread {
+				unread = r.UnreadMainMessages
 			}
 			return unread, effectiveIdx
 		}
 	}
 
 	// No position that can be placed in the window: trust the server count.
-	if r, ok := s.Rooms[roomID]; ok && r.UnreadMessages > 0 {
-		idx := len(tl) - 1 - r.UnreadMessages
+	if r, ok := s.Rooms[roomID]; ok && r.UnreadMainMessages > 0 {
+		idx := len(tl) - 1 - r.UnreadMainMessages
 		if idx < -1 {
 			idx = -1
 		}
-		return r.UnreadMessages, idx
+		return r.UnreadMainMessages, idx
 	}
 	return 0, len(tl) - 1
 }

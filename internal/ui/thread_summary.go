@@ -17,7 +17,7 @@ const threadSummaryRowHeight = core.Points(37)
 
 // threadSummaryRow shows a thread root's reply count and latest reply under
 // the root message, and opens the thread when pressed.
-func (a *App) threadSummaryRow(cx *core.Scope, threadAt func() *state.ThreadSummary, msgAt func() *state.Message) core.Node {
+func (a *App) threadSummaryRow(cx *core.Scope, threadAt func() *state.ThreadSummary, unreadAt func() state.UnreadCounts, msgAt func() *state.Message) core.Node {
 	return core.Show{
 		When: func() bool { return threadAt() != nil },
 		Then: func(cx *core.Scope) core.Node {
@@ -57,6 +57,10 @@ func (a *App) threadSummaryRow(cx *core.Scope, threadAt func() *state.ThreadSumm
 						func() string { return latest().SenderAbbr },
 						func() int { return latest().ColorIndex },
 						20, 999, 10),
+					core.Show{
+						When: func() bool { return unreadAt().Messages > 0 },
+						Then: func(*core.Scope) core.Node { return a.threadUnreadDot(unreadAt) },
+					},
 					core.Text{
 						ContentFunc: func() string { return threadReplyCountText(cx, threadAt()) },
 						MaxLines:    1,
@@ -117,6 +121,31 @@ func (a *App) threadSummaryRow(cx *core.Scope, threadAt func() *state.ThreadSumm
 						},
 					},
 				},
+			}
+		},
+	}
+}
+
+// threadUnreadDot marks a thread with unread replies in the colors of the
+// room list's unread badges.
+func (a *App) threadUnreadDot(unreadAt func() state.UnreadCounts) core.Node {
+	return core.View{
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			u := unreadAt()
+			c := p.Subtext1
+			switch {
+			case u.Highlights > 0:
+				c = p.Red
+			case u.Notifications > 0:
+				c = p.Blue
+			}
+			return core.Style{
+				Width:        core.Pt(8),
+				Height:       core.Pt(8),
+				FlexShrink:   core.NoShrink,
+				CornerRadius: 999,
+				Background:   c,
 			}
 		},
 	}

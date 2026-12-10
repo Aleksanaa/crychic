@@ -149,6 +149,26 @@ func (a *App) threadPaneBody(cx *core.Scope) core.Node {
 	heads := make(map[string]*core.Signal[chatHeadSnapshot])
 	nearBottom := true
 	var lastSession, lastRev uint64
+	var lastRead id.EventID
+	// markRead sends a thread receipt for the newest reply while the user is
+	// at the end of the thread.
+	markRead := func(rid id.RoomID, root id.EventID, msgs []*state.Message) {
+		if !nearBottom || a.matrix == nil {
+			return
+		}
+		for i := len(msgs) - 1; i >= 0; i-- {
+			m := msgs[i]
+			if m == nil || m.ThreadRoot != root || !isRealPersistableEvent(m) {
+				continue
+			}
+			if m.EventID != lastRead {
+				lastRead = m.EventID
+				a.matrix.MarkThreadRead(context.Background(), rid, root, m.EventID)
+			}
+			return
+		}
+	}
+	var lastMsgs []*state.Message
 
 	cx.Effect(func() {
 		_ = a.rev.Get()
@@ -178,6 +198,7 @@ func (a *App) threadPaneBody(cx *core.Scope) core.Node {
 			if fresh {
 				clear(rowSlots)
 				clear(heads)
+				lastRead = ""
 			}
 			model := buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: msgs})
 			var next []threadGroup
@@ -205,9 +226,11 @@ func (a *App) threadPaneBody(cx *core.Scope) core.Node {
 				next = append(next, g)
 			}
 			groups.Set(next)
+			lastMsgs = msgs
 			if fresh || nearBottom {
 				cx.Post(func() { scrollRef.ScrollToEnd(false) })
 			}
+			markRead(rid, root, msgs)
 		})
 	})
 
@@ -245,6 +268,7 @@ func (a *App) threadPaneBody(cx *core.Scope) core.Node {
 				Style:         core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				OnScroll: func(ev core.ScrollEvent) {
 					nearBottom = ev.ContentSize.Height-ev.Offset.Y-ev.Size.Height < 48
+					markRead(a.selectedRoom.GetUntracked(), a.threadRoot.GetUntracked(), lastMsgs)
 					if ev.Offset.Y < 200 {
 						loadOlder()
 					}

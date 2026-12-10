@@ -481,6 +481,12 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 		s.applySyncReactionAndRedactionUpdates(reactionTargets, redactionTargets)
 	}
 
+	unreadRooms := make([]id.RoomID, 0, len(syncEvt.Rooms))
+	for roomID := range syncEvt.Rooms {
+		unreadRooms = append(unreadRooms, roomID)
+	}
+	s.refreshUnreadCounts(threadCtx, unreadRooms)
+
 	for roomID, ids := range pendingReplies {
 		s.resolvePendingRepliesAsync(roomID, ids)
 	}

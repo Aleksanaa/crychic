@@ -1021,6 +1021,7 @@ func (v *chatView) SyncFromStore(cx *core.Scope) {
 			src.Raw = slices.Clone(tl)
 		}
 		src.Threads = maps.Clone(st.Threads[rid])
+		src.ThreadUnread = maps.Clone(st.ThreadUnread[rid])
 	})
 	if unchanged {
 		return

@@ -92,13 +92,15 @@ type Room struct {
 	UnreadMessages   int
 	UnreadNotifs     int
 	UnreadHighlights int
-	MarkedUnread     bool
-	SortingTimestamp time.Time
-	Preview          MessagePreview
-	MemberCount      int
-	ColorIndex       int
-	HistoryStart     HistoryStart
-	LoadingOlder     bool
+	// UnreadMainMessages is the part of UnreadMessages in the main timeline.
+	UnreadMainMessages int
+	MarkedUnread       bool
+	SortingTimestamp   time.Time
+	Preview            MessagePreview
+	MemberCount        int
+	ColorIndex         int
+	HistoryStart       HistoryStart
+	LoadingOlder       bool
 }
 
 // IsUnread reports whether the room shows as unread: it has unread messages
@@ -133,6 +135,7 @@ func (r *Room) SetMarkedUnread(on bool) {
 		r.UnreadMessages = 0
 		r.UnreadNotifs = 0
 		r.UnreadHighlights = 0
+		r.UnreadMainMessages = 0
 	}
 }
 
@@ -288,6 +291,23 @@ type ReplyRef struct {
 	IsRedacted      bool
 	ColorIndex      int
 	Resolved        bool
+}
+
+// UnreadCounts are the unread events of a timeline: all of them, those that
+// notify, and those that highlight.
+type UnreadCounts struct {
+	Messages      int
+	Notifications int
+	Highlights    int
+}
+
+// Add returns the sum of c and o.
+func (c UnreadCounts) Add(o UnreadCounts) UnreadCounts {
+	return UnreadCounts{
+		Messages:      c.Messages + o.Messages,
+		Notifications: c.Notifications + o.Notifications,
+		Highlights:    c.Highlights + o.Highlights,
+	}
 }
 
 // ThreadSummary aggregates the known replies of a thread root.

@@ -155,7 +155,7 @@ func newMarkerOutsideWindowApp(t *testing.T) (*App, *state.Store, id.RoomID, tim
 		s.Account.LoggedIn = true
 		s.Account.Verified = true
 		s.Account.UserID = "@me:example.org"
-		s.Rooms[rid] = &state.Room{ID: rid, Name: "Backlog", UnreadMessages: 300}
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Backlog", UnreadMessages: 300, UnreadMainMessages: 300}
 		s.Timelines[rid] = unreadTestMessages(rid, "l", t0.Add(10*time.Hour), 0, 30)
 		s.ReadPositions[rid] = state.ReadPosition{EventID: "$f9", Timestamp: t0.Add(9 * time.Minute)}
 		s.TimelineRev[rid] = 1

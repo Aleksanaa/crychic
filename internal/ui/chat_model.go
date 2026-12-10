@@ -60,6 +60,8 @@ type chatTimelineSource struct {
 	UnreadDivider  chatUnreadDivider
 	// Threads holds the summaries of thread roots, keyed by root event ID.
 	Threads map[id.EventID]state.ThreadSummary
+	// ThreadUnread holds the unread counts of threads, keyed by root event ID.
+	ThreadUnread map[id.EventID]state.UnreadCounts
 	// Loc is the time zone days are split in; time.Local when nil.
 	Loc *time.Location
 }
@@ -76,6 +78,7 @@ type chatRow struct {
 	ReadEventID   id.EventID // real persistable Matrix event ID for read-position watermarks
 	ReadMsg       *state.Message
 	Thread        *state.ThreadSummary // non-nil on thread roots with known replies
+	ThreadUnread  state.UnreadCounts
 }
 
 // chatTimelineModel is the single immutable display projection shared by
@@ -93,13 +96,14 @@ type chatTimelineModel struct {
 // reactive signal. Copying rendered fields isolates the UI from in-place
 // mutations in state.Store and enables exact O(1) per-row change detection.
 type chatRowSnapshot struct {
-	Key         string
-	Kind        chatRowKind
-	Compact     bool
-	Msg         *state.Message
-	StatusItems []*state.Message
-	Day         int64
-	Thread      *state.ThreadSummary
+	Key          string
+	Kind         chatRowKind
+	Compact      bool
+	Msg          *state.Message
+	StatusItems  []*state.Message
+	Day          int64
+	Thread       *state.ThreadSummary
+	ThreadUnread state.UnreadCounts
 }
 
 // chatHeadSnapshot is the comparable sender-avatar snapshot for a mounted
@@ -370,6 +374,7 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 		}
 		if sum, ok := src.Threads[cur.EventID]; ok && cur.EventID != "" {
 			row.Thread = &sum
+			row.ThreadUnread = src.ThreadUnread[cur.EventID]
 			// The summary sits under the root, so the next message starts a new group.
 			headSender, headTS, headIdx = "", time.Time{}, -1
 		}
@@ -548,6 +553,7 @@ func snapshotChatRow(r chatRow) chatRowSnapshot {
 	if r.Thread != nil {
 		sum := *r.Thread
 		snap.Thread = &sum
+		snap.ThreadUnread = r.ThreadUnread
 	}
 	if r.Msg != nil {
 		snap.Msg = cloneMessageSnapshot(r.Msg)
@@ -646,7 +652,7 @@ func chatRowSnapshotEqual(a, b chatRowSnapshot) bool {
 	if a.Key != b.Key || a.Kind != b.Kind || a.Compact != b.Compact || a.Day != b.Day {
 		return false
 	}
-	if (a.Thread == nil) != (b.Thread == nil) || (a.Thread != nil && *a.Thread != *b.Thread) {
+	if (a.Thread == nil) != (b.Thread == nil) || (a.Thread != nil && *a.Thread != *b.Thread) || a.ThreadUnread != b.ThreadUnread {
 		return false
 	}
 	if !messageSnapshotsEqual(a.Msg, b.Msg) {
