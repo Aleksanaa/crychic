@@ -63,6 +63,16 @@ type Service struct {
 	readSaveWG       sync.WaitGroup
 	readSaveDebounce time.Duration
 
+	// recentEmojiWriteMu serializes m.recent_emoji writes; recentEmojiMu guards
+	// the fields below and is taken inside the store lock when both are held.
+	recentEmojiWriteMu  sync.Mutex
+	recentEmojiMu       sync.Mutex
+	recentEmojiSynced   recentEmojiContent
+	recentEmojiPending  []string
+	recentEmojiInflight []string
+	recentEmojiTimer    *time.Timer
+	recentEmojiDebounce time.Duration
+
 	idle            atomic.Bool
 	presenceWriteMu sync.Mutex
 	// lastPresence holds the event.Presence last published for the idle and preference state.
@@ -666,6 +676,7 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 	}
 	s.loadReadPositions(ctx)
 	s.loadInvitePermissionConfig(ctx)
+	s.loadRecentEmoji(ctx)
 	go s.fetchServerCapabilities(ctx)
 	s.mu.Lock()
 	s.initialLoaded = true
@@ -721,6 +732,7 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 // Stop gracefully flushes pending read positions, stops sync loops, and closes the database.
 func (s *Service) Stop() {
 	s.FlushReadPositions()
+	s.flushRecentEmojiOnExit()
 	s.stopToDevicePoll()
 	if s.client != nil {
 		s.publishOffline(context.Background())
@@ -777,6 +789,8 @@ func (s *Service) Verify(ctx context.Context, recoveryKey string) error {
 // reinitializes a clean Matrix client, and returns to the login screen.
 func (s *Service) Logout(ctx context.Context) error {
 	s.discardPendingReadPositions()
+	s.flushRecentEmojiOnExit()
+	s.discardPendingRecentEmoji()
 	s.stopToDevicePoll()
 	if s.client != nil {
 		s.publishOffline(ctx)

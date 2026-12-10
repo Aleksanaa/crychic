@@ -452,8 +452,11 @@ type AccountState struct {
 	DisplayName         string
 	AvatarMXC           id.ContentURIString
 	TimeZone            string
-	SyncStatus          string
-	SyncError           string
+	// RecentEmoji lists recently used emoji, most recent first. It may contain
+	// values this client does not recognise.
+	RecentEmoji []string
+	SyncStatus  string
+	SyncError   string
 }
 
 // VerificationPhase is the step an interactive device verification is in.
