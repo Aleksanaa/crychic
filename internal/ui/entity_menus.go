@@ -84,6 +84,20 @@ func (a *App) adwRoomFavoriteMenuItem(cx *core.Scope, roomID func() id.RoomID) c
 	}
 }
 
+func (a *App) isServerNoticeRoom(roomID id.RoomID) bool {
+	if roomID == "" || a.store == nil {
+		return false
+	}
+	_ = a.rev.Get()
+	var notice bool
+	a.store.WithRLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			notice = r.IsServerNotice
+		}
+	})
+	return notice
+}
+
 func (a *App) isRoomLowPriority(roomID id.RoomID) bool {
 	if roomID == "" || a.store == nil {
 		return false

@@ -1924,6 +1924,112 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		},
 	}
 
+	serverNoticeAt := func() *state.ServerNotice {
+		m := msgAt()
+		if m == nil || m.IsRedacted || m.ServerNotice == nil || !a.isServerNoticeRoom(m.RoomID) {
+			return nil
+		}
+		return m.ServerNotice
+	}
+	serverNoticeLimit := func() string {
+		limit, _ := serverNoticeCard(locales.For(cx), serverNoticeAt())
+		return limit
+	}
+	serverNoticeContact := func() string {
+		_, contact := serverNoticeCard(locales.For(cx), serverNoticeAt())
+		return contact
+	}
+	serverNoticeNode := core.Show{
+		When: func() bool { return serverNoticeLimit() != "" || serverNoticeContact() != "" },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "server-notice-card",
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						MaxWidth:     core.Pt(360),
+						Padding:      edgesXY(4, 4),
+						Margin:       core.Edges{Top: 4, Bottom: 2},
+						CornerRadius: 10,
+						Background:   p.CardBG,
+						BorderWidth:  1,
+						BorderColor:  p.CardBorder,
+					}
+				},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return serverNoticeLimit() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: edgesXY(7, 7)},
+								Children: []core.Node{
+									core.Icon{
+										SVG: lucide.TriangleAlert(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 16, Color: a.palette().Subtext1}
+										},
+									},
+									core.Text{
+										ContentFunc: serverNoticeLimit,
+										StyleFunc: func() core.Style {
+											return core.Style{FlexShrink: core.Shrink(1), FontSize: 13.5, FontWeight: core.FontWeightSemibold, Color: a.palette().Text}
+										},
+									},
+								},
+							}
+						},
+					},
+					core.Show{
+						When: func() bool { return serverNoticeContact() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								TestID:    "server-notice-contact",
+								LabelFunc: func() string { return locales.MsgServerNoticeContactAdmin(cx) },
+								Tooltip:   a.tooltipFunc(func() string { return formatLinkHoverTooltip(locales.For(cx), serverNoticeContact()) }),
+								OnPress: func(core.PressEvent) {
+									if u := serverNoticeContact(); u != "" {
+										cx.OpenURL(u, nil)
+									}
+								},
+								StyleFunc: func() core.Style {
+									p := a.palette()
+									return core.Style{
+										Direction:    core.Row,
+										AlignItems:   core.AlignCenter,
+										Gap:          10,
+										Padding:      edgesXY(7, 7),
+										CornerRadius: 7,
+										Cursor:       core.CursorPointer,
+										Hover:        &core.Style{Background: p.HoverBG},
+									}
+								},
+								Children: []core.Node{
+									core.Icon{
+										SVGFunc: func() *core.SVG {
+											if strings.HasPrefix(strings.ToLower(serverNoticeContact()), "mailto:") {
+												return lucide.Mail()
+											}
+											return lucide.ExternalLink()
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 16, Color: a.palette().Subtext1}
+										},
+									},
+									core.Text{
+										ContentFunc: func() string { return locales.MsgServerNoticeContactAdmin(cx) },
+										StyleFunc: func() core.Style {
+											return core.Style{FlexShrink: core.Shrink(1), FontSize: 13.5, Color: a.palette().Blue}
+										},
+									},
+								},
+							}
+						},
+					},
+				},
+			}
+		},
+	}
+
 	locationNode := core.Show{
 		When: func() bool { return isLocationMessage(msgAt()) },
 		Then: func(cx *core.Scope) core.Node {
@@ -2574,6 +2680,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 							inlineImageNode,
 							attachmentNode,
 							locationNode,
+							serverNoticeNode,
 							// Body + Read Receipts
 							core.View{
 								Style: core.Style{

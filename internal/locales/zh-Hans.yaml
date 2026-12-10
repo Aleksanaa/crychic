@@ -69,6 +69,7 @@ sidebarRooms: 房间
 sidebarNotJoined: 未加入
 sidebarNotJoinedEmpty: 没有其他房间
 sidebarLowPriority: 低优先级
+sidebarServerNotices: 服务器通知
 sidebarInvites: 邀请
 inviteRowLabel: "{name} 的邀请"
 inviteDirectSubtitle: 邀请你私聊
@@ -920,6 +921,7 @@ chatHidePinned: 隐藏置顶消息
 chatBackToRooms: 返回房间列表
 chatRoomDetails: 房间详情
 chatSelectRoom: 选择一个房间
+chatServerNoticesRoom: 来自你的主服务器的官方通知
 chatSearchMessages: 搜索消息
 chatNoMessagesTitle: 暂无消息
 chatNoMessagesDesc: 此房间中的消息会显示在这里。
@@ -960,6 +962,9 @@ msgLocation: 位置
 msgLocationOfUser: "{name} 的位置"
 msgLocationDescriptionCoordinates: "{description} · {coordinates}"
 msgLocationOpenMap: 在地图中打开
+msgServerNoticeMonthlyActiveUserLimit: 此服务器已达到每月活跃用户上限
+msgServerNoticeUsageLimit: 此服务器已达到使用上限
+msgServerNoticeContactAdmin: 联系服务器管理员
 msgLocationOpenMapLabel: "在地图中打开 {location}"
 msgLocationCopyCoordinates: 复制坐标
 msgLocationCopiedCoordinates: 已复制坐标

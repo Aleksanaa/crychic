@@ -69,6 +69,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 			})
 		}
 		out := sidebarGroups{
+			serverNotices:   sidebarRoomList(g.ServerNotices, alpha),
 			favourites:      sidebarRoomList(g.Favourites, alpha),
 			rooms:           sidebarRoomList(g.Rooms, alpha),
 			unjoined:        unjoined,
@@ -80,6 +81,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 		}
 		return out
 	}, nil)
+	noticesFn := func() []state.Room { return groups.Get().serverNotices }
 	favsFn := func() []state.Room { return groups.Get().favourites }
 	roomsFn := func() []state.Room { return groups.Get().rooms }
 	subSpacesFn := func() []sidebarSubSpace { return groups.Get().subSpaces }
@@ -163,6 +165,26 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 							a.quickNavRow(cx, lucide.Search, func() string { return locales.SidebarSearchMessages(cx) }, func() { a.openRightPane("search") }),
 
 							a.inviteSidebarSection(cx),
+
+							core.Show{
+								When: func() bool { return len(noticesFn()) > 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Gap: 2},
+										Children: []core.Node{
+											a.sectionHeader(cx, func() string { return locales.SidebarServerNotices(cx) }, a.noticesCollapsed.Get, a.noticesCollapsed.Set),
+											core.Show{
+												When: func() bool { return !a.noticesCollapsed.Get() },
+												Then: func(cx *core.Scope) core.Node {
+													return core.Each(noticesFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+														return a.roomRow(cx, item)
+													})
+												},
+											},
+										},
+									}
+								},
+							},
 
 							// Favourites section
 							core.Show{
@@ -352,6 +374,7 @@ func (a *App) quickNavRow(cx *core.Scope, svg func() *core.SVG, label func() str
 
 // sidebarGroups holds the room sidebar sections of the selected rail entry.
 type sidebarGroups struct {
+	serverNotices   []state.Room
 	favourites      []state.Room
 	rooms           []state.Room
 	subSpaces       []sidebarSubSpace

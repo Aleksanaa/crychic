@@ -497,6 +497,25 @@ func locationMapURL(loc *state.Location) string {
 	return "https://www.openstreetmap.org/?mlat=" + lat + "&mlon=" + lon + "#map=16/" + lat + "/" + lon
 }
 
+// serverNoticeCard returns what a notice card shows: the reached limit and an
+// administrator contact that is safe to open.
+func serverNoticeCard(msgs locales.Messages, n *state.ServerNotice) (limit, contact string) {
+	if n == nil {
+		return "", ""
+	}
+	if n.Type == state.ServerNoticeUsageLimitReached {
+		if n.LimitType == state.LimitTypeMonthlyActiveUser {
+			limit = msgs.MsgServerNoticeMonthlyActiveUserLimit()
+		} else {
+			limit = msgs.MsgServerNoticeUsageLimit()
+		}
+	}
+	if isSafeExternalURL(n.AdminContact) {
+		contact = strings.TrimSpace(n.AdminContact)
+	}
+	return limit, contact
+}
+
 func attachmentTitle(msgs locales.Messages, m *state.Message) string {
 	if m == nil {
 		return msgs.PreviewFile()

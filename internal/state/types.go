@@ -344,6 +344,12 @@ type Message struct {
 	StatusReason         string
 }
 
+// Specified server_notice_type and limit_type values.
+const (
+	ServerNoticeUsageLimitReached = "m.server_notice.usage_limit_reached"
+	LimitTypeMonthlyActiveUser    = "monthly_active_user"
+)
+
 // ServerNotice holds the fields of an m.server_notice message: Type is
 // server_notice_type and AdminContact is a URI.
 type ServerNotice struct {

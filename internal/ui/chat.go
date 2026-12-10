@@ -668,6 +668,22 @@ func (a *App) chatHeaderBar(cx *core.Scope, currentRoom func() state.Room) core.
 												},
 											},
 											core.Show{
+												When: func() bool { return currentRoom().IsServerNotice },
+												Then: func(cx *core.Scope) core.Node {
+													return core.View{
+														Tooltip: a.tooltipFunc(func() string { return locales.ChatServerNoticesRoom(cx) }),
+														Children: []core.Node{
+															core.Icon{
+																SVG: lucide.Megaphone(),
+																StyleFunc: func() core.Style {
+																	return core.Style{FontSize: 12.5, Color: a.palette().Subtext1}
+																},
+															},
+														},
+													}
+												},
+											},
+											core.Show{
 												When: func() bool { return currentRoom().IsEncrypted },
 												Then: func(cx *core.Scope) core.Node {
 													return core.Icon{

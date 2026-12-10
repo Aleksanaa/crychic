@@ -9,6 +9,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/state"
 )
 
 const (
@@ -134,6 +136,18 @@ func estimateChatRowHeight(r chatRow, width core.Points) core.Points {
 		if m.Location.ThumbMXC != "" {
 			_, thumbH := inlineImageBoxSize(m.Location.ThumbWidth, m.Location.ThumbHeight, false)
 			h += thumbH + 6
+		}
+	}
+	if n := m.ServerNotice; n != nil && !m.IsRedacted {
+		hasLimit, hasContact := n.Type == state.ServerNoticeUsageLimitReached, isSafeExternalURL(n.AdminContact)
+		if hasLimit || hasContact {
+			h += 10
+		}
+		if hasLimit {
+			h += 34
+		}
+		if hasContact {
+			h += 34
 		}
 	}
 	if showMessageBodyText(m) && m.Body != "" {

@@ -108,6 +108,7 @@ sidebarRooms: Rooms
 sidebarNotJoined: Not Joined
 sidebarNotJoinedEmpty: No other rooms
 sidebarLowPriority: Low Priority
+sidebarServerNotices: Server Notices
 sidebarInvites: Invites
 inviteRowLabel: "Invite to {name}"
 inviteDirectSubtitle: Invited you to chat
@@ -968,6 +969,7 @@ chatHidePinned: Hide pinned message
 chatBackToRooms: Back to rooms
 chatRoomDetails: Room details
 chatSelectRoom: Select a room
+chatServerNoticesRoom: Official notices from your homeserver
 chatSearchMessages: Search messages
 chatNoMessagesTitle: No Messages
 chatNoMessagesDesc: Messages in this room will appear here.
@@ -1008,6 +1010,9 @@ msgLocation: Location
 msgLocationOfUser: "{name}'s location"
 msgLocationDescriptionCoordinates: "{description} · {coordinates}"
 msgLocationOpenMap: Open in Map
+msgServerNoticeMonthlyActiveUserLimit: This server has reached its monthly active user limit
+msgServerNoticeUsageLimit: This server has reached a usage limit
+msgServerNoticeContactAdmin: Contact Server Administrator
 msgLocationOpenMapLabel: "Open {location} in map"
 msgLocationCopyCoordinates: Copy Coordinates
 msgLocationCopiedCoordinates: Copied coordinates
