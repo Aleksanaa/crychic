@@ -44,7 +44,9 @@ type App struct {
 	onSelectInvite func(id.RoomID)
 
 	// Reactive signals driving fine-grained UI updates
-	themeMode                  *core.Signal[config.ThemeMode]
+	appearance                 *core.Signal[config.AppearanceMode]
+	colorScheme                *core.Signal[config.ColorSchemeID]
+	accentColor                *core.Signal[config.AccentChoice]
 	language                   *core.Signal[string]
 	mediaCacheMB               *core.Signal[int]
 	notifyPrefs                *core.Signal[config.NotificationPrefs]
@@ -451,12 +453,12 @@ func (a *App) selectRoom(roomID id.RoomID) {
 // Root builds the root component tree once; signals drive all updates.
 func (a *App) Root(cx *core.Scope) core.Node {
 	prefs := a.prefsStore.Get()
-	cx.SetTheme(BuildTheme())
-	if prefs.Theme == config.ThemeLatte {
-		cx.SetAppearance(core.AppearanceLight)
-	} else {
-		cx.SetAppearance(core.AppearanceDark)
-	}
+	a.scopeMu.Lock()
+	a.rootCx = cx
+	a.scopeMu.Unlock()
+	a.initThemeSignals(cx, prefs)
+	cx.SetTheme(BuildThemeFor(prefs.ColorScheme, prefs.Accent))
+	cx.SetAppearance(coreAppearance(prefs.Appearance))
 	if prefs.Language != "" {
 		cx.SetLocale(prefs.Language)
 	}
@@ -484,7 +486,6 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		initialSpace = state.SpaceIDHome
 	}
 
-	a.themeMode = core.NewSignal(cx, prefs.Theme)
 	a.language = core.NewSignal(cx, prefs.Language)
 	a.mediaCacheMB = core.NewSignal(cx, prefs.MediaCacheMB)
 	a.notifyPrefs = core.NewSignalFunc(cx, prefs.Notifications, nil)
@@ -561,10 +562,6 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.unignoringUser = core.NewSignal[id.UserID](cx, "")
 	a.dismissedPin = make(map[id.RoomID]id.EventID)
 	a.dismissedPinRev = core.NewSignal[uint64](cx, 0)
-
-	a.scopeMu.Lock()
-	a.rootCx = cx
-	a.scopeMu.Unlock()
 
 	cx.Effect(func() {
 		syncInputMenuTheme(a.palette())

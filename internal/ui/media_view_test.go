@@ -27,7 +27,7 @@ func TestPictureViewDrawsSVGAsVectors(t *testing.T) {
 	a.vectors.parse(broken)
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		a.themeMode = core.NewSignal(cx, config.ThemeMocha)
+		a.initThemeSignals(cx, config.Preferences{Appearance: config.AppearanceDark, ColorScheme: config.SchemeCatppuccin})
 		slot := func(label string, mi *matrix.MediaImage, fit core.ResizeMode, backdrop bool) core.Node {
 			spec := mediaViewSpec{
 				Fit:      fit,

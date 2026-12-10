@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"crychic/internal/config"
 )
@@ -152,5 +153,56 @@ func TestBackdropSVGsCache(t *testing.T) {
 	}
 	if m1[0] == l1[0] {
 		t.Errorf("expected distinct backdrop SVGs for Mocha vs Latte")
+	}
+}
+
+func TestAppAppearanceSystemAndSchemeSwitching(t *testing.T) {
+	prefs := config.DefaultPreferences()
+	prefs.Appearance = config.AppearanceSystem
+	prefs.ColorScheme = config.SchemeNord
+	prefs.Accent = config.AccentGreen
+
+	ps := config.NewPrefsStore("", prefs)
+	a := NewApp(config.Dirs{}, ps, loggedInStoreForI18nTest())
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 700), nsgotest.Environment(core.Environment{Dark: false}))
+	app.Advance(0)
+
+	if a.isDark() {
+		t.Fatalf("expected light palette when AppearanceSystem and env.Dark=false")
+	}
+	if got, want := a.palette().ViewBG, PaletteForScheme(config.SchemeNord, false, config.AccentGreen).ViewBG; got != want {
+		t.Fatalf("light ViewBG = %#08x, want %#08x", uint32(got), uint32(want))
+	}
+
+	app.SetEnvironment(core.Environment{Dark: true})
+	app.Advance(0)
+	if !a.isDark() {
+		t.Fatalf("expected dark palette when AppearanceSystem and env.Dark=true")
+	}
+	if got, want := a.palette().ViewBG, PaletteForScheme(config.SchemeNord, true, config.AccentGreen).ViewBG; got != want {
+		t.Fatalf("dark ViewBG = %#08x, want %#08x", uint32(got), uint32(want))
+	}
+
+	a.scopeMu.RLock()
+	rcx := a.rootCx
+	a.scopeMu.RUnlock()
+
+	a.toggleTheme(rcx)
+	app.Advance(0)
+	if a.isDark() {
+		t.Fatalf("expected toggleTheme from dark to switch to light")
+	}
+	if got := ps.Get(); got.Appearance != config.AppearanceLight || got.ColorScheme != config.SchemeNord || got.Accent != config.AccentGreen {
+		t.Fatalf("toggleTheme did not preserve scheme/accent: %+v", got)
+	}
+
+	a.setColorScheme(rcx, config.SchemeRosePine)
+	a.setAccentColor(rcx, config.AccentMauve)
+	app.Advance(0)
+	if got := rcx.Theme().Light.Background; got != PaletteForScheme(config.SchemeRosePine, false, config.AccentMauve).ViewBG {
+		t.Fatalf("cx.Theme() Light.Background = %#08x, want Rosé Pine Dawn", uint32(got))
+	}
+	if got := rcx.Theme().Dark.Accent; got != PaletteForScheme(config.SchemeRosePine, true, config.AccentMauve).Blue {
+		t.Fatalf("cx.Theme() Dark.Accent = %#08x, want Rosé Pine Mauve", uint32(got))
 	}
 }

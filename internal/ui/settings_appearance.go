@@ -7,7 +7,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 
-	"crychic/internal/config"
 	"crychic/internal/locales"
 )
 
@@ -72,18 +71,18 @@ func (s *settingsState) appearancePage(cx *core.Scope) core.Node {
 						s.app.adwToggleGroup(cx,
 							adwToggleOption{
 								Label:  "Catppuccin Mocha",
-								Active: func() bool { return s.app.themeMode.Get() == config.ThemeMocha },
+								Active: func() bool { return s.app.isDark() },
 								OnPress: func() {
-									if s.app.themeMode.Get() != config.ThemeMocha {
+									if !s.app.isDark() {
 										s.app.toggleTheme(cx)
 									}
 								},
 							},
 							adwToggleOption{
 								Label:  "Catppuccin Latte",
-								Active: func() bool { return s.app.themeMode.Get() == config.ThemeLatte },
+								Active: func() bool { return !s.app.isDark() },
 								OnPress: func() {
-									if s.app.themeMode.Get() != config.ThemeLatte {
+									if s.app.isDark() {
 										s.app.toggleTheme(cx)
 									}
 								},

@@ -19,6 +19,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/config"
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
@@ -78,8 +79,51 @@ func lightboxTargetFromMessage(m *state.Message) *lightboxTarget {
 	}
 }
 
+func coreAppearance(mode config.AppearanceMode) core.Appearance {
+	switch mode {
+	case config.AppearanceLight:
+		return core.AppearanceLight
+	case config.AppearanceDark:
+		return core.AppearanceDark
+	default:
+		return core.AppearanceSystem
+	}
+}
+
+func (a *App) initThemeSignals(cx *core.Scope, prefs config.Preferences) {
+	a.appearance = core.NewSignal(cx, prefs.Appearance)
+	a.colorScheme = core.NewSignal(cx, prefs.ColorScheme)
+	a.accentColor = core.NewSignal(cx, prefs.Accent)
+}
+
+func (a *App) isDark() bool {
+	if a.appearance != nil {
+		switch a.appearance.Get() {
+		case config.AppearanceLight:
+			return false
+		case config.AppearanceDark:
+			return true
+		}
+	}
+	a.scopeMu.RLock()
+	rcx := a.rootCx
+	a.scopeMu.RUnlock()
+	if rcx != nil {
+		return rcx.Dark()
+	}
+	return true
+}
+
 func (a *App) palette() Palette {
-	return PaletteFor(a.themeMode.Get())
+	scheme := config.SchemeCatppuccin
+	if a.colorScheme != nil {
+		scheme = a.colorScheme.Get()
+	}
+	accent := config.AccentDefault
+	if a.accentColor != nil {
+		accent = a.accentColor.Get()
+	}
+	return PaletteForScheme(scheme, a.isDark(), accent)
 }
 
 // languageDisplayName names lang in itself, or "Follow system" in the active language for "".

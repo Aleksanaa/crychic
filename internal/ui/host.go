@@ -132,22 +132,58 @@ func (a *App) setMediaCacheMB(next int) {
 	})
 }
 
-func (a *App) toggleTheme(cx *core.Scope) {
-	next := config.ThemeLatte
-	if a.themeMode.Get() == config.ThemeLatte {
-		next = config.ThemeMocha
+func (a *App) setAppearance(cx *core.Scope, mode config.AppearanceMode) {
+	if a.appearance != nil {
+		a.appearance.Set(mode)
 	}
-	a.themeMode.Set(next)
-	if next == config.ThemeLatte {
-		cx.SetAppearance(core.AppearanceLight)
+	cx.SetAppearance(coreAppearance(mode))
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.Theme = ""
+		p.Appearance = mode
+	})
+}
+
+func (a *App) setColorScheme(cx *core.Scope, scheme config.ColorSchemeID) {
+	if a.colorScheme != nil {
+		a.colorScheme.Set(scheme)
+	}
+	accent := config.AccentDefault
+	if a.accentColor != nil {
+		accent = a.accentColor.Get()
+	}
+	cx.SetTheme(BuildThemeFor(scheme, accent))
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.Theme = ""
+		p.ColorScheme = scheme
+	})
+}
+
+func (a *App) setAccentColor(cx *core.Scope, accent config.AccentChoice) {
+	if a.accentColor != nil {
+		a.accentColor.Set(accent)
+	}
+	scheme := config.SchemeCatppuccin
+	if a.colorScheme != nil {
+		scheme = a.colorScheme.Get()
+	}
+	cx.SetTheme(BuildThemeFor(scheme, accent))
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.Theme = ""
+		p.Accent = accent
+	})
+}
+
+func (a *App) toggleTheme(cx *core.Scope) {
+	next := config.AppearanceDark
+	if a.isDark() {
+		next = config.AppearanceLight
+	}
+	a.setAppearance(cx, next)
+	if next == config.AppearanceLight {
 		a.showToast(locales.ThemeToastLatte(cx))
 	} else {
-		cx.SetAppearance(core.AppearanceDark)
 		a.showToast(locales.ThemeToastMocha(cx))
 	}
-	a.prefsStore.Save(func(p *config.Preferences) {
-		p.Theme = next
-	})
 }
 
 func (a *App) setLanguage(cx *core.Scope, lang string) {
