@@ -272,6 +272,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 					if r, exists := st.Rooms[roomID]; exists {
 						_, r.IsFavourite = tags.Tags[event.RoomTagFavourite]
 						_, r.IsLowPriority = tags.Tags[event.RoomTagLowPriority]
+						_, r.IsServerNotice = tags.Tags[event.RoomTagServerNotice]
 					}
 				}
 			}

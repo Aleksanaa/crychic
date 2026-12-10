@@ -832,6 +832,8 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 		return msgs.ErrTimeZoneUnsupported()
 	case errors.Is(err, matrix.ErrIgnoreSelf):
 		return msgs.ErrIgnoreSelf()
+	case errors.Is(err, matrix.ErrCannotLeaveServerNoticeRoom):
+		return msgs.ErrCannotLeaveServerNoticeRoom()
 	default:
 		return err.Error()
 	}

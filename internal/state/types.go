@@ -91,6 +91,7 @@ type Room struct {
 	IsEncrypted      bool
 	IsFavourite      bool
 	IsLowPriority    bool
+	IsServerNotice   bool
 	NotifyLevel      RoomNotifyLevel
 	IsBridged        bool
 	UnreadMessages   int
@@ -317,6 +318,7 @@ type Message struct {
 	MediaThumbFile   *event.EncryptedFileInfo
 	MediaThumbMime   string
 	MediaDuration    time.Duration
+	ServerNotice     *ServerNotice
 	IsSticker        bool
 	ReplyTo          *ReplyRef
 	Reactions        []Reaction
@@ -340,6 +342,14 @@ type Message struct {
 	StatusValue          string
 	StatusPrevValue      string
 	StatusReason         string
+}
+
+// ServerNotice holds the fields of an m.server_notice message: Type is
+// server_notice_type and AdminContact is a URI.
+type ServerNotice struct {
+	Type         string
+	AdminContact string
+	LimitType    string
 }
 
 // Location is a WGS-84 point from an m.location message.

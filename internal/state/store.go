@@ -153,7 +153,11 @@ func (s *Store) RebuildSpacesLocked() {
 			continue
 		}
 		unread := r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread
-		if r.DMUserID != "" {
+		if r.IsServerNotice {
+			if _, ok := inAnySpace[r.ID]; !ok && unread {
+				homeUnread = true
+			}
+		} else if r.DMUserID != "" {
 			if unread {
 				dmUnread = true
 			}
@@ -318,7 +322,8 @@ func (s *Store) spaceRoomsLocked(spaceID id.RoomID, skip ...id.RoomID) map[id.Ro
 // RoomGroups holds the rooms under the selected rail entry, split the way the
 // room sidebar lists them. Every list is sorted by latest activity.
 type RoomGroups struct {
-	Favourites []*Room
+	ServerNotices []*Room
+	Favourites    []*Room
 	// Rooms holds the rooms that are neither favourite nor low priority. In a
 	// Matrix space it holds only the rooms the space lists directly.
 	Rooms []*Room
@@ -349,14 +354,26 @@ func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool) RoomGroup
 		selected = SpaceIDHome
 	}
 	favourites, rooms := s.roomsForSpaceLocked(selected, onlyUnread)
-	g := RoomGroups{Favourites: favourites}
+	var g RoomGroups
+	for _, r := range favourites {
+		if r.IsServerNotice {
+			g.ServerNotices = append(g.ServerNotices, r)
+		} else {
+			g.Favourites = append(g.Favourites, r)
+		}
+	}
 	var regular []*Room
 	for _, r := range rooms {
-		if r.IsLowPriority {
+		if r.IsServerNotice {
+			g.ServerNotices = append(g.ServerNotices, r)
+		} else if r.IsLowPriority {
 			g.LowPriority = append(g.LowPriority, r)
 		} else {
 			regular = append(regular, r)
 		}
+	}
+	if len(g.ServerNotices) > 1 {
+		slices.SortFunc(g.ServerNotices, compareRoomsByActivity)
 	}
 	if selected == SpaceIDHome || selected == SpaceIDDMs {
 		g.Rooms = regular
@@ -453,14 +470,14 @@ func (s *Store) roomsForSpaceLocked(spaceID id.RoomID, onlyUnread bool) (favouri
 		}
 		switch spaceID {
 		case SpaceIDHome:
-			if r.DMUserID != "" {
+			if r.DMUserID != "" && !r.IsServerNotice {
 				continue
 			}
 			if _, ok := inAnySpace[r.ID]; ok {
 				continue
 			}
 		case SpaceIDDMs:
-			if r.DMUserID == "" {
+			if r.DMUserID == "" || r.IsServerNotice {
 				continue
 			}
 		default:
@@ -476,20 +493,19 @@ func (s *Store) roomsForSpaceLocked(spaceID id.RoomID, onlyUnread bool) (favouri
 		}
 	}
 
-	sortRooms := func(list []*Room) {
-		slices.SortFunc(list, func(a, b *Room) int {
-			if !a.SortingTimestamp.Equal(b.SortingTimestamp) {
-				if a.SortingTimestamp.After(b.SortingTimestamp) {
-					return -1
-				}
-				return 1
-			}
-			return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-		})
-	}
-	sortRooms(favourites)
-	sortRooms(rooms)
+	slices.SortFunc(favourites, compareRoomsByActivity)
+	slices.SortFunc(rooms, compareRoomsByActivity)
 	return favourites, rooms
+}
+
+func compareRoomsByActivity(a, b *Room) int {
+	if !a.SortingTimestamp.Equal(b.SortingTimestamp) {
+		if a.SortingTimestamp.After(b.SortingTimestamp) {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 }
 
 // InvitesForSpace returns the pending room invites listed under spaceID,

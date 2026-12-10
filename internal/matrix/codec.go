@@ -152,6 +152,7 @@ func (s *Service) convertRoom(r *database.Room, prev *state.Room) *state.Room {
 		out.LoadingOlder = prev.LoadingOlder
 		out.IsFavourite = prev.IsFavourite
 		out.IsLowPriority = prev.IsLowPriority
+		out.IsServerNotice = prev.IsServerNotice
 		out.NotifyLevel = prev.NotifyLevel
 		out.Preview = prev.Preview
 		out.MemberCount = prev.MemberCount
@@ -658,6 +659,7 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		msg.MediaThumbMXC = thumb.URL
 	}
 	msg.MediaThumbMime = gjson.GetBytes(raw, "info.thumbnail_info.mimetype").Str
+	msg.ServerNotice = parseServerNotice(raw, msg.MsgType)
 
 	// Reply reference + legacy reply fallback stripping (using hicli's GetReplyTo)
 	if replyID := ev.GetReplyTo(); replyID != "" {

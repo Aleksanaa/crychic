@@ -648,6 +648,7 @@ errNotifyRulesNotLoaded: Notification settings have not loaded yet
 errInvalidTimeZone: Enter a valid time zone name, such as Europe/London
 errTimeZoneUnsupported: Your homeserver does not support profile time zones
 errIgnoreSelf: You cannot ignore yourself
+errCannotLeaveServerNoticeRoom: Your homeserver does not allow leaving the server notices room
 
 # Attachments & downloads
 attachTitle: Attachments

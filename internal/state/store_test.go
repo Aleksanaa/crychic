@@ -438,3 +438,41 @@ func TestRoomGroupsForSpace(t *testing.T) {
 		t.Fatalf("Home should have no sub-space groups, got %+v", g.SubSpaces)
 	}
 }
+
+func TestServerNoticeRoomGrouping(t *testing.T) {
+	const (
+		notices = id.RoomID("!notices:example.org")
+		dm      = id.RoomID("!dm:example.org")
+		lobby   = id.RoomID("!lobby:example.org")
+	)
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		// Servers invite the user to the notices room, so it may be marked direct.
+		s.Rooms[notices] = &state.Room{ID: notices, Name: "Server Notices", DMUserID: "@notices:example.org", IsServerNotice: true, IsFavourite: true, UnreadMessages: 1}
+		s.Rooms[dm] = &state.Room{ID: dm, Name: "Bob", DMUserID: "@bob:example.org"}
+		s.Rooms[lobby] = &state.Room{ID: lobby, Name: "Lobby"}
+		s.RebuildSpacesLocked()
+	})
+
+	home := st.RoomGroupsForSpace(state.SpaceIDHome, false)
+	if len(home.ServerNotices) != 1 || home.ServerNotices[0].ID != notices {
+		t.Fatalf("server notices = %+v", home.ServerNotices)
+	}
+	if len(home.Favourites) != 0 || len(home.Rooms) != 1 || home.Rooms[0].ID != lobby {
+		t.Fatalf("favourites = %+v, rooms = %+v", home.Favourites, home.Rooms)
+	}
+	dms := st.RoomGroupsForSpace(state.SpaceIDDMs, false)
+	if len(dms.ServerNotices) != 0 || len(dms.Rooms) != 1 || dms.Rooms[0].ID != dm {
+		t.Fatalf("DMs = %+v", dms)
+	}
+	st.WithRLock(func(s *state.Store) {
+		for _, sp := range s.Spaces {
+			if sp.ID == state.SpaceIDHome && !sp.HasUnread {
+				t.Fatal("unread server notice did not mark Home unread")
+			}
+			if sp.ID == state.SpaceIDDMs && sp.HasUnread {
+				t.Fatal("unread server notice marked DMs unread")
+			}
+		}
+	})
+}

@@ -600,6 +600,7 @@ errInviteBlocked: 该用户已屏蔽房间邀请
 errInvalidTimeZone: 请输入有效的时区名称，例如 Asia/Shanghai
 errTimeZoneUnsupported: 你的主服务器不支持个人资料时区
 errIgnoreSelf: 你不能忽略自己
+errCannotLeaveServerNoticeRoom: 你的主服务器不允许退出服务器通知房间
 
 # Attachments & downloads
 attachTitle: 附件

@@ -194,6 +194,8 @@ type fakeHomeserver struct {
 	bodies    map[string][]byte
 	ignored   string
 	leaveCode int
+	// leaveErr is the errcode sent with leaveCode; empty means M_FORBIDDEN.
+	leaveErr string
 }
 
 func (f *fakeHomeserver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -216,8 +218,12 @@ func (f *fakeHomeserver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{}`))
 	case "POST /_matrix/client/v3/rooms/!r:example.org/leave":
 		if f.leaveCode != 0 {
+			errCode := f.leaveErr
+			if errCode == "" {
+				errCode = "M_FORBIDDEN"
+			}
 			w.WriteHeader(f.leaveCode)
-			_, _ = w.Write([]byte(`{"errcode":"M_FORBIDDEN","error":"not invited"}`))
+			_, _ = w.Write([]byte(`{"errcode":"` + errCode + `","error":"refused"}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{}`))

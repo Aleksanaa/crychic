@@ -30,6 +30,8 @@ var (
 	ErrMediaTooLarge          = errors.New("file is larger than the media cache allows")
 	ErrImageTooLarge          = errors.New("picture has too many pixels to show")
 	ErrIgnoreSelf             = errors.New("you cannot ignore yourself")
+	// ErrCannotLeaveServerNoticeRoom maps M_CANNOT_LEAVE_SERVER_NOTICE_ROOM.
+	ErrCannotLeaveServerNoticeRoom = errors.New("the server notices room cannot be left")
 )
 
 // UploadTooLargeError reports a file over the upload size limit, detected

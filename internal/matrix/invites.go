@@ -71,6 +71,9 @@ func (s *Service) RejectInvite(ctx context.Context, roomID id.RoomID) error {
 		return ErrClientUnavailable
 	}
 	_, err := s.client.API.LeaveRoom(ctx, &jsoncmd.LeaveRoomParams{RoomID: roomID})
+	if err = classifyLeaveError(err); errors.Is(err, ErrCannotLeaveServerNoticeRoom) {
+		return err
+	}
 	if err != nil && !inviteAlreadyGone(err) {
 		return err
 	}

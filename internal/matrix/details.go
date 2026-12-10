@@ -324,7 +324,7 @@ func (s *Service) LeaveRoom(ctx context.Context, roomID id.RoomID) error {
 		return ErrClientUnavailable
 	}
 	_, err := s.client.Client.LeaveRoom(ctx, roomID)
-	return err
+	return classifyLeaveError(err)
 }
 
 // SetRoomFavourite adds or removes the Matrix m.favourite tag on roomID.
