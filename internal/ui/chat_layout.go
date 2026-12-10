@@ -6,6 +6,7 @@ package ui
 import (
 	"math"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"maunium.net/go/mautrix/id"
@@ -121,10 +122,10 @@ func estimateChatRowHeight(r chatRow, width core.Points) core.Points {
 	}
 	if r.Kind == chatRowStatus {
 		charsPerLine := max(20, int(max(core.Points(180), width-64)/7.0))
-		estRunes := len([]rune(m.Body))
+		estRunes := utf8.RuneCountInString(m.Body)
 		if estRunes == 0 {
-			estRunes = 32 + len([]rune(m.SenderName)) + len([]rune(m.StatusTargetName)) +
-				len([]rune(m.StatusValue)) + len([]rune(m.StatusPrevValue)) + len([]rune(m.StatusReason))
+			estRunes = 32 + utf8.RuneCountInString(m.SenderName) + utf8.RuneCountInString(m.StatusTargetName) +
+				utf8.RuneCountInString(m.StatusValue) + utf8.RuneCountInString(m.StatusPrevValue) + utf8.RuneCountInString(m.StatusReason)
 		}
 		lines := max(1, (estRunes+charsPerLine-1)/charsPerLine)
 		return 14 + core.Points(lines)*20
@@ -159,9 +160,16 @@ func estimateChatRowHeight(r chatRow, width core.Points) core.Points {
 	}
 	if showMessageBodyText(m) && m.Body != "" {
 		charsPerLine := max(20, int(max(core.Points(180), width-96)/7.5))
+		// Count each paragraph's wrapped lines in place: this runs for every
+		// unmeasured row on every timeline update, so it must not allocate.
 		lines := 0
-		for _, para := range strings.Split(m.Body, "\n") {
-			lines += max(1, (len([]rune(para))+charsPerLine-1)/charsPerLine)
+		for body := m.Body; ; {
+			para, rest, more := strings.Cut(body, "\n")
+			lines += max(1, (utf8.RuneCountInString(para)+charsPerLine-1)/charsPerLine)
+			if !more {
+				break
+			}
+			body = rest
 		}
 		h += core.Points(max(1, lines)) * 21
 	}
