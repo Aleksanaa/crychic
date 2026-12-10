@@ -870,6 +870,10 @@ func TestStage5PseudoLocaleAndNarrowLayout(t *testing.T) {
 	a.openSettingsTab("appearance")
 	app.Advance(0)
 	requireText(pseudo.SettingsTabAppearance())
+	requireText(pseudo.AppearanceMode())
+	requireText(pseudo.AppearanceSystem())
+	requireText(pseudo.AppearanceColorScheme())
+	requireText(pseudo.AppearanceAccent())
 	requireText(pseudo.Language())
 	app.Key("escape")
 	app.Advance(0)
@@ -942,7 +946,7 @@ func TestPseudoLocaleCoversInvitesAndNotificationSettings(t *testing.T) {
 		"General": true, "Book Club": true, "Guild": true, "Bob": true, "Carol": true, "Alice": true,
 		"B": true, "G": true, "A": true, "#": true, "example.org": true,
 		// Theme names are product names and stay untranslated.
-		"Catppuccin Mocha": true, "Catppuccin Latte": true,
+		"Catppuccin": true, "Catppuccin Frappé": true, "Catppuccin Macchiato": true, "Rosé Pine": true, "Nord": true, "Gruvbox": true,
 	}
 	if crychic.Commit != "" {
 		fixture[crychic.Commit] = true

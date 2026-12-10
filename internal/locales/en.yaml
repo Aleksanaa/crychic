@@ -10,9 +10,36 @@ language:
 languageSystem:
   message: Follow system
   description: Option that follows the operating system language.
+appearanceMode:
+  message: Style
+  description: Title of the light/dark/system style toggle group in Appearance settings.
+appearanceSystem:
+  message: System
+  description: Option to follow the operating system light or dark appearance.
+appearanceLight:
+  message: Light
+  description: Option for light appearance.
+appearanceDark:
+  message: Dark
+  description: Option for dark appearance.
 appearanceColorScheme:
   message: Color Scheme
   description: Title of the theme selection group in Appearance settings.
+appearanceAccent:
+  message: Accent Color
+  description: Title of the accent color selection group in Appearance settings.
+appearanceAccentDefault:
+  message: Default
+  description: Option to use the active color scheme's default accent color.
+accentBlue: Blue
+accentLavender: Lavender
+accentMauve: Mauve
+accentPink: Pink
+accentRed: Red
+accentPeach: Peach
+accentYellow: Yellow
+accentGreen: Green
+accentTeal: Teal
 
 # Common actions and labels
 commonBack: Back
@@ -79,10 +106,10 @@ dateYearMonthDay: "{t, date, ::yMMMd}"
 dateMonthDayTime: "{t, date, ::MMMd} {t, time, short}"
 
 # Theme & window chrome
-themeToastLatte: "Theme: Catppuccin Latte"
-themeToastMocha: "Theme: Catppuccin Mocha"
-themeSwitchAction: Switch color scheme
-themeSwitchMenu: Switch Color Scheme
+appearanceToastLight: "Appearance: Light"
+appearanceToastDark: "Appearance: Dark"
+themeSwitchAction: Switch appearance
+themeSwitchMenu: Switch Appearance
 appResizeRoomSidebar: Resize room sidebar
 appResizeRightSidebar: Resize right sidebar
 

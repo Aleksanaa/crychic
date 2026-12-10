@@ -206,3 +206,44 @@ func TestAppAppearanceSystemAndSchemeSwitching(t *testing.T) {
 		t.Fatalf("cx.Theme() Dark.Accent = %#08x, want Rosé Pine Mauve", uint32(got))
 	}
 }
+
+func TestAppearanceSettingsControls(t *testing.T) {
+	dir := t.TempDir()
+	ps := config.NewPrefsStore(dir, config.DefaultPreferences())
+	a := NewApp(config.Dirs{Config: dir}, ps, loggedInStoreForI18nTest())
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1180, 760), nsgotest.Environment(core.Environment{Dark: true}))
+	app.Advance(0)
+
+	a.openSettingsTab("appearance")
+	app.Advance(0)
+
+	app.Press("text:Light")
+	app.Advance(0)
+	if a.isDark() || ps.Get().Appearance != config.AppearanceLight {
+		t.Fatalf("after clicking Light: dark=%v prefs=%+v", a.isDark(), ps.Get())
+	}
+
+	app.Press("text:Gruvbox")
+	app.Advance(0)
+	if ps.Get().ColorScheme != config.SchemeGruvbox {
+		t.Fatalf("after clicking Gruvbox: scheme=%q", ps.Get().ColorScheme)
+	}
+
+	app.Press("label:Mauve")
+	app.Advance(0)
+	if ps.Get().Accent != config.AccentMauve {
+		t.Fatalf("after clicking Mauve: accent=%q", ps.Get().Accent)
+	}
+
+	app.Press("text:System")
+	app.Advance(0)
+	if !a.isDark() || ps.Get().Appearance != config.AppearanceSystem {
+		t.Fatalf("after clicking System (env.Dark=true): dark=%v prefs=%+v", a.isDark(), ps.Get())
+	}
+
+	ps.Flush()
+	loaded := config.LoadPreferences(dir)
+	if loaded.Appearance != config.AppearanceSystem || loaded.ColorScheme != config.SchemeGruvbox || loaded.Accent != config.AccentMauve {
+		t.Fatalf("reloaded prefs mismatch: %+v", loaded)
+	}
+}

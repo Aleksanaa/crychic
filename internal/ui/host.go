@@ -180,9 +180,9 @@ func (a *App) toggleTheme(cx *core.Scope) {
 	}
 	a.setAppearance(cx, next)
 	if next == config.AppearanceLight {
-		a.showToast(locales.ThemeToastLatte(cx))
+		a.showToast(locales.AppearanceToastLight(cx))
 	} else {
-		a.showToast(locales.ThemeToastMocha(cx))
+		a.showToast(locales.AppearanceToastDark(cx))
 	}
 }
 
