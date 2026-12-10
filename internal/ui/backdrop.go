@@ -4,12 +4,11 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
-
-	"crychic/internal/config"
 )
 
 // Two-tone communication SVG templates (24x24 viewBox). Each template uses
@@ -100,44 +99,70 @@ var commBackdropSlots = []backdropSlot{
 	{icon: 0, accent: 2, left: 91, top: 89, size: 30, rotate: -14},
 }
 
+type backdropCacheKey struct {
+	accents [6]core.Color
+	stroke  core.Color
+	light   bool
+}
+
 var (
-	backdropSVGsOnce sync.Once
-	mochaBackdropSVG []*core.SVG
-	latteBackdropSVG []*core.SVG
+	backdropCacheMu sync.Mutex
+	backdropCache   = make(map[backdropCacheKey][]*core.SVG)
 )
 
-func initBackdropSVGs() {
-	mochaAccents := []string{"#89b4fa", "#b4befe", "#94e2d5", "#cba6f7", "#74c7ec", "#89dceb"}
-	latteAccents := []string{"#1e66f5", "#7287fd", "#179299", "#8839ef", "#209fb5", "#04a5e5"}
+func hexRGB(c core.Color) string {
+	return fmt.Sprintf("#%06x", uint32(c)>>8)
+}
 
-	mochaBackdropSVG = make([]*core.SVG, len(commBackdropSlots))
-	latteBackdropSVG = make([]*core.SVG, len(commBackdropSlots))
+func backdropSVGs(p Palette) []*core.SVG {
+	key := backdropCacheKey{
+		accents: [6]core.Color{p.Blue, p.Lavender, p.Teal, p.Mauve, p.Sapphire, p.Sky},
+		stroke:  p.Overlay1,
+		light:   !p.ViewBG.Dark(),
+	}
 
+	backdropCacheMu.Lock()
+	if cached := backdropCache[key]; cached != nil {
+		backdropCacheMu.Unlock()
+		return cached
+	}
+	backdropCacheMu.Unlock()
+
+	fillOp, strokeOp := "0.13", "0.22"
+	if key.light {
+		fillOp, strokeOp = "0.14", "0.26"
+	}
+	strokeHex := hexRGB(key.stroke)
+	var accentHex [6]string
+	for i, c := range key.accents {
+		accentHex[i] = hexRGB(c)
+	}
+
+	svgs := make([]*core.SVG, len(commBackdropSlots))
 	for i, slot := range commBackdropSlots {
 		tmpl := commBackdropTemplates[slot.icon%len(commBackdropTemplates)]
-		mRep := strings.NewReplacer(
-			"{fill}", mochaAccents[slot.accent%len(mochaAccents)],
-			"{fillOp}", "0.13",
-			"{stroke}", "#7f849c",
-			"{strokeOp}", "0.22",
+		rep := strings.NewReplacer(
+			"{fill}", accentHex[slot.accent%len(accentHex)],
+			"{fillOp}", fillOp,
+			"{stroke}", strokeHex,
+			"{strokeOp}", strokeOp,
 		)
-		mochaBackdropSVG[i] = core.MustParseSVG([]byte(mRep.Replace(tmpl)))
-
-		lRep := strings.NewReplacer(
-			"{fill}", latteAccents[slot.accent%len(latteAccents)],
-			"{fillOp}", "0.14",
-			"{stroke}", "#8c8fa1",
-			"{strokeOp}", "0.26",
-		)
-		latteBackdropSVG[i] = core.MustParseSVG([]byte(lRep.Replace(tmpl)))
+		svgs[i] = core.MustParseSVG([]byte(rep.Replace(tmpl)))
 	}
+
+	backdropCacheMu.Lock()
+	if cached := backdropCache[key]; cached != nil {
+		backdropCacheMu.Unlock()
+		return cached
+	}
+	backdropCache[key] = svgs
+	backdropCacheMu.Unlock()
+	return svgs
 }
 
 // setupBackdrop renders subtle scattered two-color communication SVG icons
 // behind the setup / login flow. It never intercepts pointer events.
 func (a *App) setupBackdrop() core.Node {
-	backdropSVGsOnce.Do(initBackdropSVGs)
-
 	icons := make([]core.Node, 0, len(commBackdropSlots))
 	for i, slot := range commBackdropSlots {
 		idx := i
@@ -153,10 +178,7 @@ func (a *App) setupBackdrop() core.Node {
 			Children: []core.Node{
 				core.Icon{
 					SVGFunc: func() *core.SVG {
-						if a.palette().Mode == config.ThemeLatte {
-							return latteBackdropSVG[idx]
-						}
-						return mochaBackdropSVG[idx]
+						return backdropSVGs(a.palette())[idx]
 					},
 					Style: core.Style{
 						Width:  core.Pt(s.size),

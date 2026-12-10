@@ -14,7 +14,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
 
-	"crychic/internal/config"
 	"crychic/internal/locales"
 	"crychic/internal/state"
 )
@@ -396,17 +395,17 @@ func (a *App) copySelectedConversation(cx *core.Scope) {
 }
 
 func (p Palette) messageSelectedBG() core.Color {
-	if p.Mode == config.ThemeLatte {
-		return core.RGBA(0x1e66f5, 0.11)
+	if !p.ViewBG.Dark() {
+		return p.Blue.Faded(0.11)
 	}
-	return core.RGBA(0x89b4fa, 0.14)
+	return p.Blue.Faded(0.14)
 }
 
 func (p Palette) messageSelectedHoverBG() core.Color {
-	if p.Mode == config.ThemeLatte {
-		return core.RGBA(0x1e66f5, 0.16)
+	if !p.ViewBG.Dark() {
+		return p.Blue.Faded(0.16)
 	}
-	return core.RGBA(0x89b4fa, 0.19)
+	return p.Blue.Faded(0.19)
 }
 
 // adwMessageSelectCheckbox renders a Libadwaita-style circular checkbox on
@@ -461,7 +460,7 @@ func (a *App) messageSelectionBar(cx *core.Scope) core.Node {
 	})
 
 	barHover := func(p Palette) core.Color {
-		if p.Mode == config.ThemeLatte {
+		if p.Blue.Dark() {
 			return core.RGBA(0xffffff, 0.18)
 		}
 		return core.RGBA(0x000000, 0.14)

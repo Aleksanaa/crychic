@@ -1397,7 +1397,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 																	Height:      core.Pt(cr.Size.Height),
 																	BorderWidth: 2,
 																	BorderColor: a.palette().Blue,
-																	Background:  core.RGBA(0x89b4fa, 0.14),
+																	Background:  a.palette().Blue.Faded(0.14),
 																}
 															},
 														}

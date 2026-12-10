@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
 
-	"crychic/internal/config"
 	"crychic/internal/locales"
 )
 
@@ -379,8 +378,8 @@ func (a *App) adwPillButton(cx *core.Scope, label func() string, kind adwButtonK
 				st.Hover = &core.Style{Opacity: core.Alpha(0.9)}
 				st.Active = &core.Style{Opacity: core.Alpha(0.8)}
 			case adwButtonDestructive:
-				st.Background = core.RGBA(0xf38ba8, 0.16)
-				st.Hover = &core.Style{Background: core.RGBA(0xf38ba8, 0.24)}
+				st.Background = p.Red.Faded(0.16)
+				st.Hover = &core.Style{Background: p.Red.Faded(0.24)}
 			case adwButtonFlat:
 				st.Background = core.Transparent
 				st.Hover = &core.Style{Background: p.HoverBG}
@@ -433,8 +432,8 @@ func (a *App) adwCompactButton(cx *core.Scope, label func() string, kind adwButt
 				st.Background = p.Blue
 				st.Hover = &core.Style{Opacity: core.Alpha(0.9)}
 			case adwButtonDestructive:
-				st.Background = core.RGBA(0xf38ba8, 0.16)
-				st.Hover = &core.Style{Background: core.RGBA(0xf38ba8, 0.24)}
+				st.Background = p.Red.Faded(0.16)
+				st.Hover = &core.Style{Background: p.Red.Faded(0.24)}
 			case adwButtonFlat:
 				st.Background = core.Transparent
 				st.Hover = &core.Style{Background: p.HoverBG}
@@ -597,7 +596,7 @@ func (a *App) adwToggleGroup(cx *core.Scope, options ...adwToggleOption) core.No
 					Cursor:         core.CursorPointer,
 				}
 				if active {
-					if p.Mode == config.ThemeLatte {
+					if !p.ViewBG.Dark() {
 						st.Background = p.CardBG
 					} else {
 						st.Background = p.Surface1
