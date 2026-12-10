@@ -608,6 +608,16 @@ func (a *App) chatHeaderBar(cx *core.Scope, currentRoom func() state.Room) core.
 					}, func() {
 						a.toggleRightPane("search")
 					}),
+					core.Show{
+						When: a.threadsSupported,
+						Then: func(cx *core.Scope) core.Node {
+							return a.adwIconButtonFunc(cx, lucide.MessagesSquare, func() string { return locales.ThreadsTitle(cx) }, func() bool {
+								return a.isRightPaneActive("threads")
+							}, func() {
+								a.toggleRightPane("threads")
+							})
+						},
+					},
 					a.adwIconButtonFunc(cx, lucide.Users, func() string { return locales.MembersTitle(cx) }, func() bool {
 						return a.isRightPaneActive("members")
 					}, func() {

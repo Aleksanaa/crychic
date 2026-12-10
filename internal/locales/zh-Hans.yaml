@@ -1100,6 +1100,13 @@ threadBack: 返回聊天
 threadOpen: 打开话题
 threadReplyPlaceholder: 在话题中回复
 msgReplyInThread: 在话题中回复
+threadsTitle: 话题
+threadsFilterAll: 全部
+threadsFilterMine: 我参与的
+threadsEmpty: 还没有话题
+threadsEmptyMine: 你还没有参与任何话题
+threadsLoadFailed: 无法加载话题
+threadsRetry: 重试
 msgViewStickerLabel: 查看贴纸
 msgViewSticker: 查看贴纸
 msgAddingStickerPack: 正在添加贴纸包…

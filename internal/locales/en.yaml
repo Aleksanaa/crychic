@@ -1172,6 +1172,13 @@ threadBack: Back to chat
 threadOpen: Open thread
 threadReplyPlaceholder: Reply in thread
 msgReplyInThread: Reply in Thread
+threadsTitle: Threads
+threadsFilterAll: All
+threadsFilterMine: My Threads
+threadsEmpty: No threads yet
+threadsEmptyMine: You have not taken part in any thread
+threadsLoadFailed: Threads could not be loaded
+threadsRetry: Retry
 msgViewStickerLabel: View sticker
 msgViewSticker: View Sticker
 msgAddingStickerPack: Adding sticker pack...

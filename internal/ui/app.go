@@ -666,6 +666,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.membersDialog(cx),
 					a.downloadsDialog(cx),
 					a.attachmentsDialog(cx),
+					a.threadsDialog(cx),
 					a.detailsDialog(cx),
 					a.pinnedMessagesDialog(cx),
 					a.leaveRoomDialog(cx),
@@ -1075,6 +1076,8 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 								return locales.ChatEmojisStickers(cx)
 							case "thread":
 								return locales.ThreadTitle(cx)
+							case "threads":
+								return locales.ThreadsTitle(cx)
 							default:
 								return locales.MembersTitle(cx)
 							}
@@ -1117,6 +1120,8 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 					}
 				case "thread":
 					return a.threadPaneBody(cx)
+				case "threads":
+					return a.threadsPaneBody(cx)
 				case "attachments":
 					return core.View{
 						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
