@@ -28,3 +28,32 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - run: nix flake check --print-build-logs
       - run: nix build --print-build-logs .#crychic
+
+      - name: Build binaries
+        if: github.event_name == 'push'
+        run: |
+          nix build --print-build-logs --out-link linux .#crychic-unwrapped-x86_64-linux
+          nix build --print-build-logs --out-link windows .#crychic-unwrapped-x86_64-windows
+          nix build --print-build-logs --out-link dmg .#crychic-dmg-aarch64-darwin
+          mkdir artifacts
+          cp -L linux/bin/crychic artifacts/crychic-linux-x86_64
+          cp -L windows/bin/crychic.exe artifacts/crychic-windows-x86_64.exe
+          cp -L dmg/Crychic.dmg artifacts/crychic-darwin-aarch64.dmg
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          path: artifacts/crychic-linux-x86_64
+          archive: false
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          path: artifacts/crychic-windows-x86_64.exe
+          archive: false
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          path: artifacts/crychic-darwin-aarch64.dmg
+          archive: false
+          retention-days: 3
