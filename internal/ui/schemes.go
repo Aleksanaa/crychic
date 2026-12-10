@@ -13,11 +13,32 @@ import (
 )
 
 // SchemeInfo describes a selectable color scheme with light and dark variants.
+//
+// Schemes sharing a Family are dark flavors of one theme with a common light
+// variant (Catppuccin Frappé, Macchiato, and Mocha all pair with Latte). The
+// settings page shows a family as a single row with an inline flavor selector.
 type SchemeInfo struct {
-	ID    config.ColorSchemeID
-	Label string
-	light func() core.ColorScheme
-	dark  func() core.ColorScheme
+	ID         config.ColorSchemeID
+	Label      string
+	Family     string
+	Flavor     string
+	LightLabel string
+	light      func() core.ColorScheme
+	dark       func() core.ColorScheme
+}
+
+// Title names the scheme as it renders for the given polarity: the family
+// name in dark mode (the flavor is picked separately), the light variant's
+// name in light mode.
+func (s SchemeInfo) Title(dark bool) string {
+	switch {
+	case !dark && s.LightLabel != "":
+		return s.LightLabel
+	case dark && s.Family != "":
+		return s.Family
+	default:
+		return s.Label
+	}
 }
 
 // AccentInfo describes an accent override option and its preview swatch.
@@ -41,22 +62,31 @@ var (
 // AvailableSchemes lists the built-in color schemes in display order.
 var AvailableSchemes = []SchemeInfo{
 	{
-		ID:    config.SchemeCatppuccin,
-		Label: "Catppuccin",
-		light: anchorSchemeFunc(latteAnchors),
-		dark:  identitySchemeFunc,
+		ID:         config.SchemeCatppuccinFrappe,
+		Label:      "Catppuccin Frappé",
+		Family:     "Catppuccin",
+		Flavor:     "Frappé",
+		LightLabel: "Catppuccin Latte",
+		light:      anchorSchemeFunc(latteAnchors),
+		dark:       anchorSchemeFunc(frappeAnchors),
 	},
 	{
-		ID:    config.SchemeCatppuccinFrappe,
-		Label: "Catppuccin Frappé",
-		light: anchorSchemeFunc(latteAnchors),
-		dark:  anchorSchemeFunc(frappeAnchors),
+		ID:         config.SchemeCatppuccinMacchiato,
+		Label:      "Catppuccin Macchiato",
+		Family:     "Catppuccin",
+		Flavor:     "Macchiato",
+		LightLabel: "Catppuccin Latte",
+		light:      anchorSchemeFunc(latteAnchors),
+		dark:       anchorSchemeFunc(macchiatoAnchors),
 	},
 	{
-		ID:    config.SchemeCatppuccinMacchiato,
-		Label: "Catppuccin Macchiato",
-		light: anchorSchemeFunc(latteAnchors),
-		dark:  anchorSchemeFunc(macchiatoAnchors),
+		ID:         config.SchemeCatppuccin,
+		Label:      "Catppuccin Mocha",
+		Family:     "Catppuccin",
+		Flavor:     "Mocha",
+		LightLabel: "Catppuccin Latte",
+		light:      anchorSchemeFunc(latteAnchors),
+		dark:       identitySchemeFunc,
 	},
 	{
 		ID:    config.SchemeRosePine,
@@ -105,12 +135,30 @@ func anchorSchemeFunc(to []core.Color) func() core.ColorScheme {
 }
 
 func schemeInfoFor(id config.ColorSchemeID) SchemeInfo {
+	var fallback SchemeInfo
 	for _, s := range AvailableSchemes {
 		if s.ID == id {
 			return s
 		}
+		if s.ID == config.SchemeCatppuccin {
+			fallback = s
+		}
 	}
-	return AvailableSchemes[0]
+	return fallback
+}
+
+// schemeGroups splits AvailableSchemes into settings rows: consecutive
+// schemes of the same Family share a row, every other scheme stands alone.
+func schemeGroups() [][]SchemeInfo {
+	var groups [][]SchemeInfo
+	for _, s := range AvailableSchemes {
+		if n := len(groups); n > 0 && s.Family != "" && groups[n-1][0].Family == s.Family {
+			groups[n-1] = append(groups[n-1], s)
+			continue
+		}
+		groups = append(groups, []SchemeInfo{s})
+	}
+	return groups
 }
 
 // PaletteForScheme returns the resolved, cached Palette for the requested

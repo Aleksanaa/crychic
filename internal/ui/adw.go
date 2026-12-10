@@ -568,8 +568,26 @@ type adwToggleOption struct {
 }
 
 // adwToggleGroup renders a Libadwaita-style exclusive segmented toggle group
-// (recessed EntryBG track with a raised Surface1/CardBG active segment).
+// (recessed EntryBG track with a raised Surface1/CardBG active segment) whose
+// segments share the full available width.
 func (a *App) adwToggleGroup(cx *core.Scope, options ...adwToggleOption) core.Node {
+	return a.adwToggleGroupNode(nil, false, options)
+}
+
+// adwInlineToggleGroup renders a compact, content-sized toggle group for use
+// inside a row (the inline AdwToggleGroup appearance), e.g. a variant picker
+// in an AdwActionRow suffix.
+func (a *App) adwInlineToggleGroup(cx *core.Scope, label func() string, options ...adwToggleOption) core.Node {
+	return a.adwToggleGroupNode(label, true, options)
+}
+
+func (a *App) adwToggleGroupNode(label func() string, inline bool, options []adwToggleOption) core.Node {
+	segHeight, segPadX, radius := core.Pt(30), core.Points(8), core.Points(7)
+	trackPad, trackRadius := core.Points(3), core.Points(9)
+	if inline {
+		segHeight, segPadX, radius = core.Pt(26), 10, 6
+		trackPad, trackRadius = 2, 8
+	}
 	segs := make([]core.Node, 0, len(options))
 	for _, opt := range options {
 		o := opt
@@ -585,15 +603,19 @@ func (a *App) adwToggleGroup(cx *core.Scope, options ...adwToggleOption) core.No
 				p := a.palette()
 				active := o.Active != nil && o.Active()
 				st := core.Style{
-					FlexGrow:       1,
-					FlexShrink:     core.Shrink(1),
-					FlexBasis:      core.Pt(0),
-					Height:         core.Pt(30),
-					Padding:        edgesXY(8, 0),
-					CornerRadius:   7,
+					Height:         segHeight,
+					Padding:        edgesXY(segPadX, 0),
+					CornerRadius:   radius,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifyCenter,
 					Cursor:         core.CursorPointer,
+				}
+				if inline {
+					st.FlexShrink = core.NoShrink
+				} else {
+					st.FlexGrow = 1
+					st.FlexShrink = core.Shrink(1)
+					st.FlexBasis = core.Pt(0)
 				}
 				if active {
 					if !p.ViewBG.Dark() {
@@ -629,18 +651,23 @@ func (a *App) adwToggleGroup(cx *core.Scope, options ...adwToggleOption) core.No
 		})
 	}
 	return core.View{
-		Role: core.RoleRadioGroup,
+		Role:      core.RoleRadioGroup,
+		LabelFunc: label,
 		StyleFunc: func() core.Style {
 			p := a.palette()
-			return core.Style{
+			st := core.Style{
 				Direction:    core.Row,
 				Gap:          2,
-				Padding:      core.All(3),
-				CornerRadius: 9,
+				Padding:      core.All(trackPad),
+				CornerRadius: trackRadius,
 				Background:   p.EntryBG,
 				BorderWidth:  1,
 				BorderColor:  p.Hairline,
 			}
+			if inline {
+				st.FlexShrink = core.NoShrink
+			}
+			return st
 		},
 		Children: segs,
 	}

@@ -37,10 +37,10 @@ func accentLabel(cx *core.Scope, id config.AccentChoice) string {
 }
 
 func (s *settingsState) appearancePage(cx *core.Scope) core.Node {
-	schemeDot := func(scID config.ColorSchemeID, pick func(Palette) core.Color) core.Node {
+	schemeDot := func(scID func() config.ColorSchemeID, pick func(Palette) core.Color) core.Node {
 		return core.View{
 			StyleFunc: func() core.Style {
-				pal := PaletteForScheme(scID, s.app.isDark(), s.app.accentColor.Get())
+				pal := PaletteForScheme(scID(), s.app.isDark(), s.app.accentColor.Get())
 				return core.Style{
 					Width:        core.Pt(10),
 					Height:       core.Pt(10),
@@ -51,9 +51,36 @@ func (s *settingsState) appearancePage(cx *core.Scope) core.Node {
 		}
 	}
 
-	schemeRows := make([]core.Node, 0, len(AvailableSchemes))
-	for _, sc := range AvailableSchemes {
-		scheme := sc
+	groups := schemeGroups()
+	schemeRows := make([]core.Node, 0, len(groups))
+	for _, g := range groups {
+		members := g
+		// The scheme this row stands for right now: the selected member when
+		// the selection is in this family, otherwise the family default.
+		fallback := members[0]
+		for _, m := range members {
+			if m.ID == config.SchemeCatppuccin {
+				fallback = m
+			}
+		}
+		rowScheme := func() SchemeInfo {
+			cur := s.app.colorScheme.Get()
+			for _, m := range members {
+				if m.ID == cur {
+					return m
+				}
+			}
+			return fallback
+		}
+		selected := func() bool {
+			cur := s.app.colorScheme.Get()
+			for _, m := range members {
+				if m.ID == cur {
+					return true
+				}
+			}
+			return false
+		}
 		preview := core.View{
 			StyleFunc: func() core.Style {
 				return core.Style{
@@ -66,9 +93,9 @@ func (s *settingsState) appearancePage(cx *core.Scope) core.Node {
 				}
 			},
 			Children: []core.Node{
-				schemeDot(scheme.ID, func(p Palette) core.Color { return p.ViewBG }),
-				schemeDot(scheme.ID, func(p Palette) core.Color { return p.CardBG }),
-				schemeDot(scheme.ID, func(p Palette) core.Color { return p.Blue }),
+				schemeDot(func() config.ColorSchemeID { return rowScheme().ID }, func(p Palette) core.Color { return p.ViewBG }),
+				schemeDot(func() config.ColorSchemeID { return rowScheme().ID }, func(p Palette) core.Color { return p.CardBG }),
+				schemeDot(func() config.ColorSchemeID { return rowScheme().ID }, func(p Palette) core.Color { return p.Blue }),
 			},
 		}
 		checkSlot := core.View{
@@ -81,7 +108,7 @@ func (s *settingsState) appearancePage(cx *core.Scope) core.Node {
 			},
 			Children: []core.Node{
 				core.Show{
-					When: func() bool { return s.app.colorScheme.Get() == scheme.ID },
+					When: selected,
 					Then: func(cx *core.Scope) core.Node {
 						return core.Icon{
 							SVG: lucide.Check(),
@@ -93,13 +120,39 @@ func (s *settingsState) appearancePage(cx *core.Scope) core.Node {
 				},
 			},
 		}
-		schemeRows = append(schemeRows, s.app.adwActionRowWithPrefix(
+		suffix := checkSlot
+		if len(members) > 1 {
+			flavors := make([]adwToggleOption, 0, len(members))
+			for _, m := range members {
+				flavor := m
+				flavors = append(flavors, adwToggleOption{
+					Label:   flavor.Flavor,
+					Active:  func() bool { return rowScheme().ID == flavor.ID },
+					OnPress: func() { s.app.setColorScheme(cx, flavor.ID) },
+				})
+			}
+			// Flavors only differ in dark mode (light is always the shared
+			// light variant), so the selector exists only while dark.
+			suffix = core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexShrink: core.NoShrink},
+				Children: []core.Node{
+					core.Show{
+						When: s.app.isDark,
+						Then: func(cx *core.Scope) core.Node {
+							return s.app.adwInlineToggleGroup(cx, func() string { return fallback.Family }, flavors...)
+						},
+					},
+					checkSlot,
+				},
+			}
+		}
+		schemeRows = append(schemeRows, s.app.adwActionRowWithPrefixFunc(
 			cx,
 			preview,
-			scheme.Label,
+			func() string { return rowScheme().Title(s.app.isDark()) },
 			nil,
-			checkSlot,
-			func() { s.app.setColorScheme(cx, scheme.ID) },
+			suffix,
+			func() { s.app.setColorScheme(cx, rowScheme().ID) },
 		))
 	}
 
