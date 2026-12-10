@@ -17,6 +17,9 @@ const (
 //go:embed VERSION
 var rawVersion string
 
+//go:embed go.mod
+var GoMod string
+
 // Version is the application version loaded from VERSION.
 var Version = strings.TrimSpace(rawVersion)
 

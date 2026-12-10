@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -342,7 +343,7 @@ func TestDiagnosticsWriteZip(t *testing.T) {
 	if err := json.Unmarshal([]byte(got["info.json"]), &info); err != nil {
 		t.Fatalf("unmarshal info.json: %v", err)
 	}
-	if info != diag.Info {
+	if !reflect.DeepEqual(info, diag.Info) {
 		t.Fatalf("info = %+v, want %+v", info, diag.Info)
 	}
 	if got["crash-20261209T100000Z-0.txt"] != "panic: boom" {

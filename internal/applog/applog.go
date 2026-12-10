@@ -226,11 +226,12 @@ func (r ExitReport) WriteZip(w io.Writer) error {
 
 // DiagnosticsInfo is the metadata written to info.json inside a diagnostics archive.
 type DiagnosticsInfo struct {
-	Version    string `json:"version"`
-	Platform   string `json:"platform"`
-	Language   string `json:"language,omitempty"`
-	Locale     string `json:"locale,omitempty"`
-	ExportedAt string `json:"exported_at"`
+	Version     string             `json:"version"`
+	Platform    string             `json:"platform"`
+	Language    string             `json:"language,omitempty"`
+	Locale      string             `json:"locale,omitempty"`
+	ExportedAt  string             `json:"exported_at"`
+	Environment *EnvironmentReport `json:"environment,omitempty"`
 }
 
 // Diagnostics is a snapshot of app metadata, crash traces, and log segments
