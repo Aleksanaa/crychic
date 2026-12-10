@@ -50,7 +50,7 @@ func TestJumpToDateLoadingErrorRetrySuccess(t *testing.T) {
 	app.Press("id:chat-jump-date")
 	app.Advance(0)
 	app.Find("id:chat-jump-date-calendar")
-	statusH := app.Find("id:chat-jump-date-status").Bounds().Size.Height
+	calSize := app.Find("id:chat-jump-date-calendar").Bounds().Size
 
 	now := jumpDateWallTime
 	app.Press(calendarDaySelector(now))
@@ -60,23 +60,24 @@ func TestJumpToDateLoadingErrorRetrySuccess(t *testing.T) {
 		t.Fatalf("jump call = (%q, %v), want (!r1:example.org, %v)", c.room, c.day, want)
 	}
 	app.Advance(0)
-	app.Find("text:Loading messages…")
+	app.Find("id:chat-jump-date-calendar-busy")
 
 	results <- matrix.ErrJumpDateUnsupported
-	waitUntil(t, app, "inline error", func() bool {
+	waitUntil(t, app, "error toast", func() bool {
 		return app.Exists("text:Your homeserver does not support jumping to a date")
 	})
 	app.Find("id:chat-jump-date-calendar")
-	if h := app.Find("id:chat-jump-date-status").Bounds().Size.Height; h != statusH {
-		t.Fatalf("status height = %v after error, want %v", h, statusH)
+	if app.Exists("id:chat-jump-date-calendar-busy") {
+		t.Fatal("spinner should clear after the error")
+	}
+	if s := app.Find("id:chat-jump-date-calendar").Bounds().Size; s != calSize {
+		t.Fatalf("calendar size = %v after error, want %v", s, calSize)
 	}
 
 	app.Press(calendarDaySelector(now))
 	<-calls
 	app.Advance(0)
-	if app.Exists("text:Your homeserver does not support jumping to a date") {
-		t.Fatal("retry should clear the previous error")
-	}
+	app.Find("id:chat-jump-date-calendar-busy")
 	results <- nil
 	waitUntil(t, app, "popover closed", func() bool {
 		return !app.Exists("id:chat-jump-date-calendar")
@@ -124,7 +125,7 @@ func TestJumpToDateKeyboardFutureDaysAndEscapeCancels(t *testing.T) {
 	app.Focus(calendarDaySelector(now))
 	app.Key("enter")
 	app.Advance(0)
-	app.Find("text:Loading messages…")
+	app.Find("id:chat-jump-date-calendar-busy")
 	app.Key("escape")
 	waitUntil(t, app, "closed and canceled", func() bool {
 		return !app.Exists("id:chat-jump-date-calendar") && canceled.Load()
