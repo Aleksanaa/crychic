@@ -14,7 +14,7 @@ import (
 	"maunium.net/go/mautrix/id"
 )
 
-func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSend func() bool, sendCurrent func(formatted bool)) core.Node {
+func (a *App) chatComposer(cx *core.Scope, cs *composerState, currentRoom func() state.Room, canSend func() bool, sendCurrent func(formatted bool)) core.Node {
 	composerInputRef := new(core.Ref)
 	composerFocused := core.NewSignal(cx, false)
 	composing := core.NewSignal(cx, false)
@@ -22,9 +22,9 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 	emojiPickerOpen := core.NewSignal(cx, false)
 	isFileDragging := func() bool { return a.fileDragOver != nil && a.fileDragOver.Get() }
 	cx.Effect(func() {
-		if a.composer.replyTo.Get() != nil || a.composer.editing.Get() != nil {
+		if cs.replyTo.Get() != nil || cs.editing.Get() != nil {
 			cx.Post(func() {
-				if a.composer.replyTo.GetUntracked() != nil || a.composer.editing.GetUntracked() != nil {
+				if cs.replyTo.GetUntracked() != nil || cs.editing.GetUntracked() != nil {
 					composerInputRef.Focus()
 				}
 			})
@@ -44,30 +44,32 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 	})
 	// The composer keeps the focus while the user reads, so Page Up and Page
 	// Down page the timeline from it instead of moving its caret.
-	pageKey := core.KeyOptions{When: core.KeyAlways, FocusWithin: composerInputRef, Repeat: true}
-	cx.OnKeyWith("pageup", pageKey, func() { a.chatView.PageScroll(cx, -1) })
-	cx.OnKeyWith("pagedown", pageKey, func() { a.chatView.PageScroll(cx, 1) })
+	if cs.isMain() {
+		pageKey := core.KeyOptions{When: core.KeyAlways, FocusWithin: composerInputRef, Repeat: true}
+		cx.OnKeyWith("pageup", pageKey, func() { a.chatView.PageScroll(cx, -1) })
+		cx.OnKeyWith("pagedown", pageKey, func() { a.chatView.PageScroll(cx, 1) })
+	}
 	cx.OnKey("ctrl+v", func() {
-		if composerFocused.Get() || a.selectedRoom.Get() == "" {
+		if !cs.isMain() || a.threadPageOpen() || composerFocused.Get() || a.selectedRoom.Get() == "" {
 			return
 		}
 		if a.joinOpen.Get() || a.settingsOpen.Get() || a.deleteTarget.Get() != nil || a.saveEmojiTarget.Get() != nil || a.leaveRoomTarget.Get() != "" {
 			return
 		}
-		a.pasteClipboardMediaIfPresent(cx)
+		a.pasteClipboardMediaIfPresent(cx, cs)
 	})
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways, FocusWithin: composerInputRef}, func() {
 		if !composerFocused.Get() || suggest.Open() {
 			return
 		}
-		if a.composer.editing.Get() != nil {
-			a.composer.editing.Set(nil)
-			a.composer.text.Set("")
+		if cs.editing.Get() != nil {
+			cs.editing.Set(nil)
+			cs.text.Set("")
 			composerHeight.Set(composerMinH)
 			return
 		}
-		if a.composer.replyTo.Get() != nil {
-			a.composer.replyTo.Set(nil)
+		if cs.replyTo.Get() != nil {
+			cs.replyTo.Set(nil)
 		}
 	})
 	return core.View{
@@ -146,7 +148,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 					},
 					// Reply banner (seamlessly integrated with 1px bottom hairline)
 					core.Show{
-						When: func() bool { return a.composer.replyTo.Get() != nil },
+						When: func() bool { return cs.replyTo.Get() != nil },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
 								StyleFunc: func() core.Style {
@@ -183,37 +185,37 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 											},
 											core.Show{
 												When: func() bool {
-													r := a.composer.replyTo.Get()
+													r := cs.replyTo.Get()
 													return r != nil && r.Sender != ""
 												},
 												Then: func(cx *core.Scope) core.Node {
 													return a.adwUserPill(cx, adwUserPillOptions{
 														UserID: func() id.UserID {
-															if r := a.composer.replyTo.Get(); r != nil {
+															if r := cs.replyTo.Get(); r != nil {
 																return r.Sender
 															}
 															return ""
 														},
 														FallbackName: func() string {
-															if r := a.composer.replyTo.Get(); r != nil {
+															if r := cs.replyTo.Get(); r != nil {
 																return formatReplySenderName(locales.For(cx), r)
 															}
 															return ""
 														},
 														FallbackAbbr: func() string {
-															if r := a.composer.replyTo.Get(); r != nil {
+															if r := cs.replyTo.Get(); r != nil {
 																return r.SenderAbbr
 															}
 															return ""
 														},
 														FallbackMXC: func() id.ContentURIString {
-															if r := a.composer.replyTo.Get(); r != nil {
+															if r := cs.replyTo.Get(); r != nil {
 																return r.SenderAvatarMXC
 															}
 															return ""
 														},
 														FallbackColor: func() int {
-															if r := a.composer.replyTo.Get(); r != nil {
+															if r := cs.replyTo.Get(); r != nil {
 																return r.ColorIndex
 															}
 															return 0
@@ -229,7 +231,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 													LabelFunc: func() string { return locales.ChatJumpToReplied(cx) },
 													Tooltip:   a.tooltipFunc(func() string { return locales.ChatJumpToMessage(cx) }),
 													OnPress: func(core.PressEvent) {
-														if r := a.composer.replyTo.Get(); r != nil && r.EventID != "" {
+														if r := cs.replyTo.Get(); r != nil && r.EventID != "" {
 															a.jumpToMessage(a.selectedRoom.Get(), r.EventID)
 														}
 													},
@@ -245,7 +247,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 													Children: []core.Node{
 														core.Text{
 															ContentFunc: func() string {
-																r := a.composer.replyTo.Get()
+																r := cs.replyTo.Get()
 																if r == nil {
 																	return ""
 																}
@@ -264,7 +266,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 													},
 												},
 												func() (*state.Message, bool) {
-													return a.resolveReplyTargetMessage(a.selectedRoom.Get(), a.composer.replyTo.Get())
+													return a.resolveReplyTargetMessage(a.selectedRoom.Get(), cs.replyTo.Get())
 												},
 											),
 										},
@@ -272,7 +274,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 									core.View{
 										LabelFunc: func() string { return locales.ChatCancelReply(cx) },
 										Tooltip:   a.tooltipFunc(func() string { return locales.ChatCancelReply(cx) }),
-										OnPress:   func(core.PressEvent) { a.composer.replyTo.Set(nil) },
+										OnPress:   func(core.PressEvent) { cs.replyTo.Set(nil) },
 										StyleFunc: func() core.Style {
 											return core.Style{
 												Width:          core.Pt(24),
@@ -300,7 +302,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 
 					// Editing banner (seamlessly integrated with 1px bottom hairline)
 					core.Show{
-						When: func() bool { return a.composer.editing.Get() != nil },
+						When: func() bool { return cs.editing.Get() != nil },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
 								StyleFunc: func() core.Style {
@@ -320,7 +322,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										LabelFunc: func() string { return locales.ChatJumpToEdited(cx) },
 										Tooltip:   a.tooltipFunc(func() string { return locales.ChatJumpToMessage(cx) }),
 										OnPress: func(core.PressEvent) {
-											if e := a.composer.editing.Get(); e != nil && e.EventID != "" {
+											if e := cs.editing.Get(); e != nil && e.EventID != "" {
 												a.jumpToMessage(a.selectedRoom.Get(), e.EventID)
 											}
 										},
@@ -346,7 +348,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 											},
 											core.Text{
 												ContentFunc: func() string {
-													e := a.composer.editing.Get()
+													e := cs.editing.Get()
 													if e == nil {
 														return ""
 													}
@@ -367,8 +369,8 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 										LabelFunc: func() string { return locales.ChatCancelEdit(cx) },
 										Tooltip:   a.tooltipFunc(func() string { return locales.ChatCancelEditTooltip(cx) }),
 										OnPress: func(core.PressEvent) {
-											a.composer.editing.Set(nil)
-											a.composer.text.Set("")
+											cs.editing.Set(nil)
+											cs.text.Set("")
 											composerHeight.Set(composerMinH)
 										},
 										StyleFunc: func() core.Style {
@@ -397,7 +399,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 					},
 
 					// Expanded upward area for active/pending file & image uploads
-					a.composerUploadsTray(cx),
+					a.composerUploadsTray(cx, cs),
 
 					// Compact single-row bar: [Attach] [Multiline input] [Emoji] [Send]
 					core.View{
@@ -412,7 +414,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 							core.View{
 								LabelFunc: func() string { return locales.UploadPickerButton(cx) },
 								Tooltip:   a.tooltipFunc(func() string { return locales.ChatAttachTooltip(cx) }),
-								OnPress:   func(core.PressEvent) { a.pickAndUploadFiles(cx) },
+								OnPress:   func(core.PressEvent) { a.pickAndUploadFiles(cx, cs) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
 									return core.Style{
@@ -438,12 +440,15 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 							// Multiline message input
 							core.Input{
 								Ref:            composerInputRef,
-								Value:          a.composer.text.Get,
+								Value:          cs.text.Get,
 								Suggest:        suggest,
 								Multiline:      true,
 								SubmitBehavior: core.SubmitBehaviorSubmit,
 								ReturnKeyType:  core.ReturnKeySend,
 								PlaceholderFunc: func() string {
+									if !cs.isMain() {
+										return locales.ThreadReplyPlaceholder(cx)
+									}
 									if r := currentRoom(); r.Name != "" {
 										return locales.ChatMessagePlaceholder(cx, r.Name)
 									}
@@ -451,7 +456,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								},
 								OnChange: func(s string) {
 									a.noteInput()
-									a.composer.text.Set(s)
+									cs.text.Set(s)
 									if s == "" {
 										composerHeight.Set(composerMinH)
 									}
@@ -460,7 +465,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 									}
 								},
 								OnContentSizeChange: func(sz core.Size) {
-									if a.composer.text.Get() == "" {
+									if cs.text.Get() == "" {
 										composerHeight.Set(composerMinH)
 										return
 									}
@@ -469,12 +474,12 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								OnFocus:             func() { composerFocused.Set(true) },
 								OnBlur:              func() { composerFocused.Set(false) },
 								OnCompositionChange: func(c core.Composition) { composing.Set(c.Composing) },
-								OnPaste:             func(pe core.PasteEvent) { a.handleComposerPaste(cx, pe) },
+								OnPaste:             func(pe core.PasteEvent) { a.handleComposerPaste(cx, cs, pe) },
 								OnSubmit:            func(string) { sendCurrent(true) },
 								StyleFunc: func() core.Style {
 									p := a.palette()
 									h := composerMinH
-									if a.composer.text.Get() != "" {
+									if cs.text.Get() != "" {
 										h = composerHeight.Get()
 									}
 									return core.Style{
@@ -492,11 +497,11 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								},
 							},
 							// Emojis & stickers picker (.flat circular, right-anchored)
-							a.composerEmojiButton(cx, emojiPickerOpen),
+							a.composerEmojiButton(cx, cs, emojiPickerOpen),
 							// Circular Send / Save Edit button (.suggested-action when active, calm .flat when empty)
 							core.View{
 								LabelFunc: func() string {
-									if a.composer.editing.Get() != nil {
+									if cs.editing.Get() != nil {
 										return locales.ChatSaveEdit(cx)
 									}
 									return locales.ChatSendMessage(cx)
@@ -524,7 +529,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 								},
 								Children: []core.Node{
 									core.Show{
-										When: func() bool { return a.composer.editing.Get() != nil },
+										When: func() bool { return cs.editing.Get() != nil },
 										Then: func(*core.Scope) core.Node {
 											return core.Icon{
 												SVG: lucide.Check(),
@@ -561,10 +566,10 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 			// Up in an empty composer edits the newest own message. Bound only
 			// while empty so it never steals caret movement from typed text.
 			core.Show{When: func() bool {
-				return composerFocused.Get() && !composing.Get() && a.composer.text.Get() == "" && a.composer.editing.Get() == nil
+				return composerFocused.Get() && !composing.Get() && cs.text.Get() == "" && cs.editing.Get() == nil
 			}, Then: func(cx *core.Scope) core.Node {
 				cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() {
-					a.startEditMessage(a.lastEditableMessage(a.selectedRoom.Get()))
+					a.startEditMessage(cs, a.lastEditableMessage(a.selectedRoom.Get(), cs.threadRoot()))
 				})
 				return nil
 			}},

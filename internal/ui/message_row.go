@@ -41,7 +41,11 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 
 	canEditMsg := a.canEditMessage
 	canDeleteMsg := a.canDeleteMessage
-	editAction := func() { a.startEditMessage(msgAt()) }
+	cs := a.composer
+	if slot.inThread {
+		cs = a.threadComposer
+	}
+	editAction := func() { a.startEditMessage(cs, msgAt()) }
 	deleteAction := func() { a.startDeleteMessage(msgAt()) }
 
 	retrySendAction := func() {
@@ -410,7 +414,24 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		return m != nil && m.SenderDeviceInsecure && !m.IsRedacted && (isCompact() || isEmoteMessage(m)) == inBody
 	}
 
-	replyAction := func() { a.startReplyToMessage(msgAt()) }
+	replyAction := func() { a.startReplyToMessage(cs, msgAt()) }
+	// A thread can start from any main timeline message; thread events and
+	// rows of the thread view already are in one.
+	replyInThreadItem := func() core.Node {
+		return core.Show{
+			When: func() bool {
+				m := msgAt()
+				return !slot.inThread && m != nil && m.ThreadRoot == "" && !m.IsRedacted && isRealPersistableEvent(m)
+			},
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.MessageSquareText, func() string { return locales.MsgReplyInThread(menuCx) }, func() {
+					if m := msgAt(); m != nil {
+						a.openThread(m.RoomID, m.EventID)
+					}
+				})
+			},
+		}
+	}
 	reactWith := func(key string) { a.toggleMessageReaction(cx, msgAt(), key) }
 	senderIDFn := func() id.UserID {
 		if m := msgAt(); m != nil {
@@ -995,6 +1016,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				msgAt,
 				reactWith,
 				a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
+				replyInThreadItem(),
 				a.adwContextMenuSeparator(),
 				core.Show{
 					When: func() bool {
@@ -1482,6 +1504,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				msgAt,
 				reactWith,
 				a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
+				replyInThreadItem(),
 				a.adwContextMenuSeparator(),
 				a.adwContextMenuItemFunc(lucide.ExternalLink, func() string { return locales.MsgLocationOpenMap(cx) }, openMap),
 				a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.MsgLocationCopyCoordinates(cx) }, func() {
@@ -1672,6 +1695,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				msgAt,
 				reactWith,
 				a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
+				replyInThreadItem(),
 				a.adwContextMenuSeparator(),
 				a.adwContextMenuItemFunc(lucide.Download, func() string {
 					if isSaved() {
@@ -2128,7 +2152,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 							},
 							sendErrorBar,
 							reactionsRow,
-							a.threadSummaryRow(cx, threadAt),
+							a.threadSummaryRow(cx, threadAt, msgAt),
 						},
 					},
 					core.Show{
@@ -2194,10 +2218,12 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 			Then: func(*core.Scope) core.Node { return a.adwContextMenuSeparator() },
 		},
 		a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
+		replyInThreadItem(),
 		core.Show{
+			// Selection works on the main timeline's rows only.
 			When: func() bool {
 				m := msgAt()
-				return m != nil && m.EventID != ""
+				return !slot.inThread && m != nil && m.EventID != ""
 			},
 			Then: func(menuCx *core.Scope) core.Node {
 				return a.adwContextMenuItemFunc(lucide.CircleCheck, func() string { return locales.MsgSelect(menuCx) }, func() {

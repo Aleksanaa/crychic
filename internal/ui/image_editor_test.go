@@ -98,7 +98,7 @@ func TestLocalUploadPreviewAndEditor(t *testing.T) {
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
 	app.Advance(0)
 
-	a.enqueueDroppedURIs(nil, rid, []string{"file://" + imgPath})
+	a.enqueueDroppedURIs(nil, composerTarget{Room: rid}, []string{"file://" + imgPath})
 	app.Advance(0)
 
 	// Clicking the local upload chip opens the shared image preview lightbox.

@@ -23,11 +23,15 @@ func (a *App) emojiPickerDocked() bool {
 	return a.rightPane != nil && a.rightPane.Get() == emojiRightPane && a.isWide() && a.selectedInvite.Get() == ""
 }
 
-// composerEmojiButton shows the picker in a card while the pointer rests on
+// composerEmojiButton shows cs's picker in a card while the pointer rests on
 // it. Pressing it docks the picker in the right sidebar when the window has
-// room for one, and otherwise keeps the card open.
-func (a *App) composerEmojiButton(cx *core.Scope, open *core.Signal[bool]) core.Node {
-	active := func() bool { return open.Get() || a.emojiPickerDocked() }
+// room for one and the sidebar holds no thread, and otherwise keeps the card
+// open.
+func (a *App) composerEmojiButton(cx *core.Scope, cs *composerState, open *core.Signal[bool]) core.Node {
+	// The thread composer sits in the right sidebar, so its picker never docks.
+	docked := func() bool { return cs.isMain() && a.emojiPickerDocked() }
+	canDock := func() bool { return cs.isMain() && a.isWide() && a.threadRoot.Get() == "" }
+	active := func() bool { return open.Get() || docked() }
 	// pinned marks a card opened by a press: the pointer and the focus
 	// leaving no longer close it, only a press outside, Escape or a pick.
 	pinned := core.NewSignal(cx, false)
@@ -36,9 +40,9 @@ func (a *App) composerEmojiButton(cx *core.Scope, open *core.Signal[bool]) core.
 		open.Set(next)
 	}
 	return base.HoverCard{
-		Open: func() bool { return open.Get() && !a.emojiPickerDocked() },
+		Open: func() bool { return open.Get() && !docked() },
 		OnOpenChange: func(next bool, reason base.Reason) {
-			if next && core.Untracked(cx, a.emojiPickerDocked) {
+			if next && core.Untracked(cx, docked) {
 				return
 			}
 			if !next && core.Untracked(cx, pinned.Get) && (reason == base.ReasonHover || reason == base.ReasonFocus) {
@@ -76,7 +80,7 @@ func (a *App) composerEmojiButton(cx *core.Scope, open *core.Signal[bool]) core.
 			TestID:    "composer-emoji-button",
 			Role:      core.RoleButton,
 			OnPress: func(core.PressEvent) {
-				if a.isWide() {
+				if core.Untracked(cx, canDock) {
 					setOpen(false, false)
 					a.toggleRightPane(emojiRightPane)
 					return
@@ -124,7 +128,7 @@ func (a *App) composerEmojiButton(cx *core.Scope, open *core.Signal[bool]) core.
 			core.Show{
 				When: open.Get,
 				Then: func(pickerCx *core.Scope) core.Node {
-					opts := a.composerPickerOptions(cx, func() { setOpen(false, false) }, false)
+					opts := a.composerPickerOptions(cx, cs, func() { setOpen(false, false) }, false)
 					// Opened by hovering, the focus stays in the composer, so
 					// moving away from the button and the card closes it.
 					opts.NoAutoFocus = !core.Untracked(pickerCx, pinned.Get)
@@ -135,10 +139,10 @@ func (a *App) composerEmojiButton(cx *core.Scope, open *core.Signal[bool]) core.
 	}
 }
 
-// composerPickerOptions inserts emoji into the composer and sends stickers to
-// the selected room. done runs after each pick; the docked picker passes nil
+// composerPickerOptions inserts emoji into cs and sends stickers where cs
+// posts. done runs after each pick; the docked picker passes nil
 // and stays open.
-func (a *App) composerPickerOptions(cx *core.Scope, done func(), docked bool) emojiPickerOptions {
+func (a *App) composerPickerOptions(cx *core.Scope, cs *composerState, done func(), docked bool) emojiPickerOptions {
 	finish := func() {
 		if done != nil {
 			done()
@@ -151,11 +155,11 @@ func (a *App) composerPickerOptions(cx *core.Scope, done func(), docked bool) em
 		Docked:           docked,
 		OnCancel:         done,
 		OnSelect: func(emoji string) {
-			a.composer.text.Set(a.composer.text.Get() + emoji)
+			cs.text.Set(cs.text.Get() + emoji)
 			finish()
 		},
 		OnSelectCustom: func(pack state.CustomEmojiPack, em state.CustomEmoji) {
-			a.composer.text.Set(appendComposerCustomEmoji(a.composer.text.Get(), matrix.QualifiedEmojiShortcode(pack, em.Shortcode)))
+			cs.text.Set(appendComposerCustomEmoji(cs.text.Get(), matrix.QualifiedEmojiShortcode(pack, em.Shortcode)))
 			finish()
 		},
 		OnSelectSticker: func(pack state.CustomEmojiPack, em state.CustomEmoji) {
@@ -164,10 +168,8 @@ func (a *App) composerPickerOptions(cx *core.Scope, done func(), docked bool) em
 			if rid == "" || a.matrix == nil {
 				return
 			}
-			replyRef := a.composer.replyTo.Get()
-			if replyRef != nil {
-				a.composer.replyTo.Set(nil)
-			}
+			rel := cs.relation(cs.replyTo.Get())
+			cs.replyTo.Set(nil)
 			var srcRef *matrix.ImageSourcePackRef
 			if pack.RoomID != "" {
 				srcRef = &matrix.ImageSourcePackRef{
@@ -177,7 +179,7 @@ func (a *App) composerPickerOptions(cx *core.Scope, done func(), docked bool) em
 				}
 			}
 			go func() {
-				if err := a.matrix.SendSticker(context.Background(), rid, em, srcRef, replyRef); err != nil {
+				if err := a.matrix.SendSticker(context.Background(), rid, em, srcRef, rel); err != nil {
 					errCopy := err
 					cx.Post(func() { a.showToast(locales.ChatSendStickerFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 				}
@@ -192,7 +194,7 @@ func (a *App) emojiPaneBody(cx *core.Scope) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		a.selectedRoom.Get()
 		return core.Untracked(cx, func() core.Node {
-			return a.emojiPickerPanel(cx, a.composerPickerOptions(cx, nil, true))
+			return a.emojiPickerPanel(cx, a.composerPickerOptions(cx, a.composer, nil, true))
 		})
 	})
 }

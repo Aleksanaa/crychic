@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
-	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 )
 
@@ -254,18 +253,4 @@ func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targ
 		cursor = nextPaginationCursor(cursor, resp.Events)
 	}
 	return false
-}
-
-// replyRelation returns the m.relates_to and m.mentions for a reply to
-// replyTo. The replied-to sender is mentioned so they get notified in group
-// rooms; hicli drops the own user from mentions.
-func replyRelation(replyTo *state.ReplyRef) (*event.RelatesTo, *event.Mentions) {
-	if replyTo == nil || replyTo.EventID == "" {
-		return nil, nil
-	}
-	relatesTo := &event.RelatesTo{InReplyTo: &event.InReplyTo{EventID: replyTo.EventID}}
-	if replyTo.Sender == "" {
-		return relatesTo, nil
-	}
-	return relatesTo, &event.Mentions{UserIDs: []id.UserID{replyTo.Sender}}
 }

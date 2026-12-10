@@ -165,6 +165,18 @@ type FocusedTimeline struct {
 	Rev           uint64
 }
 
+// ThreadTimeline is a room's open thread: its root, when loaded, followed by
+// its replies in chronological order.
+type ThreadTimeline struct {
+	Session      uint64
+	RootID       id.EventID
+	Messages     []*Message
+	NextBatch    string
+	HistoryStart HistoryStart
+	LoadingOlder bool
+	Rev          uint64
+}
+
 // Invite is a pending room invitation. Room fields come from the invite's
 // stripped state, which the inviting server supplies and nobody verifies.
 type Invite struct {

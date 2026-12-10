@@ -17,7 +17,6 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/locales"
-	"crychic/internal/matrix"
 	"crychic/internal/state"
 	"crychic/internal/uiprof"
 )
@@ -166,129 +165,11 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		}
 	}
 
-	canSend := func() bool {
-		rid := a.selectedRoom.Get()
-		if rid == "" {
-			return false
-		}
-		if a.composer.editing.Get() != nil {
-			return strings.TrimSpace(a.composer.text.Get()) != ""
-		}
-		total, active, failed := a.roomUploadReadiness(rid)
-		if active > 0 || failed > 0 {
-			return false
-		}
-		return total > 0 || strings.TrimSpace(a.composer.text.Get()) != ""
-	}
-
+	canSend := func() bool { return a.composerCanSend(a.composer) }
 	sendCurrent := func(formatted bool) {
-		rid := a.selectedRoom.Get()
-		text := strings.TrimSpace(a.composer.text.Get())
-		if rid == "" || a.matrix == nil {
-			return
-		}
-		if edit := a.composer.editing.Get(); edit != nil {
-			if text == "" {
-				return
-			}
-			a.composer.editing.Set(nil)
-			a.composer.text.Set("")
-			if text == strings.TrimSpace(edit.OrigBody) {
-				return
-			}
-			targetID := edit.EventID
-			editRoom := edit.RoomID
-			if editRoom == "" {
-				editRoom = rid
-			}
-			go func() {
-				if err := a.matrix.EditMessage(context.Background(), editRoom, targetID, text, formatted); err != nil {
-					errCopy := err
-					cx.Post(func() { a.showToast(locales.ChatEditFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
-				}
-			}()
-			return
-		}
-		total, active, failed := a.roomUploadReadiness(rid)
-		if failed > 0 {
-			a.showToast(locales.ChatUploadFailedFirst(cx))
-			return
-		}
-		if active > 0 {
-			a.showToast(locales.ChatUploadWait(cx))
-			return
-		}
-		if text == "" && total == 0 {
-			return
-		}
-		reply := a.composer.replyTo.Get()
-		uploads := a.takeRoomReadyUploads(cx, rid)
-		a.composer.text.Set("")
-		a.composer.replyTo.Set(nil)
-		a.prof.Record(uiprof.ActorUser, "user.send_message", string(rid), map[string]any{
-			"has_text":     text != "",
-			"upload_count": len(uploads),
-			"formatted":    formatted,
+		a.sendComposer(cx, a.composer, formatted, func(rid id.RoomID) {
+			a.chatView.ScrollToBottomAndMarkRead(cx, rid, true)
 		})
-		a.chatView.ScrollToBottomAndMarkRead(cx, rid, true)
-		go func() {
-			ctx := context.Background()
-			switch len(uploads) {
-			case 0:
-				if strings.HasPrefix(text, "//") {
-					text = text[1:]
-				} else if _, _, isCmd := matrix.ParseSlashCommand(text); isCmd {
-					res, err := a.matrix.ExecuteSlashCommand(ctx, rid, text, reply)
-					if err != nil {
-						errCopy := err
-						cx.Post(func() { a.showToast(formatMatrixError(locales.For(cx), errCopy)) })
-						return
-					}
-					if res.FeedbackKind != matrix.CmdFeedbackNone {
-						resCopy := res
-						cx.Post(func() { a.showToast(formatCommandFeedback(locales.For(cx), resCopy)) })
-					}
-					if res.JoinedRoom != "" {
-						joined := res.JoinedRoom
-						cx.Post(func() { a.navigateRoom(joined) })
-					}
-					return
-				}
-				if err := a.matrix.SendText(ctx, rid, text, reply, formatted); err != nil {
-					errCopy := err
-					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
-				} else {
-					a.recordEmojiUse(emojisInText(text)...)
-				}
-			case 1:
-				if err := a.matrix.SendMedia(ctx, rid, uploads[0], text, reply); err != nil {
-					errCopy := err
-					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
-				} else {
-					a.recordEmojiUse(emojisInText(text)...)
-				}
-			default:
-				for i, u := range uploads {
-					var r *state.ReplyRef
-					if i == 0 {
-						r = reply
-					}
-					if err := a.matrix.SendMedia(ctx, rid, u, "", r); err != nil {
-						errCopy := err
-						cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
-						return
-					}
-				}
-				if text != "" {
-					if err := a.matrix.SendText(ctx, rid, text, nil, formatted); err != nil {
-						errCopy := err
-						cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
-					} else {
-						a.recordEmojiUse(emojisInText(text)...)
-					}
-				}
-			}
-		}()
 	}
 
 	return core.View{
@@ -319,7 +200,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 					return st
 				},
 				Children: []core.Node{
-					a.chatComposer(cx, currentRoom, canSend, sendCurrent),
+					a.chatComposer(cx, a.composer, currentRoom, canSend, sendCurrent),
 				},
 			},
 		},

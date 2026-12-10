@@ -277,7 +277,7 @@ func TestInviteBlockedErrorMapping(t *testing.T) {
 	}
 
 	// 3. /invite slash command
-	if _, err := svc.ExecuteSlashCommand(ctx, "!room:example.org", "/invite @bob:example.org", nil); !errors.Is(err, ErrInviteBlocked) {
+	if _, err := svc.ExecuteSlashCommand(ctx, "!room:example.org", "/invite @bob:example.org", Relation{}); !errors.Is(err, ErrInviteBlocked) {
 		t.Fatalf("/invite err = %v, want ErrInviteBlocked", err)
 	}
 

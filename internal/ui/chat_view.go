@@ -153,6 +153,8 @@ type chatRowSlot struct {
 	sig    *core.Signal[chatRowSnapshot]
 	active bool
 	mounts int
+	// inThread marks rows of the thread view, whose actions use its composer.
+	inThread bool
 }
 
 // chatView is the single authoritative controller for the chat timeline: it
@@ -2734,8 +2736,43 @@ func (v *chatView) Mode() chatScrollMode {
 	return v.mode
 }
 
+// jumpToMessage shows eventID: in its thread when it is a thread event, else
+// in the main timeline.
 func (a *App) jumpToMessage(roomID id.RoomID, eventID id.EventID) {
-	a.chatView.JumpToMessage(roomID, eventID)
+	if a.matrix == nil || roomID == "" || eventID == "" {
+		a.chatView.JumpToMessage(roomID, eventID)
+		return
+	}
+	var inOpenThread bool
+	a.store.WithRLock(func(st *state.Store) {
+		if tt := st.ThreadTimelines[roomID]; tt != nil {
+			idx := state.MessageIndexInSlice(tt.Messages, eventID)
+			inOpenThread = idx >= 0 && tt.Messages[idx].ThreadRoot != ""
+		}
+	})
+	if inOpenThread && a.threadRoot.GetUntracked() != "" {
+		a.highlightMessage(eventID)
+		return
+	}
+	a.scopeMu.RLock()
+	cx := a.rootCx
+	a.scopeMu.RUnlock()
+	go func() {
+		root := a.matrix.ThreadRootOf(context.Background(), roomID, eventID)
+		post := func() {
+			if root == "" {
+				a.chatView.JumpToMessage(roomID, eventID)
+				return
+			}
+			a.openThread(roomID, root)
+			a.highlightMessage(eventID)
+		}
+		if cx == nil {
+			post()
+			return
+		}
+		cx.Post(post)
+	}()
 }
 
 // SnapshotActiveAnchor captures the active room's viewport anchor before

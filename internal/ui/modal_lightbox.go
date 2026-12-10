@@ -361,7 +361,7 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 		resetEditor()
 		a.lightbox.Set(nil)
 		if rid != "" {
-			a.enqueuePastedFiles(cx, rid, []core.PastedFile{{
+			a.enqueuePastedFiles(cx, composerTarget{Room: rid}, []core.PastedFile{{
 				Name: name,
 				MIME: "image/png",
 				Data: pngBytes,

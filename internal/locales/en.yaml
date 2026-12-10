@@ -1167,6 +1167,11 @@ msgReactionCount: "Reaction {emoji} {count}"
 threadReplyCount:
   message: "{count, plural, one {# reply} other {# replies}}"
   description: Reply count on a thread summary under its root message.
+threadTitle: Thread
+threadBack: Back to chat
+threadOpen: Open thread
+threadReplyPlaceholder: Reply in thread
+msgReplyInThread: Reply in Thread
 msgViewStickerLabel: View sticker
 msgViewSticker: View Sticker
 msgAddingStickerPack: Adding sticker pack...

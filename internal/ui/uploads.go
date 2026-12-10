@@ -35,6 +35,7 @@ const (
 type pendingUpload struct {
 	ID        int
 	RoomID    id.RoomID
+	Thread    id.EventID
 	Path      string
 	Filename  string
 	MIME      string
@@ -81,9 +82,9 @@ func (a *App) localThumbnail(path string) *matrix.MediaImage {
 	return mi
 }
 
-func (a *App) pickAndUploadFiles(cx *core.Scope) {
-	roomID := a.selectedRoom.Get()
-	if roomID == "" || a.matrix == nil {
+func (a *App) pickAndUploadFiles(cx *core.Scope, cs *composerState) {
+	target := a.composerTargetOf(cs)
+	if target.Room == "" || a.matrix == nil {
 		return
 	}
 	cx.PickFiles(core.PickFilesOptions{
@@ -98,7 +99,7 @@ func (a *App) pickAndUploadFiles(cx *core.Scope) {
 		if len(files) == 0 {
 			return
 		}
-		a.enqueueUploads(cx, roomID, files)
+		a.enqueueUploads(cx, target, files)
 	})
 }
 
@@ -144,9 +145,9 @@ func extForMIME(mimeType string) string {
 }
 
 // enqueueDroppedURIs converts platform file: URLs (from drag-and-drop or
-// clipboard paste) into core.Files and starts uploading them into roomID.
-func (a *App) enqueueDroppedURIs(cx *core.Scope, roomID id.RoomID, uris []string) {
-	if roomID == "" || len(uris) == 0 {
+// clipboard paste) into core.Files and starts uploading them into target.
+func (a *App) enqueueDroppedURIs(cx *core.Scope, target composerTarget, uris []string) {
+	if target.Room == "" || len(uris) == 0 {
 		return
 	}
 	var files []core.File
@@ -169,13 +170,13 @@ func (a *App) enqueueDroppedURIs(cx *core.Scope, roomID id.RoomID, uris []string
 		}
 		return
 	}
-	a.enqueueUploads(cx, roomID, files)
+	a.enqueueUploads(cx, target, files)
 }
 
 // enqueuePastedFiles writes clipboard file/image bytes to temporary files and
-// enqueues them for upload into roomID.
-func (a *App) enqueuePastedFiles(cx *core.Scope, roomID id.RoomID, pasted []core.PastedFile) {
-	if roomID == "" || len(pasted) == 0 {
+// enqueues them for upload into target.
+func (a *App) enqueuePastedFiles(cx *core.Scope, target composerTarget, pasted []core.PastedFile) {
+	if target.Room == "" || len(pasted) == 0 {
 		return
 	}
 	var files []core.File
@@ -220,38 +221,38 @@ func (a *App) enqueuePastedFiles(cx *core.Scope, roomID id.RoomID, pasted []core
 		})
 	}
 	if len(files) > 0 {
-		a.enqueueUploads(cx, roomID, files)
+		a.enqueueUploads(cx, target, files)
 	}
 }
 
-func (a *App) handleComposerPaste(cx *core.Scope, pe core.PasteEvent) {
-	roomID := a.selectedRoom.Get()
-	if roomID == "" {
+func (a *App) handleComposerPaste(cx *core.Scope, cs *composerState, pe core.PasteEvent) {
+	target := a.composerTargetOf(cs)
+	if target.Room == "" {
 		return
 	}
 	if len(pe.URIs) > 0 {
-		a.enqueueDroppedURIs(cx, roomID, pe.URIs)
+		a.enqueueDroppedURIs(cx, target, pe.URIs)
 	}
 	if len(pe.Files) > 0 {
-		a.enqueuePastedFiles(cx, roomID, pe.Files)
+		a.enqueuePastedFiles(cx, target, pe.Files)
 	}
 }
 
-func (a *App) pasteClipboardMediaIfPresent(cx *core.Scope) {
-	roomID := a.selectedRoom.Get()
-	if roomID == "" {
+func (a *App) pasteClipboardMediaIfPresent(cx *core.Scope, cs *composerState) {
+	target := a.composerTargetOf(cs)
+	if target.Room == "" {
 		return
 	}
 	cx.ReadClipboardFiles(func(uris []string) {
 		if len(uris) > 0 {
-			a.enqueueDroppedURIs(cx, roomID, uris)
+			a.enqueueDroppedURIs(cx, target, uris)
 			return
 		}
 		cx.ReadClipboardImage(func(img core.ClipboardImage, ok bool, err error) {
 			if err != nil || !ok || len(img.PNG) == 0 {
 				return
 			}
-			a.enqueuePastedFiles(cx, roomID, []core.PastedFile{{
+			a.enqueuePastedFiles(cx, target, []core.PastedFile{{
 				Name: "pasted-image.png",
 				MIME: "image/png",
 				Data: img.PNG,
@@ -260,7 +261,7 @@ func (a *App) pasteClipboardMediaIfPresent(cx *core.Scope) {
 	})
 }
 
-func (a *App) enqueueUploads(cx *core.Scope, roomID id.RoomID, files []core.File) {
+func (a *App) enqueueUploads(cx *core.Scope, target composerTarget, files []core.File) {
 	var ids []int
 	a.ulMu.Lock()
 	for _, f := range files {
@@ -280,7 +281,8 @@ func (a *App) enqueueUploads(cx *core.Scope, roomID id.RoomID, files []core.File
 		a.ulNextID++
 		entry := &pendingUpload{
 			ID:        a.ulNextID,
-			RoomID:    roomID,
+			RoomID:    target.Room,
+			Thread:    target.Thread,
 			Path:      f.Path,
 			Filename:  name,
 			MIME:      f.MIME,
@@ -508,18 +510,18 @@ func (a *App) replaceUploadWithEditedImage(cx *core.Scope, uploadID int, edited 
 	return tmpPath, nil
 }
 
-func (a *App) roomUploadIDs(roomID id.RoomID) []int {
+func (a *App) roomUploadIDs(target composerTarget) []int {
 	if a.ulRev != nil {
 		_ = a.ulRev.Get()
 	}
-	if roomID == "" {
+	if target.Room == "" {
 		return nil
 	}
 	a.ulMu.RLock()
 	defer a.ulMu.RUnlock()
 	var ids []int
 	for _, u := range a.uploads {
-		if u.RoomID == roomID {
+		if u.target() == target {
 			ids = append(ids, u.ID)
 		}
 	}
@@ -542,18 +544,18 @@ func (a *App) getUploadSnapshot(uploadID int) (pendingUpload, bool) {
 	return pendingUpload{}, false
 }
 
-// roomUploadReadiness summarizes pending uploads for roomID.
-func (a *App) roomUploadReadiness(roomID id.RoomID) (total, active, failed int) {
+// roomUploadReadiness summarizes pending uploads for target.
+func (a *App) roomUploadReadiness(target composerTarget) (total, active, failed int) {
 	if a.ulRev != nil {
 		_ = a.ulRev.Get()
 	}
-	if roomID == "" {
+	if target.Room == "" {
 		return 0, 0, 0
 	}
 	a.ulMu.RLock()
 	defer a.ulMu.RUnlock()
 	for _, u := range a.uploads {
-		if u.RoomID != roomID {
+		if u.target() != target {
 			continue
 		}
 		total++
@@ -567,15 +569,15 @@ func (a *App) roomUploadReadiness(roomID id.RoomID) (total, active, failed int) 
 	return total, active, failed
 }
 
-// takeRoomReadyUploads removes and returns all completed uploads for roomID.
-func (a *App) takeRoomReadyUploads(cx *core.Scope, roomID id.RoomID) []*matrix.UploadedMedia {
+// takeRoomReadyUploads removes and returns all completed uploads for target.
+func (a *App) takeRoomReadyUploads(cx *core.Scope, target composerTarget) []*matrix.UploadedMedia {
 	var ready []*matrix.UploadedMedia
 	var tempPaths []string
 
 	a.ulMu.Lock()
 	kept := a.uploads[:0]
 	for _, u := range a.uploads {
-		if u.RoomID == roomID && u.Status == uploadDone && u.Uploaded != nil {
+		if u.target() == target && u.Status == uploadDone && u.Uploaded != nil {
 			ready = append(ready, u.Uploaded)
 			if u.Temporary && u.Path != "" {
 				tempPaths = append(tempPaths, u.Path)
@@ -598,9 +600,9 @@ func (a *App) takeRoomReadyUploads(cx *core.Scope, roomID id.RoomID) []*matrix.U
 
 // composerUploadsTray renders the upward-expanding upload area inside the
 // message composer card when the current room has pending/active uploads.
-func (a *App) composerUploadsTray(cx *core.Scope) core.Node {
+func (a *App) composerUploadsTray(cx *core.Scope, cs *composerState) core.Node {
 	idsMemo := core.NewMemoFunc(cx, func() []int {
-		return a.roomUploadIDs(a.selectedRoom.Get())
+		return a.roomUploadIDs(a.composerTargetOf(cs))
 	}, slices.Equal[[]int])
 
 	return core.Show{

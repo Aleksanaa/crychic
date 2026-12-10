@@ -63,7 +63,7 @@ type App struct {
 	selectedSpace              *core.Signal[id.RoomID]
 	selectedRoom               *core.Signal[id.RoomID]
 	selectedInvite             *core.Signal[id.RoomID] // invite shown in place of the selected room
-	rightPane                  *core.Signal[string]    // inline right sidebar: "", "search", "members", "attachments"
+	rightPane                  *core.Signal[string]    // inline right sidebar: "", "search", "members", "attachments", "thread", "threads"
 	rightPopup                 *core.Signal[string]    // explicit narrow-window popup: "", "search", "members", "attachments"
 	leftRoomWidth              *core.Signal[core.Points]
 	rightSidebarWidth          *core.Signal[core.Points]
@@ -79,6 +79,9 @@ type App struct {
 	collapsedSubSpaces  *core.Signal[[]string]
 	memberQuery         *core.Signal[string]
 	composer            *composerState
+	threadComposer      *composerState
+	threadRoot          *core.Signal[id.EventID] // open thread of the selected room
+	threadDrafts        map[composerTarget]string
 	selectedMsgs        *core.Signal[map[id.EventID]bool]
 	selectionActive     *core.Signal[bool]
 	selectAnchor        id.EventID
@@ -405,6 +408,7 @@ func (a *App) selectRoom(roomID id.RoomID) {
 		}
 		return
 	}
+	a.closeThread()
 	if prev != "" {
 		a.drafts[prev] = a.composer.text.Get()
 	}
@@ -519,6 +523,10 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.collapsedSubSpaces = core.NewSignalFunc(cx, slices.Clone(prefs.CollapsedSubSpaces), slices.Equal[[]string])
 	a.memberQuery = core.NewSignal(cx, "")
 	a.composer = newComposerState(cx)
+	a.threadRoot = core.NewSignal[id.EventID](cx, "")
+	a.threadComposer = newComposerState(cx)
+	a.threadComposer.thread = a.threadRoot.Get
+	a.threadDrafts = make(map[composerTarget]string)
 	a.highlightedEvent = core.NewSignal[id.EventID](cx, "")
 	a.selectedMsgs = core.NewSignalFunc(cx, map[id.EventID]bool(nil), nil)
 	a.selectionActive = core.NewSignal(cx, false)
@@ -621,7 +629,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 				OnFileDrop: func(uris []string) {
 					a.fileDragOver.Set(false)
 					if rid := a.selectedRoom.GetUntracked(); rid != "" {
-						a.enqueueDroppedURIs(cx, rid, uris)
+						a.enqueueDroppedURIs(cx, composerTarget{Room: rid}, uris)
 					}
 				},
 				StyleFunc: func() core.Style {
@@ -1065,6 +1073,8 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 								return locales.AttachTitle(cx)
 							case emojiRightPane:
 								return locales.ChatEmojisStickers(cx)
+							case "thread":
+								return locales.ThreadTitle(cx)
 							default:
 								return locales.MembersTitle(cx)
 							}
@@ -1081,6 +1091,10 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 						},
 					},
 					a.adwCloseButton(cx, func() {
+						if paneKind() == "thread" {
+							a.closeThread()
+							return
+						}
 						a.rightPane.Set("")
 						a.prefsStore.Save(func(p *config.Preferences) {
 							p.ShowMembers = false
@@ -1101,6 +1115,8 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
 						Children: []core.Node{a.emojiPaneBody(cx)},
 					}
+				case "thread":
+					return a.threadPaneBody(cx)
 				case "attachments":
 					return core.View{
 						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},

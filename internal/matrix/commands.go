@@ -156,7 +156,7 @@ func splitFirstArg(args string) (first, rest string) {
 
 // ExecuteSlashCommand runs a Matrix slash command if text starts with a single "/".
 // Returns Handled=false when text is a regular message (or escaped with "//").
-func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, text string, replyTo *state.ReplyRef) (CommandResult, error) {
+func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, text string, rel Relation) (CommandResult, error) {
 	name, args, isCmd := ParseSlashCommand(text)
 	if !isCmd {
 		return CommandResult{Handled: false}, nil
@@ -165,7 +165,7 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		return CommandResult{Handled: true}, ErrClientUnavailable
 	}
 
-	relatesTo, mentions := replyRelation(replyTo)
+	relatesTo, mentions := s.relatesTo(roomID, rel)
 	sendContent := func(content *event.MessageEventContent) (CommandResult, error) {
 		evt, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, mentions, nil)
 		if err != nil {

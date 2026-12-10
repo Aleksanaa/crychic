@@ -18,13 +18,13 @@ import (
 
 // SendText sends a text message into a room (with Markdown formatting,
 // MSC2545 custom emoji expansion, and @user mention links unless formatted is false).
-func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, replyTo *state.ReplyRef, formatted bool) error {
+func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, rel Relation, formatted bool) error {
 	text = strings.TrimSpace(text)
 	if text == "" || roomID == "" {
 		return nil
 	}
 
-	relatesTo, mentions := replyRelation(replyTo)
+	relatesTo, mentions := s.relatesTo(roomID, rel)
 
 	var packs []state.CustomEmojiPack
 	if formatted && strings.Contains(text, ":") {
@@ -50,8 +50,8 @@ func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, r
 }
 
 // SendSticker sends a Matrix m.sticker event to roomID, optionally replying to
-// replyTo (mentioning its sender) and attaching MSC4459 image source pack metadata when known.
-func (s *Service) SendSticker(ctx context.Context, roomID id.RoomID, sticker state.CustomEmoji, sourcePack *ImageSourcePackRef, replyTo *state.ReplyRef) error {
+// rel (mentioning the replied-to sender) and attaching MSC4459 image source pack metadata when known.
+func (s *Service) SendSticker(ctx context.Context, roomID id.RoomID, sticker state.CustomEmoji, sourcePack *ImageSourcePackRef, rel Relation) error {
 	if s == nil || s.client == nil {
 		return errors.New("not connected")
 	}
@@ -86,9 +86,9 @@ func (s *Service) SendSticker(ctx context.Context, roomID id.RoomID, sticker sta
 		"url":  string(sticker.URL),
 		"info": info,
 	}
-	if relatesTo, mentions := replyRelation(replyTo); relatesTo != nil {
+	if relatesTo, mentions := s.relatesTo(roomID, rel); relatesTo != nil {
 		payload["m.relates_to"] = relatesTo
-		if mentions != nil && s.client.Account != nil && replyTo.Sender != s.client.Account.UserID {
+		if mentions != nil && s.client.Account != nil && rel.ReplyTo.Sender != s.client.Account.UserID {
 			payload["m.mentions"] = mentions
 		}
 	}
@@ -149,12 +149,12 @@ func (s *Service) SendMedia(
 	roomID id.RoomID,
 	media *UploadedMedia,
 	caption string,
-	replyTo *state.ReplyRef,
+	rel Relation,
 ) error {
 	if media == nil || media.Content == nil || roomID == "" {
 		return nil
 	}
-	relatesTo, mentions := replyRelation(replyTo)
+	relatesTo, mentions := s.relatesTo(roomID, rel)
 	contentCopy := *media.Content
 	caption = strings.TrimSpace(caption)
 	evt, err := s.client.SendMessage(ctx, roomID, &contentCopy, media.Extra, caption, relatesTo, mentions, nil)

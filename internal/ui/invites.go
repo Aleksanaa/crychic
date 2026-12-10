@@ -132,7 +132,32 @@ func (a *App) mainPane(cx *core.Scope) core.Node {
 	return core.Show{
 		When: func() bool { return a.selectedInvite.Get() != "" },
 		Then: a.invitePane,
-		Else: a.chatPane,
+		// The thread page covers the chat rather than replacing it, so the
+		// chat keeps its scroll position and layout underneath.
+		Else: func(cx *core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Direction: core.Column, Position: core.Relative},
+				Children: []core.Node{
+					a.chatPane(cx),
+					core.Show{
+						When: a.threadPageOpen,
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{
+									Position:  core.Absolute,
+									Left:      core.Pt(0),
+									Top:       core.Pt(0),
+									Right:     core.Pt(0),
+									Bottom:    core.Pt(0),
+									Direction: core.Column,
+								},
+								Children: []core.Node{a.threadPage(cx)},
+							}
+						},
+					},
+				},
+			}
+		},
 	}
 }
 

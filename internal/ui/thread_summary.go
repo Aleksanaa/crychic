@@ -16,8 +16,8 @@ import (
 const threadSummaryRowHeight = core.Points(37)
 
 // threadSummaryRow shows a thread root's reply count and latest reply under
-// the root message.
-func (a *App) threadSummaryRow(cx *core.Scope, threadAt func() *state.ThreadSummary) core.Node {
+// the root message, and opens the thread when pressed.
+func (a *App) threadSummaryRow(cx *core.Scope, threadAt func() *state.ThreadSummary, msgAt func() *state.Message) core.Node {
 	return core.Show{
 		When: func() bool { return threadAt() != nil },
 		Then: func(cx *core.Scope) core.Node {
@@ -29,8 +29,17 @@ func (a *App) threadSummaryRow(cx *core.Scope, threadAt func() *state.ThreadSumm
 			}
 			return core.View{
 				LabelFunc: func() string { return threadReplyCountText(cx, threadAt()) },
+				Tooltip:   a.tooltipFunc(func() string { return locales.ThreadOpen(cx) }),
+				OnPress: func(core.PressEvent) {
+					if m := msgAt(); m != nil {
+						a.openThread(m.RoomID, m.EventID)
+					}
+				},
 				StyleFunc: func() core.Style {
+					p := a.palette()
 					return core.Style{
+						Cursor:       core.CursorPointer,
+						Hover:        &core.Style{Background: p.HoverBG},
 						Direction:    core.Row,
 						AlignItems:   core.AlignCenter,
 						Gap:          8,
@@ -39,7 +48,7 @@ func (a *App) threadSummaryRow(cx *core.Scope, threadAt func() *state.ThreadSumm
 						CornerRadius: 8,
 						MinWidth:     core.Pt(0),
 						MaxWidth:     core.Pct(100),
-						Background:   a.palette().Surface0,
+						Background:   p.Surface0,
 					}
 				},
 				Children: []core.Node{

@@ -197,6 +197,9 @@ func (a *App) setLanguage(cx *core.Scope, lang string) {
 }
 
 func (a *App) toggleRightPane(pane string) {
+	if pane != "thread" {
+		a.closeThread()
+	}
 	if a.isWide() {
 		if a.rightPane == nil {
 			return
@@ -222,6 +225,9 @@ func (a *App) toggleRightPane(pane string) {
 }
 
 func (a *App) openRightPane(pane string) {
+	if pane != "thread" {
+		a.closeThread()
+	}
 	if a.isWide() {
 		if a.rightPane != nil {
 			a.rightPane.Set(pane)

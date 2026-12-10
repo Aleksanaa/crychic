@@ -1404,11 +1404,11 @@ func TestComposerPasteAndFileDropEnqueueUploads(t *testing.T) {
 	if err := os.WriteFile(tmpFile, []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a.enqueueDroppedURIs(nil, rid, []string{"file://" + tmpFile})
+	a.enqueueDroppedURIs(nil, composerTarget{Room: rid}, []string{"file://" + tmpFile})
 	app.Advance(0)
 
 	// 2. Pasted clipboard image bytes enqueue a temporary image upload.
-	a.handleComposerPaste(nil, core.PasteEvent{
+	a.handleComposerPaste(nil, a.composer, core.PasteEvent{
 		Files: []core.PastedFile{{
 			MIME: "image/png",
 			Data: []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'},

@@ -849,7 +849,7 @@ func (s *Service) upsertSingleEvent(roomID id.RoomID, ev *database.Event) (state
 	s.store.WithLock(func(st *state.Store) {
 		st.UpsertMessageLocked(roomID, msg)
 		updateRoomPreviewFromTimelineLocked(st, roomID)
-		if !msg.IsPending && st.Account.UserID != "" && msg.Sender == st.Account.UserID {
+		if !msg.IsPending && msg.ThreadRoot == "" && st.Account.UserID != "" && msg.Sender == st.Account.UserID {
 			if st.AdvanceReadPositionLocked(roomID, msg) {
 				st.SetScrollAnchorLocked(roomID, "", 0)
 				savePos = st.ReadPositions[roomID]

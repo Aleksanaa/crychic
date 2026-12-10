@@ -37,6 +37,8 @@ type Store struct {
 	TimelineRev      map[id.RoomID]uint64
 	FocusedTimelines map[id.RoomID]*FocusedTimeline
 	focusedSeq       uint64
+	ThreadTimelines  map[id.RoomID]*ThreadTimeline
+	threadSeq        uint64
 	Members          map[id.RoomID][]Member
 	MembersRev       map[id.RoomID]uint64
 	Typing           map[id.RoomID][]string
@@ -68,6 +70,7 @@ func NewStore() *Store {
 		Timelines:        make(map[id.RoomID][]*Message),
 		TimelineRev:      make(map[id.RoomID]uint64),
 		FocusedTimelines: make(map[id.RoomID]*FocusedTimeline),
+		ThreadTimelines:  make(map[id.RoomID]*ThreadTimeline),
 		Members:          make(map[id.RoomID][]Member),
 		MembersRev:       make(map[id.RoomID]uint64),
 		Typing:           make(map[id.RoomID][]string),
@@ -127,6 +130,7 @@ func (s *Store) Clear() {
 	s.Timelines = make(map[id.RoomID][]*Message)
 	s.TimelineRev = make(map[id.RoomID]uint64)
 	s.FocusedTimelines = make(map[id.RoomID]*FocusedTimeline)
+	s.ThreadTimelines = make(map[id.RoomID]*ThreadTimeline)
 	s.Members = make(map[id.RoomID][]Member)
 	s.MembersRev = make(map[id.RoomID]uint64)
 	s.Typing = make(map[id.RoomID][]string)
@@ -579,11 +583,20 @@ func (s *Store) SpaceInvites() []Invite {
 // UpsertMessageLocked inserts or updates a message in a room's main timeline, keeping chronological order
 // and preserving already-resolved sender profiles, receipts, and reactions so refreshes never flash uncached state.
 func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {
+	if tt := s.ThreadTimelines[roomID]; tt != nil && (msg.ThreadRoot == tt.RootID || (msg.ThreadRoot == "" && msg.EventID == tt.RootID)) {
+		s.UpsertThreadMessageLocked(roomID, msg)
+	}
 	// Thread events live in their thread, never in the main timeline.
 	if msg.ThreadRoot != "" {
 		return
 	}
-	list := s.Timelines[roomID]
+	s.Timelines[roomID] = upsertSorted(s.Timelines[roomID], msg, compareTimelineMessages)
+	s.TimelineRev[roomID]++
+}
+
+// upsertSorted replaces the message in list with msg's event or transaction
+// ID, preserving already-resolved fields, or inserts msg in cmp order.
+func upsertSorted(list []*Message, msg *Message, cmpFn func(a, b *Message) int) []*Message {
 	for i, existing := range list {
 		if (msg.EventID != "" && existing.EventID == msg.EventID) ||
 			(msg.TransactionID != "" && existing.TransactionID == msg.TransactionID) {
@@ -610,26 +623,77 @@ func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {
 				msg.Reactions = existing.Reactions
 			}
 			list[i] = msg
-			s.Timelines[roomID] = list
-			s.TimelineRev[roomID]++
-			return
+			return list
 		}
 	}
 	list = append(list, msg)
-	slices.SortFunc(list, func(a, b *Message) int {
-		if a.TimelineRowID != 0 && b.TimelineRowID != 0 && a.TimelineRowID != b.TimelineRowID {
-			return cmp.Compare(a.TimelineRowID, b.TimelineRowID)
+	slices.SortFunc(list, cmpFn)
+	return list
+}
+
+// detachedCopy copies m with its own reaction and receipt slices, so a thread
+// root shown in two timelines changes, and bumps the revision of, each.
+func detachedCopy(m *Message) *Message {
+	cp := *m
+	cp.Reactions = slices.Clone(m.Reactions)
+	cp.Receipts = slices.Clone(m.Receipts)
+	if m.ReplyTo != nil {
+		reply := *m.ReplyTo
+		cp.ReplyTo = &reply
+	}
+	return &cp
+}
+
+func compareTimelineMessages(a, b *Message) int {
+	if a.TimelineRowID != 0 && b.TimelineRowID != 0 && a.TimelineRowID != b.TimelineRowID {
+		return cmp.Compare(a.TimelineRowID, b.TimelineRowID)
+	}
+	return compareThreadMessages(a, b)
+}
+
+// compareThreadMessages orders by timestamp alone, since thread replies
+// fetched from the server have no timeline row to order them by.
+func compareThreadMessages(a, b *Message) int {
+	if c := a.Timestamp.Compare(b.Timestamp); c != 0 {
+		return c
+	}
+	return cmp.Compare(string(a.EventID), string(b.EventID))
+}
+
+// OpenThreadLocked installs an empty thread timeline for rootID in roomID
+// with a fresh session ID, seeded with the root when it is loaded.
+func (s *Store) OpenThreadLocked(roomID id.RoomID, rootID id.EventID) *ThreadTimeline {
+	s.threadSeq++
+	tt := &ThreadTimeline{Session: s.threadSeq, RootID: rootID, Rev: 1}
+	if idx := s.MessageIndexLocked(roomID, rootID); idx >= 0 {
+		tt.Messages = []*Message{detachedCopy(s.Timelines[roomID][idx])}
+	} else if ft := s.FocusedTimelines[roomID]; ft != nil {
+		if idx := MessageIndexInSlice(ft.Messages, rootID); idx >= 0 {
+			tt.Messages = []*Message{detachedCopy(ft.Messages[idx])}
 		}
-		if !a.Timestamp.Equal(b.Timestamp) {
-			if a.Timestamp.Before(b.Timestamp) {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(string(a.EventID), string(b.EventID))
-	})
-	s.Timelines[roomID] = list
-	s.TimelineRev[roomID]++
+	}
+	s.ThreadTimelines[roomID] = tt
+	return tt
+}
+
+// UpsertThreadMessageLocked inserts or updates msg in roomID's open thread
+// only, for replies and roots fetched outside the main timeline.
+func (s *Store) UpsertThreadMessageLocked(roomID id.RoomID, msg *Message) {
+	tt := s.ThreadTimelines[roomID]
+	if tt == nil {
+		return
+	}
+	tt.Messages = upsertSorted(tt.Messages, detachedCopy(msg), compareThreadMessages)
+	tt.Rev++
+}
+
+// CloseThreadLocked drops roomID's open thread, returning true if one was open.
+func (s *Store) CloseThreadLocked(roomID id.RoomID) bool {
+	if _, ok := s.ThreadTimelines[roomID]; !ok {
+		return false
+	}
+	delete(s.ThreadTimelines, roomID)
+	return true
 }
 
 // SetThreadSummariesLocked replaces the summaries of roots in roomID with
@@ -725,7 +789,7 @@ func (s *Store) ActiveTimelineLocked(roomID id.RoomID) []*Message {
 }
 
 // ForEachRoomTimelineLocked runs fn on roomID's live timeline and, if present,
-// its focused timeline, bumping the revision of whichever slice changed.
+// its focused and thread timelines, bumping the revision of whichever slice changed.
 func (s *Store) ForEachRoomTimelineLocked(roomID id.RoomID, fn func([]*Message) bool) bool {
 	anyChanged := false
 	if tl := s.Timelines[roomID]; len(tl) > 0 && fn(tl) {
@@ -734,6 +798,10 @@ func (s *Store) ForEachRoomTimelineLocked(roomID id.RoomID, fn func([]*Message) 
 	}
 	if ft := s.FocusedTimelines[roomID]; ft != nil && len(ft.Messages) > 0 && fn(ft.Messages) {
 		ft.Rev++
+		anyChanged = true
+	}
+	if tt := s.ThreadTimelines[roomID]; tt != nil && len(tt.Messages) > 0 && fn(tt.Messages) {
+		tt.Rev++
 		anyChanged = true
 	}
 	return anyChanged

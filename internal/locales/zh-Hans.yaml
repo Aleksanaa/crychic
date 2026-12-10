@@ -1095,6 +1095,11 @@ msgRepliedUserLabel: "被回复用户 {name}"
 msgCustomReactionCount: "自定义回应 {count}"
 msgReactionCount: "回应 {emoji} {count}"
 threadReplyCount: "{count, plural, other {# 条回复}}"
+threadTitle: 话题
+threadBack: 返回聊天
+threadOpen: 打开话题
+threadReplyPlaceholder: 在话题中回复
+msgReplyInThread: 在话题中回复
 msgViewStickerLabel: 查看贴纸
 msgViewSticker: 查看贴纸
 msgAddingStickerPack: 正在添加贴纸包…

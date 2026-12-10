@@ -726,7 +726,7 @@ func TestReplyFocusesComposerInput(t *testing.T) {
 	st.WithRLock(func(s *state.Store) {
 		msg = s.Timelines[rid][0]
 	})
-	a.startReplyToMessage(msg)
+	a.startReplyToMessage(a.composer, msg)
 	app.Advance(0)
 	app.Advance(0)
 

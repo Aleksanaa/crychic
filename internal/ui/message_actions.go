@@ -51,13 +51,19 @@ func messageEditableBy(m *state.Message, uid id.UserID) bool {
 	return uid != "" && m.Sender == uid
 }
 
-// lastEditableMessage returns a copy of the newest loaded message in roomID
-// that the user can edit, or nil.
-func (a *App) lastEditableMessage(roomID id.RoomID) *state.Message {
+// lastEditableMessage returns a copy of the newest loaded message in roomID's
+// main timeline, or in its open thread at thread, that the user can edit.
+func (a *App) lastEditableMessage(roomID id.RoomID, thread id.EventID) *state.Message {
 	var found *state.Message
 	a.store.WithRLock(func(st *state.Store) {
 		uid := st.Account.UserID
 		tl := st.Timelines[roomID]
+		if thread != "" {
+			tl = nil
+			if tt := st.ThreadTimelines[roomID]; tt != nil && tt.RootID == thread {
+				tl = tt.Messages
+			}
+		}
 		for i := len(tl) - 1; i >= 0; i-- {
 			if messageEditableBy(tl[i], uid) {
 				cp := *tl[i]
@@ -80,7 +86,7 @@ func (a *App) canDeleteMessage(m *state.Message) bool {
 	return a.matrix != nil && a.matrix.CanRedactMessage(context.Background(), m.RoomID, m.Sender)
 }
 
-func (a *App) startReplyToMessage(m *state.Message) {
+func (a *App) startReplyToMessage(cs *composerState, m *state.Message) {
 	if m == nil {
 		return
 	}
@@ -95,8 +101,8 @@ func (a *App) startReplyToMessage(m *state.Message) {
 			snippet = string(runes[:80]) + "…"
 		}
 	}
-	a.composer.editing.Set(nil)
-	a.composer.replyTo.Set(&state.ReplyRef{
+	cs.editing.Set(nil)
+	cs.replyTo.Set(&state.ReplyRef{
 		EventID:         m.EventID,
 		Sender:          m.Sender,
 		SenderName:      m.SenderName,
@@ -111,17 +117,26 @@ func (a *App) startReplyToMessage(m *state.Message) {
 	})
 }
 
-func (a *App) startEditMessage(m *state.Message) {
+func (a *App) startEditMessage(cs *composerState, m *state.Message) {
 	if !a.canEditMessage(m) {
 		return
 	}
-	a.composer.replyTo.Set(nil)
-	a.composer.editing.Set(&state.EditRef{
+	cs.replyTo.Set(nil)
+	cs.editing.Set(&state.EditRef{
 		EventID:  m.EventID,
 		RoomID:   m.RoomID,
 		OrigBody: m.Body,
 	})
-	a.composer.text.Set(m.Body)
+	cs.text.Set(m.Body)
+}
+
+// composerForMessage is the composer that replies to or edits m: the thread
+// composer for thread events, else the main one.
+func (a *App) composerForMessage(m *state.Message) *composerState {
+	if m != nil && m.ThreadRoot != "" {
+		return a.threadComposer
+	}
+	return a.composer
 }
 
 func (a *App) startDeleteMessage(m *state.Message) {
@@ -229,7 +244,8 @@ func (a *App) adwReplySnippetContextMenu(
 			},
 		},
 		a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, func() {
-			a.startReplyToMessage(targetMsgAt())
+			m := targetMsgAt()
+			a.startReplyToMessage(a.composerForMessage(m), m)
 		}),
 		core.Show{
 			When: func() bool {
@@ -239,7 +255,7 @@ func (a *App) adwReplySnippetContextMenu(
 			Then: func(menuCx *core.Scope) core.Node {
 				return a.adwContextMenuItemFunc(lucide.Pencil, func() string { return locales.MsgEdit(menuCx) }, func() {
 					if m, full := resolveTarget(); full {
-						a.startEditMessage(m)
+						a.startEditMessage(a.composerForMessage(m), m)
 					}
 				})
 			},

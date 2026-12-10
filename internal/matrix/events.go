@@ -180,6 +180,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 				delete(st.Timelines, rid)
 				delete(st.TimelineRev, rid)
 				delete(st.FocusedTimelines, rid)
+				delete(st.ThreadTimelines, rid)
 				delete(st.Members, rid)
 				delete(st.MembersRev, rid)
 				delete(st.Typing, rid)
@@ -921,12 +922,20 @@ func (s *Service) ingestDecryptedEvent(roomID id.RoomID, ev *database.Event) {
 				ft.Rev++
 			}
 		}
+		if tt := st.ThreadTimelines[roomID]; tt != nil {
+			if idx := state.MessageIndexInSlice(tt.Messages, msg.EventID); idx >= 0 {
+				cp := cloneMessage(msg)
+				state.PreserveResolvedMessageFields(tt.Messages[idx], cp)
+				tt.Messages[idx] = cp
+				tt.Rev++
+			}
+		}
 		if ev.TimelineRowID == 0 && st.MessageIndexLocked(roomID, msg.EventID) < 0 {
 			return
 		}
 		st.UpsertMessageLocked(roomID, msg)
 		updateRoomPreviewFromTimelineLocked(st, roomID)
-		if !msg.IsPending && st.Account.UserID != "" && msg.Sender == st.Account.UserID {
+		if !msg.IsPending && msg.ThreadRoot == "" && st.Account.UserID != "" && msg.Sender == st.Account.UserID {
 			if st.AdvanceReadPositionLocked(roomID, msg) {
 				st.SetScrollAnchorLocked(roomID, "", 0)
 				savePos = st.ReadPositions[roomID]

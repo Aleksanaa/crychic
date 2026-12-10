@@ -57,6 +57,44 @@ func TestMainTimelineSkipsThreadEvents(t *testing.T) {
 	})
 }
 
+func TestThreadTimelineRouting(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!r:example.org")
+	st.WithLock(func(s *state.Store) {
+		s.UpsertMessageLocked(rid, &state.Message{EventID: "$root", RoomID: rid, Body: "root", Timestamp: time.Unix(1, 0)})
+		tt := s.OpenThreadLocked(rid, "$root")
+		s.UpsertMessageLocked(rid, &state.Message{EventID: "$b", RoomID: rid, ThreadRoot: "$root", Timestamp: time.Unix(3, 0)})
+		s.UpsertThreadMessageLocked(rid, &state.Message{EventID: "$a", RoomID: rid, ThreadRoot: "$root", Timestamp: time.Unix(2, 0)})
+		s.UpsertMessageLocked(rid, &state.Message{EventID: "$other", RoomID: rid, ThreadRoot: "$elsewhere", Timestamp: time.Unix(4, 0)})
+
+		var got []id.EventID
+		for _, m := range tt.Messages {
+			got = append(got, m.EventID)
+		}
+		if !slices.Equal(got, []id.EventID{"$root", "$a", "$b"}) {
+			t.Fatalf("thread = %v, want root then replies in time order", got)
+		}
+		if len(s.Timelines[rid]) != 1 {
+			t.Fatalf("main timeline = %v, want only the root", s.Timelines[rid])
+		}
+
+		// An edit of the root reaches both timelines.
+		mainRev, threadRev := s.TimelineRev[rid], tt.Rev
+		s.ForEachRoomTimelineLocked(rid, func(msgs []*state.Message) bool {
+			for _, m := range msgs {
+				if m.EventID == "$root" && m.Body != "edited" {
+					m.Body = "edited"
+					return true
+				}
+			}
+			return false
+		})
+		if s.TimelineRev[rid] == mainRev || tt.Rev == threadRev || tt.Messages[0].Body != "edited" {
+			t.Fatal("editing the root did not update both timelines")
+		}
+	})
+}
+
 func TestReadPositionTracking(t *testing.T) {
 	st := state.NewStore()
 	rid := id.RoomID("!room:example.org")

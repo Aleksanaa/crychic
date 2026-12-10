@@ -5,6 +5,7 @@ package matrix
 
 import (
 	"testing"
+	"time"
 
 	"crychic/internal/state"
 	"maunium.net/go/mautrix/event"
@@ -26,19 +27,39 @@ func TestParseSlashCommand(t *testing.T) {
 	}
 }
 
-func TestReplyRelationMentionsSender(t *testing.T) {
-	if rel, m := replyRelation(nil); rel != nil || m != nil {
-		t.Fatalf("expected no relation for nil reply, got %+v %+v", rel, m)
+func TestRelatesTo(t *testing.T) {
+	s := &Service{store: state.NewStore()}
+	rid := id.RoomID("!r:example.org")
+	bob := &state.ReplyRef{EventID: "$orig", Sender: "@bob:example.org"}
+
+	if rel, m := s.relatesTo(rid, Relation{}); rel != nil || m != nil {
+		t.Fatalf("expected no relation without a target, got %+v %+v", rel, m)
 	}
-	rel, m := replyRelation(&state.ReplyRef{EventID: "$orig", Sender: "@bob:example.org"})
-	if rel == nil || rel.InReplyTo == nil || rel.InReplyTo.EventID != "$orig" {
+	rel, m := s.relatesTo(rid, ReplyRelation(bob))
+	if rel == nil || rel.Type != "" || rel.InReplyTo == nil || rel.InReplyTo.EventID != "$orig" {
 		t.Fatalf("expected m.in_reply_to $orig, got %+v", rel)
 	}
 	if m == nil || len(m.UserIDs) != 1 || m.UserIDs[0] != "@bob:example.org" || m.Room {
 		t.Fatalf("expected mention of replied-to sender only, got %+v", m)
 	}
-	if _, m := replyRelation(&state.ReplyRef{EventID: "$orig"}); m != nil {
+	if _, m := s.relatesTo(rid, ReplyRelation(&state.ReplyRef{EventID: "$orig"})); m != nil {
 		t.Fatalf("expected no mentions without a known sender, got %+v", m)
+	}
+
+	// A plain thread message falls back to a reply to the thread's latest event.
+	s.store.WithLock(func(st *state.Store) {
+		st.OpenThreadLocked(rid, "$root")
+		st.UpsertMessageLocked(rid, &state.Message{EventID: "$a", RoomID: rid, ThreadRoot: "$root", Timestamp: time.Unix(1, 0)})
+		st.UpsertMessageLocked(rid, &state.Message{EventID: "~pending", RoomID: rid, ThreadRoot: "$root", Timestamp: time.Unix(2, 0), IsPending: true})
+	})
+	rel, m = s.relatesTo(rid, Relation{Thread: "$root"})
+	if rel == nil || rel.Type != event.RelThread || rel.EventID != "$root" || !rel.IsFallingBack || rel.InReplyTo == nil || rel.InReplyTo.EventID != "$a" || m != nil {
+		t.Fatalf("thread fallback = %+v %+v, want m.thread $root falling back to $a", rel, m)
+	}
+	// A reply inside a thread is a real reply.
+	rel, m = s.relatesTo(rid, Relation{Thread: "$root", ReplyTo: bob})
+	if rel == nil || rel.Type != event.RelThread || rel.IsFallingBack || rel.InReplyTo == nil || rel.InReplyTo.EventID != "$orig" || m == nil {
+		t.Fatalf("thread reply = %+v %+v, want m.thread $root replying to $orig", rel, m)
 	}
 }
 
