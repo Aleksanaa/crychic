@@ -5,6 +5,7 @@ package matrix
 
 import (
 	"context"
+	"errors"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"maunium.net/go/mautrix"
@@ -120,6 +121,18 @@ func (s *Service) FocusMessage(ctx context.Context, roomID id.RoomID, targetEven
 	if s == nil || s.client == nil || !s.client.IsLoggedIn() || roomID == "" || targetEventID == "" {
 		return "", false
 	}
+	resolved, err := s.focusEvent(ctx, roomID, targetEventID, false)
+	return resolved, err == nil
+}
+
+// errFocusTargetNotRendered reports a /context target that produces no
+// rendered message when the caller did not ask for the nearest one.
+var errFocusTargetNotRendered = errors.New("focus target is not rendered")
+
+// focusEvent is FocusMessage's implementation. With nearest set, a target
+// Crychic does not render (state, redacted, hidden) resolves to the first
+// rendered message after it, else the last one before it.
+func (s *Service) focusEvent(ctx context.Context, roomID id.RoomID, targetEventID id.EventID, nearest bool) (id.EventID, error) {
 
 	inLive := false
 	s.store.WithLock(func(st *state.Store) {
@@ -130,16 +143,16 @@ func (s *Service) FocusMessage(ctx context.Context, roomID id.RoomID, targetEven
 	})
 	if inLive {
 		s.notify()
-		return targetEventID, true
+		return targetEventID, nil
 	}
 
 	resp, err := s.client.GetEventContext(ctx, roomID, targetEventID, focusedContextLimit)
 	if err != nil {
 		s.log.Debug().Err(err).Stringer("room_id", roomID).Stringer("event_id", targetEventID).Msg("GetEventContext failed")
-		return "", false
+		return "", err
 	}
 	if resp == nil || resp.Event == nil {
-		return "", false
+		return "", errFocusTargetNotRendered
 	}
 
 	s.cacheEvents(roomID, resp.RelatedEvents, resp.Before, []*database.Event{resp.Event}, resp.After)
@@ -171,14 +184,22 @@ func (s *Service) FocusMessage(ctx context.Context, roomID id.RoomID, targetEven
 	for i := len(resp.Before) - 1; i >= 0; i-- {
 		appendConverted(resp.Before[i])
 	}
+	targetPos := len(msgs)
 	appendConverted(resp.Event)
 	for _, ev := range resp.After {
 		appendConverted(ev)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	targetIdx := state.MessageIndexInSlice(msgs, resolvedTarget)
-	if targetIdx < 0 || ctx.Err() != nil {
-		return "", false
+	if targetIdx < 0 {
+		if !nearest || len(msgs) == 0 {
+			return "", errFocusTargetNotRendered
+		}
+		targetIdx = min(targetPos, len(msgs)-1)
+		resolvedTarget = msgs[targetIdx].EventID
 	}
 
 	var missingReplies []id.EventID
@@ -216,12 +237,12 @@ func (s *Service) FocusMessage(ctx context.Context, roomID id.RoomID, targetEven
 		missingReplies = s.resolveSliceRepliesLocked(ft.Messages, nil)
 	})
 	if !installed {
-		return "", false
+		return "", ctx.Err()
 	}
 
 	s.notify()
 	s.resolvePendingRepliesAsync(roomID, missingReplies)
-	return resolvedTarget, true
+	return resolvedTarget, nil
 }
 
 func (s *Service) claimFocusedPagination(roomID id.RoomID, forward bool) bool {

@@ -32,6 +32,8 @@ var (
 	ErrIgnoreSelf             = errors.New("you cannot ignore yourself")
 	// ErrCannotLeaveServerNoticeRoom maps M_CANNOT_LEAVE_SERVER_NOTICE_ROOM.
 	ErrCannotLeaveServerNoticeRoom = errors.New("the server notices room cannot be left")
+	ErrJumpDateNoMessages          = errors.New("no messages found around this date")
+	ErrJumpDateUnsupported         = errors.New("this homeserver does not support jumping to a date")
 )
 
 // UploadTooLargeError reports a file over the upload size limit, detected
