@@ -1,4 +1,4 @@
-{ lib, ... }:
+{ self, lib, ... }:
 {
   perSystem =
     {
@@ -25,11 +25,16 @@
               inherit crossSystem;
             }).callPackage
               ./unwrapped.nix
-              { forDistribution = true; }
+              {
+                forDistribution = true;
+                commit = self.shortRev or self.dirtyShortRev or "";
+              }
           );
 
       packages = {
-        crychic-unwrapped = pkgs.callPackage ./unwrapped.nix { };
+        crychic-unwrapped = pkgs.callPackage ./unwrapped.nix {
+          commit = self.shortRev or self.dirtyShortRev or "";
+        };
         crychic = pkgs.callPackage ./package.nix { inherit (config.packages) crychic-unwrapped; };
         crychic-pkgbuild = pkgs.callPackage ./arch-pkgbuild.nix {
           inherit (config.packages) crychic-unwrapped;

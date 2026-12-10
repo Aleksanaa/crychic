@@ -6,6 +6,7 @@
   callPackage,
   # Release build: no store references, runs outside Nix.
   forDistribution ? false,
+  commit ? "",
 }:
 
 # CGO is off, so Go cross-compiles without a C toolchain.
@@ -53,6 +54,7 @@
       "-X github.com/nsgo-dev/nsgo/core.appBuild=${finalAttrs.version}"
       "-X github.com/nsgo-dev/nsgo/core.appRelease=1"
     ]
+    ++ lib.optionals (commit != "") [ "-X crychic.buildCommit=${commit}" ]
     ++ lib.optionals stdenvNoCC.hostPlatform.isWindows [ "-H=windowsgui" ];
     env = {
       CGO_ENABLED = "0";
