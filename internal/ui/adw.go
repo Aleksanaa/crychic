@@ -582,11 +582,11 @@ func (a *App) adwInlineToggleGroup(cx *core.Scope, label func() string, options 
 }
 
 func (a *App) adwToggleGroupNode(label func() string, inline bool, options []adwToggleOption) core.Node {
-	segHeight, segPadX, radius := core.Pt(30), core.Points(8), core.Points(7)
+	// Track inset and radii stay concentric: segment radius = track radius - inset.
+	segHeight, segPadX, radius := core.Pt(30), core.Points(8), core.Points(6)
 	trackPad, trackRadius := core.Points(3), core.Points(9)
 	if inline {
-		segHeight, segPadX, radius = core.Pt(26), 10, 6
-		trackPad, trackRadius = 2, 8
+		segHeight, segPadX = core.Pt(28), 12
 	}
 	segs := make([]core.Node, 0, len(options))
 	for _, opt := range options {
@@ -612,6 +612,7 @@ func (a *App) adwToggleGroupNode(label func() string, inline bool, options []adw
 				}
 				if inline {
 					st.FlexShrink = core.NoShrink
+					st.MinWidth = core.Pt(48)
 				} else {
 					st.FlexGrow = 1
 					st.FlexShrink = core.Shrink(1)
@@ -639,6 +640,11 @@ func (a *App) adwToggleGroupNode(label func() string, inline bool, options []adw
 						if active {
 							c = p.Text
 							w = core.FontWeightBold
+						}
+						if inline {
+							// Content-sized segments must not change width
+							// with the selection, so both states share a weight.
+							return core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: c}
 						}
 						return core.Style{FontSize: 12.5, FontWeight: w, Color: c}
 					},
