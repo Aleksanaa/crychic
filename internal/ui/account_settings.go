@@ -21,6 +21,10 @@ import (
 	"crychic/internal/state"
 )
 
+// timeZoneStatusWidth fits the widest 12-hour preview, "12:30 PM · UTC+12:45",
+// at 11.5pt, and stays fixed so errors replacing the preview never resize the input.
+const timeZoneStatusWidth = 140
+
 func (a *App) setShowMessageProperties(on bool) {
 	snap := a.prefsStore.Save(func(p *config.Preferences) {
 		p.ShowMessageProperties = on
@@ -1065,8 +1069,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 							OnPress: func(core.PressEvent) { inputRef.Focus() },
 							StyleFunc: func() core.Style {
 								return core.Style{
-									Padding: core.Edges{Left: 14, Right: 10, Top: 8, Bottom: 6},
-									Gap:     4,
+									Padding: core.Edges{Left: 14, Right: 10, Top: 8, Bottom: 8},
 									Hover:   &core.Style{Background: a.palette().HoverBG},
 								}
 							},
@@ -1107,6 +1110,75 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 															Height:   core.Pt(24),
 															FontSize: 14,
 															Color:    a.palette().Text,
+														}
+													},
+												},
+											},
+										},
+										core.View{
+											TestID: "settings-timezone-status",
+											Style: core.Style{
+												Direction:      core.Row,
+												JustifyContent: core.JustifyEnd,
+												Width:          core.Pt(timeZoneStatusWidth),
+												FlexShrink:     core.NoShrink,
+											},
+											Children: []core.Node{
+												core.Show{
+													When: func() bool { return timeZoneErr.Get() != "" },
+													Then: func(cx *core.Scope) core.Node {
+														return core.View{
+															Tooltip: a.tooltipFunc(timeZoneErr.Get),
+															Style:   core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+															Children: []core.Node{
+																core.Text{
+																	TestID:      "settings-timezone-error",
+																	ContentFunc: timeZoneErr.Get,
+																	MaxLines:    1,
+																	StyleFunc: func() core.Style {
+																		return core.Style{
+																			FontSize:   11.5,
+																			FontWeight: core.FontWeightMedium,
+																			Color:      a.palette().Red,
+																		}
+																	},
+																},
+															},
+														}
+													},
+													Else: func(cx *core.Scope) core.Node {
+														return core.Show{
+															When: func() bool {
+																_, ok := matrix.ParseTimeZone(strings.TrimSpace(timeZoneInput.Get()))
+																return ok
+															},
+															Then: func(cx *core.Scope) core.Node {
+																return core.Text{
+																	TestID: "settings-timezone-preview",
+																	ContentFunc: func() string {
+																		loc, ok := matrix.ParseTimeZone(strings.TrimSpace(timeZoneInput.Get()))
+																		if !ok {
+																			return ""
+																		}
+																		nowInLoc := a.now().In(loc)
+																		_, offsetSec := nowInLoc.Zone()
+																		return locales.SettingsTimeZonePreview(
+																			cx,
+																			locales.TimeShort(cx, nowInLoc),
+																			matrix.FormatUTCOffset(offsetSec),
+																		)
+																	},
+																	MaxLines: 1,
+																	StyleFunc: func() core.Style {
+																		return core.Style{
+																			FontSize:   11.5,
+																			Color:      a.palette().Subtext0,
+																			FlexShrink: core.Shrink(1),
+																			MinWidth:   core.Pt(0),
+																		}
+																	},
+																}
+															},
 														}
 													},
 												},
@@ -1159,64 +1231,6 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 																)
 															},
 														},
-													},
-												}
-											},
-										},
-									},
-								},
-								// Reserved inline feedback slot (zero layout shift): shows validation/server error or live local-time preview.
-								core.View{
-									Style: core.Style{
-										MinHeight:      core.Pt(16),
-										JustifyContent: core.JustifyCenter,
-									},
-									Children: []core.Node{
-										core.Show{
-											When: func() bool { return timeZoneErr.Get() != "" },
-											Then: func(cx *core.Scope) core.Node {
-												return core.Text{
-													TestID:      "settings-timezone-error",
-													ContentFunc: timeZoneErr.Get,
-													StyleFunc: func() core.Style {
-														return core.Style{
-															FontSize:   11.5,
-															FontWeight: core.FontWeightMedium,
-															Color:      a.palette().Red,
-														}
-													},
-												}
-											},
-											Else: func(cx *core.Scope) core.Node {
-												return core.Show{
-													When: func() bool {
-														_, ok := matrix.ParseTimeZone(strings.TrimSpace(timeZoneInput.Get()))
-														return ok
-													},
-													Then: func(cx *core.Scope) core.Node {
-														return core.Text{
-															TestID: "settings-timezone-preview",
-															ContentFunc: func() string {
-																raw := strings.TrimSpace(timeZoneInput.Get())
-																loc, ok := matrix.ParseTimeZone(raw)
-																if !ok {
-																	return ""
-																}
-																nowInLoc := a.now().In(loc)
-																_, offsetSec := nowInLoc.Zone()
-																return locales.SettingsTimeZonePreview(
-																	cx,
-																	locales.TimeShort(cx, nowInLoc),
-																	matrix.FormatUTCOffset(offsetSec),
-																)
-															},
-															StyleFunc: func() core.Style {
-																return core.Style{
-																	FontSize: 11.5,
-																	Color:    a.palette().Subtext0,
-																}
-															},
-														}
 													},
 												}
 											},

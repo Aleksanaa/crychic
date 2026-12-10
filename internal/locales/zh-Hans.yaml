@@ -273,7 +273,7 @@ settingsSaveTimeZone: 保存时区
 settingsClearTimeZone: 清除时区
 settingsTimeZoneUpdated: 时区已更新
 settingsTimeZoneCleared: 时区已清除
-settingsTimeZonePreview: "当地时间：{time}（{offset}）"
+settingsTimeZonePreview: "{time} · {offset}"
 settingsStatusMessage: 状态
 settingsStatusPlaceholder: 你在做什么？
 settingsSetStatus: 设置状态
@@ -647,7 +647,7 @@ errNotifyRulesNotLoaded: 通知设置尚未加载
 errVerifyEmojiUnavailable: 当前无法使用表情符号核对
 errReportUnsupported: 你的主服务器不支持此类举报
 errInviteBlocked: 该用户已屏蔽房间邀请
-errInvalidTimeZone: 请输入有效的时区名称，例如 Asia/Shanghai
+errInvalidTimeZone: 无效的时区
 errTimeZoneUnsupported: 你的主服务器不支持个人资料时区
 errIgnoreSelf: 你不能屏蔽自己
 errCannotLeaveServerNoticeRoom: 你的主服务器不允许退出服务器通知房间

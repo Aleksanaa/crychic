@@ -317,7 +317,7 @@ settingsSaveTimeZone: Save time zone
 settingsClearTimeZone: Clear time zone
 settingsTimeZoneUpdated: Time zone updated
 settingsTimeZoneCleared: Time zone cleared
-settingsTimeZonePreview: "Local time: {time} ({offset})"
+settingsTimeZonePreview: "{time} · {offset}"
 settingsStatusMessage: Status
 settingsStatusPlaceholder: What are you up to?
 settingsSetStatus: Set status
@@ -697,7 +697,7 @@ errVerifyEmojiUnavailable: Emoji comparison is not available
 errReportUnsupported: Your homeserver does not support this kind of report
 errInviteBlocked: This user has blocked room invites
 errNotifyRulesNotLoaded: Notification settings have not loaded yet
-errInvalidTimeZone: Enter a valid time zone name, such as Europe/London
+errInvalidTimeZone: Invalid time zone
 errTimeZoneUnsupported: Your homeserver does not support profile time zones
 errIgnoreSelf: You cannot ignore yourself
 errCannotLeaveServerNoticeRoom: Your homeserver does not allow leaving the server notices room

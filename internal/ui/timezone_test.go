@@ -222,6 +222,7 @@ func TestAccountSettingsTimeZoneCapabilitiesAndEditFlow(t *testing.T) {
 		if matrixIDBefore.Origin.Y != matrixIDAfterErr.Origin.Y {
 			t.Fatalf("layout shifted when inline timezone error appeared: before=%.1f after=%.1f", matrixIDBefore.Origin.Y, matrixIDAfterErr.Origin.Y)
 		}
+		assertTimeZoneStatusInline(t, app, "id:settings-timezone-error")
 		select {
 		case tz := <-doneCh:
 			t.Fatalf("invalid timezone should not call server, got %q", tz)
@@ -244,7 +245,10 @@ func TestAccountSettingsTimeZoneCapabilitiesAndEditFlow(t *testing.T) {
 				break
 			}
 		}
-		app.Find("id:settings-timezone-preview")
+		assertTimeZoneStatusInline(t, app, "id:settings-timezone-preview")
+		if got := app.Find("id:settings-timezone-preview").Text; !strings.Contains(got, " · UTC+") {
+			t.Fatalf("preview = %q, want time and UTC offset", got)
+		}
 
 		// Clear time zone -> calls server with empty string.
 		app.Press("label:Clear time zone")
@@ -277,5 +281,29 @@ func TestAccountSettingsTimeZoneCapabilitiesAndEditFlow(t *testing.T) {
 			}
 		}
 		app.Find("text:Your homeserver does not support profile time zones")
+		assertTimeZoneStatusInline(t, app, "id:settings-timezone-error")
 	})
+}
+
+// assertTimeZoneStatusInline checks that the status text sits on the input's
+// line inside the fixed-width slot, so swapping preview and error keeps the input width.
+func assertTimeZoneStatusInline(t *testing.T, app *nsgotest.App, selector string) {
+	t.Helper()
+	input := app.Find("id:settings-timezone-input").WindowFrame()
+	slotView := app.Find("id:settings-timezone-status")
+	if w := slotView.Frame.Size.Width; w != timeZoneStatusWidth {
+		t.Fatalf("timezone status slot width = %.1f, want %d", w, timeZoneStatusWidth)
+	}
+	slot := slotView.WindowFrame()
+	status := app.Find(selector).WindowFrame()
+	if status.Origin.X < slot.Origin.X || status.Origin.X+status.Size.Width > slot.Origin.X+slot.Size.Width+0.5 {
+		t.Fatalf("%s outside the status slot: status=%+v slot=%+v", selector, status, slot)
+	}
+	mid := status.Origin.Y + status.Size.Height/2
+	if mid < input.Origin.Y || mid > input.Origin.Y+input.Size.Height {
+		t.Fatalf("%s not on the input line: status=%+v input=%+v", selector, status, input)
+	}
+	if status.Origin.X < input.Origin.X+input.Size.Width {
+		t.Fatalf("%s overlaps the input: status=%+v input=%+v", selector, status, input)
+	}
 }
