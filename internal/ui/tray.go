@@ -19,7 +19,16 @@ func (a *App) InstallTray(cx *core.Scope) {
 	mainWindow := desktop.MainWindow(cx)
 	opts := desktop.TrayOptions{
 		Tooltip: locales.AppName(cx),
-		OnClick: mainWindow.Focus,
+		OnClick: func() {
+			if mainWindow == nil || mainWindow.Closed() {
+				return
+			}
+			if mainWindow.Visible() && cx.Env().Lifecycle() != core.LifecycleBackground {
+				mainWindow.Hide()
+			} else {
+				mainWindow.Focus()
+			}
+		},
 		Menu: func() []desktop.MenuItem {
 			return []desktop.MenuItem{
 				{Label: locales.TrayShowApp(cx), OnSelect: mainWindow.Focus},
