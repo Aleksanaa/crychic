@@ -926,6 +926,7 @@ func (a *App) chatTimeline(
 					},
 				},
 			},
+			a.chatDayPillView(cx),
 			a.chatNewMessagesPill(cx, a.chatView.IsFocused, newMessagesCount, newMsgSenders),
 		},
 	}

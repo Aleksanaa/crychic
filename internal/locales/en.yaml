@@ -71,6 +71,7 @@ notifInviteRoom:
 
 # Dates & times
 timeShort: "{t, time, short}"
+dateToday: Today
 dateYesterday: Yesterday
 dateWeekdayShort: "{t, date, ::E}"
 dateMonthDay: "{t, date, ::MMMd}"

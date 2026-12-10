@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"maunium.net/go/mautrix/id"
@@ -213,6 +214,7 @@ type chatView struct {
 	// Store changes wait for its release: growing the content mid-drag would
 	// move the scroll bar thumb away from the pointer that holds it.
 	dragHeldSig *core.Signal[bool]
+	dayPill     *chatDayPill
 	groupSlots  map[string]*chatGroupSlot
 	rowSlots    map[string]*chatRowSlot
 }
@@ -240,6 +242,7 @@ func (v *chatView) BindSignals(cx *core.Scope) {
 	v.focusedSig = core.NewSignal(cx, false)
 	v.awayFromBottomSig = core.NewSignal(cx, false)
 	v.dragHeldSig = core.NewSignal(cx, false)
+	v.dayPill = newChatDayPill(cx)
 	v.groupSlots = make(map[string]*chatGroupSlot)
 	v.rowSlots = make(map[string]*chatRowSlot)
 	v.mu.Unlock()
@@ -1684,7 +1687,11 @@ func (v *chatView) OnScroll(cx *core.Scope, ev core.ScrollEvent) {
 	}
 
 	var focused, restored, follow, reachedBottom, tryReturnToLive bool
+	var pillDay time.Time
 	if !isEcho {
+		if v.dayPill != nil {
+			pillDay = v.dayUnderPillLocked(v.bindCx.WallTime().Location())
+		}
 		distFromBottom := max(core.Points(0), ev.ContentSize.Height-ev.Size.Height-ev.Offset.Y)
 		atBottom := distFromBottom <= chatAtBottomThreshold
 		focused = v.focusedSession != 0
@@ -1739,6 +1746,9 @@ func (v *chatView) OnScroll(cx *core.Scope, ev core.ScrollEvent) {
 	}
 	if isEcho {
 		return
+	}
+	if !pillDay.IsZero() {
+		v.dayPill.Show(pillDay)
 	}
 	if tryReturnToLive && v.trySeamlessReturnToLive(roomID) {
 		return

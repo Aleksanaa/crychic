@@ -34,6 +34,7 @@ notifInviteRoom: 房间邀请
 
 
 timeShort: "{t, time, short}"
+dateToday: 今天
 dateYesterday: 昨天
 dateWeekdayShort: "{t, date, ::E}"
 dateMonthDay: "{t, date, ::MMMd}"
