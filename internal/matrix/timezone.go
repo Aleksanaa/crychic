@@ -5,7 +5,6 @@ package matrix
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -178,18 +177,8 @@ func classifyTimeZoneError(err error) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, mautrix.MUnrecognized) {
+	if isEndpointUnsupported(err, http.StatusMethodNotAllowed) {
 		return ErrTimeZoneUnsupported
-	}
-	var httpErr mautrix.HTTPError
-	if errors.As(err, &httpErr) {
-		noErrCode := httpErr.RespError == nil || httpErr.RespError.ErrCode == ""
-		if httpErr.IsStatus(http.StatusNotFound) && noErrCode {
-			return ErrTimeZoneUnsupported
-		}
-		if httpErr.IsStatus(http.StatusMethodNotAllowed) && noErrCode {
-			return ErrTimeZoneUnsupported
-		}
 	}
 	return err
 }

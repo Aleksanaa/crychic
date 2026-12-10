@@ -138,36 +138,8 @@ func isMutualRoomsUnsupported(cli *mautrix.Client, err error) bool {
 		!cli.SpecVersions.Supports(mautrix.FeatureUnstableMutualRooms) {
 		return true
 	}
-	if errors.Is(err, mautrix.MUnrecognized) {
-		return true
-	}
-	var respErr mautrix.RespError
-	if errors.As(err, &respErr) {
-		if respErr.ErrCode == mautrix.MUnrecognized.ErrCode || respErr.ErrCode == "M_UNSUPPORTED" {
-			return true
-		}
-	}
-	var respErrPtr *mautrix.RespError
-	if errors.As(err, &respErrPtr) && respErrPtr != nil {
-		if respErrPtr.ErrCode == mautrix.MUnrecognized.ErrCode || respErrPtr.ErrCode == "M_UNSUPPORTED" {
-			return true
-		}
-	}
-	var httpErr mautrix.HTTPError
-	if errors.As(err, &httpErr) {
-		if httpErr.RespError != nil {
-			switch httpErr.RespError.ErrCode {
-			case mautrix.MUnrecognized.ErrCode, "M_UNSUPPORTED":
-				return true
-			case "":
-				return httpErr.IsStatus(http.StatusNotFound) || httpErr.IsStatus(http.StatusNotImplemented)
-			default:
-				return false
-			}
-		}
-		return httpErr.IsStatus(http.StatusNotFound) || httpErr.IsStatus(http.StatusNotImplemented)
-	}
-	return false
+	return isEndpointUnsupported(err, http.StatusNotImplemented) ||
+		errors.Is(err, mautrix.RespError{ErrCode: "M_UNSUPPORTED"})
 }
 
 // localMutualRooms collects shared non-space rooms known locally from the

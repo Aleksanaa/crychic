@@ -5,11 +5,9 @@ package matrix
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
-	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/id"
 )
 
@@ -59,11 +57,7 @@ func classifyReportError(err error) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, mautrix.MUnrecognized) {
-		return ErrReportUnsupported
-	}
-	var httpErr mautrix.HTTPError
-	if errors.As(err, &httpErr) && httpErr.IsStatus(http.StatusNotFound) && (httpErr.RespError == nil || httpErr.RespError.ErrCode == "") {
+	if isEndpointUnsupported(err) {
 		return ErrReportUnsupported
 	}
 	return err

@@ -6,7 +6,6 @@ package matrix
 import (
 	"context"
 	"errors"
-	"net/http"
 	"time"
 
 	"maunium.net/go/mautrix"
@@ -61,11 +60,7 @@ func classifyJumpDateError(err error) error {
 	switch {
 	case errors.Is(err, mautrix.MNotFound):
 		return ErrJumpDateNoMessages
-	case errors.Is(err, mautrix.MUnrecognized):
-		return ErrJumpDateUnsupported
-	}
-	var httpErr mautrix.HTTPError
-	if errors.As(err, &httpErr) && httpErr.IsStatus(http.StatusNotFound) && (httpErr.RespError == nil || httpErr.RespError.ErrCode == "") {
+	case isEndpointUnsupported(err):
 		return ErrJumpDateUnsupported
 	}
 	return err

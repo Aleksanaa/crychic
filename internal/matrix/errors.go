@@ -6,6 +6,9 @@ package matrix
 import (
 	"errors"
 	"fmt"
+	"net/http"
+
+	"maunium.net/go/mautrix"
 )
 
 // Sentinel errors for common client-side failures that the UI localizes.
@@ -35,6 +38,29 @@ var (
 	ErrJumpDateNoMessages          = errors.New("no messages found around this date")
 	ErrJumpDateUnsupported         = errors.New("this homeserver does not support jumping to a date")
 )
+
+// isEndpointUnsupported reports whether err means the homeserver does not
+// implement the endpoint: M_UNRECOGNIZED, or a 404 without errcode from a
+// reverse proxy or an old server. extraStatuses adds more bare statuses that
+// mean the same thing for a particular endpoint.
+func isEndpointUnsupported(err error, extraStatuses ...int) bool {
+	if errors.Is(err, mautrix.MUnrecognized) {
+		return true
+	}
+	var httpErr mautrix.HTTPError
+	if !errors.As(err, &httpErr) || (httpErr.RespError != nil && httpErr.RespError.ErrCode != "") {
+		return false
+	}
+	if httpErr.IsStatus(http.StatusNotFound) {
+		return true
+	}
+	for _, status := range extraStatuses {
+		if httpErr.IsStatus(status) {
+			return true
+		}
+	}
+	return false
+}
 
 // UploadTooLargeError reports a file over the upload size limit, detected
 // before any bytes are sent.
