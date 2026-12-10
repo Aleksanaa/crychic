@@ -4,6 +4,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -31,16 +33,18 @@ func TestPrefsStorePersistenceAndSubscriptions(t *testing.T) {
 	dir := t.TempDir()
 	ps := NewPrefsStore(dir, DefaultPreferences())
 
-	var observed []ThemeMode
+	var observed []ColorSchemeID
 	unsub := ps.Subscribe(func(p Preferences) {
-		observed = append(observed, p.Theme)
+		observed = append(observed, p.ColorScheme)
 	})
 
 	ps.Update(func(p *Preferences) {
 		p.WindowWidth = 1400
 	})
 	ps.Save(func(p *Preferences) {
-		p.Theme = ThemeLatte
+		p.Appearance = AppearanceLight
+		p.ColorScheme = SchemeNord
+		p.Accent = AccentMauve
 		p.Notifications.Rooms = map[string]RoomNotifyOverride{
 			"!muted:example.org":    RoomNotifyOff,
 			"!mentions:example.org": RoomNotifyMentions,
@@ -52,8 +56,8 @@ func TestPrefsStorePersistenceAndSubscriptions(t *testing.T) {
 	})
 	ps.Flush()
 
-	if len(observed) != 2 || observed[1] != ThemeLatte {
-		t.Fatalf("observed themes = %v, want [mocha latte]", observed)
+	if len(observed) != 2 || observed[1] != SchemeNord {
+		t.Fatalf("observed schemes = %v, want [catppuccin nord]", observed)
 	}
 	if ps.AcceptsNotification("!muted:example.org", true) {
 		t.Fatal("expected RoomNotifyOff to reject highlights")
@@ -74,7 +78,7 @@ func TestPrefsStorePersistenceAndSubscriptions(t *testing.T) {
 	ps.Flush()
 
 	loaded := LoadPreferences(dir)
-	if loaded.Theme != ThemeLatte || loaded.Language != "zh-Hans" || loaded.WindowWidth != 1400 || loaded.Notifications.Enabled {
+	if loaded.Appearance != AppearanceLight || loaded.ColorScheme != SchemeNord || loaded.Accent != AccentMauve || loaded.Language != "zh-Hans" || loaded.WindowWidth != 1400 || loaded.Notifications.Enabled {
 		t.Fatalf("reloaded prefs mismatch: %+v", loaded)
 	}
 }
@@ -90,5 +94,26 @@ func TestPrefsStoreWriteKeepsNewestSnapshot(t *testing.T) {
 
 	if got := LoadPreferences(dir).WindowWidth; got != 1500 {
 		t.Fatalf("WindowWidth = %d, want 1500 from the newer snapshot", got)
+	}
+}
+
+func TestLoadPreferencesLegacyThemeMigration(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want AppearanceMode
+	}{
+		{`{"theme":"latte"}`, AppearanceLight},
+		{`{"theme":"mocha"}`, AppearanceDark},
+		{`{}`, AppearanceSystem},
+		{`{"theme":"latte","appearance":"dark","color_scheme":"gruvbox","accent":"teal"}`, AppearanceDark},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "preferences.json"), []byte(tc.raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := LoadPreferences(dir)
+		if got.Appearance != tc.want {
+			t.Errorf("%s: Appearance = %q, want %q", tc.raw, got.Appearance, tc.want)
+		}
 	}
 }

@@ -4,8 +4,6 @@
 package ui
 
 import (
-	"sync"
-
 	"github.com/nsgo-dev/nsgo/core"
 
 	"crychic/internal/config"
@@ -82,16 +80,6 @@ var (
 		core.RGB(0xacb0be), core.RGB(0xbcc0cc), core.RGB(0xccd0da), core.RGB(0xeff1f5),
 		core.RGB(0xe6e9ef), core.RGB(0xdce0e8),
 	}
-
-	lattePaletteOnce = sync.OnceValue(func() Palette {
-		s, err := core.NewAnchorScheme(mochaAnchors, latteAnchors)
-		if err != nil {
-			panic(err)
-		}
-		p := MapPalette(MochaPalette(), s)
-		p.Mode = config.ThemeLatte
-		return p
-	})
 )
 
 // MapPalette passes every color of base through s, keeping ShadowColor as
@@ -202,7 +190,7 @@ func MochaPalette() Palette {
 // LattePalette returns the Catppuccin Latte palette derived from MochaPalette
 // via core.NewAnchorScheme.
 func LattePalette() Palette {
-	return lattePaletteOnce()
+	return PaletteForScheme(config.SchemeCatppuccin, false, config.AccentDefault)
 }
 
 // PaletteFor returns the palette for the requested Catppuccin flavor.
@@ -227,27 +215,29 @@ func edgesXY(x, y core.Points) core.Edges {
 
 // BuildTheme builds a *core.Theme configured with Catppuccin Mocha & Latte.
 func BuildTheme() *core.Theme {
-	mocha := MochaPalette()
-	latte := LattePalette()
+	return BuildThemeFor(config.SchemeCatppuccin, config.AccentDefault)
+}
+
+// BuildThemeFor builds a *core.Theme for the given color scheme and accent override.
+func BuildThemeFor(scheme config.ColorSchemeID, accent config.AccentChoice) *core.Theme {
+	dark := PaletteForScheme(scheme, true, accent)
+	light := PaletteForScheme(scheme, false, accent)
 
 	t := core.DefaultTheme()
 	t.Radius = 8
 
-	t.Dark.Background = mocha.ViewBG
-	t.Dark.Surface = mocha.CardBG
-	t.Dark.Text = mocha.Text
-	t.Dark.TextMuted = mocha.Subtext0
-	t.Dark.Border = mocha.CardBorder
-	t.Dark.Accent = mocha.Blue
-	t.Dark.Danger = mocha.Red
-
-	t.Light.Background = latte.ViewBG
-	t.Light.Surface = latte.CardBG
-	t.Light.Text = latte.Text
-	t.Light.TextMuted = latte.Subtext0
-	t.Light.Border = latte.CardBorder
-	t.Light.Accent = latte.Blue
-	t.Light.Danger = latte.Red
+	applyPalette := func(dst *core.Palette, p Palette) {
+		dst.Background = p.ViewBG
+		dst.Surface = p.CardBG
+		dst.Text = p.Text
+		dst.TextMuted = p.Subtext0
+		dst.Border = p.CardBorder
+		dst.Accent = p.Blue
+		dst.AccentText = p.AccentFG
+		dst.Danger = p.Red
+	}
+	applyPalette(&t.Dark, dark)
+	applyPalette(&t.Light, light)
 
 	return t
 }

@@ -17,12 +17,49 @@ import (
 
 var savePrefsMu sync.Mutex
 
-// ThemeMode selects the active Catppuccin flavor.
+// ThemeMode is kept for migrating legacy preferences.json files.
 type ThemeMode string
 
 const (
 	ThemeMocha ThemeMode = "mocha"
 	ThemeLatte ThemeMode = "latte"
+)
+
+// AppearanceMode chooses light, dark, or following the operating system.
+type AppearanceMode string
+
+const (
+	AppearanceSystem AppearanceMode = ""
+	AppearanceLight  AppearanceMode = "light"
+	AppearanceDark   AppearanceMode = "dark"
+)
+
+// ColorSchemeID identifies a built-in color scheme.
+type ColorSchemeID string
+
+const (
+	SchemeCatppuccin          ColorSchemeID = "catppuccin"
+	SchemeCatppuccinFrappe    ColorSchemeID = "catppuccin-frappe"
+	SchemeCatppuccinMacchiato ColorSchemeID = "catppuccin-macchiato"
+	SchemeRosePine            ColorSchemeID = "rose-pine"
+	SchemeNord                ColorSchemeID = "nord"
+	SchemeGruvbox             ColorSchemeID = "gruvbox"
+)
+
+// AccentChoice selects an accent color override, or "" for the scheme's default.
+type AccentChoice string
+
+const (
+	AccentDefault  AccentChoice = ""
+	AccentBlue     AccentChoice = "blue"
+	AccentLavender AccentChoice = "lavender"
+	AccentMauve    AccentChoice = "mauve"
+	AccentPink     AccentChoice = "pink"
+	AccentRed      AccentChoice = "red"
+	AccentPeach    AccentChoice = "peach"
+	AccentYellow   AccentChoice = "yellow"
+	AccentGreen    AccentChoice = "green"
+	AccentTeal     AccentChoice = "teal"
 )
 
 // PresenceMode chooses the presence this device publishes.
@@ -84,7 +121,10 @@ type RecentCustomItem struct {
 
 // Preferences holds user-configurable UI and client settings.
 type Preferences struct {
-	Theme ThemeMode `json:"theme"`
+	Theme       ThemeMode      `json:"theme,omitempty"`
+	Appearance  AppearanceMode `json:"appearance,omitempty"`
+	ColorScheme ColorSchemeID  `json:"color_scheme,omitempty"`
+	Accent      AccentChoice   `json:"accent,omitempty"`
 	// Language is a BCP 47 tag (e.g. "en", "zh-Hans"), or "" to follow the OS.
 	Language          string            `json:"language,omitempty"`
 	MediaCacheMB      int               `json:"media_cache_mb,omitempty"`
@@ -136,10 +176,12 @@ func (p Preferences) Clone() Preferences {
 	return p
 }
 
-// DefaultPreferences returns sensible defaults matching Catppuccin Mocha + Libadwaita.
+// DefaultPreferences returns sensible defaults matching Catppuccin + system appearance.
 func DefaultPreferences() Preferences {
 	return Preferences{
-		Theme:             ThemeMocha,
+		Appearance:        AppearanceSystem,
+		ColorScheme:       SchemeCatppuccin,
+		Accent:            AccentDefault,
 		MediaCacheMB:      1024, // 1 GB global media cache limit
 		ShowMembers:       true,
 		WindowWidth:       1180,
@@ -235,8 +277,28 @@ func LoadPreferences(configDir string) Preferences {
 		return prefs
 	}
 	_ = json.Unmarshal(raw, &prefs)
-	if prefs.Theme != ThemeMocha && prefs.Theme != ThemeLatte {
-		prefs.Theme = ThemeMocha
+	if prefs.Appearance == "" {
+		switch prefs.Theme {
+		case ThemeLatte:
+			prefs.Appearance = AppearanceLight
+		case ThemeMocha:
+			prefs.Appearance = AppearanceDark
+		}
+	}
+	switch prefs.Appearance {
+	case AppearanceSystem, AppearanceLight, AppearanceDark:
+	default:
+		prefs.Appearance = AppearanceSystem
+	}
+	switch prefs.ColorScheme {
+	case SchemeCatppuccin, SchemeCatppuccinFrappe, SchemeCatppuccinMacchiato, SchemeRosePine, SchemeNord, SchemeGruvbox:
+	default:
+		prefs.ColorScheme = SchemeCatppuccin
+	}
+	switch prefs.Accent {
+	case AccentDefault, AccentBlue, AccentLavender, AccentMauve, AccentPink, AccentRed, AccentPeach, AccentYellow, AccentGreen, AccentTeal:
+	default:
+		prefs.Accent = AccentDefault
 	}
 	prefs.Language = strings.TrimSpace(prefs.Language)
 	if prefs.MediaCacheMB < 128 || prefs.MediaCacheMB > 8192 {

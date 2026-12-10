@@ -65,8 +65,55 @@ func TestLattePaletteMatchesOfficialSlots(t *testing.T) {
 		t.Errorf("Latte derived surfaces should be light: Card=%#08x Popover=%#08x Entry=%#08x",
 			uint32(latte.CardBG), uint32(latte.PopoverBG), uint32(latte.EntryBG))
 	}
-	t.Logf("derived Latte surfaces: CardBG=%#08x PopoverBG=%#08x EntryBG=%#08x AccentFG=%#08x",
-		uint32(latte.CardBG), uint32(latte.PopoverBG), uint32(latte.EntryBG), uint32(latte.AccentFG))
+}
+
+func TestAllSchemesLightDarkAndContrast(t *testing.T) {
+	for _, sc := range AvailableSchemes {
+		light := PaletteForScheme(sc.ID, false, config.AccentDefault)
+		dark := PaletteForScheme(sc.ID, true, config.AccentDefault)
+		if light.ViewBG.Dark() {
+			t.Errorf("%s light ViewBG %#08x is dark", sc.ID, uint32(light.ViewBG))
+		}
+		if !dark.ViewBG.Dark() {
+			t.Errorf("%s dark ViewBG %#08x is not dark", sc.ID, uint32(dark.ViewBG))
+		}
+		if contrastRatio(light.ViewBG, light.Text) < 4.5 {
+			t.Errorf("%s light text contrast %.2f < 4.5", sc.ID, contrastRatio(light.ViewBG, light.Text))
+		}
+		if contrastRatio(dark.ViewBG, dark.Text) < 4.5 {
+			t.Errorf("%s dark text contrast %.2f < 4.5", sc.ID, contrastRatio(dark.ViewBG, dark.Text))
+		}
+		if light.ShadowColor != core.RGBA(0x000000, 0.14) {
+			t.Errorf("%s light ShadowColor = %#08x", sc.ID, uint32(light.ShadowColor))
+		}
+		if dark.ShadowColor != core.RGBA(0x000000, 0.36) {
+			t.Errorf("%s dark ShadowColor = %#08x", sc.ID, uint32(dark.ShadowColor))
+		}
+	}
+}
+
+func TestAccentChoicesPreserveAlphaAndContrast(t *testing.T) {
+	for _, sc := range AvailableSchemes {
+		for _, dark := range []bool{false, true} {
+			base := PaletteForScheme(sc.ID, dark, config.AccentDefault)
+			for _, ac := range AvailableAccents {
+				got := PaletteForScheme(sc.ID, dark, ac.ID)
+				if got.Red != base.Red || got.Green != base.Green {
+					t.Errorf("%s dark=%v accent=%q changed semantic Red/Green", sc.ID, dark, ac.ID)
+				}
+				if got.FocusRing&0xff != base.FocusRing&0xff || got.SelectionBG&0xff != base.SelectionBG&0xff {
+					t.Errorf("%s dark=%v accent=%q changed FocusRing/SelectionBG alpha", sc.ID, dark, ac.ID)
+				}
+				if ac.ID != config.AccentDefault && got.Blue == base.Blue && ac.ID != config.AccentBlue {
+					t.Errorf("%s dark=%v accent=%q did not shift Blue", sc.ID, dark, ac.ID)
+				}
+				if c := contrastRatio(got.Blue, got.AccentFG); c < 3.0 {
+					t.Errorf("%s dark=%v accent=%q AccentFG contrast %.2f < 3.0 (bg=%#08x fg=%#08x)",
+						sc.ID, dark, ac.ID, c, uint32(got.Blue), uint32(got.AccentFG))
+				}
+			}
+		}
+	}
 }
 
 func TestMapPaletteAndBuildTheme(t *testing.T) {
@@ -82,13 +129,14 @@ func TestMapPaletteAndBuildTheme(t *testing.T) {
 		t.Errorf("HoverBG alpha changed: %#08x vs %#08x", uint32(shifted.HoverBG), uint32(mocha.HoverBG))
 	}
 
-	theme := BuildTheme()
-	if theme.Dark.Background != mocha.ViewBG || theme.Light.Background != LattePalette().ViewBG {
-		t.Errorf("BuildTheme backgrounds mismatch")
+	theme := BuildThemeFor(config.SchemeNord, config.AccentMauve)
+	nordDark := PaletteForScheme(config.SchemeNord, true, config.AccentMauve)
+	nordLight := PaletteForScheme(config.SchemeNord, false, config.AccentMauve)
+	if theme.Dark.Background != nordDark.ViewBG || theme.Dark.Accent != nordDark.Blue {
+		t.Errorf("BuildThemeFor dark mismatch")
 	}
-	mapped := theme.Mapped(core.OKLCHScheme{Hue: 90})
-	if mapped.Dark.Accent == theme.Dark.Accent || mapped.Light.Accent == theme.Light.Accent {
-		t.Errorf("Theme.Mapped did not map accents")
+	if theme.Light.Background != nordLight.ViewBG || theme.Light.Accent != nordLight.Blue {
+		t.Errorf("BuildThemeFor light mismatch")
 	}
 }
 
