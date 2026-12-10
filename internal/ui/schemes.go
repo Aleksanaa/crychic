@@ -374,3 +374,29 @@ var (
 		core.RGB(0x242424), core.RGB(0x1d2021),
 	}
 )
+
+// mixColor returns the opaque result of painting fg at alpha a over bg.
+func mixColor(bg, fg core.Color, a float64) core.Color {
+	br, bgc, bb, _ := bg.Components()
+	fr, fgc, fb, _ := fg.Components()
+	ch := func(x, y float64) uint32 { return uint32(math.Round((x*(1-a) + y*a) * 255)) }
+	return core.RGB(ch(br, fr)<<16 | ch(bgc, fgc)<<8 | ch(bb, fb))
+}
+
+// toggleSelectedBG returns the raised fill of a toggle group's selected
+// segment, which sits on the translucent ActiveBG track over a card. Light
+// schemes get a near-white lift above the card; dark schemes stack a stronger
+// Text tint over the track, eased off until Text keeps 4.5:1 on it.
+func toggleSelectedBG(p Palette) core.Color {
+	_, _, _, trackAlpha := p.ActiveBG.Components()
+	track := mixColor(p.CardBG, p.Text, trackAlpha)
+	if !p.ViewBG.Dark() {
+		return mixColor(p.CardBG, core.RGB(0xffffff), 0.75)
+	}
+	for a := 0.2; a > 0.08; a -= 0.01 {
+		if c := mixColor(track, p.Text, a); contrastRatio(c, p.Text) >= 4.5 {
+			return c
+		}
+	}
+	return mixColor(track, p.Text, 0.08)
+}
