@@ -106,6 +106,41 @@ type Room struct {
 	LoadingOlder     bool
 }
 
+// IsUnread reports whether the room shows as unread: it has unread messages
+// or notifications, or the user marked it unread.
+func (r *Room) IsUnread() bool {
+	return r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread
+}
+
+// SetFavourite sets the favourite tag. Favourite and low priority exclude
+// each other.
+func (r *Room) SetFavourite(on bool) {
+	r.IsFavourite = on
+	if on {
+		r.IsLowPriority = false
+	}
+}
+
+// SetLowPriority sets the low priority tag. Favourite and low priority
+// exclude each other.
+func (r *Room) SetLowPriority(on bool) {
+	r.IsLowPriority = on
+	if on {
+		r.IsFavourite = false
+	}
+}
+
+// SetMarkedUnread sets the marked unread flag. Clearing it marks the whole
+// room read, so the unread counts reset too.
+func (r *Room) SetMarkedUnread(on bool) {
+	r.MarkedUnread = on
+	if !on {
+		r.UnreadMessages = 0
+		r.UnreadNotifs = 0
+		r.UnreadHighlights = 0
+	}
+}
+
 // HistoryStart says whether older messages exist before the earliest loaded
 // message of a timeline. Only paginating from that message settles it: hicli
 // marks server history complete while its local database still holds events

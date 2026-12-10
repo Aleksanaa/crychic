@@ -576,7 +576,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 									r := item()
 									c := p.Text
 									w := core.FontWeightSemibold
-									if isSelected() || r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread {
+									if isSelected() || r.IsUnread() {
 										w = core.FontWeightBold
 									}
 									return core.Style{
@@ -621,7 +621,7 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 								SpansFunc: func() []core.Span {
 									p := a.palette()
 									r := item()
-									hasUnread := r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread
+									hasUnread := r.IsUnread()
 									bodyColor := p.Subtext0
 									if hasUnread {
 										bodyColor = p.Subtext1

@@ -329,68 +329,43 @@ func (s *Service) LeaveRoom(ctx context.Context, roomID id.RoomID) error {
 
 // SetRoomFavourite adds or removes the Matrix m.favourite tag on roomID.
 func (s *Service) SetRoomFavourite(ctx context.Context, roomID id.RoomID, fav bool) error {
-	if s.client == nil || s.client.Client == nil || roomID == "" {
-		return ErrClientUnavailable
-	}
-	var wasLowPriority bool
-	s.store.WithRLock(func(st *state.Store) {
-		if r := st.Rooms[roomID]; r != nil {
-			wasLowPriority = r.IsLowPriority
-		}
-	})
-	var err error
-	if fav {
-		if wasLowPriority {
-			_ = s.client.Client.RemoveTag(ctx, roomID, event.RoomTagLowPriority)
-		}
-		err = s.client.Client.AddTag(ctx, roomID, event.RoomTagFavourite, 0.5)
-	} else {
-		err = s.client.Client.RemoveTag(ctx, roomID, event.RoomTagFavourite)
-	}
-	if err != nil {
-		return err
-	}
-	s.store.WithLock(func(st *state.Store) {
-		if r := st.Rooms[roomID]; r != nil {
-			r.IsFavourite = fav
-			if fav {
-				r.IsLowPriority = false
-			}
-		}
-	})
-	s.notify()
-	return nil
+	return s.setExclusiveRoomTag(ctx, roomID, event.RoomTagFavourite, event.RoomTagLowPriority, fav,
+		func(r *state.Room) bool { return r.IsLowPriority }, (*state.Room).SetFavourite)
 }
 
 // SetRoomLowPriority adds or removes the Matrix m.lowpriority tag on roomID.
 func (s *Service) SetRoomLowPriority(ctx context.Context, roomID id.RoomID, low bool) error {
+	return s.setExclusiveRoomTag(ctx, roomID, event.RoomTagLowPriority, event.RoomTagFavourite, low,
+		func(r *state.Room) bool { return r.IsFavourite }, (*state.Room).SetLowPriority)
+}
+
+// setExclusiveRoomTag adds or removes tag. Adding it first removes the
+// opposite tag when the room has it; that removal is best effort.
+func (s *Service) setExclusiveRoomTag(ctx context.Context, roomID id.RoomID, tag, opposite event.RoomTag, on bool, hasOpposite func(*state.Room) bool, apply func(*state.Room, bool)) error {
 	if s.client == nil || s.client.Client == nil || roomID == "" {
 		return ErrClientUnavailable
 	}
-	var wasFav bool
+	var removeOpposite bool
 	s.store.WithRLock(func(st *state.Store) {
 		if r := st.Rooms[roomID]; r != nil {
-			wasFav = r.IsFavourite
+			removeOpposite = on && hasOpposite(r)
 		}
 	})
 	var err error
-	if low {
-		if wasFav {
-			_ = s.client.Client.RemoveTag(ctx, roomID, event.RoomTagFavourite)
+	if on {
+		if removeOpposite {
+			_ = s.client.Client.RemoveTag(ctx, roomID, opposite)
 		}
-		err = s.client.Client.AddTag(ctx, roomID, event.RoomTagLowPriority, 0.5)
+		err = s.client.Client.AddTag(ctx, roomID, tag, 0.5)
 	} else {
-		err = s.client.Client.RemoveTag(ctx, roomID, event.RoomTagLowPriority)
+		err = s.client.Client.RemoveTag(ctx, roomID, tag)
 	}
 	if err != nil {
 		return err
 	}
 	s.store.WithLock(func(st *state.Store) {
 		if r := st.Rooms[roomID]; r != nil {
-			r.IsLowPriority = low
-			if low {
-				r.IsFavourite = false
-			}
+			apply(r, on)
 		}
 	})
 	s.notify()
@@ -411,12 +386,7 @@ func (s *Service) SetRoomMarkedUnread(ctx context.Context, roomID id.RoomID, unr
 	var latestEventID id.EventID
 	s.store.WithLock(func(st *state.Store) {
 		if r := st.Rooms[roomID]; r != nil {
-			r.MarkedUnread = unread
-			if !unread {
-				r.UnreadMessages = 0
-				r.UnreadNotifs = 0
-				r.UnreadHighlights = 0
-			}
+			r.SetMarkedUnread(unread)
 		}
 		if !unread {
 			if tl := st.Timelines[roomID]; len(tl) > 0 {

@@ -24,9 +24,9 @@ import (
 // flips it, such as favourite or marked unread.
 type roomToggle struct {
 	get func(*state.Room) bool
-	// setLocal applies the new value when there is no matrix service (UI tests).
-	setLocal func(r *state.Room, on bool)
-	remote   func(s *matrix.Service, ctx context.Context, roomID id.RoomID, on bool) error
+	// set applies the new value when there is no matrix service (UI tests).
+	set    func(r *state.Room, on bool)
+	remote func(s *matrix.Service, ctx context.Context, roomID id.RoomID, on bool) error
 
 	onIcon, offIcon   func() *core.SVG
 	onLabel, offLabel func(*core.Scope) string
@@ -35,23 +35,18 @@ type roomToggle struct {
 }
 
 var roomFavouriteToggle = roomToggle{
-	get:      func(r *state.Room) bool { return r.IsFavourite },
-	setLocal: func(r *state.Room, on bool) { r.IsFavourite = on },
-	remote:   (*matrix.Service).SetRoomFavourite,
-	onIcon:   lucide.Heart, offIcon: lucide.HeartOff,
+	get:    func(r *state.Room) bool { return r.IsFavourite },
+	set:    (*state.Room).SetFavourite,
+	remote: (*matrix.Service).SetRoomFavourite,
+	onIcon: lucide.Heart, offIcon: lucide.HeartOff,
 	onLabel: locales.RoomFavSet, offLabel: locales.RoomFavUnset,
 	onToast: locales.RoomFavAdded, offToast: locales.RoomFavRemoved,
 	failed: locales.RoomFavUpdateFailed,
 }
 
 var roomLowPriorityToggle = roomToggle{
-	get: func(r *state.Room) bool { return r.IsLowPriority },
-	setLocal: func(r *state.Room, on bool) {
-		r.IsLowPriority = on
-		if on {
-			r.IsFavourite = false
-		}
-	},
+	get:    func(r *state.Room) bool { return r.IsLowPriority },
+	set:    (*state.Room).SetLowPriority,
 	remote: (*matrix.Service).SetRoomLowPriority,
 	onIcon: lucide.ArrowDown, offIcon: lucide.ArrowUp,
 	onLabel: locales.RoomLowPrioSet, offLabel: locales.RoomLowPrioUnset,
@@ -60,15 +55,8 @@ var roomLowPriorityToggle = roomToggle{
 }
 
 var roomUnreadToggle = roomToggle{
-	get: func(r *state.Room) bool { return r.MarkedUnread || r.UnreadMessages > 0 || r.UnreadNotifs > 0 },
-	setLocal: func(r *state.Room, on bool) {
-		r.MarkedUnread = on
-		if !on {
-			r.UnreadMessages = 0
-			r.UnreadNotifs = 0
-			r.UnreadHighlights = 0
-		}
-	},
+	get:    (*state.Room).IsUnread,
+	set:    (*state.Room).SetMarkedUnread,
 	remote: (*matrix.Service).SetRoomMarkedUnread,
 	onIcon: lucide.Mail, offIcon: lucide.MailOpen,
 	onLabel: locales.RoomMarkUnread, offLabel: locales.RoomMarkRead,
@@ -102,7 +90,7 @@ func (a *App) toggleRoom(cx *core.Scope, roomID id.RoomID, t roomToggle) {
 	if a.matrix == nil {
 		a.store.WithLock(func(st *state.Store) {
 			if r := st.Rooms[roomID]; r != nil {
-				t.setLocal(r, next)
+				t.set(r, next)
 			}
 		})
 		a.NotifyStateChanged()

@@ -152,7 +152,7 @@ func (s *Store) RebuildSpacesLocked() {
 		if r.IsSpace {
 			continue
 		}
-		unread := r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread
+		unread := r.IsUnread()
 		if r.IsServerNotice {
 			if _, ok := inAnySpace[r.ID]; !ok && unread {
 				homeUnread = true
@@ -187,7 +187,7 @@ func (s *Store) RebuildSpacesLocked() {
 	for _, sp := range s.topLevelSpacesLocked() {
 		unread := false
 		for cid := range s.spaceRoomsLocked(sp.ID) {
-			if cr, ok := s.Rooms[cid]; ok && (cr.UnreadMessages > 0 || cr.UnreadNotifs > 0 || cr.MarkedUnread) {
+			if cr, ok := s.Rooms[cid]; ok && cr.IsUnread() {
 				unread = true
 				break
 			}
@@ -465,7 +465,7 @@ func (s *Store) roomsForSpaceLocked(spaceID id.RoomID, onlyUnread bool) (favouri
 		if r.IsSpace {
 			continue
 		}
-		if onlyUnread && r.UnreadMessages == 0 && r.UnreadNotifs == 0 && !r.MarkedUnread {
+		if onlyUnread && !r.IsUnread() {
 			continue
 		}
 		switch spaceID {

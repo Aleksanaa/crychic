@@ -257,7 +257,7 @@ func (s *Service) AdvanceReadPosition(ctx context.Context, roomID id.RoomID, msg
 		advanced = st.AdvanceReadPositionLocked(roomID, msg)
 		if atBottom {
 			anchorCleared = st.SetScrollAnchorLocked(roomID, "", 0)
-			if r, ok := st.Rooms[roomID]; ok && (r.UnreadMessages > 0 || r.UnreadNotifs > 0 || r.MarkedUnread) {
+			if r, ok := st.Rooms[roomID]; ok && r.IsUnread() {
 				r.UnreadMessages, r.UnreadNotifs, r.MarkedUnread = 0, 0, false
 				clearedUnread = true
 				st.RebuildSpacesLocked()
@@ -291,10 +291,7 @@ func (s *Service) MarkRoomEnteredRead(ctx context.Context, roomID id.RoomID) {
 		unreadAfterRead, _ := st.UnreadCountAfterReadLocked(roomID)
 		if unreadAfterRead == 0 && !hasScrollAnchor {
 			if r, ok := st.Rooms[roomID]; ok {
-				r.UnreadMessages = 0
-				r.UnreadNotifs = 0
-				r.UnreadHighlights = 0
-				r.MarkedUnread = false
+				r.SetMarkedUnread(false)
 				cleared = true
 			}
 			if tl := st.Timelines[roomID]; len(tl) > 0 {
