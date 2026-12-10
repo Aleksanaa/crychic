@@ -4,6 +4,8 @@
 package ui
 
 import (
+	"time"
+
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
@@ -493,6 +495,39 @@ func (a *App) statusMessageRow(cx *core.Scope, snapAt func() chatRowSnapshot) co
 		},
 		Children: []core.Node{
 			a.statusLineNode(cx, m, roomIDFn),
+		},
+	}
+}
+
+// dayDividerRow separates days in the timeline in the unread divider's style,
+// in neutral colors: solid rules around the day named as the date pill names
+// it (Today, Yesterday, or the date).
+func (a *App) dayDividerRow(cx *core.Scope, dayUnix int64) core.Node {
+	day := time.Unix(dayUnix, 0).In(cx.WallTime().Location())
+	rule := func() core.Node {
+		return core.View{StyleFunc: func() core.Style {
+			return core.Style{FlexGrow: 1, Height: core.Pt(1), Background: a.palette().Surface1}
+		}}
+	}
+	return core.View{
+		Style: core.Style{
+			Width:      core.Pct(100),
+			Height:     core.Pt(chatDayDividerHeight),
+			Padding:    edgesXY(12, 0),
+			Direction:  core.Row,
+			AlignItems: core.AlignCenter,
+			Gap:        8,
+		},
+		Children: []core.Node{
+			rule(),
+			core.Text{
+				ContentFunc: func() string { return formatDayPill(locales.For(cx), day, cx.WallTime()) },
+				MaxLines:    1,
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 12, FontWeight: core.FontWeightBold, Color: a.palette().Subtext0}
+				},
+			},
+			rule(),
 		},
 	}
 }

@@ -5,6 +5,7 @@ package ui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ const (
 	chatStatusKeyPrefix      = "status:"
 	chatStatusGroupKeyPrefix = "status-group:"
 	chatUnreadDividerKey     = "unread-divider"
+	chatDayDividerKeyPrefix  = "day:"
 )
 
 // chatRowKind classifies a compiled display row in a chat timeline.
@@ -35,6 +37,7 @@ const (
 	chatRowStatus
 	chatRowStatusGroup
 	chatRowUnreadDivider
+	chatRowDayDivider
 )
 
 // chatUnreadDivider marks where the room's unread messages began when the
@@ -55,6 +58,8 @@ type chatTimelineSource struct {
 	HasEndFooter   bool
 	Raw            []*state.Message
 	UnreadDivider  chatUnreadDivider
+	// Loc is the time zone days are split in; time.Local when nil.
+	Loc *time.Location
 }
 
 // chatRow is a single immutable display entry inside a chatTimelineModel.
@@ -90,6 +95,7 @@ type chatRowSnapshot struct {
 	Compact     bool
 	Msg         *state.Message
 	StatusItems []*state.Message
+	Day         int64
 }
 
 // chatHeadSnapshot is the comparable sender-avatar snapshot for a mounted
@@ -169,8 +175,23 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 	var headTS time.Time
 	headIdx := -1
 	dividerAt := unreadDividerRawIndex(src)
+	dayMarks := dayDividerMarks(src)
+	nextDay := func() int {
+		if len(dayMarks) == 0 {
+			return -1
+		}
+		return dayMarks[0].Raw
+	}
 
 	for i := 0; i < len(raw); {
+		if len(dayMarks) > 0 && dayMarks[0].Raw == i {
+			day := time.Unix(dayMarks[0].Day, 0)
+			dayMarks = dayMarks[1:]
+			key := chatDayDividerKeyPrefix + strconv.FormatInt(day.Unix(), 10)
+			keyToRow[key] = len(rows)
+			rows = append(rows, chatRow{Key: key, Kind: chatRowDayDivider, GroupHead: -1})
+			headSender, headTS, headIdx = "", time.Time{}, -1
+		}
 		if i == dividerAt && m.UnreadDividerRow < 0 {
 			m.UnreadDividerRow = len(rows)
 			rows = append(rows, chatRow{Key: chatUnreadDividerKey, Kind: chatRowUnreadDivider, GroupHead: -1})
@@ -222,7 +243,7 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 			}
 
 			j := i + 1
-			for j < len(raw) && j != dividerAt && raw[j] != nil && raw[j].IsStatus && !raw[j].StatusKind.IsCall() {
+			for j < len(raw) && j != dividerAt && j != nextDay() && raw[j] != nil && raw[j].IsStatus && !raw[j].StatusKind.IsCall() {
 				j++
 			}
 			run := raw[i:j]
@@ -359,6 +380,54 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 	return m
 }
 
+// chatDayMark is where a day divider goes: before raw index Raw, for the
+// local day starting at Unix seconds Day.
+type chatDayMark struct {
+	Raw int
+	Day int64
+}
+
+// dayDividerMarks lists, in raw order, the first event of each new local day
+// that has at least one user message: a day of only room updates gets no
+// divider, so dividers never stand alone above status noise. The window's
+// first day gets none, since nothing above it needs separating. It converts a
+// timestamp to a local date only when it leaves the current day, so a window
+// costs one comparison per event and one date lookup per day.
+func dayDividerMarks(src chatTimelineSource) []chatDayMark {
+	loc := src.Loc
+	if loc == nil {
+		loc = time.Local
+	}
+	var out []chatDayMark
+	var dayStart, dayEnd time.Time
+	start := -1
+	seenDay, hasUser := false, false
+	flush := func() {
+		if start >= 0 && hasUser && seenDay {
+			out = append(out, chatDayMark{Raw: start, Day: dayStart.Unix()})
+		}
+	}
+	for i, msg := range src.Raw {
+		if msg == nil || msg.Timestamp.IsZero() {
+			continue
+		}
+		ts := msg.Timestamp
+		if start < 0 || ts.Before(dayStart) || !ts.Before(dayEnd) {
+			flush()
+			seenDay = start >= 0
+			y, mo, d := ts.In(loc).Date()
+			dayStart = time.Date(y, mo, d, 0, 0, 0, 0, loc)
+			dayEnd = dayStart.AddDate(0, 0, 1)
+			start, hasUser = i, false
+		}
+		if !msg.IsStatus {
+			hasUser = true
+		}
+	}
+	flush()
+	return out
+}
+
 // unreadDividerRawIndex returns the index of the first raw message below
 // src's unread divider, or -1 when the divider falls outside the window or
 // has nothing below it.
@@ -465,6 +534,7 @@ func snapshotChatRow(r chatRow) chatRowSnapshot {
 		Key:     r.Key,
 		Kind:    r.Kind,
 		Compact: r.Compact,
+		Day:     dayDividerUnix(r),
 	}
 	if r.Msg != nil {
 		snap.Msg = cloneMessageSnapshot(r.Msg)
@@ -560,7 +630,7 @@ func messageSnapshotsEqual(a, b *state.Message) bool {
 }
 
 func chatRowSnapshotEqual(a, b chatRowSnapshot) bool {
-	if a.Key != b.Key || a.Kind != b.Kind || a.Compact != b.Compact {
+	if a.Key != b.Key || a.Kind != b.Kind || a.Compact != b.Compact || a.Day != b.Day {
 		return false
 	}
 	if !messageSnapshotsEqual(a.Msg, b.Msg) {
@@ -575,4 +645,14 @@ func chatRowSnapshotEqual(a, b chatRowSnapshot) bool {
 		}
 	}
 	return true
+}
+
+// dayDividerUnix is a day divider row's local midnight in Unix seconds, read
+// from its key so ordinary rows carry no extra field; 0 for other rows.
+func dayDividerUnix(r chatRow) int64 {
+	if r.Kind != chatRowDayDivider {
+		return 0
+	}
+	v, _ := strconv.ParseInt(strings.TrimPrefix(r.Key, chatDayDividerKeyPrefix), 10, 64)
+	return v
 }

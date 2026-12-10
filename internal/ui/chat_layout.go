@@ -26,6 +26,7 @@ const (
 	chatMinEstimatedHeight  = core.Points(44)
 	chatMinCompactHeight    = core.Points(24)
 	chatUnreadDividerHeight = core.Points(32)
+	chatDayDividerHeight    = core.Points(32)
 	// chatPageFraction matches GTK's page_increment: a page step keeps the
 	// previous screen's last tenth in view as reading context.
 	chatPageFraction = core.Points(0.9)
@@ -102,6 +103,8 @@ func estimateChatRowHeight(r chatRow, width core.Points) core.Points {
 		return 36
 	case chatRowUnreadDivider:
 		return chatUnreadDividerHeight
+	case chatRowDayDivider:
+		return chatDayDividerHeight
 	}
 	minH := chatMinEstimatedHeight
 	baseH := core.Points(32)

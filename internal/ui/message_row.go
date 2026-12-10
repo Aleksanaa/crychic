@@ -33,6 +33,8 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		return a.statusMessageRow(cx, snapAt)
 	case chatRowUnreadDivider:
 		return a.unreadDividerRow(cx)
+	case chatRowDayDivider:
+		return a.dayDividerRow(cx, slot.sig.GetUntracked().Day)
 	}
 	isCompact := func() bool { return slot.sig.Get().Compact }
 
