@@ -42,8 +42,18 @@ const (
 	SchemeCatppuccinFrappe    ColorSchemeID = "catppuccin-frappe"
 	SchemeCatppuccinMacchiato ColorSchemeID = "catppuccin-macchiato"
 	SchemeRosePine            ColorSchemeID = "rose-pine"
+	SchemeRosePineMoon        ColorSchemeID = "rose-pine-moon"
+	SchemeTokyoNight          ColorSchemeID = "tokyo-night"
+	SchemeTokyoNightStorm     ColorSchemeID = "tokyo-night-storm"
+	SchemeTokyoNightMoon      ColorSchemeID = "tokyo-night-moon"
+	SchemeDracula             ColorSchemeID = "dracula"
 	SchemeNord                ColorSchemeID = "nord"
 	SchemeGruvbox             ColorSchemeID = "gruvbox"
+	SchemeGruvboxHard         ColorSchemeID = "gruvbox-hard"
+	SchemeGruvboxSoft         ColorSchemeID = "gruvbox-soft"
+	SchemeEverforest          ColorSchemeID = "everforest"
+	SchemeEverforestHard      ColorSchemeID = "everforest-hard"
+	SchemeEverforestSoft      ColorSchemeID = "everforest-soft"
 )
 
 // AccentChoice selects an accent color override, or "" for the scheme's default.
@@ -291,7 +301,12 @@ func LoadPreferences(configDir string) Preferences {
 		prefs.Appearance = AppearanceSystem
 	}
 	switch prefs.ColorScheme {
-	case SchemeCatppuccin, SchemeCatppuccinFrappe, SchemeCatppuccinMacchiato, SchemeRosePine, SchemeNord, SchemeGruvbox:
+	case SchemeCatppuccin, SchemeCatppuccinFrappe, SchemeCatppuccinMacchiato,
+		SchemeRosePine, SchemeRosePineMoon,
+		SchemeTokyoNight, SchemeTokyoNightStorm, SchemeTokyoNightMoon,
+		SchemeDracula, SchemeNord,
+		SchemeGruvbox, SchemeGruvboxHard, SchemeGruvboxSoft,
+		SchemeEverforest, SchemeEverforestHard, SchemeEverforestSoft:
 	default:
 		prefs.ColorScheme = SchemeCatppuccin
 	}

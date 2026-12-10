@@ -9,6 +9,10 @@ appearanceDark: 深色
 appearanceColorScheme: 配色方案
 appearanceAccent: 强调色
 appearanceAccentDefault: 默认
+appearanceVariant: 变体
+appearanceContrastHard: 硬
+appearanceContrastMedium: 适中
+appearanceContrastSoft: 柔和
 accentBlue: 蓝色
 accentLavender: 薰衣草
 accentMauve: 紫红

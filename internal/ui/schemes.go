@@ -10,36 +10,55 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 
 	"crychic/internal/config"
+	"crychic/internal/locales"
 )
 
 // SchemeInfo describes a selectable color scheme with light and dark variants.
 //
-// Schemes sharing a Family are dark flavors of one theme with a common light
-// variant (Catppuccin Frappé, Macchiato, and Mocha all pair with Latte). The
-// settings page shows a family as a single row with an inline flavor selector.
+// Schemes sharing a Family are variants of one theme, shown in settings as a
+// single row with an inline variant selector. When every member of a family
+// has the same LightLabel (Catppuccin Frappé, Macchiato, and Mocha all pair
+// with Latte), variants only differ in dark mode and the selector hides in
+// light mode; otherwise (contrast levels) it shows in both.
 type SchemeInfo struct {
 	ID         config.ColorSchemeID
 	Label      string
 	Family     string
-	Flavor     string
 	LightLabel string
-	light      func() core.ColorScheme
-	dark       func() core.ColorScheme
+	// Default marks the member a family row selects when picked as a whole.
+	Default bool
+	// flavor is the variant's proper name; flavorLabel a translated one.
+	flavor      string
+	flavorLabel func(*core.Scope) string
+	light       func() core.ColorScheme
+	dark        func() core.ColorScheme
 }
 
-// Title names the scheme as it renders for the given polarity: the family
-// name in dark mode (the flavor is picked separately), the light variant's
-// name in light mode.
+// Title names the scheme as it renders for the given polarity: the light
+// variant's name in light mode when it has its own, otherwise the family
+// name (the variant is picked separately), otherwise the label.
 func (s SchemeInfo) Title(dark bool) string {
 	switch {
 	case !dark && s.LightLabel != "":
 		return s.LightLabel
-	case dark && s.Family != "":
+	case s.Family != "":
 		return s.Family
 	default:
 		return s.Label
 	}
 }
+
+// FlavorLabel names the variant within its family.
+func (s SchemeInfo) FlavorLabel(cx *core.Scope) string {
+	if s.flavorLabel != nil {
+		return s.flavorLabel(cx)
+	}
+	return s.flavor
+}
+
+func contrastHard(cx *core.Scope) string   { return locales.AppearanceContrastHard(cx) }
+func contrastMedium(cx *core.Scope) string { return locales.AppearanceContrastMedium(cx) }
+func contrastSoft(cx *core.Scope) string   { return locales.AppearanceContrastSoft(cx) }
 
 // AccentInfo describes an accent override option and its preview swatch.
 type AccentInfo struct {
@@ -62,49 +81,76 @@ var (
 // AvailableSchemes lists the built-in color schemes in display order.
 var AvailableSchemes = []SchemeInfo{
 	{
-		ID:         config.SchemeCatppuccinFrappe,
-		Label:      "Catppuccin Frappé",
-		Family:     "Catppuccin",
-		Flavor:     "Frappé",
+		ID: config.SchemeCatppuccinFrappe, Label: "Catppuccin Frappé", Family: "Catppuccin", flavor: "Frappé",
 		LightLabel: "Catppuccin Latte",
-		light:      anchorSchemeFunc(latteAnchors),
-		dark:       anchorSchemeFunc(frappeAnchors),
+		light:      anchorSchemeFunc(latteAnchors), dark: anchorSchemeFunc(frappeAnchors),
 	},
 	{
-		ID:         config.SchemeCatppuccinMacchiato,
-		Label:      "Catppuccin Macchiato",
-		Family:     "Catppuccin",
-		Flavor:     "Macchiato",
+		ID: config.SchemeCatppuccinMacchiato, Label: "Catppuccin Macchiato", Family: "Catppuccin", flavor: "Macchiato",
 		LightLabel: "Catppuccin Latte",
-		light:      anchorSchemeFunc(latteAnchors),
-		dark:       anchorSchemeFunc(macchiatoAnchors),
+		light:      anchorSchemeFunc(latteAnchors), dark: anchorSchemeFunc(macchiatoAnchors),
 	},
 	{
-		ID:         config.SchemeCatppuccin,
-		Label:      "Catppuccin Mocha",
-		Family:     "Catppuccin",
-		Flavor:     "Mocha",
+		ID: config.SchemeCatppuccin, Label: "Catppuccin Mocha", Family: "Catppuccin", flavor: "Mocha", Default: true,
 		LightLabel: "Catppuccin Latte",
-		light:      anchorSchemeFunc(latteAnchors),
-		dark:       identitySchemeFunc,
+		light:      anchorSchemeFunc(latteAnchors), dark: identitySchemeFunc,
 	},
 	{
-		ID:    config.SchemeRosePine,
-		Label: "Rosé Pine",
-		light: anchorSchemeFunc(rosePineDawnAnchors),
-		dark:  anchorSchemeFunc(rosePineAnchors),
+		ID: config.SchemeRosePine, Label: "Rosé Pine", Family: "Rosé Pine", flavor: "Main", Default: true,
+		LightLabel: "Rosé Pine Dawn",
+		light:      anchorSchemeFunc(rosePineDawnAnchors), dark: anchorSchemeFunc(rosePineAnchors),
 	},
 	{
-		ID:    config.SchemeNord,
-		Label: "Nord",
-		light: anchorSchemeFunc(nordLightAnchors),
-		dark:  anchorSchemeFunc(nordDarkAnchors),
+		ID: config.SchemeRosePineMoon, Label: "Rosé Pine Moon", Family: "Rosé Pine", flavor: "Moon",
+		LightLabel: "Rosé Pine Dawn",
+		light:      anchorSchemeFunc(rosePineDawnAnchors), dark: anchorSchemeFunc(rosePineMoonAnchors),
 	},
 	{
-		ID:    config.SchemeGruvbox,
-		Label: "Gruvbox",
-		light: anchorSchemeFunc(gruvboxLightAnchors),
-		dark:  anchorSchemeFunc(gruvboxDarkAnchors),
+		ID: config.SchemeTokyoNight, Label: "Tokyo Night", Family: "Tokyo Night", flavor: "Night", Default: true,
+		LightLabel: "Tokyo Night Day",
+		light:      anchorSchemeFunc(tokyoNightDayAnchors), dark: anchorSchemeFunc(tokyoNightAnchors),
+	},
+	{
+		ID: config.SchemeTokyoNightStorm, Label: "Tokyo Night Storm", Family: "Tokyo Night", flavor: "Storm",
+		LightLabel: "Tokyo Night Day",
+		light:      anchorSchemeFunc(tokyoNightDayAnchors), dark: anchorSchemeFunc(tokyoNightStormAnchors),
+	},
+	{
+		ID: config.SchemeTokyoNightMoon, Label: "Tokyo Night Moon", Family: "Tokyo Night", flavor: "Moon",
+		LightLabel: "Tokyo Night Day",
+		light:      anchorSchemeFunc(tokyoNightDayAnchors), dark: anchorSchemeFunc(tokyoNightMoonAnchors),
+	},
+	{
+		ID: config.SchemeDracula, Label: "Dracula", LightLabel: "Alucard",
+		light: anchorSchemeFunc(alucardAnchors), dark: anchorSchemeFunc(draculaAnchors),
+	},
+	{
+		ID: config.SchemeNord, Label: "Nord",
+		light: anchorSchemeFunc(nordLightAnchors), dark: anchorSchemeFunc(nordDarkAnchors),
+	},
+	{
+		ID: config.SchemeGruvboxHard, Label: "Gruvbox Hard", Family: "Gruvbox", flavorLabel: contrastHard,
+		light: anchorSchemeFunc(gruvboxLightHardAnchors), dark: anchorSchemeFunc(gruvboxDarkHardAnchors),
+	},
+	{
+		ID: config.SchemeGruvbox, Label: "Gruvbox", Family: "Gruvbox", flavorLabel: contrastMedium, Default: true,
+		light: anchorSchemeFunc(gruvboxLightAnchors), dark: anchorSchemeFunc(gruvboxDarkAnchors),
+	},
+	{
+		ID: config.SchemeGruvboxSoft, Label: "Gruvbox Soft", Family: "Gruvbox", flavorLabel: contrastSoft,
+		light: anchorSchemeFunc(gruvboxLightSoftAnchors), dark: anchorSchemeFunc(gruvboxDarkSoftAnchors),
+	},
+	{
+		ID: config.SchemeEverforestHard, Label: "Everforest Hard", Family: "Everforest", flavorLabel: contrastHard,
+		light: anchorSchemeFunc(everforestLightHardAnchors), dark: anchorSchemeFunc(everforestDarkHardAnchors),
+	},
+	{
+		ID: config.SchemeEverforest, Label: "Everforest", Family: "Everforest", flavorLabel: contrastMedium, Default: true,
+		light: anchorSchemeFunc(everforestLightAnchors), dark: anchorSchemeFunc(everforestDarkAnchors),
+	},
+	{
+		ID: config.SchemeEverforestSoft, Label: "Everforest Soft", Family: "Everforest", flavorLabel: contrastSoft,
+		light: anchorSchemeFunc(everforestLightSoftAnchors), dark: anchorSchemeFunc(everforestDarkSoftAnchors),
 	},
 }
 
@@ -400,3 +446,120 @@ func toggleSelectedBG(p Palette) core.Color {
 	}
 	return mixColor(track, p.Text, 0.08)
 }
+
+// withTail returns a copy of anchors with its last len(tail) slots (the
+// backgrounds, ending in base, mantle, crust) replaced, for contrast variants
+// that only differ in their background shades.
+func withTail(anchors []core.Color, tail ...core.Color) []core.Color {
+	out := append([]core.Color(nil), anchors...)
+	copy(out[len(out)-len(tail):], tail)
+	return out
+}
+
+// Official palettes mapped onto the 26 Catppuccin slots (rosewater, flamingo,
+// pink, mauve, red, maroon, peach, yellow, green, teal, sky, sapphire, blue,
+// lavender, text, subtext1, subtext0, overlay2, overlay1, overlay0, surface2,
+// surface1, surface0, base, mantle, crust). The blue slot carries each
+// theme's primary accent. Shades a theme does not define are interpolated
+// between its nearest official ones.
+var (
+	// Rosé Pine Moon: rosepinetheme.com.
+	rosePineMoonAnchors = []core.Color{
+		core.RGB(0xea9a97), core.RGB(0xea9a97), core.RGB(0xeb6f92), core.RGB(0xc4a7e7),
+		core.RGB(0xeb6f92), core.RGB(0xea9a97), core.RGB(0xf6c177), core.RGB(0xf6c177),
+		core.RGB(0x9ccfd8), core.RGB(0x9ccfd8), core.RGB(0x9ccfd8), core.RGB(0x3e8fb0),
+		core.RGB(0x9ccfd8), core.RGB(0xc4a7e7), core.RGB(0xe0def4), core.RGB(0xb8b5d0),
+		core.RGB(0x908caa), core.RGB(0x7f7b98), core.RGB(0x6e6a86), core.RGB(0x5f5b78),
+		core.RGB(0x56526e), core.RGB(0x44415a), core.RGB(0x393552), core.RGB(0x232136),
+		core.RGB(0x1f1d30), core.RGB(0x1a1828),
+	}
+
+	// Tokyo Night: folke/tokyonight.nvim (night, storm, moon, day).
+	tokyoNightAnchors = []core.Color{
+		core.RGB(0xf7768e), core.RGB(0xf7768e), core.RGB(0xbb9af7), core.RGB(0x9d7cd8),
+		core.RGB(0xf7768e), core.RGB(0xdb4b4b), core.RGB(0xff9e64), core.RGB(0xe0af68),
+		core.RGB(0x9ece6a), core.RGB(0x73daca), core.RGB(0x7dcfff), core.RGB(0x2ac3de),
+		core.RGB(0x7aa2f7), core.RGB(0x89ddff), core.RGB(0xc0caf5), core.RGB(0xa9b1d6),
+		core.RGB(0x9aa5ce), core.RGB(0x737aa2), core.RGB(0x565f89), core.RGB(0x545c7e),
+		core.RGB(0x414868), core.RGB(0x3b4261), core.RGB(0x292e42), core.RGB(0x1a1b26),
+		core.RGB(0x16161e), core.RGB(0x0f0f14),
+	}
+	tokyoNightStormAnchors = withTail(tokyoNightAnchors,
+		core.RGB(0x2f3549), core.RGB(0x24283b), core.RGB(0x1f2335), core.RGB(0x1b1e2d))
+	tokyoNightMoonAnchors = []core.Color{
+		core.RGB(0xff757f), core.RGB(0xff757f), core.RGB(0xfca7ea), core.RGB(0xc099ff),
+		core.RGB(0xff757f), core.RGB(0xc53b53), core.RGB(0xff966c), core.RGB(0xffc777),
+		core.RGB(0xc3e88d), core.RGB(0x4fd6be), core.RGB(0x86e1fc), core.RGB(0x65bcff),
+		core.RGB(0x82aaff), core.RGB(0x89ddff), core.RGB(0xc8d3f5), core.RGB(0xa9b8e8),
+		core.RGB(0x828bb8), core.RGB(0x737aa2), core.RGB(0x636da6), core.RGB(0x545c7e),
+		core.RGB(0x444a73), core.RGB(0x3b4261), core.RGB(0x2f334d), core.RGB(0x222436),
+		core.RGB(0x1e2030), core.RGB(0x191a2a),
+	}
+	tokyoNightDayAnchors = []core.Color{
+		core.RGB(0xf52a65), core.RGB(0xf52a65), core.RGB(0x9854f1), core.RGB(0x7847bd),
+		core.RGB(0xf52a65), core.RGB(0xc64343), core.RGB(0xb15c00), core.RGB(0x8c6c3e),
+		core.RGB(0x587539), core.RGB(0x118c74), core.RGB(0x007197), core.RGB(0x188092),
+		core.RGB(0x2e7de9), core.RGB(0x006a83), core.RGB(0x3760bf), core.RGB(0x6172b0),
+		core.RGB(0x68709a), core.RGB(0x8990b3), core.RGB(0x848cb5), core.RGB(0xa1a6c5),
+		core.RGB(0xa8aecb), core.RGB(0xb7c1e3), core.RGB(0xc4c8da), core.RGB(0xe1e2e7),
+		core.RGB(0xd0d5e3), core.RGB(0xc8ccdb),
+	}
+
+	// Dracula and its light theme Alucard: draculatheme.com/spec.
+	draculaAnchors = []core.Color{
+		core.RGB(0xff79c6), core.RGB(0xff79c6), core.RGB(0xff79c6), core.RGB(0xbd93f9),
+		core.RGB(0xff5555), core.RGB(0xff6e6e), core.RGB(0xffb86c), core.RGB(0xf1fa8c),
+		core.RGB(0x50fa7b), core.RGB(0x8be9fd), core.RGB(0xa4ffff), core.RGB(0x8be9fd),
+		core.RGB(0xbd93f9), core.RGB(0xd6acff), core.RGB(0xf8f8f2), core.RGB(0xbcc2d3),
+		core.RGB(0x9ea8c3), core.RGB(0x808db4), core.RGB(0x6272a4), core.RGB(0x535c7f),
+		core.RGB(0x4b4f68), core.RGB(0x44475a), core.RGB(0x343746), core.RGB(0x282a36),
+		core.RGB(0x21222c), core.RGB(0x191a21),
+	}
+	alucardAnchors = []core.Color{
+		core.RGB(0xa34d14), core.RGB(0xcb3a2a), core.RGB(0xa3144d), core.RGB(0x644ac9),
+		core.RGB(0xcb3a2a), core.RGB(0xa3144d), core.RGB(0xa34d14), core.RGB(0x846e15),
+		core.RGB(0x14710a), core.RGB(0x036a96), core.RGB(0x036a96), core.RGB(0x036a96),
+		core.RGB(0x644ac9), core.RGB(0x644ac9), core.RGB(0x1f1f1f), core.RGB(0x3a3845),
+		core.RGB(0x55536a), core.RGB(0x635d97), core.RGB(0x8a85b0), core.RGB(0xa9a5c4),
+		core.RGB(0xc4c1d6), core.RGB(0xcfcfde), core.RGB(0xe6e2d0), core.RGB(0xfffbeb),
+		core.RGB(0xf5f0dc), core.RGB(0xece6cf),
+	}
+
+	// Gruvbox contrast variants: morhetz/gruvbox bg0_h and bg0_s.
+	gruvboxDarkHardAnchors  = withTail(gruvboxDarkAnchors, core.RGB(0x1d2021), core.RGB(0x191b1c), core.RGB(0x141617))
+	gruvboxDarkSoftAnchors  = withTail(gruvboxDarkAnchors, core.RGB(0x32302f), core.RGB(0x2a2827), core.RGB(0x252423))
+	gruvboxLightHardAnchors = withTail(gruvboxLightAnchors, core.RGB(0xf9f5d7), core.RGB(0xf2e9c3), core.RGB(0xebdbb2))
+	gruvboxLightSoftAnchors = withTail(gruvboxLightAnchors, core.RGB(0xf2e5bc), core.RGB(0xe9dcb1), core.RGB(0xe0d0a5))
+
+	// Everforest: sainnhe/everforest palette (dark and light, hard/medium/soft).
+	everforestDarkAnchors = []core.Color{
+		core.RGB(0xe69875), core.RGB(0xe67e80), core.RGB(0xd699b6), core.RGB(0xd699b6),
+		core.RGB(0xe67e80), core.RGB(0xe67e80), core.RGB(0xe69875), core.RGB(0xdbbc7f),
+		core.RGB(0xa7c080), core.RGB(0x83c092), core.RGB(0x7fbbb3), core.RGB(0x7fbbb3),
+		core.RGB(0x7fbbb3), core.RGB(0xd699b6), core.RGB(0xd3c6aa), core.RGB(0xb8b8a5),
+		core.RGB(0x9da9a0), core.RGB(0x859289), core.RGB(0x7a8478), core.RGB(0x56635f),
+		core.RGB(0x4f585e), core.RGB(0x475258), core.RGB(0x3d484d), core.RGB(0x2d353b),
+		core.RGB(0x232a2e), core.RGB(0x1e2326),
+	}
+	everforestDarkHardAnchors = withTail(everforestDarkAnchors,
+		core.RGB(0x4f5b58), core.RGB(0x495156), core.RGB(0x414b50), core.RGB(0x374145),
+		core.RGB(0x272e33), core.RGB(0x1e2326), core.RGB(0x1a1e21))
+	everforestDarkSoftAnchors = withTail(everforestDarkAnchors,
+		core.RGB(0x5d6b66), core.RGB(0x555f66), core.RGB(0x4d5960), core.RGB(0x434f55),
+		core.RGB(0x333c43), core.RGB(0x293136), core.RGB(0x252b30))
+	everforestLightAnchors = []core.Color{
+		core.RGB(0xf57d26), core.RGB(0xf85552), core.RGB(0xdf69ba), core.RGB(0xdf69ba),
+		core.RGB(0xf85552), core.RGB(0xf85552), core.RGB(0xf57d26), core.RGB(0xdfa000),
+		core.RGB(0x8da101), core.RGB(0x35a77c), core.RGB(0x3a94c5), core.RGB(0x3a94c5),
+		core.RGB(0x3a94c5), core.RGB(0xdf69ba), core.RGB(0x5c6a72), core.RGB(0x6f7d7a),
+		core.RGB(0x829181), core.RGB(0x939f91), core.RGB(0xa6b0a0), core.RGB(0xbdc3af),
+		core.RGB(0xd3cfba), core.RGB(0xe0dcc7), core.RGB(0xe6e2cc), core.RGB(0xfdf6e3),
+		core.RGB(0xf4f0d9), core.RGB(0xefebd4),
+	}
+	everforestLightHardAnchors = withTail(everforestLightAnchors,
+		core.RGB(0xbec5b2), core.RGB(0xd9d6c4), core.RGB(0xe8e5d5), core.RGB(0xedeada),
+		core.RGB(0xfffbef), core.RGB(0xf8f5e4), core.RGB(0xf2efdf))
+	everforestLightSoftAnchors = withTail(everforestLightAnchors,
+		core.RGB(0xb9c0ab), core.RGB(0xcbc6ae), core.RGB(0xd8d3ba), core.RGB(0xddd8be),
+		core.RGB(0xf3ead3), core.RGB(0xeae4ca), core.RGB(0xe5dfc5))
+)

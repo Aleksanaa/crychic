@@ -31,6 +31,18 @@ appearanceAccent:
 appearanceAccentDefault:
   message: Default
   description: Option to use the active color scheme's default accent color.
+appearanceVariant:
+  message: Variant
+  description: Title of the row that picks a variant (flavor or contrast level) of the selected color scheme in Appearance settings.
+appearanceContrastHard:
+  message: Hard
+  description: Color scheme variant with the highest background contrast (as in Gruvbox and Everforest "hard").
+appearanceContrastMedium:
+  message: Medium
+  description: Color scheme variant with medium background contrast (as in Gruvbox and Everforest "medium").
+appearanceContrastSoft:
+  message: Soft
+  description: Color scheme variant with the lowest background contrast (as in Gruvbox and Everforest "soft").
 accentBlue: Blue
 accentLavender: Lavender
 accentMauve: Mauve

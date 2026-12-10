@@ -53,20 +53,33 @@ func (s *settingsState) appearancePage(cx *core.Scope) core.Node {
 
 	groups := schemeGroups()
 	schemeRows := make([]core.Node, 0, len(groups))
+	// variantRows holds one Variant row per family with several variants;
+	// only the selected family's shows, at the bottom of the list.
+	variantRows := make([]core.Node, 0, len(groups))
+	anyVariant := make([]func() bool, 0, len(groups))
 	for _, g := range groups {
 		members := g
 		// The scheme this row stands for right now: the selected member when
-		// the selection is in this family, otherwise the family default.
+		// the selection is in this family, otherwise the variant last used
+		// this session, at first the family default.
 		fallback := members[0]
 		for _, m := range members {
-			if m.ID == config.SchemeCatppuccin {
+			if m.Default {
 				fallback = m
+			}
+		}
+		if cur := s.app.colorScheme.GetUntracked(); cur != "" {
+			for _, m := range members {
+				if m.ID == cur {
+					fallback = m
+				}
 			}
 		}
 		rowScheme := func() SchemeInfo {
 			cur := s.app.colorScheme.Get()
 			for _, m := range members {
 				if m.ID == cur {
+					fallback = m
 					return m
 				}
 			}
@@ -120,40 +133,71 @@ func (s *settingsState) appearancePage(cx *core.Scope) core.Node {
 				},
 			},
 		}
-		suffix := checkSlot
-		if len(members) > 1 {
-			flavors := make([]adwToggleOption, 0, len(members))
-			for _, m := range members {
-				flavor := m
-				flavors = append(flavors, adwToggleOption{
-					Label:   flavor.Flavor,
-					Active:  func() bool { return rowScheme().ID == flavor.ID },
-					OnPress: func() { s.app.setColorScheme(cx, flavor.ID) },
-				})
-			}
-			// Flavors only differ in dark mode (light is always the shared
-			// light variant), so the selector exists only while dark.
-			suffix = core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexShrink: core.NoShrink},
-				Children: []core.Node{
-					core.Show{
-						When: s.app.isDark,
-						Then: func(cx *core.Scope) core.Node {
-							return s.app.adwInlineToggleGroup(cx, func() string { return fallback.Family }, flavors...)
-						},
-					},
-					checkSlot,
-				},
-			}
-		}
 		schemeRows = append(schemeRows, s.app.adwActionRowWithPrefixFunc(
 			cx,
 			preview,
 			func() string { return rowScheme().Title(s.app.isDark()) },
 			nil,
-			suffix,
+			checkSlot,
 			func() { s.app.setColorScheme(cx, rowScheme().ID) },
 		))
+
+		if len(members) > 1 {
+			// Variants sharing one light theme (Catppuccin's flavors all pair
+			// with Latte) only differ in dark mode, so their row shows only
+			// while dark; contrast levels change both modes.
+			sharedLight := true
+			for _, m := range members {
+				if m.LightLabel == "" || m.LightLabel != members[0].LightLabel {
+					sharedLight = false
+				}
+			}
+			visible := func() bool { return selected() && (!sharedLight || s.app.isDark()) }
+			opts := make([]adwToggleOption, 0, len(members))
+			for _, m := range members {
+				variant := m
+				opts = append(opts, adwToggleOption{
+					LabelFunc: func() string { return variant.FlavorLabel(cx) },
+					Active:    func() bool { return s.app.colorScheme.Get() == variant.ID },
+					OnPress:   func() { s.app.setColorScheme(cx, variant.ID) },
+				})
+			}
+			anyVariant = append(anyVariant, visible)
+			variantRows = append(variantRows, core.Show{
+				When: visible,
+				Then: func(cx *core.Scope) core.Node {
+					return s.app.adwInlineToggleRow(cx, func() string { return locales.AppearanceVariant(cx) }, opts)
+				},
+			})
+		}
+	}
+	// The Variant row hangs off the last scheme row with its own hairline,
+	// so the list has no stray separator while it is hidden.
+	last := len(schemeRows) - 1
+	schemeRows[last] = core.View{
+		Children: []core.Node{
+			schemeRows[last],
+			core.Show{
+				When: func() bool {
+					for _, v := range anyVariant {
+						if v() {
+							return true
+						}
+					}
+					return false
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return core.Group{
+						core.View{
+							StyleFunc: func() core.Style {
+								return core.Style{Height: core.Pt(1), Background: s.app.palette().Hairline}
+							},
+						},
+						core.Group(variantRows),
+					}
+				},
+			},
+		},
 	}
 
 	accentSwatches := make([]core.Node, 0, len(AvailableAccents))
