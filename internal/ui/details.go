@@ -1335,49 +1335,133 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 	encInfo := core.NewSignal[*matrix.UserEncryptionInfo](cx, nil)
 	encUser := core.NewSignal[id.UserID](cx, "")
 	encLoading := core.NewSignal(cx, false)
+	mutualRooms := core.NewSignal[*matrix.MutualRoomsResult](cx, nil)
+	mutualUser := core.NewSignal[id.UserID](cx, "")
+	mutualLoading := core.NewSignal(cx, false)
+	mutualErr := core.NewSignal(cx, false)
+	mutualExpanded := core.NewSignal(cx, false)
 	resettingTOFU := core.NewSignal(cx, false)
 	devicesExpanded := core.NewSignal(cx, false)
 	scrollProgress := core.NewSignal[float32](cx, 0)
 	var scrollRef core.Ref
+	var mutualCancel context.CancelFunc
 
 	getUser := func() *matrix.UserDetails {
 		return a.userDetailsData.Get()
+	}
+
+	hasMutualRoomsSource := func() bool {
+		return a.mutualRoomsFn != nil || a.matrix != nil
+	}
+
+	fetchMutualRooms := func(ctx context.Context, uid id.UserID) (*matrix.MutualRoomsResult, error) {
+		if a.mutualRoomsFn != nil {
+			return a.mutualRoomsFn(ctx, uid)
+		}
+		if a.matrix != nil {
+			return a.matrix.GetMutualRooms(ctx, uid)
+		}
+		return nil, nil
+	}
+
+	isSelfUser := func(uid id.UserID) bool {
+		if d := a.userDetailsData.GetUntracked(); d != nil && d.UserID == uid {
+			return d.IsSelf
+		}
+		if a.store != nil {
+			var self id.UserID
+			a.store.WithRLock(func(st *state.Store) {
+				self = st.Account.UserID
+			})
+			if self != "" && self == uid {
+				return true
+			}
+		}
+		return false
+	}
+
+	cancelMutualFetch := func() {
+		if mutualCancel != nil {
+			mutualCancel()
+			mutualCancel = nil
+		}
 	}
 
 	cx.Effect(func() {
 		uid := a.userDetailsID.Get()
 		scrollProgress.Set(0)
 		devicesExpanded.Set(false)
+
 		if uid == "" || a.matrix == nil {
 			encInfo.Set(nil)
 			encUser.Set("")
 			encLoading.Set(false)
+		} else if encUser.GetUntracked() != uid {
+			encUser.Set(uid)
+			encInfo.Set(nil)
+			encLoading.Set(true)
+			go func() {
+				info, err := a.matrix.GetUserEncryptionInfo(context.Background(), uid)
+				cx.Post(func() {
+					if a.userDetailsID.GetUntracked() != uid {
+						return
+					}
+					encLoading.Set(false)
+					if err == nil {
+						encInfo.Set(info)
+					}
+				})
+			}()
+		}
+
+		if uid == "" || !hasMutualRoomsSource() || isSelfUser(uid) {
+			cancelMutualFetch()
+			mutualRooms.Set(nil)
+			mutualUser.Set("")
+			mutualLoading.Set(false)
+			mutualErr.Set(false)
+			mutualExpanded.Set(false)
 			return
 		}
-		if encUser.GetUntracked() == uid {
+		if mutualUser.GetUntracked() == uid {
 			return
 		}
-		encUser.Set(uid)
-		encInfo.Set(nil)
-		encLoading.Set(true)
+		cancelMutualFetch()
+		mutualUser.Set(uid)
+		mutualRooms.Set(nil)
+		mutualErr.Set(false)
+		mutualExpanded.Set(false)
+		mutualLoading.Set(true)
+		reqCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		mutualCancel = cancel
 		go func() {
-			info, err := a.matrix.GetUserEncryptionInfo(context.Background(), uid)
+			res, err := fetchMutualRooms(reqCtx, uid)
+			cancel()
 			cx.Post(func() {
-				if a.userDetailsID.GetUntracked() != uid {
+				if a.userDetailsID.GetUntracked() != uid || mutualUser.GetUntracked() != uid {
 					return
 				}
-				encLoading.Set(false)
-				if err == nil {
-					encInfo.Set(info)
+				mutualLoading.Set(false)
+				if err != nil {
+					mutualErr.Set(true)
+					mutualRooms.Set(nil)
+					return
 				}
+				if res == nil {
+					res = &matrix.MutualRoomsResult{}
+				}
+				mutualErr.Set(false)
+				mutualRooms.Set(res)
 			})
 		}()
 	})
 
 	closePopup := func() {
+		cancelMutualFetch()
 		startingDM.Set(false)
 		resettingTOFU.Set(false)
 		devicesExpanded.Set(false)
+		mutualExpanded.Set(false)
 		scrollProgress.Set(0)
 		a.userDetailsID.Set("")
 	}
@@ -1660,10 +1744,6 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 							pl := d.PowerLevel
 							rows = append(rows, a.adwActionRowFunc(cx, func() string { return locales.DetailsRoleInRoom(cx) }, func() string { return formatPowerLevelRole(locales.For(cx), pl) }, nil, nil))
 						}
-						if d.SharedRooms > 0 {
-							sharedCount := d.SharedRooms
-							rows = append(rows, a.adwActionRowFunc(cx, func() string { return locales.DetailsSharedRooms(cx) }, func() string { return locales.DetailsCountRooms(cx, sharedCount) }, nil, nil))
-						}
 
 						groups := []core.Node{
 							core.View{
@@ -1715,6 +1795,212 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								},
 							},
 							a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsTabProfile(cx) }, nil, rows...),
+						}
+
+						// Mutual rooms section (MSC2666 / Matrix v1.19) for non-self users.
+						if !d.IsSelf && hasMutualRoomsSource() {
+							const maxVisibleMutualRooms = 5
+							groups = append(groups, core.Dynamic(func(cx *core.Scope) core.Node {
+								loading := mutualLoading.Get()
+								hasErr := mutualErr.Get()
+								res := mutualRooms.Get()
+
+								// Keep a single 52pt placeholder row for loading/empty/error so the
+								// group header and row height never jump during async transitions.
+								statusRow := func(label func() string, trailing core.Node) core.Node {
+									children := []core.Node{
+										core.Text{
+											ContentFunc: label,
+											MaxLines:    1,
+											StyleFunc: func() core.Style {
+												return core.Style{
+													FlexGrow:   1,
+													FlexShrink: core.Shrink(1),
+													FlexBasis:  core.Pt(0),
+													MinWidth:   core.Pt(0),
+													FontSize:   13,
+													Color:      a.palette().Subtext0,
+												}
+											},
+										},
+									}
+									if trailing != nil {
+										children = append(children, trailing)
+									}
+									return core.View{
+										Style: core.Style{
+											Direction:      core.Row,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifySpaceBetween,
+											MinHeight:      core.Pt(52),
+											Padding:        edgesXY(14, 10),
+											Gap:            12,
+										},
+										Children: children,
+									}
+								}
+
+								if loading || (res == nil && !hasErr) {
+									return a.adwPreferencesGroupFunc(
+										cx,
+										func() string { return locales.DetailsMutualRooms(cx) },
+										nil,
+										statusRow(
+											func() string { return locales.DetailsMutualRoomsLoading(cx) },
+											adwRowTrailingIcon(nsui.Spinner{
+												Size:      15,
+												LineWidth: 2,
+												Tint:      func() core.Color { return a.palette().Blue },
+											}),
+										),
+									)
+								}
+								if hasErr {
+									return a.adwPreferencesGroupFunc(
+										cx,
+										func() string { return locales.DetailsMutualRooms(cx) },
+										nil,
+										statusRow(func() string { return locales.DetailsMutualRoomsLoadFailed(cx) }, nil),
+									)
+								}
+								if len(res.Rooms) == 0 {
+									return a.adwPreferencesGroupFunc(
+										cx,
+										func() string { return locales.DetailsMutualRooms(cx) },
+										nil,
+										statusRow(func() string { return locales.DetailsMutualRoomsEmpty(cx) }, nil),
+									)
+								}
+
+								totalCount := len(res.Rooms)
+								if res.TotalCount > totalCount {
+									totalCount = res.TotalCount
+								}
+								expanded := mutualExpanded.Get()
+								showCount := len(res.Rooms)
+								if !expanded && showCount > maxVisibleMutualRooms {
+									showCount = maxVisibleMutualRooms
+								}
+
+								mutualRows := make([]core.Node, 0, showCount+1)
+								for i := range showCount {
+									room := res.Rooms[i]
+									rid := room.RoomID
+									roomName := room.Name
+									roomAbbr := room.Abbr
+									roomMXC := room.AvatarMXC
+									roomColor := room.ColorIndex
+									mutualRows = append(mutualRows, core.View{
+										TestID: "mutual-room-row-" + string(rid),
+										Role:   core.RoleButton,
+										OnPress: func(core.PressEvent) {
+											closePopup()
+											a.navigateRoom(rid)
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{
+												Direction:      core.Row,
+												AlignItems:     core.AlignCenter,
+												JustifyContent: core.JustifySpaceBetween,
+												MinHeight:      core.Pt(52),
+												Padding:        edgesXY(14, 10),
+												Gap:            12,
+												Cursor:         core.CursorPointer,
+												Hover:          &core.Style{Background: a.palette().HoverBG},
+											}
+										},
+										Children: []core.Node{
+											core.View{
+												Style: core.Style{FlexShrink: core.NoShrink},
+												Children: []core.Node{
+													a.adwAvatar(
+														cx,
+														func() id.ContentURIString { return roomMXC },
+														func() string { return roomAbbr },
+														func() int { return roomColor },
+														32, 999, 12,
+													),
+												},
+											},
+											core.Text{
+												Content:  roomName,
+												MaxLines: 1,
+												StyleFunc: func() core.Style {
+													return core.Style{
+														FlexGrow:   1,
+														FlexShrink: core.Shrink(1),
+														FlexBasis:  core.Pt(0),
+														MinWidth:   core.Pt(0),
+														FontSize:   14,
+														FontWeight: core.FontWeightMedium,
+														Color:      a.palette().Text,
+													}
+												},
+											},
+											adwRowTrailingIcon(core.Icon{
+												SVG: lucide.ChevronRight(),
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 15, Color: a.palette().Subtext0}
+												},
+											}),
+										},
+									})
+								}
+
+								if len(res.Rooms) > maxVisibleMutualRooms {
+									chevron := lucide.ChevronDown()
+									if expanded {
+										chevron = lucide.ChevronUp()
+									}
+									countStr := strconv.Itoa(totalCount)
+									toggleTitle := func() string {
+										if expanded {
+											return locales.DetailsMutualRoomsShowFewer(cx)
+										}
+										return locales.DetailsMutualRoomsShowAll(cx, countStr)
+									}
+									mutualRows = append(mutualRows, core.View{
+										TestID: "mutual-rooms-toggle",
+										Role:   core.RoleButton,
+										OnPress: func(core.PressEvent) {
+											mutualExpanded.Set(!mutualExpanded.GetUntracked())
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{
+												Direction:      core.Row,
+												AlignItems:     core.AlignCenter,
+												JustifyContent: core.JustifySpaceBetween,
+												Height:         core.Pt(40),
+												Padding:        edgesXY(14, 0),
+												Cursor:         core.CursorPointer,
+												Hover:          &core.Style{Background: a.palette().HoverBG},
+											}
+										},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: toggleTitle,
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, Color: a.palette().Subtext0}
+												},
+											},
+											adwRowTrailingIcon(core.Icon{
+												SVG: chevron,
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 15, Color: a.palette().Subtext0}
+												},
+											}),
+										},
+									})
+								}
+
+								countStr := strconv.Itoa(totalCount)
+								return a.adwPreferencesGroupFunc(
+									cx,
+									func() string { return locales.DetailsMutualRoomsCount(cx, countStr) },
+									nil,
+									mutualRows...,
+								)
+							}))
 						}
 
 						// Power-level gated moderation controls when viewing another member in a room.

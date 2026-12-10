@@ -829,7 +829,13 @@ detailsPresenceOffline: 离线
 detailsUserID: 用户 ID
 detailsCopyUserID: 复制用户 ID
 detailsRoleInRoom: 房间内角色
-detailsSharedRooms: 共同房间
+detailsMutualRooms: 共同房间
+detailsMutualRoomsCount: "共同房间（{count}）"
+detailsMutualRoomsLoading: 正在加载共同房间…
+detailsMutualRoomsEmpty: 暂无共同房间
+detailsMutualRoomsLoadFailed: 无法加载共同房间
+detailsMutualRoomsShowAll: "显示全部（{count}）"
+detailsMutualRoomsShowFewer: 收起
 detailsRoleMember: 成员
 detailsRoleModerator: 版主
 detailsRoleAdmin: 管理员

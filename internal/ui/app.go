@@ -105,6 +105,7 @@ type App struct {
 	rejectInviteFn         func(ctx context.Context, roomID id.RoomID) error
 	rejectInviteAndBlockFn func(ctx context.Context, roomID id.RoomID) error
 	setBlockInvitesFn      func(ctx context.Context, block bool) error
+	mutualRoomsFn          func(ctx context.Context, userID id.UserID) (*matrix.MutualRoomsResult, error)
 
 	chatView *chatView
 

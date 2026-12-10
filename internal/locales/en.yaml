@@ -877,7 +877,13 @@ detailsPresenceOffline: Offline
 detailsUserID: User ID
 detailsCopyUserID: Copy user ID
 detailsRoleInRoom: Role in Room
-detailsSharedRooms: Shared Rooms
+detailsMutualRooms: Mutual Rooms
+detailsMutualRoomsCount: "Mutual Rooms ({count})"
+detailsMutualRoomsLoading: Loading mutual rooms...
+detailsMutualRoomsEmpty: No mutual rooms
+detailsMutualRoomsLoadFailed: Could not load mutual rooms
+detailsMutualRoomsShowAll: "Show all ({count})"
+detailsMutualRoomsShowFewer: Show fewer
 detailsRoleMember: Member
 detailsRoleModerator: Moderator
 detailsRoleAdmin: Admin

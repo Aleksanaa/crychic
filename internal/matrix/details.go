@@ -444,7 +444,6 @@ type UserDetails struct {
 	PowerLevel  int
 	ExistingDM  id.RoomID
 	IsSelf      bool
-	SharedRooms int
 }
 
 // GetUserDetails gathers known details for userID (optionally in roomID) from
@@ -500,7 +499,7 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 				}
 			}
 		}
-		// Look for an existing DM room and count shared rooms.
+		// Look for an existing DM room.
 		for _, r := range st.Rooms {
 			if r.IsSpace {
 				continue
@@ -515,7 +514,6 @@ func (s *Service) GetUserDetails(ctx context.Context, userID id.UserID, roomID i
 			}
 			for _, m := range members {
 				if m.UserID == userID {
-					d.SharedRooms++
 					if d.DisplayName == "" && m.DisplayName != "" {
 						d.DisplayName = m.DisplayName
 					}
