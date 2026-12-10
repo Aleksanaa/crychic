@@ -51,7 +51,7 @@ func TestPrivacySettingsBlockInvitesToggleAndSync(t *testing.T) {
 			SyncStatus:  "ok",
 		}
 	})
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 
 	release := make(chan error)
 	var called []bool

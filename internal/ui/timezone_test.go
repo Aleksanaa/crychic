@@ -78,7 +78,7 @@ func TestFormatUserLocalTimeAndErrorI18n(t *testing.T) {
 func TestUserDetailsDialogTimeZoneDisplay(t *testing.T) {
 	fixedNow := time.Date(2026, time.June, 15, 10, 30, 0, 0, time.UTC)
 	st := loggedInStoreForI18nTest()
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.nowFn = func() time.Time { return fixedNow }
 
 	ready := make(chan struct{})
@@ -145,7 +145,7 @@ func TestAccountSettingsTimeZoneCapabilitiesAndEditFlow(t *testing.T) {
 	// 1. Server does not support setting m.tz -> no input shown.
 	t.Run("hidden when capability disabled", func(t *testing.T) {
 		st := loggedInStoreForI18nTest()
-		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+		a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 		a.nowFn = func() time.Time { return fixedNow }
 		a.serverCapsFn = func() matrix.ServerCapabilities {
 			return matrix.ServerCapabilities{Loaded: true, CanSetDisplayName: true, CanSetAvatar: true, CanSetTimeZone: false}
@@ -162,7 +162,7 @@ func TestAccountSettingsTimeZoneCapabilitiesAndEditFlow(t *testing.T) {
 	t.Run("read-only when capability disabled with existing timezone", func(t *testing.T) {
 		st := loggedInStoreForI18nTest()
 		st.WithLock(func(s *state.Store) { s.Account.TimeZone = "Asia/Tokyo" })
-		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+		a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 		a.nowFn = func() time.Time { return fixedNow }
 		a.serverCapsFn = func() matrix.ServerCapabilities {
 			return matrix.ServerCapabilities{Loaded: true, CanSetDisplayName: true, CanSetAvatar: true, CanSetTimeZone: false}
@@ -180,7 +180,7 @@ func TestAccountSettingsTimeZoneCapabilitiesAndEditFlow(t *testing.T) {
 	// 2. Server supports setting m.tz: validation, zero layout shift, save, system TZ, clear, unsupported error.
 	t.Run("editable flow", func(t *testing.T) {
 		st := loggedInStoreForI18nTest()
-		a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+		a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 		a.nowFn = func() time.Time { return fixedNow }
 		a.detectSystemTimeZoneFn = func() string { return "Europe/Berlin" }
 		a.serverCapsFn = func() matrix.ServerCapabilities {

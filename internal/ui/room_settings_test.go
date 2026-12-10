@@ -34,7 +34,7 @@ func TestRoomDetailsNameAndTopicSaveInPlaceWithoutFooterButton(t *testing.T) {
 		}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	var mu sync.Mutex
 	var savedNames []string
 	var savedTopics []string

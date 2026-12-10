@@ -36,7 +36,7 @@ func newMutualRoomsUITestApp(t *testing.T, locale string) (*App, *nsgotest.App) 
 		s.Rooms["!r1:example.org"] = &state.Room{ID: "!r1:example.org", Name: "Alpha"}
 		s.Rooms["!r2:example.org"] = &state.Room{ID: "!r2:example.org", Name: "Beta"}
 	})
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom("!r1:example.org")
 	var opts []nsgotest.Option
 	opts = append(opts, nsgotest.Size(1024, 720))

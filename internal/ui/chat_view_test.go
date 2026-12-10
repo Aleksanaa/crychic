@@ -41,7 +41,7 @@ func TestChatViewAsyncAnchorRestoreWithCollapsedStatusGroupStaysAligned(t *testi
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	cv := newChatView(a)
 	cv.loadMessageContextFn = func(_ context.Context, roomID id.RoomID, target id.EventID) bool {
@@ -160,7 +160,7 @@ func TestChatViewFineGrainedRowSignalsIsolateSingleRowUpdate(t *testing.T) {
 		s.ReadPositions[rid] = state.ReadPosition{EventID: "$m5", Timestamp: t0.Add(5 * time.Minute)}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	cv := newChatView(a)
 	runs := make(map[string]int)
@@ -287,7 +287,7 @@ func TestChatViewUnreadAutoFollowMapsLastReadThroughCollapsedStatusGroup(t *test
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	cv := newChatView(a)
 	cv.OnLayout(nil, core.Bounds{Size: core.Size{Width: 800, Height: 200}})
@@ -438,7 +438,7 @@ func TestChatViewLegacySyntheticAnchorNormalizesAndReadWatermarkUsesRealEventID(
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	cv := newChatView(a)
 	var requestedTarget id.EventID
@@ -531,7 +531,7 @@ func TestChatViewEndToEndAsyncAnchorWithCollapsedStatusGroupAvatarAlignment(t *t
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	a.chatView.loadMessageContextFn = func(_ context.Context, roomID id.RoomID, target id.EventID) bool {
 		if target != "$aleksana0" {
@@ -649,7 +649,7 @@ func TestChatViewEndToEndInPlaceEditAndReactionUpdateRenderedRow(t *testing.T) {
 		s.TimelineRev[rid] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	for i := 0; i < 3; i++ {
@@ -724,7 +724,7 @@ func TestChatViewEndToEndStatusGroupAnchorPersistsRealEventIDAcrossRoomSwitch(t 
 		s.TimelineRev[roomB] = 1
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(roomA)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 640))
 	for i := 0; i < 4; i++ {

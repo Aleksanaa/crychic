@@ -31,7 +31,7 @@ func TestRoomOfNotification(t *testing.T) {
 
 func TestNotificationPrefsMirrorExternalStoreUpdates(t *testing.T) {
 	st := state.NewStore()
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(800, 600))
 	app.Advance(0)
 
@@ -54,7 +54,7 @@ func TestNotificationsSettingsSurviveSync(t *testing.T) {
 		s.Account.SyncStatus = "ok"
 	})
 	prefs := config.DefaultPreferences()
-	a := NewApp(config.Dirs{}, prefs, st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", prefs), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 700))
 	app.NotificationPermission = core.NotificationsUnavailable
 
@@ -315,7 +315,7 @@ func TestRoomDetailsNotifyTogglesUpdateImmediately(t *testing.T) {
 		s.Account.SyncStatus = "ok"
 		s.Rooms[room] = &state.Room{ID: room, Name: "General", NotifyLevel: state.RoomNotifyDefault}
 	})
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 
 	release := make(chan error)
 	var calledLevel state.RoomNotifyLevel

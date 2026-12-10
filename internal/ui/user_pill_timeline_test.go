@@ -34,7 +34,7 @@ func newUserPillTimelineApp(t *testing.T, msgs ...*state.Message) (*App, *nsgote
 		s.Timelines[rid] = msgs
 		s.TimelineRev[rid] = 1
 	})
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1100, 760))
 	app.Advance(0)

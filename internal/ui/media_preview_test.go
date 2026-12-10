@@ -90,7 +90,7 @@ func TestHiddenImageRevealsInPlaceWithoutLayoutShift(t *testing.T) {
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test Room"}
 		s.Timelines[rid] = []*state.Message{img}
 	})
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	fake := &fakeMediaPreview{notify: a.NotifyStateChanged}
 	a.mediaPreviewHook = fake
 	a.SetInitialRoom(rid)
@@ -129,7 +129,7 @@ func TestPrivacyMediaPreviewControls(t *testing.T) {
 	st.WithLock(func(s *state.Store) {
 		s.Account = state.AccountState{Initialized: true, LoggedIn: true, Verified: true, UserID: "@alice:example.org", SyncStatus: "ok"}
 	})
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	fake := &fakeMediaPreview{show: true, inviteAvatars: true}
 	a.mediaPreviewHook = fake
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 700))

@@ -90,7 +90,7 @@ func newJumpDateTestApp(t *testing.T) (*App, *nsgotest.App) {
 		s.Account = state.AccountState{Initialized: true, LoggedIn: true, Verified: true, UserID: "@me:example.org"}
 		s.Rooms["!r1:example.org"] = &state.Room{ID: "!r1:example.org", Name: "Alpha"}
 	})
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom("!r1:example.org")
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1024, 720), nsgotest.Environment(core.Environment{Locale: "en-US", OS: core.OSLinux}))
 	app.Advance(0)

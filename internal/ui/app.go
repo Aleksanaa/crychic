@@ -186,12 +186,12 @@ func (a *App) setOwnTimeZone(ctx context.Context, tz string) error {
 	return a.matrix.SetOwnTimeZone(ctx, tz)
 }
 
-// NewApp constructs the UI controller.
-func NewApp(dirs config.Dirs, prefs config.Preferences, store *state.Store) *App {
-	ps := config.NewPrefsStore(dirs.Config, prefs)
+// NewApp constructs the UI controller. prefsStore is the single owner of
+// live preferences: the caller creates it once and shares it with matrix.
+func NewApp(dirs config.Dirs, prefsStore *config.PrefsStore, store *state.Store) *App {
 	a := &App{
 		dirs:              dirs,
-		prefsStore:        ps,
+		prefsStore:        prefsStore,
 		store:             store,
 		drafts:            make(map[id.RoomID]string),
 		roomNotifyPending: make(map[id.RoomID]pendingRoomNotify),
@@ -212,14 +212,6 @@ func (a *App) SetInitialSelection(spaceID, roomID id.RoomID) {
 // SetInitialRoom sets the room shown when Root mounts.
 func (a *App) SetInitialRoom(roomID id.RoomID) {
 	a.initialRoom = roomID
-}
-
-// SetPrefsStore attaches a shared runtime preferences store before Root mounts.
-func (a *App) SetPrefsStore(ps *config.PrefsStore) {
-	if ps == nil {
-		return
-	}
-	a.prefsStore = ps
 }
 
 // SetProfiler attaches an optional UI flight recorder (nil disables tracing).

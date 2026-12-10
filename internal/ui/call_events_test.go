@@ -93,7 +93,7 @@ func TestCallEventsStayUngroupedAndRenderInTimeline(t *testing.T) {
 		s.Timelines[rid] = raw[2:]
 		s.TimelineRev[rid] = 1
 	})
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 	a.selectRoom(rid)
 	app.Advance(0)

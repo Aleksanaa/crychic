@@ -41,7 +41,7 @@ func newDayPillTestApp(t *testing.T) (*App, *nsgotest.App) {
 			})
 		}
 	})
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600), nsgotest.Environment(core.Environment{Locale: "en-US", OS: core.OSLinux}))
 	app.Clock.SetWallTime(jumpDateWallTime)

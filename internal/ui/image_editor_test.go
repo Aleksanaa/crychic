@@ -93,7 +93,7 @@ func TestLocalUploadPreviewAndEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
 	app.Advance(0)

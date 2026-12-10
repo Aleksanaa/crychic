@@ -39,7 +39,7 @@ func TestMessageContextMenuReactionGridAndPicker(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -93,7 +93,7 @@ func TestCustomReactionsFreeformAndCustomPacks(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	a.customEmojiPacksFn = func(id.RoomID) []state.CustomEmojiPack {
 		return []state.CustomEmojiPack{
@@ -151,7 +151,7 @@ func TestComposerEmojiButtonInsertsEmoji(t *testing.T) {
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "EmojiRoom"}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -198,7 +198,7 @@ func TestComposerCustomEmojiAndInlineEmoticonRender(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	a.customEmojiPacksFn = func(id.RoomID) []state.CustomEmojiPack {
 		return []state.CustomEmojiPack{
@@ -294,7 +294,7 @@ func TestDeleteAndEditMessageUI(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -389,7 +389,7 @@ func TestHeaderTimestampStaysBesideStatusBadges(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -448,7 +448,7 @@ func TestSendingAndFailedMessageStates(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -502,7 +502,7 @@ func TestCopyMessageLinkAndPropertiesDialog(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -560,7 +560,7 @@ func TestSlashCommandAutocompleteTabAndEnter(t *testing.T) {
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "SlashRoom"}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -605,7 +605,7 @@ func TestMentionAutocompleteWithAvatars(t *testing.T) {
 		}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -652,7 +652,7 @@ func TestUserMentionPillRendersAndInteractive(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -716,7 +716,7 @@ func TestReplyPreviewUnifiedUserPill(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -769,7 +769,7 @@ func TestDetailsCreatorUnifiedUserPill(t *testing.T) {
 		}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -847,7 +847,7 @@ func TestReplySnippetContextMenuTargetsRepliedMessage(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -918,7 +918,7 @@ func TestRoomAndSpacePillsRenderAndInteractive(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(curRoom)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
@@ -989,7 +989,7 @@ func TestRoomAutocompleteInComposer(t *testing.T) {
 		s.Rooms[spRoom] = &state.Room{ID: spRoom, CanonicalAlias: "#space:foo.bar", Name: "SpaceOne", Abbr: "SP", IsSpace: true}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
@@ -1042,7 +1042,7 @@ func TestBareMatrixURIsRenderAsPills(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(curRoom)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
@@ -1106,7 +1106,7 @@ func TestMatrixEventLinksRenderAsPills(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(curRoom)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
@@ -1167,7 +1167,7 @@ func TestReactionPillRightClickMenuAndUserProfile(t *testing.T) {
 		})
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	a.reactionDetailsFn = func(roomID id.RoomID, eventID id.EventID, key string) matrix.ReactionDetails {
 		return matrix.ReactionDetails{
@@ -1247,7 +1247,7 @@ func TestSidebarRoomRowShowsPreviewSenderAndText(t *testing.T) {
 		}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid1)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
@@ -1273,7 +1273,7 @@ func TestRoomContextMenuLowPriorityAndUnread(t *testing.T) {
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "LowRoom", Abbr: "LR", IsFavourite: true, UnreadMessages: 3}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
 	room := func() (r state.Room) {
@@ -1328,7 +1328,7 @@ func TestRoomContextMenuFavoriteAndLeave(t *testing.T) {
 		}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
@@ -1382,7 +1382,7 @@ func TestComposerPasteAndFileDropEnqueueUploads(t *testing.T) {
 		s.Rooms[rid] = &state.Room{ID: rid, Name: "DropRoom"}
 	})
 
-	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(900, 600))
 	app.Advance(0)
