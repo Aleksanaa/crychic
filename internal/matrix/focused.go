@@ -125,6 +125,16 @@ func (s *Service) FocusMessage(ctx context.Context, roomID id.RoomID, targetEven
 	return resolved, err == nil
 }
 
+// FocusReadMarker is FocusMessage for a read marker, which may point at an
+// event Crychic does not render; that resolves to the nearest rendered message.
+func (s *Service) FocusReadMarker(ctx context.Context, roomID id.RoomID, markerID id.EventID) (id.EventID, bool) {
+	if s == nil || s.client == nil || !s.client.IsLoggedIn() || roomID == "" || markerID == "" {
+		return "", false
+	}
+	resolved, err := s.focusEvent(ctx, roomID, markerID, true)
+	return resolved, err == nil
+}
+
 // errFocusTargetNotRendered reports a /context target that produces no
 // rendered message when the caller did not ask for the nearest one.
 var errFocusTargetNotRendered = errors.New("focus target is not rendered")

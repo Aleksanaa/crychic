@@ -985,6 +985,8 @@ chatNoEarlier: 没有更早的消息了
 chatJumpToNew: 跳转到新消息
 chatJumpToLatest: 跳转到最新消息
 chatGoToBottom: 回到底部
+chatUnreadDivider: 以下为未读消息
+chatUnreadLoadFailed: 无法加载第一条未读消息
 chatDropTitle: 拖放文件以上传
 chatDropDesc: 松开以附加到此消息
 chatReplyingTo: 正在回复

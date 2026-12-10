@@ -4,6 +4,7 @@
 package state_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -473,6 +474,61 @@ func TestServerNoticeRoomGrouping(t *testing.T) {
 			if sp.ID == state.SpaceIDDMs && sp.HasUnread {
 				t.Fatal("unread server notice marked DMs unread")
 			}
+		}
+	})
+}
+
+func TestAdoptReadMarker(t *testing.T) {
+	rid := id.RoomID("!r:example.org")
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	at := func(min int) time.Time { return t0.Add(time.Duration(min) * time.Minute) }
+	tests := []struct {
+		name    string
+		local   state.ReadPosition
+		marker  id.EventID
+		ts      time.Time
+		want    state.ReadPosition
+		changed bool
+	}{
+		{"no local position", state.ReadPosition{}, "$m2", at(2), state.ReadPosition{EventID: "$m2", Timestamp: at(2)}, true},
+		{"newer in window drops anchor", state.ReadPosition{EventID: "$m1", Timestamp: at(1), ScrollAnchorID: "$m0"}, "$m3", at(3), state.ReadPosition{EventID: "$m3", Timestamp: at(3)}, true},
+		{"older in window", state.ReadPosition{EventID: "$m3", Timestamp: at(3)}, "$m1", at(1), state.ReadPosition{EventID: "$m3", Timestamp: at(3)}, false},
+		{"newer outside window", state.ReadPosition{EventID: "$m4", Timestamp: at(4)}, "$far", at(60), state.ReadPosition{EventID: "$far", Timestamp: at(60)}, true},
+		{"older outside window", state.ReadPosition{EventID: "$m1", Timestamp: at(1)}, "$old", at(-60), state.ReadPosition{EventID: "$m1", Timestamp: at(1)}, false},
+		{"unknown time outside window", state.ReadPosition{EventID: "$m1", Timestamp: at(1)}, "$far", time.Time{}, state.ReadPosition{EventID: "$m1", Timestamp: at(1)}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := state.NewStore()
+			st.WithLock(func(s *state.Store) {
+				for i := range 5 {
+					s.Timelines[rid] = append(s.Timelines[rid], &state.Message{EventID: id.EventID(fmt.Sprintf("$m%d", i)), RoomID: rid, Timestamp: at(i)})
+				}
+				if tt.local != (state.ReadPosition{}) {
+					s.ReadPositions[rid] = tt.local
+				}
+				if changed := s.AdoptReadMarkerLocked(rid, tt.marker, tt.ts); changed != tt.changed {
+					t.Fatalf("changed = %v, want %v", changed, tt.changed)
+				}
+				if got := s.ReadPositions[rid]; got != tt.want {
+					t.Fatalf("position = %+v, want %+v", got, tt.want)
+				}
+			})
+		})
+	}
+}
+
+func TestUnreadCountUsesServerCountForUntimedPositionOutsideWindow(t *testing.T) {
+	rid := id.RoomID("!r:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[rid] = &state.Room{ID: rid, UnreadMessages: 30}
+		for i := range 10 {
+			s.Timelines[rid] = append(s.Timelines[rid], &state.Message{EventID: id.EventID(fmt.Sprintf("$m%d", i)), RoomID: rid, Timestamp: time.Now()})
+		}
+		s.ReadPositions[rid] = state.ReadPosition{EventID: "$synced-marker"}
+		if count, idx := s.UnreadCountAfterReadLocked(rid); count != 30 || idx != -1 {
+			t.Fatalf("UnreadCountAfterReadLocked = (%d, %d), want (30, -1)", count, idx)
 		}
 	})
 }

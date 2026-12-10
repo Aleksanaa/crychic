@@ -16,15 +16,16 @@ import (
 const (
 	// chatPadTop is the fixed height of the top-of-history status header
 	// ("Loading earlier messages…" / "No earlier messages") above topSpacer.
-	chatPadTop             = core.Points(44)
-	chatPadBottom          = core.Points(10)
-	chatOverscanScreens    = core.Points(1.5)
-	chatRefillScreens      = core.Points(0.5)
-	chatLoadMoreScreens    = core.Points(1.5)
-	chatWidthResetDelta    = core.Points(2)
-	chatHeightEpsilon      = core.Points(0.5)
-	chatMinEstimatedHeight = core.Points(44)
-	chatMinCompactHeight   = core.Points(24)
+	chatPadTop              = core.Points(44)
+	chatPadBottom           = core.Points(10)
+	chatOverscanScreens     = core.Points(1.5)
+	chatRefillScreens       = core.Points(0.5)
+	chatLoadMoreScreens     = core.Points(1.5)
+	chatWidthResetDelta     = core.Points(2)
+	chatHeightEpsilon       = core.Points(0.5)
+	chatMinEstimatedHeight  = core.Points(44)
+	chatMinCompactHeight    = core.Points(24)
+	chatUnreadDividerHeight = core.Points(32)
 	// chatPageFraction matches GTK's page_increment: a page step keeps the
 	// previous screen's last tenth in view as reading context.
 	chatPageFraction = core.Points(0.9)
@@ -96,8 +97,11 @@ func (l *chatLayout) Reset() {
 // estimateChatRowHeight estimates the layout height of a compiled row before
 // native layout reports its measured height.
 func estimateChatRowHeight(r chatRow, width core.Points) core.Points {
-	if r.Kind == chatRowStatusGroup {
+	switch r.Kind {
+	case chatRowStatusGroup:
 		return 36
+	case chatRowUnreadDivider:
+		return chatUnreadDividerHeight
 	}
 	minH := chatMinEstimatedHeight
 	baseH := core.Points(32)

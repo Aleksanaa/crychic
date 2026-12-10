@@ -219,10 +219,11 @@ func (s *Service) ClearMediaCache(ctx context.Context) error {
 
 func (s *Service) loadInitialFromDB(ctx context.Context) {
 	s.loadIgnoredUserList(ctx)
+	// Local positions load first so synced read markers merge into them.
+	s.loadReadPositions(ctx)
 	for batch := range s.client.GetInitialSync(ctx, 64, 0) {
 		s.applySyncComplete(batch)
 	}
-	s.loadReadPositions(ctx)
 	s.loadInvitePermissionConfig(ctx)
 	s.loadRecentEmoji(ctx)
 	s.loadMediaPreviewConfig(ctx)

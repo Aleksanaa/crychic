@@ -1035,6 +1035,8 @@ chatNoEarlier: No earlier messages
 chatJumpToNew: Jump to new messages
 chatJumpToLatest: Jump to latest messages
 chatGoToBottom: Go to bottom
+chatUnreadDivider: Unread messages
+chatUnreadLoadFailed: Couldn't load the first unread message
 chatDropTitle: Drop files to upload
 chatDropDesc: Release to attach to this message
 chatReplyingTo: Replying to

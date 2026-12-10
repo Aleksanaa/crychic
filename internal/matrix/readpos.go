@@ -224,6 +224,56 @@ func (s *Service) writeReadPositionBatch(batch map[id.RoomID]state.ReadPosition)
 	}
 }
 
+// adoptReadMarkers moves read positions forward to the m.fully_read markers
+// in markers, so reading on another device carries over, and queues the
+// moved positions for persistence.
+func (s *Service) adoptReadMarkers(markers map[id.RoomID]id.EventID) {
+	type marker struct {
+		roomID  id.RoomID
+		eventID id.EventID
+		ts      time.Time
+	}
+	var todo []marker
+	s.store.WithRLock(func(st *state.Store) {
+		for rid, evID := range markers {
+			if st.ReadPositions[rid].EventID == evID {
+				continue
+			}
+			m := marker{roomID: rid, eventID: evID}
+			if idx := st.MessageIndexLocked(rid, evID); idx >= 0 {
+				m.ts = st.Timelines[rid][idx].Timestamp
+			}
+			todo = append(todo, m)
+		}
+	})
+	if len(todo) == 0 {
+		return
+	}
+	if s.client != nil && s.client.DB != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		for i := range todo {
+			if !todo[i].ts.IsZero() {
+				continue
+			}
+			if ev, err := s.client.DB.Event.GetByID(ctx, todo[i].roomID, todo[i].eventID); err == nil && ev != nil {
+				todo[i].ts = ev.Timestamp.Time
+			}
+		}
+		cancel()
+	}
+	adopted := make(map[id.RoomID]state.ReadPosition)
+	s.store.WithLock(func(st *state.Store) {
+		for _, m := range todo {
+			if st.AdoptReadMarkerLocked(m.roomID, m.eventID, m.ts) {
+				adopted[m.roomID] = st.ReadPositions[m.roomID]
+			}
+		}
+	})
+	for rid, pos := range adopted {
+		s.QueueReadPosition(rid, pos, false)
+	}
+}
+
 // SetScrollAnchor updates roomID's viewport scroll anchor in state and queues
 // SQLite persistence when it changes.
 func (s *Service) SetScrollAnchor(roomID id.RoomID, anchorID id.EventID, offset float32, immediate bool) bool {

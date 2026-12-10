@@ -125,6 +125,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 	editUpdates := make(map[id.RoomID][]*database.Event)
 	missingPreviewRows := make(map[database.EventRowID]id.RoomID)
 	pinnedUpdateRooms := make(map[id.RoomID]struct{})
+	readMarkers := make(map[id.RoomID]id.EventID)
 	var unignored []id.UserID
 	addTarget := func(m map[id.RoomID]map[id.EventID]struct{}, roomID id.RoomID, evtID id.EventID) {
 		if roomID == "" || evtID == "" {
@@ -293,6 +294,12 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 					}
 				}
 			}
+			if fr, ok := sr.AccountData[event.AccountDataFullyRead]; ok && fr != nil {
+				var c event.FullyReadEventContent
+				if err := json.Unmarshal(fr.Content, &c); err == nil && c.EventID != "" {
+					readMarkers[roomID] = c.EventID
+				}
+			}
 			if s.client != nil {
 				if rs := s.client.PushRules.Load(); rs != nil {
 					if r, exists := st.Rooms[roomID]; exists {
@@ -431,6 +438,9 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 		st.RebuildSpacesLocked()
 	})
 
+	if len(readMarkers) > 0 {
+		s.adoptReadMarkers(readMarkers)
+	}
 	if len(unignored) > 0 {
 		go s.revealUsers(context.Background(), unignored)
 	}

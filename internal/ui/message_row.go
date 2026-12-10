@@ -28,8 +28,11 @@ import (
 func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview.Highlighter, onHeadBodyLayout func(core.Points)) core.Node {
 	snapAt := func() chatRowSnapshot { return slot.sig.Get() }
 	msgAt := func() *state.Message { return slot.sig.Get().Msg }
-	if initSnap := slot.sig.GetUntracked(); initSnap.Kind == chatRowStatus || initSnap.Kind == chatRowStatusGroup {
+	switch slot.sig.GetUntracked().Kind {
+	case chatRowStatus, chatRowStatusGroup:
 		return a.statusMessageRow(cx, snapAt)
+	case chatRowUnreadDivider:
+		return a.unreadDividerRow(cx)
 	}
 	isCompact := func() bool { return slot.sig.Get().Compact }
 

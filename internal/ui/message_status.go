@@ -441,6 +441,36 @@ func (a *App) statusGroupRow(cx *core.Scope, snapAt func() chatRowSnapshot) core
 	}
 }
 
+// unreadDividerRow marks where the room's unread messages began.
+func (a *App) unreadDividerRow(cx *core.Scope) core.Node {
+	rule := func() core.Node {
+		return core.View{StyleFunc: func() core.Style {
+			return core.Style{FlexGrow: 1, Height: core.Pt(1), Background: a.palette().Blue}
+		}}
+	}
+	return core.View{
+		Style: core.Style{
+			Width:      core.Pct(100),
+			Height:     core.Pt(chatUnreadDividerHeight),
+			Padding:    edgesXY(12, 0),
+			Direction:  core.Row,
+			AlignItems: core.AlignCenter,
+			Gap:        8,
+		},
+		Children: []core.Node{
+			rule(),
+			core.Text{
+				ContentFunc: func() string { return locales.ChatUnreadDivider(cx) },
+				MaxLines:    1,
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 12, FontWeight: core.FontWeightBold, Color: a.palette().Blue}
+				},
+			},
+			rule(),
+		},
+	}
+}
+
 func (a *App) statusMessageRow(cx *core.Scope, snapAt func() chatRowSnapshot) core.Node {
 	snap := snapAt()
 	if snap.Kind == chatRowStatusGroup {

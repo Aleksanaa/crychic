@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"maunium.net/go/mautrix/id"
@@ -750,40 +751,37 @@ func (s *Store) UnreadCountAfterReadLocked(roomID id.RoomID) (count int, lastRea
 		return unread, effectiveIdx
 	}
 
-	pos, hasPos := s.ReadPositions[roomID]
-	if !hasPos || pos.EventID == "" {
-		if r, ok := s.Rooms[roomID]; ok && r.UnreadMessages > 0 {
-			idx := len(tl) - 1 - r.UnreadMessages
-			if idx < -1 {
-				idx = -1
-			}
-			return r.UnreadMessages, idx
+	if pos := s.ReadPositions[roomID]; pos.EventID != "" {
+		if idx := s.MessageIndexLocked(roomID, pos.EventID); idx >= 0 {
+			return countAfter(idx)
 		}
-		return 0, len(tl) - 1
+		// Saved event is outside the currently loaded timeline window; fall back to timestamp.
+		if !pos.Timestamp.IsZero() {
+			lastIdx := -1
+			for i, m := range tl {
+				if m == nil || m.IsPending {
+					continue
+				}
+				if !m.Timestamp.After(pos.Timestamp) {
+					lastIdx = i
+				}
+			}
+			unread, effectiveIdx := countAfter(lastIdx)
+			if r, ok := s.Rooms[roomID]; ok && effectiveIdx == lastIdx && r.UnreadMessages > unread {
+				unread = r.UnreadMessages
+			}
+			return unread, effectiveIdx
+		}
 	}
 
-	if idx := s.MessageIndexLocked(roomID, pos.EventID); idx >= 0 {
-		return countAfter(idx)
-	}
-
-	// Saved event is outside the currently loaded timeline window; fall back to timestamp.
-	if !pos.Timestamp.IsZero() {
-		lastIdx := -1
-		for i, m := range tl {
-			if m == nil || m.IsPending {
-				continue
-			}
-			if !m.Timestamp.After(pos.Timestamp) {
-				lastIdx = i
-			}
+	// No position that can be placed in the window: trust the server count.
+	if r, ok := s.Rooms[roomID]; ok && r.UnreadMessages > 0 {
+		idx := len(tl) - 1 - r.UnreadMessages
+		if idx < -1 {
+			idx = -1
 		}
-		unread, effectiveIdx := countAfter(lastIdx)
-		if r, ok := s.Rooms[roomID]; ok && effectiveIdx == lastIdx && r.UnreadMessages > unread {
-			unread = r.UnreadMessages
-		}
-		return unread, effectiveIdx
+		return r.UnreadMessages, idx
 	}
-
 	return 0, len(tl) - 1
 }
 
@@ -823,6 +821,39 @@ func (s *Store) AdvanceReadPositionLocked(roomID id.RoomID, msg *Message) bool {
 	cur.EventID = msg.EventID
 	cur.Timestamp = msg.Timestamp
 	s.ReadPositions[roomID] = cur
+	return true
+}
+
+// AdoptReadMarkerLocked moves the room's read position forward to a read
+// marker another client set (m.fully_read), with ts as the marker event's
+// timestamp (zero when unknown). A marker that cannot be ordered against the
+// local position is ignored. Advancing drops the scroll anchor, because the
+// user has read past it elsewhere.
+func (s *Store) AdoptReadMarkerLocked(roomID id.RoomID, eventID id.EventID, ts time.Time) bool {
+	if roomID == "" || eventID == "" {
+		return false
+	}
+	cur := s.ReadPositions[roomID]
+	if cur.EventID != "" {
+		if cur.EventID == eventID {
+			return false
+		}
+		curIdx := s.MessageIndexLocked(roomID, cur.EventID)
+		markIdx := s.MessageIndexLocked(roomID, eventID)
+		switch {
+		case curIdx >= 0 && markIdx >= 0:
+			if markIdx <= curIdx {
+				return false
+			}
+		case !cur.Timestamp.IsZero() && !ts.IsZero():
+			if !ts.After(cur.Timestamp) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	s.ReadPositions[roomID] = ReadPosition{EventID: eventID, Timestamp: ts}
 	return true
 }
 

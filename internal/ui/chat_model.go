@@ -24,6 +24,7 @@ const (
 
 	chatStatusKeyPrefix      = "status:"
 	chatStatusGroupKeyPrefix = "status-group:"
+	chatUnreadDividerKey     = "unread-divider"
 )
 
 // chatRowKind classifies a compiled display row in a chat timeline.
@@ -33,7 +34,16 @@ const (
 	chatRowMessage chatRowKind = iota
 	chatRowStatus
 	chatRowStatusGroup
+	chatRowUnreadDivider
 )
+
+// chatUnreadDivider marks where the room's unread messages began when the
+// user entered it: after AfterID, or, when AfterID is outside the loaded
+// window, after the last message sent at or before AfterTS.
+type chatUnreadDivider struct {
+	AfterID id.EventID
+	AfterTS time.Time
+}
 
 // chatTimelineSource is the raw store snapshot fed into buildChatTimelineModel.
 type chatTimelineSource struct {
@@ -44,6 +54,7 @@ type chatTimelineSource struct {
 	HasMoreOlder   bool
 	HasEndFooter   bool
 	Raw            []*state.Message
+	UnreadDivider  chatUnreadDivider
 }
 
 // chatRow is a single immutable display entry inside a chatTimelineModel.
@@ -62,11 +73,12 @@ type chatRow struct {
 // chatTimelineModel is the single immutable display projection shared by
 // layout, virtualization, sticky avatars, scrolling, and row rendering.
 type chatTimelineModel struct {
-	Source     chatTimelineSource
-	Rows       []chatRow
-	KeyToRow   map[string]int
-	EventToRow map[id.EventID]int
-	LatestReal *state.Message
+	Source           chatTimelineSource
+	Rows             []chatRow
+	KeyToRow         map[string]int
+	EventToRow       map[id.EventID]int
+	LatestReal       *state.Message
+	UnreadDividerRow int // -1 when the window shows no unread divider
 }
 
 // chatRowSnapshot is an immutable value snapshot delivered to one mounted row's
@@ -130,7 +142,8 @@ func canCompactChatMessage(cur *state.Message, headSender id.UserID, headTS time
 // bidirectional real EventID lookup.
 func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 	m := &chatTimelineModel{
-		Source: src,
+		Source:           src,
+		UnreadDividerRow: -1,
 	}
 	raw := src.Raw
 	if len(raw) == 0 {
@@ -155,8 +168,15 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 	var headSender id.UserID
 	var headTS time.Time
 	headIdx := -1
+	dividerAt := unreadDividerRawIndex(src)
 
 	for i := 0; i < len(raw); {
+		if i == dividerAt && m.UnreadDividerRow < 0 {
+			m.UnreadDividerRow = len(rows)
+			rows = append(rows, chatRow{Key: chatUnreadDividerKey, Kind: chatRowUnreadDivider, GroupHead: -1})
+			keyToRow[chatUnreadDividerKey] = m.UnreadDividerRow
+			headSender, headTS, headIdx = "", time.Time{}, -1
+		}
 		cur := raw[i]
 		if cur == nil {
 			i++
@@ -202,7 +222,7 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 			}
 
 			j := i + 1
-			for j < len(raw) && raw[j] != nil && raw[j].IsStatus && !raw[j].StatusKind.IsCall() {
+			for j < len(raw) && j != dividerAt && raw[j] != nil && raw[j].IsStatus && !raw[j].StatusKind.IsCall() {
 				j++
 			}
 			run := raw[i:j]
@@ -337,6 +357,36 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 	m.KeyToRow = keyToRow
 	m.EventToRow = eventToRow
 	return m
+}
+
+// unreadDividerRawIndex returns the index of the first raw message below
+// src's unread divider, or -1 when the divider falls outside the window or
+// has nothing below it.
+func unreadDividerRawIndex(src chatTimelineSource) int {
+	d, raw := src.UnreadDivider, src.Raw
+	after := -1
+	if d.AfterID != "" {
+		after = state.MessageIndexInSlice(raw, d.AfterID)
+	}
+	if after < 0 {
+		if d.AfterTS.IsZero() {
+			return -1
+		}
+		for i, m := range raw {
+			if m != nil && !m.IsPending && !m.Timestamp.After(d.AfterTS) {
+				after = i
+			}
+		}
+		// Every loaded message is newer: the divider sits above the window
+		// unless the window already starts at the beginning of the room.
+		if after < 0 && src.HasMoreOlder {
+			return -1
+		}
+	}
+	if after+1 >= len(raw) {
+		return -1
+	}
+	return after + 1
 }
 
 // Len returns the number of compiled display rows.

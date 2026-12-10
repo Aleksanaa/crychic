@@ -23,6 +23,9 @@ const (
 	chatAtBottomThreshold       = core.Points(8)
 	chatAwayFromBottomThreshold = core.Points(24)
 	chatMinHydrationMsgCount    = 5
+	// chatUnreadDividerViewPos places the unread divider a quarter down the
+	// viewport, keeping a few read messages above it as context.
+	chatUnreadDividerViewPos = 0.25
 )
 
 // chatScrollMode is the single mutually exclusive scroll state of a chatView.
@@ -177,6 +180,14 @@ type chatView struct {
 	jumpSeq          uint64
 	jumpCancel       context.CancelFunc
 
+	// divider is the unread divider frozen when the user entered dividerRoom.
+	divider     chatUnreadDivider
+	dividerRoom id.RoomID
+	// markerFocusPending holds while the divider's surrounding history loads
+	// outside the live window; the focused timeline that arrives scrolls to
+	// the divider instead of highlighting a jump target.
+	markerFocusPending bool
+
 	scrollY core.Points
 	mode    chatScrollMode
 	pin     chatPinTarget
@@ -196,8 +207,9 @@ type chatView struct {
 	lastLoadEndKey   string
 	onLoadMoreAtEnd  func(id.RoomID)
 
-	// Optional hook used in tests to simulate async anchor pagination without Matrix.
+	// Optional hooks used in tests to simulate async history loads without Matrix.
 	loadMessageContextFn func(ctx context.Context, roomID id.RoomID, target id.EventID) bool
+	focusReadMarkerFn    func(ctx context.Context, roomID id.RoomID, marker id.EventID) (id.EventID, bool)
 
 	// Reactive signals owned and mutated exclusively on the UI thread.
 	bindCx            *core.Scope
@@ -429,6 +441,7 @@ func (v *chatView) syncAwayFromBottom() {
 
 func (v *chatView) cancelJumpLocked() {
 	v.jumpSeq++
+	v.markerFocusPending = false
 	if v.jumpCancel != nil {
 		v.jumpCancel()
 		v.jumpCancel = nil
@@ -879,6 +892,7 @@ func (v *chatView) OnTopSpacerLayout(laidOutH core.Points) {
 func (v *chatView) ResetForRoom(nextRoomID id.RoomID) {
 	v.mu.Lock()
 	v.resetRoomStateLocked(nextRoomID)
+	v.dividerRoom, v.divider = "", chatUnreadDivider{}
 	prof := v.prof
 	v.mu.Unlock()
 	prof.OnRoomReset(string(nextRoomID))
@@ -973,6 +987,7 @@ func (v *chatView) SyncFromStore(cx *core.Scope) {
 	v.mu.Lock()
 	prevStamp := v.lastStamp
 	deferred := held && rid == v.roomID && v.model.Len() > 0
+	needDivider := rid != "" && v.dividerRoom != rid
 	v.mu.Unlock()
 	if deferred {
 		return
@@ -980,10 +995,15 @@ func (v *chatView) SyncFromStore(cx *core.Scope) {
 
 	var src chatTimelineSource
 	var stamp chatSourceStamp
+	var divider chatUnreadDivider
+	froze := false
 	unchanged := false
 	v.host.chatStore().WithRLock(func(st *state.Store) {
 		src, stamp = readRoomSourceLocked(st, rid)
-		if prevStamp.valid && prevStamp == stamp {
+		if needDivider && len(st.Timelines[rid]) > 0 {
+			divider, froze = unreadDividerLocked(st, rid), true
+		}
+		if prevStamp.valid && prevStamp == stamp && !froze {
 			unchanged = true
 			return
 		}
@@ -998,12 +1018,43 @@ func (v *chatView) SyncFromStore(cx *core.Scope) {
 	if unchanged {
 		return
 	}
-	model := buildChatTimelineModel(src)
+	if froze {
+		v.mu.Lock()
+		if v.dividerRoom != rid {
+			v.dividerRoom, v.divider = rid, divider
+		}
+		v.mu.Unlock()
+	}
+	model := v.buildModel(src)
 	if cx != nil {
 		cx.Untrack(func() { v.ApplyModel(cx, model) })
 	} else {
 		v.ApplyModel(cx, model)
 	}
+}
+
+// unreadDividerLocked freezes rid's unread divider after its effective last
+// read message, or returns none when the room has nothing unread.
+func unreadDividerLocked(st *state.Store, rid id.RoomID) chatUnreadDivider {
+	count, lastReadID := st.UnreadSummaryLocked(rid)
+	if count == 0 {
+		return chatUnreadDivider{}
+	}
+	if idx := st.MessageIndexLocked(rid, lastReadID); idx >= 0 {
+		return chatUnreadDivider{AfterID: lastReadID, AfterTS: st.Timelines[rid][idx].Timestamp}
+	}
+	pos := st.ReadPositions[rid]
+	return chatUnreadDivider{AfterID: pos.EventID, AfterTS: pos.Timestamp}
+}
+
+// buildModel compiles src with the unread divider frozen for its room.
+func (v *chatView) buildModel(src chatTimelineSource) *chatTimelineModel {
+	v.mu.Lock()
+	if v.dividerRoom == src.RoomID {
+		src.UnreadDivider = v.divider
+	}
+	v.mu.Unlock()
+	return buildChatTimelineModel(src)
 }
 
 // ApplyModel applies a newly compiled chatTimelineModel and runs one-shot
@@ -1039,14 +1090,25 @@ func (v *chatView) ApplyModel(cx *core.Scope, model *chatTimelineModel) {
 			v.mode = chatModeFreeScroll
 		}
 		v.lastStamp = stampFromSource(model.Source)
+		markerFocus := switched && v.markerFocusPending
+		if markerFocus {
+			v.markerFocusPending = false
+		}
 		v.mu.Unlock()
 
+		target := model.Source.FocusTargetID
+		if markerFocus {
+			model = v.withMarkerDivider(model, target)
+		}
 		v.installModel(model, false)
-		if switched && model.Source.FocusTargetID != "" {
-			if idx := model.IndexByEventID(model.Source.FocusTargetID); idx >= 0 {
+		switch {
+		case markerFocus:
+			v.scrollToDivider(model, target)
+		case switched && target != "":
+			if idx := model.IndexByEventID(target); idx >= 0 {
 				v.ScrollToIndexAt(idx, 0.4, 0, false, false)
 				if v.host != nil {
-					v.host.highlightMessage(model.Source.FocusTargetID)
+					v.host.highlightMessage(target)
 				}
 			}
 		}
@@ -1228,7 +1290,138 @@ func (v *chatView) runOneShotRestore(cx *core.Scope, gen uint64, rid id.RoomID, 
 		return
 	}
 
-	v.applyOneShotRestore(cx, gen, rid, pos, hasPos, anchorIdx, unread, lastReadIdx, model.LatestReal)
+	v.restoreOrFocusMarker(cx, gen, rid, pos, hasPos, anchorIdx, unread, lastReadIdx, model)
+}
+
+// restoreOrFocusMarker runs the one-shot restore, first loading the history
+// around the unread divider when many messages are unread and the divider
+// lies outside the loaded window.
+func (v *chatView) restoreOrFocusMarker(
+	cx *core.Scope, gen uint64, rid id.RoomID,
+	pos state.ReadPosition, hasPos bool, anchorIdx, unread, lastReadIdx int, model *chatTimelineModel,
+) {
+	savedAnchor := pos.ScrollAnchorID != "" && anchorIdx >= 0
+	if !savedAnchor && unread >= chatAutoFollowMaxUnread && model.UnreadDividerRow < 0 && lastReadIdx < 0 {
+		marker := pos.EventID
+		v.mu.Lock()
+		if v.dividerRoom == rid {
+			marker = v.divider.AfterID
+		}
+		v.mu.Unlock()
+		if marker != "" && v.focusReadMarkerAsync(cx, gen, rid, marker) {
+			return
+		}
+	}
+	v.applyOneShotRestore(cx, gen, rid, pos, hasPos, anchorIdx, unread, lastReadIdx, model)
+}
+
+// focusReadMarkerAsync loads the history around marker as a focused timeline,
+// which ApplyModel then scrolls to the unread divider. It reports whether the
+// restore now waits for that load.
+func (v *chatView) focusReadMarkerAsync(cx *core.Scope, gen uint64, rid id.RoomID, marker id.EventID) bool {
+	loader := v.focusReadMarkerFn
+	if loader == nil && v.host != nil && v.host.chatMatrix() != nil {
+		loader = v.host.chatMatrix().FocusReadMarker
+	}
+	postCx := v.rootScope(cx)
+	if loader == nil || postCx == nil {
+		return false
+	}
+	v.mu.Lock()
+	if v.markerFocusPending {
+		v.mu.Unlock()
+		return true
+	}
+	if v.roomGen != gen || v.restored || v.userDragging {
+		v.mu.Unlock()
+		return false
+	}
+	v.cancelJumpLocked()
+	ctx, cancel := context.WithCancel(context.Background())
+	v.markerFocusPending = true
+	v.jumpCancel = cancel
+	seq := v.jumpSeq
+	v.mu.Unlock()
+	v.prof.Record(uiprof.ActorUI, "scroll.restore_marker_focus", string(rid), map[string]any{"marker": string(marker)})
+
+	go func() {
+		defer cancel()
+		resolved, found := loader(ctx, rid, marker)
+		postCx.Post(func() {
+			v.mu.Lock()
+			waiting := v.jumpSeq == seq && v.markerFocusPending && v.roomGen == gen
+			if waiting {
+				v.markerFocusPending = false
+				v.jumpCancel = nil
+				v.restored = true
+				v.pendingRestore = false
+			}
+			model := v.model
+			v.mu.Unlock()
+			if !waiting || model == nil {
+				return
+			}
+			if !found {
+				// Stay as close to the unread messages as the window allows.
+				v.ScrollToIndexAt(0, 0, 0, false, false)
+				v.syncAwayFromBottom()
+				if v.host != nil {
+					v.host.showToast(locales.ChatUnreadLoadFailed(postCx))
+				}
+				return
+			}
+			// The marker resolved inside the live window, so no focused
+			// timeline arrived to consume the pending scroll.
+			model = v.withMarkerDivider(model, resolved)
+			v.installModel(model, false)
+			v.scrollToDivider(model, resolved)
+		})
+	}()
+	return true
+}
+
+// withMarkerDivider returns model with the unread divider placed just above
+// resolved, the rendered message a non-rendered read marker resolved to, when
+// the frozen divider found no place in model.
+func (v *chatView) withMarkerDivider(model *chatTimelineModel, resolved id.EventID) *chatTimelineModel {
+	if model == nil || model.UnreadDividerRow >= 0 {
+		return model
+	}
+	raw := model.Source.Raw
+	idx := state.MessageIndexInSlice(raw, resolved)
+	prev := -1
+	for k := idx - 1; k >= 0; k-- {
+		if raw[k] != nil {
+			prev = k
+			break
+		}
+	}
+	if prev < 0 {
+		return model
+	}
+	v.mu.Lock()
+	ok := v.dividerRoom == model.Source.RoomID
+	if ok {
+		v.divider = chatUnreadDivider{AfterID: raw[prev].EventID, AfterTS: raw[prev].Timestamp}
+	}
+	v.mu.Unlock()
+	if !ok {
+		return model
+	}
+	return v.buildModel(model.Source)
+}
+
+// scrollToDivider pins model's unread divider, or resolved when model has
+// none, at the reading position.
+func (v *chatView) scrollToDivider(model *chatTimelineModel, resolved id.EventID) {
+	idx := model.UnreadDividerRow
+	if idx < 0 {
+		idx = model.IndexByEventID(resolved)
+	}
+	if idx >= 0 {
+		v.ScrollToIndexAt(idx, chatUnreadDividerViewPos, 0, false, false)
+	}
+	v.syncAwayFromBottom()
 }
 
 func (v *chatView) loadAnchorContextAsync(cx *core.Scope, gen uint64, rid id.RoomID, anchorTarget id.EventID) {
@@ -1281,7 +1474,7 @@ func (v *chatView) loadAnchorContextAsync(cx *core.Scope, gen uint64, rid id.Roo
 				}
 			})
 
-			model := buildChatTimelineModel(src)
+			model := v.buildModel(src)
 			if model.Len() > 0 {
 				v.mu.Lock()
 				if v.roomGen != gen || v.restored || v.userDragging {
@@ -1301,7 +1494,7 @@ func (v *chatView) loadAnchorContextAsync(cx *core.Scope, gen uint64, rid id.Roo
 			if !found || anchorIdx < 0 {
 				pos.ScrollAnchorID, pos.ScrollAnchorOffset, anchorIdx = "", 0, -1
 			}
-			v.applyOneShotRestore(postCx, gen, rid, pos, hasPos, anchorIdx, unread, lastReadIdx, model.LatestReal)
+			v.restoreOrFocusMarker(postCx, gen, rid, pos, hasPos, anchorIdx, unread, lastReadIdx, model)
 		})
 	}()
 }
@@ -1336,10 +1529,11 @@ func (v *chatView) applyUnreadAutoFollow(cx *core.Scope, gen uint64, rid id.Room
 
 func (v *chatView) applyOneShotRestore(
 	cx *core.Scope, gen uint64, rid id.RoomID,
-	pos state.ReadPosition, hasPos bool, anchorIdx, unread, lastReadIdx int, latest *state.Message,
+	pos state.ReadPosition, hasPos bool, anchorIdx, unread, lastReadIdx int, model *chatTimelineModel,
 ) {
+	latest := model.LatestReal
 	v.mu.Lock()
-	if v.roomGen != gen || v.restored || v.userDragging {
+	if v.roomGen != gen || v.restored || v.userDragging || v.markerFocusPending {
 		v.mu.Unlock()
 		return
 	}
@@ -1359,6 +1553,9 @@ func (v *chatView) applyOneShotRestore(
 	case pos.ScrollAnchorID != "" && anchorIdx >= 0:
 		logRestore("saved_anchor", map[string]any{"anchor_idx": anchorIdx, "anchor_id": string(pos.ScrollAnchorID), "anchor_offset": pos.ScrollAnchorOffset})
 		v.ScrollToIndexAt(anchorIdx, 0, -core.Points(pos.ScrollAnchorOffset), false, false)
+	case unread >= chatAutoFollowMaxUnread && model.UnreadDividerRow >= 0:
+		logRestore("unread_divider", map[string]any{"divider_idx": model.UnreadDividerRow})
+		v.ScrollToIndexAt(model.UnreadDividerRow, chatUnreadDividerViewPos, 0, false, false)
 	case unread >= chatAutoFollowMaxUnread && lastReadIdx >= 0:
 		logRestore("unread_marker", map[string]any{"last_read_idx": lastReadIdx})
 		v.ScrollToIndexAt(lastReadIdx, 1.0, 0, false, false)
@@ -1753,7 +1950,13 @@ func (v *chatView) OnScroll(cx *core.Scope, ev core.ScrollEvent) {
 	if tryReturnToLive && v.trySeamlessReturnToLive(roomID) {
 		return
 	}
-	if focused || !restored {
+	if !restored {
+		return
+	}
+	if focused {
+		if visOK && lastVisReadMsg != nil && v.isChatFocused(cx, roomID) && v.focusedContinuesReading(roomID) {
+			v.markRoomReadUpTo(roomID, lastVisReadMsg, false)
+		}
 		return
 	}
 
@@ -2146,7 +2349,7 @@ func (v *chatView) trySeamlessReturnToLive(roomID id.RoomID) bool {
 		liveSrc.Raw = slices.Clone(st.Timelines[roomID])
 	})
 
-	liveModel := buildChatTimelineModel(liveSrc)
+	liveModel := v.buildModel(liveSrc)
 	liveTopIdx := liveModel.IndexByEventID(topID)
 	if liveTopIdx < 0 {
 		return false
@@ -2215,7 +2418,7 @@ func (v *chatView) ScrollToBottomAndMarkRead(cx *core.Scope, roomID id.RoomID, a
 
 	if exitedFocused {
 		animated = false
-		liveModel := buildChatTimelineModel(liveSrc)
+		liveModel := v.buildModel(liveSrc)
 		v.mu.Lock()
 		v.lastStamp = stampFromSource(liveSrc)
 		v.mu.Unlock()
@@ -2306,7 +2509,7 @@ func (v *chatView) JumpToMessage(roomID id.RoomID, eventID id.EventID) {
 		if sameContext && currentModel != nil && currentModel.IndexByEventID(target) >= 0 {
 			model = currentModel
 		} else {
-			model = buildChatTimelineModel(src)
+			model = v.buildModel(src)
 		}
 		idx := model.IndexByEventID(target)
 		if idx < 0 {
@@ -2387,6 +2590,22 @@ func (v *chatView) JumpToMessage(roomID id.RoomID, eventID id.EventID) {
 			v.host.showToast(locales.ChatOrigMsgNotFound(postCx))
 		})
 	}()
+}
+
+// focusedContinuesReading reports whether the focused history on screen holds
+// roomID's read position or the unread divider, so scrolling it reads on from
+// there instead of skipping past unread messages.
+func (v *chatView) focusedContinuesReading(roomID id.RoomID) bool {
+	if v.host == nil || v.host.chatStore() == nil {
+		return false
+	}
+	var readID id.EventID
+	v.host.chatStore().WithRLock(func(st *state.Store) {
+		readID = st.ReadPositions[roomID].EventID
+	})
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.model != nil && (v.model.UnreadDividerRow >= 0 || v.model.IndexByEventID(readID) >= 0)
 }
 
 func (v *chatView) markRoomReadUpTo(roomID id.RoomID, msg *state.Message, atBottom bool) {

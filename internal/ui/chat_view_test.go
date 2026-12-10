@@ -293,15 +293,15 @@ func TestChatViewUnreadAutoFollowMapsLastReadThroughCollapsedStatusGroup(t *test
 	cv.OnLayout(nil, core.Bounds{Size: core.Size{Width: 800, Height: 200}})
 	cv.SyncFromStore(nil)
 
-	// $read is at raw index 5, but compiled display index 1.
-	// ScrollToIndexAt(1, 1.0, 0) must pin key "$read" (rowHint=1), not raw index 5.
+	// $read is at raw index 5, but compiled display index 1, so the unread
+	// divider below it is display row 2, not raw index 6.
 	cv.mu.Lock()
 	gotMode := cv.mode
 	gotKey := cv.pin.key
 	gotHint := cv.pin.rowHint
 	cv.mu.Unlock()
-	if gotMode != chatModePinned || gotKey != "$read" || gotHint != 1 {
-		t.Fatalf("after >=8 unread restore: mode=%d key=%q hint=%d, want (Pinned, $read, 1)", gotMode, gotKey, gotHint)
+	if gotMode != chatModePinned || gotKey != chatUnreadDividerKey || gotHint != 2 {
+		t.Fatalf("after >=8 unread restore: mode=%d key=%q hint=%d, want (Pinned, %s, 2)", gotMode, gotKey, gotHint, chatUnreadDividerKey)
 	}
 	if cv.IsFollowingBottom() {
 		t.Fatal("expected IsFollowingBottom()=false after >=8 unread restore")
