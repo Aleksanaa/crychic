@@ -459,6 +459,78 @@ func (s *Service) convertStateEvent(ev *database.Event) *state.Message {
 	}
 }
 
+func isTimelineCallEventType(evtType string) bool {
+	switch evtType {
+	case event.CallInvite.Type, event.CallAnswer.Type, event.CallHangup.Type, event.CallReject.Type:
+		return true
+	default:
+		return false
+	}
+}
+
+func isVideoCallInvite(raw []byte) bool {
+	if sdp := gjson.GetBytes(raw, "offer.sdp").Str; sdp != "" {
+		for _, line := range strings.Split(sdp, "\n") {
+			line = strings.TrimSpace(strings.TrimRight(line, "\r"))
+			if line == "m=video" || strings.HasPrefix(line, "m=video ") {
+				return true
+			}
+		}
+	}
+	if meta := gjson.GetBytes(raw, "sdp_stream_metadata"); meta.Exists() && meta.IsObject() {
+		isVideo := false
+		meta.ForEach(func(_, val gjson.Result) bool {
+			if !val.IsObject() {
+				return true
+			}
+			if val.Get("purpose").Str == "m.screenshare" {
+				isVideo = true
+				return false
+			}
+			if vm := val.Get("video_muted"); vm.Exists() && vm.Type == gjson.False {
+				isVideo = true
+				return false
+			}
+			return true
+		})
+		if isVideo {
+			return true
+		}
+	}
+	return false
+}
+
+func callEventStatusKind(evtType string, raw []byte) state.StatusKind {
+	switch evtType {
+	case event.CallInvite.Type:
+		if isVideoCallInvite(raw) {
+			return state.StatusCallVideoInvite
+		}
+		return state.StatusCallVoiceInvite
+	case event.CallAnswer.Type:
+		return state.StatusCallAnswered
+	case event.CallReject.Type:
+		return state.StatusCallRejected
+	case event.CallHangup.Type:
+		switch gjson.GetBytes(raw, "reason").Str {
+		case "", string(event.CallHangupUserHangup):
+			return state.StatusCallEnded
+		case string(event.CallHangupInviteTimeout):
+			return state.StatusCallMissed
+		case string(event.CallHangupICEFailed), "ice_timeout":
+			return state.StatusCallConnectionFailed
+		case "user_busy":
+			return state.StatusCallBusy
+		case string(event.CallHangupUserMediaFailed), string(event.CallHangupUnknownError):
+			return state.StatusCallFailed
+		default:
+			return state.StatusCallEnded
+		}
+	default:
+		return state.StatusNone
+	}
+}
+
 func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	if ev == nil {
 		return nil
@@ -474,8 +546,9 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		return s.convertStateEvent(ev)
 	}
 
-	// Only render message-like events in the chat timeline.
-	if evtType != event.EventMessage.Type && evtType != event.EventSticker.Type && evtType != event.EventEncrypted.Type {
+	// Only render message-like and VoIP call lifecycle events in the chat timeline.
+	isCall := isTimelineCallEventType(evtType)
+	if evtType != event.EventMessage.Type && evtType != event.EventSticker.Type && evtType != event.EventEncrypted.Type && !isCall {
 		return nil
 	}
 	// Edits are merged onto their target event; skip standalone m.replace events.
@@ -539,6 +612,15 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		return msg
 	}
 	msg.SenderDeviceInsecure = s.senderDeviceInsecure(ev)
+
+	if isCall {
+		msg.IsStatus = true
+		msg.StatusKind = callEventStatusKind(evtType, raw)
+		if msg.Timestamp.IsZero() {
+			msg.Timestamp = time.Now()
+		}
+		return msg
+	}
 
 	msg.MsgType = gjson.GetBytes(raw, "msgtype").Str
 	msg.IsSticker = evtType == event.EventSticker.Type

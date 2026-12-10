@@ -425,6 +425,19 @@ func uniqueStatusGroupActors(items []*state.Message, limit int) []statusGroupAct
 	return out
 }
 
+func callStatusIcon(kind state.StatusKind) *core.SVG {
+	switch kind {
+	case state.StatusCallVoiceInvite, state.StatusCallAnswered:
+		return lucide.Phone()
+	case state.StatusCallVideoInvite:
+		return lucide.Video()
+	case state.StatusCallMissed:
+		return lucide.PhoneMissed()
+	default:
+		return lucide.PhoneOff()
+	}
+}
+
 func (a *App) statusLineNode(cx *core.Scope, m *state.Message, roomIDFn func() id.RoomID) core.Node {
 	if m == nil {
 		return core.View{}
@@ -455,7 +468,60 @@ func (a *App) statusLineNode(cx *core.Scope, m *state.Message, roomIDFn func() i
 		tip = a.tooltipFunc(func() string { return locales.DateTimeFull(cx, ts) })
 	}
 
-	return core.View{
+	isCall := m.StatusKind.IsCall()
+	textNode := core.Text{
+		SpansFunc: func() []core.Span {
+			return buildStatusSpans(locales.For(cx), m, actorPill, targetPill)
+		},
+		StyleFunc: func() core.Style {
+			st := core.Style{
+				MaxWidth:   core.Pct(100),
+				FontSize:   12.5,
+				LineHeight: 20,
+				Color:      a.palette().Subtext0,
+				TextAlign:  core.TextAlignCenter,
+			}
+			if isCall {
+				st.FlexShrink = core.Shrink(1)
+				st.MinWidth = core.Pt(0)
+			}
+			return st
+		},
+	}
+
+	var rowChildren []core.Node
+	if isCall {
+		iconSVG := callStatusIcon(m.StatusKind)
+		rowChildren = []core.Node{
+			core.View{
+				Style: core.Style{
+					MaxWidth:       core.Pct(100),
+					Direction:      core.Row,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					Gap:            6,
+				},
+				Children: []core.Node{
+					core.Icon{
+						TestID: "status-call-icon",
+						SVG:    iconSVG,
+						StyleFunc: func() core.Style {
+							return core.Style{
+								FontSize:   13.5,
+								Color:      a.palette().Subtext0,
+								FlexShrink: core.NoShrink,
+							}
+						},
+					},
+					textNode,
+				},
+			},
+		}
+	} else {
+		rowChildren = []core.Node{textNode}
+	}
+
+	rowNode := core.View{
 		TestID:  "status-message-row",
 		Tooltip: tip,
 		Style: core.Style{
@@ -464,23 +530,60 @@ func (a *App) statusLineNode(cx *core.Scope, m *state.Message, roomIDFn func() i
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifyCenter,
 		},
-		Children: []core.Node{
-			core.Text{
-				SpansFunc: func() []core.Span {
-					return buildStatusSpans(locales.For(cx), m, actorPill, targetPill)
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{
-						MaxWidth:   core.Pct(100),
-						FontSize:   12.5,
-						LineHeight: 20,
-						Color:      a.palette().Subtext0,
-						TextAlign:  core.TextAlignCenter,
+		Children: rowChildren,
+	}
+
+	if m.EventID == "" {
+		return rowNode
+	}
+
+	msgCopy := *m
+	return a.adwContextMenu(
+		core.Style{Width: core.Pct(100)},
+		nil,
+		rowNode,
+		a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.MsgCopyText(cx) }, func() {
+			if txt := formatStatusPlainText(locales.For(cx), &msgCopy); txt != "" {
+				cx.SetClipboard(txt)
+				a.showToast(locales.MsgCopiedMessage(cx))
+			}
+		}),
+		core.Show{
+			When: func() bool {
+				rid := msgCopy.RoomID
+				if rid == "" {
+					rid = roomIDFn()
+				}
+				return matrix.FormatMessageLink(rid, msgCopy.EventID) != ""
+			},
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.Link, func() string { return locales.MsgCopyMessageLink(menuCx) }, func() {
+					rid := msgCopy.RoomID
+					if rid == "" {
+						rid = roomIDFn()
 					}
-				},
+					if link := matrix.FormatMessageLink(rid, msgCopy.EventID); link != "" {
+						menuCx.SetClipboard(link)
+						a.showToast(locales.MsgCopiedMessageLink(menuCx))
+					}
+				})
 			},
 		},
-	}
+		core.Show{
+			When: func() bool {
+				return a.showMessageProperties != nil && a.showMessageProperties.Get() && msgCopy.EventID != ""
+			},
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.Info, func() string { return locales.MsgProperties(menuCx) }, func() {
+					target := msgCopy
+					if target.RoomID == "" {
+						target.RoomID = roomIDFn()
+					}
+					a.openMessageProperties(&target)
+				})
+			},
+		},
+	)
 }
 
 func (a *App) statusGroupRow(cx *core.Scope, snapAt func() chatRowSnapshot) core.Node {

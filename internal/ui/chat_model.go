@@ -22,6 +22,7 @@ const (
 	// events rendered individually; longer runs collapse into one expandable row.
 	chatStatusGroupThreshold = 3
 
+	chatStatusKeyPrefix      = "status:"
 	chatStatusGroupKeyPrefix = "status-group:"
 )
 
@@ -162,14 +163,49 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 			continue
 		}
 		if cur.IsStatus {
-			j := i + 1
-			for j < len(raw) && raw[j] != nil && raw[j].IsStatus {
-				j++
-			}
-			run := raw[i:j]
 			headSender = ""
 			headTS = time.Time{}
 			headIdx = -1
+
+			// Call lifecycle events stay individually visible so missed or active
+			// calls are never buried inside a collapsed "room updates" group.
+			if cur.StatusKind.IsCall() {
+				rowIdx := len(rows)
+				var realID id.EventID
+				var readMsg *state.Message
+				if isRealPersistableEvent(cur) {
+					realID = cur.EventID
+					readMsg = cur
+				}
+				key := chatMessageKey(cur)
+				if key != "" {
+					key = chatStatusKeyPrefix + key
+				}
+				row := chatRow{
+					Key:           key,
+					Kind:          chatRowStatus,
+					Msg:           cur,
+					GroupHead:     -1,
+					AnchorEventID: realID,
+					ReadEventID:   realID,
+					ReadMsg:       readMsg,
+				}
+				rows = append(rows, row)
+				if row.Key != "" {
+					keyToRow[row.Key] = rowIdx
+				}
+				if cur.EventID != "" {
+					eventToRow[cur.EventID] = rowIdx
+				}
+				i++
+				continue
+			}
+
+			j := i + 1
+			for j < len(raw) && raw[j] != nil && raw[j].IsStatus && !raw[j].StatusKind.IsCall() {
+				j++
+			}
+			run := raw[i:j]
 
 			if len(run) > chatStatusGroupThreshold {
 				items := append([]*state.Message(nil), run...)
@@ -221,8 +257,12 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 						realID = it.EventID
 						readMsg = it
 					}
+					key := chatMessageKey(it)
+					if key != "" {
+						key = chatStatusKeyPrefix + key
+					}
 					row := chatRow{
-						Key:           chatMessageKey(it),
+						Key:           key,
 						Kind:          chatRowStatus,
 						Msg:           it,
 						GroupHead:     -1,
@@ -324,6 +364,9 @@ func normalizeAnchorEventID(evID id.EventID) id.EventID {
 	s := string(evID)
 	if strings.HasPrefix(s, chatStatusGroupKeyPrefix) {
 		return id.EventID(strings.TrimPrefix(s, chatStatusGroupKeyPrefix))
+	}
+	if strings.HasPrefix(s, chatStatusKeyPrefix) {
+		return id.EventID(strings.TrimPrefix(s, chatStatusKeyPrefix))
 	}
 	return evID
 }

@@ -1387,6 +1387,13 @@ func (s *Service) RedactMessage(ctx context.Context, roomID id.RoomID, eventID i
 			for _, msg := range msgs {
 				if msg != nil && msg.EventID == eventID {
 					msg.IsRedacted = true
+					msg.IsStatus = false
+					msg.StatusKind = state.StatusNone
+					msg.StatusTarget = ""
+					msg.StatusTargetName = ""
+					msg.StatusValue = ""
+					msg.StatusPrevValue = ""
+					msg.StatusReason = ""
 					msg.IsEdited = false
 					msg.RedactedBySender = self
 					msg.RedactedByName = selfName

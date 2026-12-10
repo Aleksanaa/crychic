@@ -350,7 +350,7 @@ type Location struct {
 	ThumbHeight int
 }
 
-// StatusKind classifies a Matrix room state event shown inline in the timeline.
+// StatusKind classifies a Matrix room state or call event shown inline in the timeline.
 type StatusKind uint8
 
 const (
@@ -392,7 +392,34 @@ const (
 	StatusSpaceChildAdded
 	StatusSpaceChildRemoved
 	StatusGenericUpdated
+	StatusCallVoiceInvite
+	StatusCallVideoInvite
+	StatusCallAnswered
+	StatusCallEnded
+	StatusCallMissed
+	StatusCallConnectionFailed
+	StatusCallBusy
+	StatusCallFailed
+	StatusCallRejected
 )
+
+// IsCall reports whether k represents a VoIP call lifecycle event.
+func (k StatusKind) IsCall() bool {
+	switch k {
+	case StatusCallVoiceInvite,
+		StatusCallVideoInvite,
+		StatusCallAnswered,
+		StatusCallEnded,
+		StatusCallMissed,
+		StatusCallConnectionFailed,
+		StatusCallBusy,
+		StatusCallFailed,
+		StatusCallRejected:
+		return true
+	default:
+		return false
+	}
+}
 
 // Member represents a room participant in the right sidebar.
 type Member struct {

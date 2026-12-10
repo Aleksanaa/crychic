@@ -163,6 +163,24 @@ func formatStatusWithTokens(msgs locales.Messages, m *state.Message, actor, targ
 		return msgs.StatusSpaceChildRemoved(actor)
 	case state.StatusGenericUpdated:
 		return msgs.StatusGenericUpdated(actor, m.StatusValue)
+	case state.StatusCallVoiceInvite:
+		return msgs.StatusCallVoiceInvite(actor)
+	case state.StatusCallVideoInvite:
+		return msgs.StatusCallVideoInvite(actor)
+	case state.StatusCallAnswered:
+		return msgs.StatusCallAnswered(actor)
+	case state.StatusCallEnded:
+		return msgs.StatusCallEnded(actor)
+	case state.StatusCallMissed:
+		return msgs.StatusCallMissed(actor)
+	case state.StatusCallConnectionFailed:
+		return msgs.StatusCallConnectionFailed(actor)
+	case state.StatusCallBusy:
+		return msgs.StatusCallBusy(actor)
+	case state.StatusCallFailed:
+		return msgs.StatusCallFailed(actor)
+	case state.StatusCallRejected:
+		return msgs.StatusCallRejected(actor)
 	default:
 		return m.Body
 	}

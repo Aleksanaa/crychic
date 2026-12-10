@@ -544,6 +544,13 @@ func (s *Service) applySyncReactionAndRedactionUpdates(
 								redactorName = s.resolveMemberName(roomID, info.sender)
 							}
 							msg.IsRedacted = true
+							msg.IsStatus = false
+							msg.StatusKind = state.StatusNone
+							msg.StatusTarget = ""
+							msg.StatusTargetName = ""
+							msg.StatusValue = ""
+							msg.StatusPrevValue = ""
+							msg.StatusReason = ""
 							msg.IsEdited = false
 							msg.RedactedBySender = info.sender
 							msg.RedactedByName = redactorName
@@ -808,6 +815,25 @@ func (s *Service) ingestDecryptedEvent(roomID id.RoomID, ev *database.Event) {
 	}
 	msg := s.convertEvent(ev)
 	if msg == nil {
+		// Drop any stale undecrypted placeholder when decryption reveals a
+		// non-timeline event (such as m.call.candidates, reactions, or edits).
+		if ev.ID == "" {
+			return
+		}
+		s.store.WithLock(func(st *state.Store) {
+			if ft := st.FocusedTimelines[roomID]; ft != nil {
+				if idx := state.MessageIndexInSlice(ft.Messages, ev.ID); idx >= 0 {
+					ft.Messages = append(ft.Messages[:idx], ft.Messages[idx+1:]...)
+					ft.Rev++
+				}
+			}
+			if idx := st.MessageIndexLocked(roomID, ev.ID); idx >= 0 {
+				tl := st.Timelines[roomID]
+				st.Timelines[roomID] = append(tl[:idx], tl[idx+1:]...)
+				st.TimelineRev[roomID]++
+				updateRoomPreviewFromTimelineLocked(st, roomID)
+			}
+		})
 		return
 	}
 	var savePos state.ReadPosition

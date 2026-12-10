@@ -144,6 +144,15 @@ var Parameters = map[string][]string{
 	"StatusSpaceChildAdded":             {"actor"},
 	"StatusSpaceChildRemoved":           {"actor"},
 	"StatusGenericUpdated":              {"actor", "value"},
+	"StatusCallVoiceInvite":             {"actor"},
+	"StatusCallVideoInvite":             {"actor"},
+	"StatusCallAnswered":                {"actor"},
+	"StatusCallEnded":                   {"actor"},
+	"StatusCallMissed":                  {"actor"},
+	"StatusCallConnectionFailed":        {"actor"},
+	"StatusCallBusy":                    {"actor"},
+	"StatusCallFailed":                  {"actor"},
+	"StatusCallRejected":                {"actor"},
 	"MsgDeletedSelf":                    {"actor"},
 	"MsgDeletedSelfReason":              {"actor", "reason"},
 	"MsgDeletedOther":                   {"actor", "sender"},
@@ -378,6 +387,15 @@ type Translation struct {
 	StatusSpaceChildAdded             func(actor string) string
 	StatusSpaceChildRemoved           func(actor string) string
 	StatusGenericUpdated              func(actor string, value string) string
+	StatusCallVoiceInvite             func(actor string) string
+	StatusCallVideoInvite             func(actor string) string
+	StatusCallAnswered                func(actor string) string
+	StatusCallEnded                   func(actor string) string
+	StatusCallMissed                  func(actor string) string
+	StatusCallConnectionFailed        func(actor string) string
+	StatusCallBusy                    func(actor string) string
+	StatusCallFailed                  func(actor string) string
+	StatusCallRejected                func(actor string) string
 	MsgDeletedSelf                    func(actor string) string
 	MsgDeletedSelfReason              func(actor string, reason string) string
 	MsgDeletedOther                   func(actor string, sender string) string
@@ -2547,6 +2565,33 @@ func Supply(lang string, t Translation) {
 	}
 	if t.StatusGenericUpdated != nil {
 		s.StatusGenericUpdated = t.StatusGenericUpdated
+	}
+	if t.StatusCallVoiceInvite != nil {
+		s.StatusCallVoiceInvite = t.StatusCallVoiceInvite
+	}
+	if t.StatusCallVideoInvite != nil {
+		s.StatusCallVideoInvite = t.StatusCallVideoInvite
+	}
+	if t.StatusCallAnswered != nil {
+		s.StatusCallAnswered = t.StatusCallAnswered
+	}
+	if t.StatusCallEnded != nil {
+		s.StatusCallEnded = t.StatusCallEnded
+	}
+	if t.StatusCallMissed != nil {
+		s.StatusCallMissed = t.StatusCallMissed
+	}
+	if t.StatusCallConnectionFailed != nil {
+		s.StatusCallConnectionFailed = t.StatusCallConnectionFailed
+	}
+	if t.StatusCallBusy != nil {
+		s.StatusCallBusy = t.StatusCallBusy
+	}
+	if t.StatusCallFailed != nil {
+		s.StatusCallFailed = t.StatusCallFailed
+	}
+	if t.StatusCallRejected != nil {
+		s.StatusCallRejected = t.StatusCallRejected
 	}
 	if t.MsgDeletedSelf != nil {
 		s.MsgDeletedSelf = t.MsgDeletedSelf
@@ -7406,6 +7451,214 @@ func (msgs Messages) StatusGenericUpdated(actor string, value string) string {
 			return msgs.arg(actor) + " updated " + msgs.arg(value)
 		case "zh-Hans":
 			return actor + " 更新了 " + value
+		}
+	}
+}
+
+// StatusCallVoiceInvite says "{actor} started a voice call"
+// in the language the app shows under cx.
+func StatusCallVoiceInvite(cx *core.Scope, actor string) string {
+	return For(cx).StatusCallVoiceInvite(actor)
+}
+
+// StatusCallVoiceInvite is the package's StatusCallVoiceInvite in the language of msgs.
+func (msgs Messages) StatusCallVoiceInvite(actor string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StatusCallVoiceInvite(actor))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].StatusCallVoiceInvite; f != nil {
+			return f(actor)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(actor) + " started a voice call"
+		case "zh-Hans":
+			return actor + " 发起了语音通话"
+		}
+	}
+}
+
+// StatusCallVideoInvite says "{actor} started a video call"
+// in the language the app shows under cx.
+func StatusCallVideoInvite(cx *core.Scope, actor string) string {
+	return For(cx).StatusCallVideoInvite(actor)
+}
+
+// StatusCallVideoInvite is the package's StatusCallVideoInvite in the language of msgs.
+func (msgs Messages) StatusCallVideoInvite(actor string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StatusCallVideoInvite(actor))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].StatusCallVideoInvite; f != nil {
+			return f(actor)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(actor) + " started a video call"
+		case "zh-Hans":
+			return actor + " 发起了视频通话"
+		}
+	}
+}
+
+// StatusCallAnswered says "{actor} answered the call"
+// in the language the app shows under cx.
+func StatusCallAnswered(cx *core.Scope, actor string) string {
+	return For(cx).StatusCallAnswered(actor)
+}
+
+// StatusCallAnswered is the package's StatusCallAnswered in the language of msgs.
+func (msgs Messages) StatusCallAnswered(actor string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StatusCallAnswered(actor))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].StatusCallAnswered; f != nil {
+			return f(actor)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(actor) + " answered the call"
+		case "zh-Hans":
+			return actor + " 接听了通话"
+		}
+	}
+}
+
+// StatusCallEnded says "{actor} ended the call"
+// in the language the app shows under cx.
+func StatusCallEnded(cx *core.Scope, actor string) string { return For(cx).StatusCallEnded(actor) }
+
+// StatusCallEnded is the package's StatusCallEnded in the language of msgs.
+func (msgs Messages) StatusCallEnded(actor string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StatusCallEnded(actor))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].StatusCallEnded; f != nil {
+			return f(actor)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(actor) + " ended the call"
+		case "zh-Hans":
+			return actor + " 结束了通话"
+		}
+	}
+}
+
+// StatusCallMissed says "Unanswered call from {actor}"
+// in the language the app shows under cx.
+func StatusCallMissed(cx *core.Scope, actor string) string { return For(cx).StatusCallMissed(actor) }
+
+// StatusCallMissed is the package's StatusCallMissed in the language of msgs.
+func (msgs Messages) StatusCallMissed(actor string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StatusCallMissed(actor))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].StatusCallMissed; f != nil {
+			return f(actor)
+		}
+		switch lang {
+		case "", "en":
+			return "Unanswered call from " + msgs.arg(actor)
+		case "zh-Hans":
+			return actor + " 的通话无人接听"
+		}
+	}
+}
+
+// StatusCallConnectionFailed says "{actor} ended the call (connection failed)"
+// in the language the app shows under cx.
+func StatusCallConnectionFailed(cx *core.Scope, actor string) string {
+	return For(cx).StatusCallConnectionFailed(actor)
+}
+
+// StatusCallConnectionFailed is the package's StatusCallConnectionFailed in the language of msgs.
+func (msgs Messages) StatusCallConnectionFailed(actor string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StatusCallConnectionFailed(actor))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].StatusCallConnectionFailed; f != nil {
+			return f(actor)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(actor) + " ended the call (connection failed)"
+		case "zh-Hans":
+			return actor + " 结束了通话（连接失败）"
+		}
+	}
+}
+
+// StatusCallBusy says "{actor} could not answer the call (busy)"
+// in the language the app shows under cx.
+func StatusCallBusy(cx *core.Scope, actor string) string { return For(cx).StatusCallBusy(actor) }
+
+// StatusCallBusy is the package's StatusCallBusy in the language of msgs.
+func (msgs Messages) StatusCallBusy(actor string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StatusCallBusy(actor))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].StatusCallBusy; f != nil {
+			return f(actor)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(actor) + " could not answer the call (busy)"
+		case "zh-Hans":
+			return actor + " 忙线，无法接听通话"
+		}
+	}
+}
+
+// StatusCallFailed says "{actor} ended the call (call failed)"
+// in the language the app shows under cx.
+func StatusCallFailed(cx *core.Scope, actor string) string { return For(cx).StatusCallFailed(actor) }
+
+// StatusCallFailed is the package's StatusCallFailed in the language of msgs.
+func (msgs Messages) StatusCallFailed(actor string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StatusCallFailed(actor))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].StatusCallFailed; f != nil {
+			return f(actor)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(actor) + " ended the call (call failed)"
+		case "zh-Hans":
+			return actor + " 结束了通话（通话失败）"
+		}
+	}
+}
+
+// StatusCallRejected says "{actor} declined the call"
+// in the language the app shows under cx.
+func StatusCallRejected(cx *core.Scope, actor string) string {
+	return For(cx).StatusCallRejected(actor)
+}
+
+// StatusCallRejected is the package's StatusCallRejected in the language of msgs.
+func (msgs Messages) StatusCallRejected(actor string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StatusCallRejected(actor))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].StatusCallRejected; f != nil {
+			return f(actor)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(actor) + " declined the call"
+		case "zh-Hans":
+			return actor + " 拒绝了通话"
 		}
 	}
 }

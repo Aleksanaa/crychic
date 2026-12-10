@@ -2202,6 +2202,25 @@ func (a *App) deleteMessageDialog(cx *core.Scope) core.Node {
 	})
 }
 
+func fallbackStatusEventType(kind state.StatusKind) string {
+	switch kind {
+	case state.StatusCallVoiceInvite, state.StatusCallVideoInvite:
+		return "m.call.invite"
+	case state.StatusCallAnswered:
+		return "m.call.answer"
+	case state.StatusCallRejected:
+		return "m.call.reject"
+	case state.StatusCallEnded,
+		state.StatusCallMissed,
+		state.StatusCallConnectionFailed,
+		state.StatusCallBusy,
+		state.StatusCallFailed:
+		return "m.call.hangup"
+	default:
+		return "m.room.state"
+	}
+}
+
 func (a *App) openMessageProperties(m *state.Message) {
 	if m == nil {
 		return
@@ -2211,18 +2230,23 @@ func (a *App) openMessageProperties(m *state.Message) {
 		src = a.matrix.GetMessageSource(context.Background(), m.RoomID, m.EventID)
 	}
 	if src == nil {
+		evtType := "m.room.message"
+		content := map[string]any{
+			"msgtype": m.MsgType,
+			"body":    m.Body,
+		}
+		if m.IsStatus {
+			evtType = fallbackStatusEventType(m.StatusKind)
+			content = map[string]any{}
+		} else if m.FormattedBody != "" {
+			content["formatted_body"] = m.FormattedBody
+		}
 		fallback := map[string]any{
 			"event_id": m.EventID,
 			"room_id":  m.RoomID,
 			"sender":   m.Sender,
-			"type":     "m.room.message",
-			"content": map[string]any{
-				"msgtype": m.MsgType,
-				"body":    m.Body,
-			},
-		}
-		if m.FormattedBody != "" {
-			fallback["content"].(map[string]any)["formatted_body"] = m.FormattedBody
+			"type":     evtType,
+			"content":  content,
 		}
 		b, _ := json.MarshalIndent(fallback, "", "  ")
 		src = &matrix.MessageSource{
@@ -2230,7 +2254,7 @@ func (a *App) openMessageProperties(m *state.Message) {
 			RoomID:       m.RoomID,
 			Sender:       m.Sender,
 			SenderName:   m.SenderName,
-			EventType:    "m.room.message",
+			EventType:    evtType,
 			Timestamp:    m.Timestamp,
 			OriginalJSON: string(b),
 			MatrixToLink: matrix.FormatMessageLink(m.RoomID, m.EventID),
