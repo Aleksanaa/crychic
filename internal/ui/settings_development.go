@@ -28,6 +28,18 @@ func (s *settingsState) developmentPage(pageCx *core.Scope) core.Node {
 			s.app.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsAboutGroupDiagnostics(pageCx) }, nil,
 				s.app.adwActionRowFunc(
 					pageCx,
+					func() string { return locales.SettingsAboutCopyEnvironment(pageCx) },
+					func() string { return locales.SettingsAboutCopyEnvironmentDesc(pageCx) },
+					adwRowTrailingIcon(core.Icon{
+						SVG: lucide.Copy(),
+						StyleFunc: func() core.Style {
+							return core.Style{FontSize: 15, Color: s.app.palette().Subtext1}
+						},
+					}),
+					func() { s.app.copyEnvironmentInfo(s.cx) },
+				),
+				s.app.adwActionRowFunc(
+					pageCx,
 					func() string { return locales.SettingsAboutExportDiagnostics(pageCx) },
 					func() string { return locales.SettingsAboutExportDiagnosticsDesc(pageCx) },
 					core.Show{

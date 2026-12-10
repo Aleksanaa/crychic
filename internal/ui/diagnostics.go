@@ -33,6 +33,7 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 	}
 	locale := cx.Env().Locale()
 	crashes := append([]applog.Crash(nil), a.startupCrashes...)
+	capturedEnv := a.collectEnvironment(cx)
 
 	go func() {
 		logs, err := applog.Segments(logsDir)
@@ -40,11 +41,12 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 		if err == nil {
 			diag := applog.Diagnostics{
 				Info: applog.DiagnosticsInfo{
-					Version:    crychic.Version,
-					Platform:   runtime.GOOS + "/" + runtime.GOARCH,
-					Language:   langPref,
-					Locale:     locale,
-					ExportedAt: time.Now().UTC().Format(time.RFC3339),
+					Version:     crychic.Version,
+					Platform:    runtime.GOOS + "/" + runtime.GOARCH,
+					Language:    langPref,
+					Locale:      locale,
+					ExportedAt:  time.Now().UTC().Format(time.RFC3339),
+					Environment: &capturedEnv,
 				},
 				Crashes: crashes,
 				Logs:    logs,
@@ -69,6 +71,80 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 			})
 		})
 	}()
+}
+
+// collectEnvironment builds the sanitized environment report from the
+// App's current UI signals and the platform environment. Values are read
+// on the engine goroutine; the caller keeps the returned report.
+func (a *App) collectEnvironment(cx *core.Scope) applog.EnvironmentReport {
+	info := core.App()
+
+	var langPref, appearance, scheme, accent string
+	if a.language != nil {
+		langPref = a.language.Get()
+	}
+	if a.appearance != nil {
+		appearance = string(a.appearance.Get())
+	}
+	if a.colorScheme != nil {
+		scheme = string(a.colorScheme.Get())
+	}
+	if a.accentColor != nil {
+		accent = string(a.accentColor.Get())
+	}
+
+	var displays []applog.DisplaySnapshot
+	for _, d := range cx.Env().Displays() {
+		displays = append(displays, applog.DisplaySnapshot{
+			Width:       int(pointToPx(d.Frame.Size.Width, d.Scale)),
+			Height:      int(pointToPx(d.Frame.Size.Height, d.Scale)),
+			Scale:       d.Scale,
+			RefreshRate: d.RefreshRate,
+			Main:        d.Main,
+			HDR:         d.HDR,
+		})
+	}
+	win := cx.Env().Window()
+
+	gpuOK := cx.Env().SupportsGPU()
+	dark := cx.Env().Dark()
+	return applog.CollectEnvironment(applog.EnvironmentInput{
+		AppName:       info.Name,
+		AppID:         info.ID,
+		AppBuild:      info.Build,
+		Development:   info.Development,
+		OS:            "",
+		OSVersion:     "",
+		DeviceModel:   cx.Env().DeviceModel(),
+		CPUCores:      cx.Env().HardwareConcurrency(),
+		MemoryGiB:     cx.Env().DeviceMemoryGB(),
+		DisplayServer: cx.Env().DisplayServer(),
+		SupportsGPU:   &gpuOK,
+		PixelRatio:    cx.Env().PixelRatio(),
+		WindowWidth:   int(pointToPx(win.Width, cx.Env().PixelRatio())),
+		WindowHeight:  int(pointToPx(win.Height, cx.Env().PixelRatio())),
+		Displays:      displays,
+		Appearance:    appearance,
+		ColorScheme:   scheme,
+		Accent:        accent,
+		Dark:          &dark,
+		Language:      langPref,
+		Locale:        cx.Env().Locale(),
+	})
+}
+
+func pointToPx(pts core.Points, scale float32) float32 {
+	if scale > 0 {
+		return float32(pts) * scale
+	}
+	return float32(pts)
+}
+
+// copyEnvironmentInfo writes the sanitized environment report to the clipboard.
+func (a *App) copyEnvironmentInfo(cx *core.Scope) {
+	report := a.collectEnvironment(cx)
+	cx.SetClipboard(report.FormatText())
+	a.showToast(locales.SettingsAboutCopiedEnvironment(cx))
 }
 
 // openLogsFolder opens the logs directory in the system file manager.

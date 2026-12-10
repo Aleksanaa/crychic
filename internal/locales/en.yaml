@@ -475,6 +475,9 @@ settingsAboutOpenLogs: Open Logs Folder
 settingsAboutOpenLogsDesc: View log files and crash reports
 settingsAboutOpenLogsFailed: "Could not open logs folder: {err}"
 settingsAboutOpenLogsUnavailable: Logs folder is unavailable
+settingsAboutCopyEnvironment: Copy Environment Info
+settingsAboutCopyEnvironmentDesc: Copy build, library, and system details for bug reports
+settingsAboutCopiedEnvironment: Environment info copied
 
 # Room status events ({actor} and {target} may be replaced with interactive user pills)
 statusMemberJoined: "{actor} joined the room"

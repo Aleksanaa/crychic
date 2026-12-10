@@ -413,6 +413,9 @@ settingsAboutOpenLogs: 打开日志文件夹
 settingsAboutOpenLogsDesc: 查看日志文件和崩溃报告
 settingsAboutOpenLogsFailed: "无法打开日志文件夹：{err}"
 settingsAboutOpenLogsUnavailable: 日志文件夹不可用
+settingsAboutCopyEnvironment: 复制环境信息
+settingsAboutCopyEnvironmentDesc: 复制构建、库和系统详情以便反馈问题
+settingsAboutCopiedEnvironment: 环境信息已复制
 
 # Room status events
 statusMemberJoined: "{actor} 加入了房间"

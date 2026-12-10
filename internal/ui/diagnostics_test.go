@@ -117,6 +117,33 @@ func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
 	if got["logs/"+filepath.Base(seg2)] != `{"message":"second"}`+"\n" {
 		t.Fatalf("seg2 = %q", got["logs/"+filepath.Base(seg2)])
 	}
+	if info.Environment == nil {
+		t.Fatal("info.Environment is nil, want environment report in info.json")
+	}
+	if info.Environment.App.Version != crychic.Version {
+		t.Fatalf("info.Environment.App.Version = %q, want %q", info.Environment.App.Version, crychic.Version)
+	}
+}
+
+func TestAboutCopyEnvironmentInfo(t *testing.T) {
+	a := NewApp(config.Dirs{Config: t.TempDir()}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "en-US"}))
+
+	a.openSettingsTab("development")
+	app.Advance(0)
+	app.Press("text:Copy Environment Info")
+	app.Advance(0)
+
+	if !strings.Contains(app.Clipboard, "App: Crychic") {
+		t.Fatalf("clipboard = %q, want environment report", app.Clipboard)
+	}
+	if !strings.Contains(app.Clipboard, "Libraries:") && !strings.Contains(app.Clipboard, "Runtime:") {
+		t.Fatalf("clipboard missing Libraries/Runtime:\n%s", app.Clipboard)
+	}
+	app.Settle()
+	if !app.Exists("text:Environment info copied") {
+		t.Fatalf("expected Environment info copied toast, clipboard: %q", app.Clipboard)
+	}
 }
 
 func TestAboutOpenLogsFolder(t *testing.T) {
