@@ -26,7 +26,6 @@
   alsa-lib,
   icu,
   gst_all_1,
-  gsettings-desktop-schemas,
 }:
 
 stdenvNoCC.mkDerivation (finalAttrs: {
@@ -113,21 +112,11 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       gst_all_1.gst-plugins-base
       gst_all_1.gst-plugins-bad
     ];
+    # GTK's own file chooser, used without a portal, aborts without its schema.
+    gsettingsPath = lib.optionalString stdenvNoCC.hostPlatform.isLinux (glib.getSchemaDataDirPath gtk4);
     # GStreamer plug-ins that demux and decode video; gst-libav decodes
     # H.264 and AAC. Setting the plug-in path replaces GStreamer's default,
     # so it lists GStreamer's own core elements (filesrc, typefind) too.
-    # GTK's file chooser aborts when no GSettings schemas are visible,
-    # so the wrapper carries the schemas bundled with its GTK and the
-    # desktop defaults nsgo reads. libadwaita ships none.
-    gsettingsSchemas = lib.optionals stdenvNoCC.hostPlatform.isLinux [
-      gtk4
-      gsettings-desktop-schemas
-    ];
-    gsettingsPath = lib.optionalString stdenvNoCC.hostPlatform.isLinux (
-      lib.concatStringsSep ":" (
-        map (pkg: glib.getSchemaDataDirPath pkg) finalAttrs.passthru.gsettingsSchemas
-      )
-    );
     gstPlugins = lib.optionals stdenvNoCC.hostPlatform.isLinux [
       gst_all_1.gstreamer
       gst_all_1.gst-plugins-base
