@@ -472,11 +472,14 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
-				Style: core.Style{
-					Direction:  core.Row,
-					AlignItems: core.AlignCenter,
-					Gap:        7,
-					Margin:     core.Edges{Left: 18, Bottom: 4},
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Direction:     core.Row,
+						AlignItems:    core.AlignCenter,
+						Gap:           7,
+						Margin:        core.Edges{Left: 18, Bottom: 4},
+						PointerEvents: a.messageContentPointerEvents(),
+					}
 				},
 				Children: []core.Node{
 					// Curved reply spine
@@ -1759,9 +1762,10 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				},
 				StyleFunc: func() core.Style {
 					s := core.Style{
-						Direction:  core.Row,
-						AlignItems: core.AlignStart,
-						Gap:        12,
+						Direction:     core.Row,
+						AlignItems:    core.AlignStart,
+						Gap:           12,
+						PointerEvents: a.messageContentPointerEvents(),
 					}
 					// A headerless emote head row still holds its avatar.
 					if !isCompact() && isEmoteMessage(msgAt()) {

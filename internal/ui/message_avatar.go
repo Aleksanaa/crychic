@@ -67,7 +67,7 @@ func (a *App) messageGroupAvatarGutter(
 	}
 	return core.View{
 		StyleFunc: func() core.Style {
-			return core.Style{
+			st := core.Style{
 				Position:      core.Absolute,
 				Top:           core.Pt(avatarTop.Get()),
 				Bottom:        core.Pt(messageRowPadBottom),
@@ -75,6 +75,11 @@ func (a *App) messageGroupAvatarGutter(
 				Width:         core.Pt(messageAvatarSize),
 				PointerEvents: core.PointerEventsBoxNone,
 			}
+			// In selection mode the avatar is part of the selectable row.
+			if a.hasSelectedMessages() {
+				st.PointerEvents = core.PointerEventsNone
+			}
+			return st
 		},
 		Children: []core.Node{child},
 	}

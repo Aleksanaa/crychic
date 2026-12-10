@@ -22,6 +22,17 @@ func (a *App) hasSelectedMessages() bool {
 	return a.selectionActive != nil && a.selectionActive.Get()
 }
 
+// messageContentPointerEvents keeps a message row's content (reply preview,
+// sender, body, attachments) from taking the pointer in selection mode, so
+// clicks and right-clicks anywhere on the row reach the selection overlay or
+// the message's own context menu instead of the entity underneath.
+func (a *App) messageContentPointerEvents() core.PointerEvents {
+	if a.hasSelectedMessages() {
+		return core.PointerEventsNone
+	}
+	return core.PointerEventsAuto
+}
+
 func (a *App) setSelectedMessages(next map[id.EventID]bool) {
 	if a.selectedMsgs != nil {
 		a.selectedMsgs.Set(next)
