@@ -142,31 +142,30 @@
       deb = callPackage ./debian-package.nix { crychic-unwrapped = finalAttrs.finalPackage; };
       tarball = callPackage ./linux-tarball.nix { crychic-unwrapped = finalAttrs.finalPackage; };
 
+      releasePrefix = "crychic-${finalAttrs.version}-${stdenvNoCC.hostPlatform.parsed.kernel.name}-${stdenvNoCC.hostPlatform.parsed.cpu.name}";
+
       # This platform's release files, as linkFarm entries.
       releases =
-        let
-          prefix = "crychic-${finalAttrs.version}-${stdenvNoCC.hostPlatform.parsed.kernel.name}-${stdenvNoCC.hostPlatform.parsed.cpu.name}";
-        in
         {
           linux = [
             {
-              name = "${prefix}.deb";
+              name = "${finalAttrs.passthru.releasePrefix}.deb";
               path = "${finalAttrs.passthru.deb}/crychic.deb";
             }
             {
-              name = "${prefix}.tar.gz";
+              name = "${finalAttrs.passthru.releasePrefix}.tar.gz";
               path = "${finalAttrs.passthru.tarball}/crychic.tar.gz";
             }
           ];
           windows = [
             {
-              name = "${prefix}.exe";
+              name = "${finalAttrs.passthru.releasePrefix}.exe";
               path = "${finalAttrs.finalPackage}/bin/crychic.exe";
             }
           ];
           darwin = [
             {
-              name = "${prefix}.dmg";
+              name = "${finalAttrs.passthru.releasePrefix}.dmg";
               path = "${finalAttrs.passthru.dmg}/Crychic.dmg";
             }
           ];
