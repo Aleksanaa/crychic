@@ -61,19 +61,23 @@ func (s *Service) Verify(ctx context.Context, recoveryKey string) error {
 // Logout clears the session, wipes all in-memory and disk databases/caches,
 // reinitializes a clean Matrix client, and returns to the login screen.
 func (s *Service) Logout(ctx context.Context) error {
+	if !s.loggingOut.CompareAndSwap(false, true) {
+		return nil
+	}
+	defer s.loggingOut.Store(false)
 	s.discardPendingReadPositions()
 	s.flushRecentEmojiOnExit()
 	s.discardPendingRecentEmoji()
 	s.stopToDevicePoll()
-	if s.client != nil {
+	if cli := s.client; cli != nil {
 		s.publishOffline(ctx)
-		s.client.Stop()
-		s.deleteDeviceNotificationSettings(ctx)
+		cli.Stop()
+		deleteDeviceNotificationSettings(ctx, cli, s.log)
 		revokeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		if s.client.Account != nil && s.client.Account.RefreshToken != "" {
-			_ = s.client.Client.OAuthRevokeToken(revokeCtx)
-		} else if s.client.Client != nil && s.client.Client.AccessToken != "" {
-			_, _ = s.client.Client.Logout(revokeCtx)
+		if cli.Account != nil && cli.Account.RefreshToken != "" {
+			_ = cli.Client.OAuthRevokeToken(revokeCtx)
+		} else if cli.Client != nil && cli.Client.AccessToken != "" {
+			_, _ = cli.Client.Logout(revokeCtx)
 		}
 		cancel()
 	}

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/rs/zerolog"
+	"go.mau.fi/gomuks/pkg/hicli"
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -109,17 +111,18 @@ func parseLocalNotificationSettings(ad *database.AccountData) (silenced, ok bool
 // deleteDeviceNotificationSettings removes this device's entries on logout,
 // where the server supports MSC3391. Servers that delete them with the
 // device make this a no-op, and a failure only leaves a stale entry.
-func (s *Service) deleteDeviceNotificationSettings(ctx context.Context) {
-	userID, deviceID := s.ownDevice()
-	if deviceID == "" || s.client.Client == nil || s.client.Client.AccessToken == "" {
+func deleteDeviceNotificationSettings(ctx context.Context, cli *hicli.HiClient, log zerolog.Logger) {
+	if cli.Account == nil || cli.Account.DeviceID == "" || cli.Client == nil ||
+		cli.Client.HomeserverURL == nil || cli.Client.AccessToken == "" {
 		return
 	}
+	userID, deviceID := cli.Account.UserID, cli.Account.DeviceID
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	for _, evtType := range localNotificationSettingsTypes(deviceID) {
-		u := s.client.Client.BuildClientURL("unstable", "org.matrix.msc3391", "user", userID, "account_data", evtType.Type)
-		if _, err := s.client.Client.MakeRequest(ctx, http.MethodDelete, u, nil, nil); err != nil {
-			s.log.Debug().Err(err).Str("type", evtType.Type).Msg("Could not delete device notification settings")
+		u := cli.Client.BuildClientURL("unstable", "org.matrix.msc3391", "user", userID, "account_data", evtType.Type)
+		if _, err := cli.Client.MakeRequest(ctx, http.MethodDelete, u, nil, nil); err != nil {
+			log.Debug().Err(err).Str("type", evtType.Type).Msg("Could not delete device notification settings")
 		}
 	}
 }

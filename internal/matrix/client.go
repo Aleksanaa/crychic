@@ -70,6 +70,10 @@ type Service struct {
 
 	idle            atomic.Bool
 	presenceWriteMu sync.Mutex
+	// loggingOut makes Logout single-flight. A second caller returns at once
+	// instead of waiting, because hicli calls Logout via LogoutFunc from inside
+	// the sync that the running Logout is stopping.
+	loggingOut atomic.Bool
 	// lastPresence holds the event.Presence last published for the idle and preference state.
 	lastPresence atomic.Value
 
