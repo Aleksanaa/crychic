@@ -42,11 +42,13 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'push'
         with:
+          name: crychic-linux-x86_64
           path: artifacts/crychic-linux-x86_64
           retention-days: 3
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'push'
         with:
+          name: crychic-windows-x86_64.exe
           path: artifacts/crychic-windows-x86_64.exe
           retention-days: 3
       - uses: actions/upload-artifact@v7
