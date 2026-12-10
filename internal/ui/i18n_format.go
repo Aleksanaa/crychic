@@ -235,6 +235,19 @@ type pillSlot struct {
 	Pill  core.Node
 }
 
+// userWithIDSpans renders a template whose {user} is a pill for uid. The
+// Matrix ID follows the pill when name differs from it, because display
+// names can impersonate.
+func userWithIDSpans(msgs locales.Messages, template func(user string) string, uid id.UserID, name string, pill core.Node) []core.Span {
+	slot := pillTokenA
+	if name != "" && name != string(uid) {
+		slot = msgs.UserNameWithID(pillTokenA, string(uid))
+	} else {
+		name = string(uid)
+	}
+	return spliceTemplateSpans(template(slot), pillSlot{Token: pillTokenA, Text: name, Pill: pill})
+}
+
 // spliceTemplateSpans splits templated at each slot's token and puts the
 // slot's pill there, so pills follow each language's word order.
 func spliceTemplateSpans(templated string, slots ...pillSlot) []core.Span {

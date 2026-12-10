@@ -129,14 +129,11 @@ func (a *App) ignoreUserConfirmDialog(cx *core.Scope) core.Node {
 	busy := core.NewSignal(cx, false)
 	errText := core.NewSignal(cx, "")
 
-	targetName := func() string {
-		uid := a.ignoreTarget.Get()
-		name := a.userDisplayName(uid)
-		if name != string(uid) {
-			name = locales.InviteUserWithID(cx, name, string(uid))
-		}
-		return name
-	}
+	targetPill := a.adwUserPill(cx, adwUserPillOptions{
+		UserID:       a.ignoreTarget.Get,
+		FallbackName: func() string { return a.userDisplayName(a.ignoreTarget.Get()) },
+		TestID:       "ignore-user-pill",
+	})
 
 	closeDialog := func() {
 		if busy.Get() {
@@ -183,9 +180,16 @@ func (a *App) ignoreUserConfirmDialog(cx *core.Scope) core.Node {
 				Style: core.Style{Padding: core.All(16), Gap: 10},
 				Children: []core.Node{
 					core.Text{
-						ContentFunc: func() string { return locales.UserIgnoreBody(cx, targetName()) },
+						SpansFunc: func() []core.Span {
+							uid := a.ignoreTarget.Get()
+							if uid == "" {
+								return nil
+							}
+							msgs := locales.For(cx)
+							return userWithIDSpans(msgs, msgs.UserIgnoreBody, uid, a.userDisplayName(uid), targetPill)
+						},
 						StyleFunc: func() core.Style {
-							return core.Style{FontSize: 13.5, Color: a.palette().Text}
+							return core.Style{FontSize: 13.5, LineHeight: 20, Color: a.palette().Text}
 						},
 					},
 					core.View{

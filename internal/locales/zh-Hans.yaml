@@ -86,8 +86,7 @@ inviteInvitedByLabel: 邀请人
 inviteInviterLabel: "邀请人 {name}"
 inviteIgnoredToast: "已屏蔽 {name}"
 inviteIgnoreTitle: 拒绝并屏蔽？
-inviteUserWithID: "{name}（{id}）"
-inviteIgnoreBody: "你将不再看到来自 {name} 的消息和邀请。"
+inviteIgnoreBody: "你将不再看到来自 {user} 的消息和邀请。"
 inviteIgnoring: 正在屏蔽…
 sidebarNoMessagesYet: 暂无消息
 sidebarUnreadOnly: 仅显示未读房间
@@ -155,7 +154,8 @@ reportUser: 举报用户
 userIgnore: 屏蔽
 userUnignore: 取消屏蔽
 userIgnoreTitle: 屏蔽用户？
-userIgnoreBody: "你将不再看到来自 {name} 的消息和邀请。"
+userNameWithID: "{name}（{id}）"
+userIgnoreBody: "你将不再看到来自 {user} 的消息和邀请。"
 userIgnoring: 正在屏蔽…
 userIgnoredToast: "已屏蔽 {name}"
 userUnignoredToast: "已取消屏蔽 {name}"
@@ -754,8 +754,8 @@ modInviteButton: 邀请
 modInviting: 正在邀请…
 modBanMemberTitle: 封禁成员
 modKickMemberTitle: 移出成员
-modBanConfirmDesc: "确定要将 {name}（{user}）封禁出此房间吗？该成员将被移出，且在解除封禁前无法重新加入。"
-modKickConfirmDesc: "确定要将 {name}（{user}）移出此房间吗？若获得邀请或符合房间规则，该成员仍可重新加入。"
+modBanConfirmDesc: "确定要将 {user} 封禁出此房间吗？该成员将被移出，且在解除封禁前无法重新加入。"
+modKickConfirmDesc: "确定要将 {user} 移出此房间吗？若获得邀请或符合房间规则，该成员仍可重新加入。"
 modReasonLabel: 原因（可选）
 modReasonPlaceholder: 可选原因
 modBan: 封禁

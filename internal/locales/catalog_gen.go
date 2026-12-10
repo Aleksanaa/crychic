@@ -63,8 +63,7 @@ var Parameters = map[string][]string{
 	"InviteInvitedBy":                   {"name"},
 	"InviteInviterLabel":                {"name"},
 	"InviteIgnoredToast":                {"name"},
-	"InviteUserWithID":                  {"name", "id"},
-	"InviteIgnoreBody":                  {"name"},
+	"InviteIgnoreBody":                  {"user"},
 	"RoomFavUpdateFailed":               {"err"},
 	"RoomLowPrioUpdateFailed":           {"err"},
 	"RoomNotifyUpdateFailed":            {"err"},
@@ -73,7 +72,8 @@ var Parameters = map[string][]string{
 	"RoomLabel":                         {"name"},
 	"RoomMessageLabel":                  {"name"},
 	"RoomClickToJoin":                   {"target"},
-	"UserIgnoreBody":                    {"name"},
+	"UserNameWithID":                    {"name", "id"},
+	"UserIgnoreBody":                    {"user"},
 	"UserIgnoredToast":                  {"name"},
 	"UserUnignoredToast":                {"name"},
 	"UserUnignoreFailed":                {"name", "err"},
@@ -206,8 +206,8 @@ var Parameters = map[string][]string{
 	"ReactionReactEmoji":                {"emoji"},
 	"ReactionReactedBy":                 {"count"},
 	"ReactionAddPackFailed":             {"err"},
-	"ModBanConfirmDesc":                 {"name", "user"},
-	"ModKickConfirmDesc":                {"name", "user"},
+	"ModBanConfirmDesc":                 {"user"},
+	"ModKickConfirmDesc":                {"user"},
 	"ModUnbanFailed":                    {"err"},
 	"RoomSettingsSaveFailed":            {"err"},
 	"RoomSettingsAvatarUpdateFailed":    {"err"},
@@ -321,8 +321,7 @@ type Translation struct {
 	InviteInvitedBy                   func(name string) string
 	InviteInviterLabel                func(name string) string
 	InviteIgnoredToast                func(name string) string
-	InviteUserWithID                  func(name string, id string) string
-	InviteIgnoreBody                  func(name string) string
+	InviteIgnoreBody                  func(user string) string
 	RoomFavUpdateFailed               func(err string) string
 	RoomLowPrioUpdateFailed           func(err string) string
 	RoomNotifyUpdateFailed            func(err string) string
@@ -331,7 +330,8 @@ type Translation struct {
 	RoomLabel                         func(name string) string
 	RoomMessageLabel                  func(name string) string
 	RoomClickToJoin                   func(target string) string
-	UserIgnoreBody                    func(name string) string
+	UserNameWithID                    func(name string, id string) string
+	UserIgnoreBody                    func(user string) string
 	UserIgnoredToast                  func(name string) string
 	UserUnignoredToast                func(name string) string
 	UserUnignoreFailed                func(name string, err string) string
@@ -464,8 +464,8 @@ type Translation struct {
 	ReactionReactEmoji                func(emoji string) string
 	ReactionReactedBy                 func(count string) string
 	ReactionAddPackFailed             func(err string) string
-	ModBanConfirmDesc                 func(name string, user string) string
-	ModKickConfirmDesc                func(name string, user string) string
+	ModBanConfirmDesc                 func(user string) string
+	ModKickConfirmDesc                func(user string) string
 	ModUnbanFailed                    func(err string) string
 	RoomSettingsSaveFailed            func(err string) string
 	RoomSettingsAvatarUpdateFailed    func(err string) string
@@ -2531,9 +2531,6 @@ func Supply(lang string, t Translation) {
 	if t.InviteIgnoredToast != nil {
 		s.InviteIgnoredToast = t.InviteIgnoredToast
 	}
-	if t.InviteUserWithID != nil {
-		s.InviteUserWithID = t.InviteUserWithID
-	}
 	if t.InviteIgnoreBody != nil {
 		s.InviteIgnoreBody = t.InviteIgnoreBody
 	}
@@ -2560,6 +2557,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RoomClickToJoin != nil {
 		s.RoomClickToJoin = t.RoomClickToJoin
+	}
+	if t.UserNameWithID != nil {
+		s.UserNameWithID = t.UserNameWithID
 	}
 	if t.UserIgnoreBody != nil {
 		s.UserIgnoreBody = t.UserIgnoreBody
@@ -4100,48 +4100,24 @@ func InviteIgnoreTitle(cx *core.Scope) string { return textFor(cx, textInviteIgn
 // InviteIgnoreTitle is the package's InviteIgnoreTitle in the language of msgs.
 func (msgs Messages) InviteIgnoreTitle() string { return msgs.text(textInviteIgnoreTitle) }
 
-// InviteUserWithID says "{name} ({id})"
+// InviteIgnoreBody says "You will no longer see messages or invites from {user}."
 // in the language the app shows under cx.
-func InviteUserWithID(cx *core.Scope, name string, id string) string {
-	return For(cx).InviteUserWithID(name, id)
-}
-
-// InviteUserWithID is the package's InviteUserWithID in the language of msgs.
-func (msgs Messages) InviteUserWithID(name string, id string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InviteUserWithID(name, id))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].InviteUserWithID; f != nil {
-			return f(name, id)
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(name) + " (" + msgs.arg(id) + ")"
-		case "zh-Hans":
-			return name + "（" + id + "）"
-		}
-	}
-}
-
-// InviteIgnoreBody says "You will no longer see messages or invites from {name}."
-// in the language the app shows under cx.
-func InviteIgnoreBody(cx *core.Scope, name string) string { return For(cx).InviteIgnoreBody(name) }
+func InviteIgnoreBody(cx *core.Scope, user string) string { return For(cx).InviteIgnoreBody(user) }
 
 // InviteIgnoreBody is the package's InviteIgnoreBody in the language of msgs.
-func (msgs Messages) InviteIgnoreBody(name string) string {
+func (msgs Messages) InviteIgnoreBody(user string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InviteIgnoreBody(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InviteIgnoreBody(user))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if f := supplied[lang].InviteIgnoreBody; f != nil {
-			return f(name)
+			return f(user)
 		}
 		switch lang {
 		case "", "en":
-			return "You will no longer see messages or invites from " + msgs.arg(name) + "."
+			return "You will no longer see messages or invites from " + msgs.arg(user) + "."
 		case "zh-Hans":
-			return "你将不再看到来自 " + name + " 的消息和邀请。"
+			return "你将不再看到来自 " + user + " 的消息和邀请。"
 		}
 	}
 }
@@ -4735,24 +4711,48 @@ func UserIgnoreTitle(cx *core.Scope) string { return textFor(cx, textUserIgnoreT
 // UserIgnoreTitle is the package's UserIgnoreTitle in the language of msgs.
 func (msgs Messages) UserIgnoreTitle() string { return msgs.text(textUserIgnoreTitle) }
 
-// UserIgnoreBody says "You will no longer see messages or invites from {name}."
+// UserNameWithID says "{name} ({id})"
 // in the language the app shows under cx.
-func UserIgnoreBody(cx *core.Scope, name string) string { return For(cx).UserIgnoreBody(name) }
+func UserNameWithID(cx *core.Scope, name string, id string) string {
+	return For(cx).UserNameWithID(name, id)
+}
 
-// UserIgnoreBody is the package's UserIgnoreBody in the language of msgs.
-func (msgs Messages) UserIgnoreBody(name string) string {
+// UserNameWithID is the package's UserNameWithID in the language of msgs.
+func (msgs Messages) UserNameWithID(name string, id string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UserIgnoreBody(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UserNameWithID(name, id))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].UserIgnoreBody; f != nil {
-			return f(name)
+		if f := supplied[lang].UserNameWithID; f != nil {
+			return f(name, id)
 		}
 		switch lang {
 		case "", "en":
-			return "You will no longer see messages or invites from " + msgs.arg(name) + "."
+			return msgs.arg(name) + " (" + msgs.arg(id) + ")"
 		case "zh-Hans":
-			return "你将不再看到来自 " + name + " 的消息和邀请。"
+			return name + "（" + id + "）"
+		}
+	}
+}
+
+// UserIgnoreBody says "You will no longer see messages or invites from {user}."
+// in the language the app shows under cx.
+func UserIgnoreBody(cx *core.Scope, user string) string { return For(cx).UserIgnoreBody(user) }
+
+// UserIgnoreBody is the package's UserIgnoreBody in the language of msgs.
+func (msgs Messages) UserIgnoreBody(user string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UserIgnoreBody(user))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UserIgnoreBody; f != nil {
+			return f(user)
+		}
+		switch lang {
+		case "", "en":
+			return "You will no longer see messages or invites from " + msgs.arg(user) + "."
+		case "zh-Hans":
+			return "你将不再看到来自 " + user + " 的消息和邀请。"
 		}
 	}
 }
@@ -11344,50 +11344,46 @@ func ModKickMemberTitle(cx *core.Scope) string { return textFor(cx, textModKickM
 // ModKickMemberTitle is the package's ModKickMemberTitle in the language of msgs.
 func (msgs Messages) ModKickMemberTitle() string { return msgs.text(textModKickMemberTitle) }
 
-// ModBanConfirmDesc says "Ban {name} ({user}) from this room? They will be removed and prevented from rejoining until unbanned."
+// ModBanConfirmDesc says "Ban {user} from this room? They will be removed and prevented from rejoining until unbanned."
 // in the language the app shows under cx.
-func ModBanConfirmDesc(cx *core.Scope, name string, user string) string {
-	return For(cx).ModBanConfirmDesc(name, user)
-}
+func ModBanConfirmDesc(cx *core.Scope, user string) string { return For(cx).ModBanConfirmDesc(user) }
 
 // ModBanConfirmDesc is the package's ModBanConfirmDesc in the language of msgs.
-func (msgs Messages) ModBanConfirmDesc(name string, user string) string {
+func (msgs Messages) ModBanConfirmDesc(user string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModBanConfirmDesc(name, user))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModBanConfirmDesc(user))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if f := supplied[lang].ModBanConfirmDesc; f != nil {
-			return f(name, user)
+			return f(user)
 		}
 		switch lang {
 		case "", "en":
-			return "Ban " + msgs.arg(name) + " (" + msgs.arg(user) + ") from this room? They will be removed and prevented from rejoining until unbanned."
+			return "Ban " + msgs.arg(user) + " from this room? They will be removed and prevented from rejoining until unbanned."
 		case "zh-Hans":
-			return "确定要将 " + name + "（" + user + "）封禁出此房间吗？该成员将被移出，且在解除封禁前无法重新加入。"
+			return "确定要将 " + user + " 封禁出此房间吗？该成员将被移出，且在解除封禁前无法重新加入。"
 		}
 	}
 }
 
-// ModKickConfirmDesc says "Remove {name} ({user}) from this room? They can rejoin if invited or allowed by room rules."
+// ModKickConfirmDesc says "Remove {user} from this room? They can rejoin if invited or allowed by room rules."
 // in the language the app shows under cx.
-func ModKickConfirmDesc(cx *core.Scope, name string, user string) string {
-	return For(cx).ModKickConfirmDesc(name, user)
-}
+func ModKickConfirmDesc(cx *core.Scope, user string) string { return For(cx).ModKickConfirmDesc(user) }
 
 // ModKickConfirmDesc is the package's ModKickConfirmDesc in the language of msgs.
-func (msgs Messages) ModKickConfirmDesc(name string, user string) string {
+func (msgs Messages) ModKickConfirmDesc(user string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModKickConfirmDesc(name, user))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModKickConfirmDesc(user))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if f := supplied[lang].ModKickConfirmDesc; f != nil {
-			return f(name, user)
+			return f(user)
 		}
 		switch lang {
 		case "", "en":
-			return "Remove " + msgs.arg(name) + " (" + msgs.arg(user) + ") from this room? They can rejoin if invited or allowed by room rules."
+			return "Remove " + msgs.arg(user) + " from this room? They can rejoin if invited or allowed by room rules."
 		case "zh-Hans":
-			return "确定要将 " + name + "（" + user + "）移出此房间吗？若获得邀请或符合房间规则，该成员仍可重新加入。"
+			return "确定要将 " + user + " 移出此房间吗？若获得邀请或符合房间规则，该成员仍可重新加入。"
 		}
 	}
 }

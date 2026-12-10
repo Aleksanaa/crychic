@@ -586,6 +586,20 @@ func (a *App) blockInviterDialog(cx *core.Scope) core.Node {
 		}()
 	}
 
+	inviterPill := a.adwUserPill(cx, adwUserPillOptions{
+		UserID:       func() id.UserID { _, uid := inviter(); return uid },
+		RoomID:       a.blockInviteRoom.Get,
+		FallbackName: func() string { name, _ := inviter(); return name },
+		FallbackMXC: func() id.ContentURIString {
+			if !a.inviteAvatarsShown() {
+				return ""
+			}
+			inv, _ := a.inviteByID(a.blockInviteRoom.Get())
+			return inv.InviterAvatarMXC
+		},
+		TestID: "block-inviter-pill",
+	})
+
 	return a.adwPopup(cx, adwPopupSpec{
 		Open: func() bool { return a.blockInviteRoom.Get() != "" },
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -600,15 +614,16 @@ func (a *App) blockInviterDialog(cx *core.Scope) core.Node {
 				Style: core.Style{Padding: core.All(16), Gap: 10},
 				Children: []core.Node{
 					core.Text{
-						ContentFunc: func() string {
+						SpansFunc: func() []core.Span {
 							name, uid := inviter()
-							if name != string(uid) && uid != "" {
-								name = locales.InviteUserWithID(cx, name, string(uid))
+							if uid == "" {
+								return nil
 							}
-							return locales.InviteIgnoreBody(cx, name)
+							msgs := locales.For(cx)
+							return userWithIDSpans(msgs, msgs.InviteIgnoreBody, uid, name, inviterPill)
 						},
 						StyleFunc: func() core.Style {
-							return core.Style{FontSize: 13.5, Color: a.palette().Text}
+							return core.Style{FontSize: 13.5, LineHeight: 20, Color: a.palette().Text}
 						},
 					},
 					core.View{

@@ -268,7 +268,8 @@ func TestInviteDeclineAndIgnoreConfirmationFlow(t *testing.T) {
 	app.Press("text:Decline and Ignore")
 	app.Advance(0)
 	app.Find("text:Decline and Ignore?")
-	app.Find("text:You will no longer see messages or invites from Spammer (@spammer:example.org).")
+	app.Find("text:You will no longer see messages or invites from \uFFFC (@spammer:example.org).")
+	app.Find("id:block-inviter-pill")
 
 	// Cancel closes the confirmation dialog without blocking.
 	app.Press("text:Cancel")

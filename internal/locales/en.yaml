@@ -125,8 +125,7 @@ inviteInvitedByLabel: Invited by
 inviteInviterLabel: "Inviter {name}"
 inviteIgnoredToast: "Ignored {name}"
 inviteIgnoreTitle: Decline and Ignore?
-inviteUserWithID: "{name} ({id})"
-inviteIgnoreBody: "You will no longer see messages or invites from {name}."
+inviteIgnoreBody: "You will no longer see messages or invites from {user}."
 inviteIgnoring: Ignoring...
 sidebarNoMessagesYet: No messages yet
 sidebarUnreadOnly: Unread rooms only
@@ -196,7 +195,8 @@ reportUser: Report User
 userIgnore: Ignore
 userUnignore: Unignore
 userIgnoreTitle: Ignore User?
-userIgnoreBody: "You will no longer see messages or invites from {name}."
+userNameWithID: "{name} ({id})"
+userIgnoreBody: "You will no longer see messages or invites from {user}."
 userIgnoring: Ignoring...
 userIgnoredToast: "Ignored {name}"
 userUnignoredToast: "Unignored {name}"
@@ -804,8 +804,8 @@ modInviteButton: Invite
 modInviting: Inviting...
 modBanMemberTitle: Ban Member
 modKickMemberTitle: Kick Member
-modBanConfirmDesc: "Ban {name} ({user}) from this room? They will be removed and prevented from rejoining until unbanned."
-modKickConfirmDesc: "Remove {name} ({user}) from this room? They can rejoin if invited or allowed by room rules."
+modBanConfirmDesc: "Ban {user} from this room? They will be removed and prevented from rejoining until unbanned."
+modKickConfirmDesc: "Remove {user} from this room? They can rejoin if invited or allowed by room rules."
 modReasonLabel: Reason (optional)
 modReasonPlaceholder: Optional reason
 modBan: Ban

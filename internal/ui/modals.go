@@ -2211,7 +2211,7 @@ func (a *App) deleteMessageDialog(cx *core.Scope) core.Node {
 							p := a.palette()
 							return core.Style{
 								Direction:    core.Column,
-								Gap:          2,
+								Gap:          6,
 								Padding:      edgesXY(12, 9),
 								CornerRadius: 10,
 								Background:   p.CardBG,
@@ -2220,20 +2220,30 @@ func (a *App) deleteMessageDialog(cx *core.Scope) core.Node {
 							}
 						},
 						Children: []core.Node{
-							core.Text{
-								ContentFunc: func() string {
-									if m := a.deleteTarget.Get(); m != nil {
-										return m.SenderName
-									}
-									return ""
-								},
-								MaxLines: 1,
-								StyleFunc: func() core.Style {
-									return core.Style{
-										FontSize:   12.5,
-										FontWeight: core.FontWeightSemibold,
-										Color:      a.palette().Text,
-									}
+							core.View{
+								Style: core.Style{Direction: core.Row},
+								Children: []core.Node{
+									a.adwUserPill(cx, adwUserPillOptions{
+										UserID: func() id.UserID {
+											if m := a.deleteTarget.Get(); m != nil {
+												return m.Sender
+											}
+											return ""
+										},
+										RoomID: func() id.RoomID {
+											if m := a.deleteTarget.Get(); m != nil {
+												return m.RoomID
+											}
+											return ""
+										},
+										FallbackName: func() string {
+											if m := a.deleteTarget.Get(); m != nil {
+												return m.SenderName
+											}
+											return ""
+										},
+										TestID: "delete-sender-pill",
+									}),
 								},
 							},
 							core.Text{

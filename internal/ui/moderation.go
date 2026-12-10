@@ -223,6 +223,28 @@ func (a *App) moderationConfirmDialog(cx *core.Scope) core.Node {
 		}()
 	}
 
+	targetPill := a.adwUserPill(cx, adwUserPillOptions{
+		UserID: func() id.UserID {
+			if t := a.modActionTarget.Get(); t != nil {
+				return t.UserID
+			}
+			return ""
+		},
+		RoomID: func() id.RoomID {
+			if t := a.modActionTarget.Get(); t != nil {
+				return t.RoomID
+			}
+			return ""
+		},
+		FallbackName: func() string {
+			if t := a.modActionTarget.Get(); t != nil {
+				return t.DisplayName
+			}
+			return ""
+		},
+		TestID: "moderation-user-pill",
+	})
+
 	return a.adwPopup(cx, adwPopupSpec{
 		Open: func() bool { return a.modActionTarget.Get() != nil },
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -242,18 +264,20 @@ func (a *App) moderationConfirmDialog(cx *core.Scope) core.Node {
 				Style: core.Style{Padding: core.Edges{Left: 20, Right: 20, Top: 16, Bottom: 8}, Gap: 12},
 				Children: []core.Node{
 					core.Text{
-						ContentFunc: func() string {
+						SpansFunc: func() []core.Span {
 							t := a.modActionTarget.Get()
 							if t == nil {
-								return ""
+								return nil
 							}
+							msgs := locales.For(cx)
+							template := msgs.ModKickConfirmDesc
 							if t.Action == "ban" {
-								return locales.ModBanConfirmDesc(cx, t.DisplayName, string(t.UserID))
+								template = msgs.ModBanConfirmDesc
 							}
-							return locales.ModKickConfirmDesc(cx, t.DisplayName, string(t.UserID))
+							return userWithIDSpans(msgs, template, t.UserID, t.DisplayName, targetPill)
 						},
 						StyleFunc: func() core.Style {
-							return core.Style{FontSize: 13.5, Color: a.palette().Subtext1}
+							return core.Style{FontSize: 13.5, LineHeight: 20, Color: a.palette().Subtext1}
 						},
 					},
 					a.adwBoxedList(cx,
