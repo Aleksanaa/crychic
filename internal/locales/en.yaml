@@ -439,6 +439,7 @@ settingsServerSupportPage: Support Page
 settingsAboutVersion: Version
 settingsAboutCopyVersion: Copy version
 settingsAboutCopiedVersion: Copied version
+settingsAboutCommit: Commit
 settingsDevGroupTools: Developer Tools
 settingsDevShowMessageProperties: Show message properties in right-click menu
 settingsAboutGroupDiagnostics: Diagnostics

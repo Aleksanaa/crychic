@@ -18,6 +18,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"crychic"
 	"crychic/internal/config"
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
@@ -942,6 +943,9 @@ func TestPseudoLocaleCoversInvitesAndNotificationSettings(t *testing.T) {
 		"B": true, "G": true, "A": true, "#": true, "example.org": true,
 		// Theme names are product names and stay untranslated.
 		"Catppuccin Mocha": true, "Catppuccin Latte": true,
+	}
+	if crychic.Commit != "" {
+		fixture[crychic.Commit] = true
 	}
 	byteSize := regexp.MustCompile(`^\d+(\.\d+)? (B|KB|MB|GB)$`)
 	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)

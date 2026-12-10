@@ -552,6 +552,15 @@ func adwRowTrailingIcon(icon core.Node) core.Node {
 	}
 }
 
+func (a *App) adwExternalLinkIcon() core.Node {
+	return adwRowTrailingIcon(core.Icon{
+		SVG: lucide.ExternalLink(),
+		StyleFunc: func() core.Style {
+			return core.Style{FontSize: 15, Color: a.palette().Subtext1}
+		},
+	})
+}
+
 type adwToggleOption struct {
 	Label     string
 	LabelFunc func() string

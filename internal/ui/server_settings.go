@@ -274,15 +274,6 @@ func (a *App) serverCapabilitiesGroup(cx *core.Scope, caps *matrix.ServerCapabil
 	)
 }
 
-func (a *App) serverExternalLinkIcon() core.Node {
-	return adwRowTrailingIcon(core.Icon{
-		SVG: lucide.ExternalLink(),
-		StyleFunc: func() core.Style {
-			return core.Style{FontSize: 15, Color: a.palette().Subtext1}
-		},
-	})
-}
-
 func (a *App) serverAuthGroup(cx *core.Scope, auth *matrix.ServerAuth) core.Node {
 	methods := func() string {
 		if auth == nil {
@@ -309,7 +300,7 @@ func (a *App) serverAuthGroup(cx *core.Scope, auth *matrix.ServerAuth) core.Node
 		manageRow = a.adwMonoActionRowFunc(cx,
 			func() string { return locales.SettingsServerManageAccount(cx) },
 			func() string { return u },
-			a.serverExternalLinkIcon(),
+			a.adwExternalLinkIcon(),
 			func() { cx.OpenURL(u, nil) },
 		)
 	}
@@ -370,7 +361,7 @@ func (a *App) serverSupportGroup(cx *core.Scope, support *matrix.ServerSupport) 
 		rows = append(rows, a.adwMonoActionRowFunc(cx,
 			func() string { return locales.SettingsServerSupportPage(cx) },
 			func() string { return page },
-			a.serverExternalLinkIcon(),
+			a.adwExternalLinkIcon(),
 			func() { cx.OpenURL(page, nil) },
 		))
 	}

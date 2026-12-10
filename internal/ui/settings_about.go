@@ -12,6 +12,23 @@ import (
 )
 
 func (s *settingsState) aboutPage(pageCx *core.Scope) core.Node {
+	var commitRow core.Node
+	if commit := crychic.Commit; commit != "" {
+		var suffix core.Node
+		var onPress func()
+		if commitURL := crychic.CommitURL(commit); commitURL != "" {
+			suffix = s.app.adwExternalLinkIcon()
+			onPress = func() { pageCx.OpenURL(commitURL, nil) }
+		}
+		commitRow = s.app.adwMonoActionRowFunc(
+			pageCx,
+			func() string { return locales.SettingsAboutCommit(pageCx) },
+			func() string { return commit },
+			suffix,
+			onPress,
+		)
+	}
+
 	return core.View{
 		Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
 		Children: []core.Node{
@@ -26,6 +43,7 @@ func (s *settingsState) aboutPage(pageCx *core.Scope) core.Node {
 					}),
 					nil,
 				),
+				commitRow,
 			),
 		},
 	}
