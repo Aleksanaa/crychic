@@ -283,6 +283,7 @@ var Parameters = map[string][]string{
 	"MsgRepliedUserLabel":               {"name"},
 	"MsgCustomReactionCount":            {"count"},
 	"MsgReactionCount":                  {"emoji", "count"},
+	"ThreadReplyCount":                  {"count"},
 	"ModalJoinedTarget":                 {"target"},
 	"ModalMentionsLoadFailed":           {"err"},
 	"ModalSearchFailed":                 {"err"},
@@ -541,6 +542,7 @@ type Translation struct {
 	MsgRepliedUserLabel               func(name string) string
 	MsgCustomReactionCount            func(count string) string
 	MsgReactionCount                  func(emoji string, count string) string
+	ThreadReplyCount                  func(count int) string
 	ModalJoinedTarget                 func(target string) string
 	ModalMentionsLoadFailed           func(err string) string
 	ModalSearchFailed                 func(err string) string
@@ -3238,6 +3240,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.MsgReactionCount != nil {
 		s.MsgReactionCount = t.MsgReactionCount
+	}
+	if t.ThreadReplyCount != nil {
+		s.ThreadReplyCount = t.ThreadReplyCount
 	}
 	if t.ModalJoinedTarget != nil {
 		s.ModalJoinedTarget = t.ModalJoinedTarget
@@ -15155,6 +15160,45 @@ func (msgs Messages) MsgReactionCount(emoji string, count string) string {
 			return "Reaction " + msgs.arg(emoji) + " " + msgs.arg(count)
 		case "zh-Hans":
 			return "回应 " + emoji + " " + count
+		}
+	}
+}
+
+// ThreadReplyCount says "{count, plural, one {# reply} other {# replies}}"
+// in the language the app shows under cx.
+//
+// Reply count on a thread summary under its root message.
+func ThreadReplyCount(cx *core.Scope, count int) string { return For(cx).ThreadReplyCount(count) }
+
+// ThreadReplyCount is the package's ThreadReplyCount in the language of msgs.
+func (msgs Messages) ThreadReplyCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ThreadReplyCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ThreadReplyCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" reply")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" replies")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 条回复")
+			}
+			return b.String()
 		}
 	}
 }

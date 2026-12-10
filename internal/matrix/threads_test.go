@@ -41,6 +41,51 @@ func storeThreadEvent(t *testing.T, db *database.Database, evtID id.EventID, sen
 	return rowID
 }
 
+func TestReplyTargetOf(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		relatesTo string
+		want      id.EventID
+	}{
+		{"plain reply", `{"m.in_reply_to":{"event_id":"$t"}}`, "$t"},
+		{"thread fallback", `{"rel_type":"m.thread","event_id":"$root","is_falling_back":true,"m.in_reply_to":{"event_id":"$t"}}`, ""},
+		{"reply in thread", `{"rel_type":"m.thread","event_id":"$root","m.in_reply_to":{"event_id":"$t"}}`, "$t"},
+		{"thread without reply", `{"rel_type":"m.thread","event_id":"$root"}`, ""},
+	} {
+		content := json.RawMessage(`{"msgtype":"m.text","body":"x","m.relates_to":` + tc.relatesTo + `}`)
+		ev := &database.Event{Content: content}
+		ev.RelatesTo, ev.RelationType = database.GetRelatesToFromBytes(content)
+		if got := replyTargetOf(ev); got != tc.want {
+			t.Errorf("%s: replyTargetOf = %q, want %q", tc.name, got, tc.want)
+		}
+		// Encrypted events carry m.relates_to in the clear and in the plaintext.
+		enc := &database.Event{Content: json.RawMessage(`{"m.relates_to":` + tc.relatesTo + `}`), Decrypted: content}
+		enc.RelatesTo, enc.RelationType = ev.RelatesTo, ev.RelationType
+		if got := replyTargetOf(enc); got != tc.want {
+			t.Errorf("%s (encrypted): replyTargetOf = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestLatestMainMessageRowID(t *testing.T) {
+	ctx := context.Background()
+	sqlDB, db := openSearchDB(t)
+	root := storeThreadEvent(t, db, "$root", "@alice:example.org", "", 1000, false)
+	reply := storeThreadEvent(t, db, "$reply", "@alice:example.org", "$root", 2000, false)
+	for i, rowID := range []database.EventRowID{root, reply} {
+		if _, err := sqlDB.Exec(`INSERT INTO timeline (room_id, event_rowid) VALUES (?, ?)`, "!a:example.org", rowID); err != nil {
+			t.Fatalf("timeline row %d: %v", i, err)
+		}
+	}
+	got, err := latestMainMessageRowID(ctx, sqlDB, "!a:example.org")
+	if err != nil || got != root {
+		t.Fatalf("latestMainMessageRowID = %d, %v; want %d", got, err, root)
+	}
+	if got, err := latestMainMessageRowID(ctx, sqlDB, "!b:example.org"); err != nil || got != 0 {
+		t.Fatalf("empty room = %d, %v; want 0", got, err)
+	}
+}
+
 func TestQueryThreadAggregates(t *testing.T) {
 	ctx := context.Background()
 	sqlDB, db := openSearchDB(t)

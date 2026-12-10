@@ -1094,6 +1094,7 @@ msgSenderDeviceInsecure: 由所有者未验证的设备发送
 msgRepliedUserLabel: "被回复用户 {name}"
 msgCustomReactionCount: "自定义回应 {count}"
 msgReactionCount: "回应 {emoji} {count}"
+threadReplyCount: "{count, plural, other {# 条回复}}"
 msgViewStickerLabel: 查看贴纸
 msgViewSticker: 查看贴纸
 msgAddingStickerPack: 正在添加贴纸包…

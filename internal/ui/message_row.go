@@ -37,6 +37,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		return a.dayDividerRow(cx, slot.sig.GetUntracked().Day)
 	}
 	isCompact := func() bool { return slot.sig.Get().Compact }
+	threadAt := func() *state.ThreadSummary { return slot.sig.Get().Thread }
 
 	canEditMsg := a.canEditMessage
 	canDeleteMsg := a.canDeleteMessage
@@ -2127,6 +2128,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 							},
 							sendErrorBar,
 							reactionsRow,
+							a.threadSummaryRow(cx, threadAt),
 						},
 					},
 					core.Show{

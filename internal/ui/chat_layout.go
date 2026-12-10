@@ -176,6 +176,9 @@ func estimateChatRowHeight(r chatRow, width core.Points) core.Points {
 	if len(m.Reactions) > 0 {
 		h += 30
 	}
+	if r.Thread != nil {
+		h += threadSummaryRowHeight
+	}
 	return max(h, minH)
 }
 

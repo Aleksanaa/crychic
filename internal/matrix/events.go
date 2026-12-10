@@ -352,7 +352,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 						ev = s.eventCache.Get(sr.Meta.PreviewEventRowID)
 						s.mu.Unlock()
 					}
-					if ev != nil {
+					if ev != nil && threadRootOf(ev) == "" {
 						if msg := s.convertEvent(ev); msg != nil {
 							r.Preview = BuildMessagePreview(msg, st.Account.UserID, r.DMUserID != "")
 						}
@@ -499,6 +499,26 @@ func (s *Service) resolveMissingRoomPreviews(missingPreviewRows map[database.Eve
 	evts, err := s.client.DB.Event.GetByRowIDs(ctx, rowIDs...)
 	if err != nil || len(evts) == 0 {
 		return
+	}
+	// The room list previews only the main timeline, so a thread event gives
+	// way to the newest main timeline message.
+	for i, ev := range evts {
+		if threadRootOf(ev) == "" {
+			continue
+		}
+		evts[i] = nil
+		rid, ok := missingPreviewRows[ev.RowID]
+		if !ok {
+			continue
+		}
+		mainRowID, err := latestMainMessageRowID(ctx, s.sqlDB, rid)
+		if err != nil || mainRowID == 0 {
+			continue
+		}
+		if main, err := s.client.DB.Event.GetByRowIDs(ctx, mainRowID); err == nil && len(main) == 1 {
+			missingPreviewRows[mainRowID] = rid
+			evts[i] = main[0]
+		}
 	}
 	type previewUpdate struct {
 		roomID id.RoomID

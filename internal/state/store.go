@@ -576,9 +576,13 @@ func (s *Store) SpaceInvites() []Invite {
 	return out
 }
 
-// UpsertMessageLocked inserts or updates a message in a room's timeline, keeping chronological order
+// UpsertMessageLocked inserts or updates a message in a room's main timeline, keeping chronological order
 // and preserving already-resolved sender profiles, receipts, and reactions so refreshes never flash uncached state.
 func (s *Store) UpsertMessageLocked(roomID id.RoomID, msg *Message) {
+	// Thread events live in their thread, never in the main timeline.
+	if msg.ThreadRoot != "" {
+		return
+	}
 	list := s.Timelines[roomID]
 	for i, existing := range list {
 		if (msg.EventID != "" && existing.EventID == msg.EventID) ||

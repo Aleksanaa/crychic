@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -124,6 +125,7 @@ type chatSourceStamp struct {
 	rawLen         int
 	hasMoreOlder   bool
 	hasEndFooter   bool
+	threadsRev     uint64
 }
 
 func stampFromSource(src chatTimelineSource) chatSourceStamp {
@@ -953,6 +955,7 @@ func readRoomSourceLocked(st *state.Store, rid id.RoomID) (chatTimelineSource, c
 		src.HasEndFooter = ft.LoadingNewer || ft.HistoryEnd != state.HistoryReached
 		stamp := stampFromSource(src)
 		stamp.rawLen = len(ft.Messages)
+		stamp.threadsRev = st.ThreadsRev[rid]
 		return src, stamp
 	}
 	src.Rev = st.TimelineRev[rid]
@@ -961,6 +964,7 @@ func readRoomSourceLocked(st *state.Store, rid id.RoomID) (chatTimelineSource, c
 	}
 	stamp := stampFromSource(src)
 	stamp.rawLen = len(st.Timelines[rid])
+	stamp.threadsRev = st.ThreadsRev[rid]
 	return src, stamp
 }
 
@@ -1014,6 +1018,7 @@ func (v *chatView) SyncFromStore(cx *core.Scope) {
 		} else if tl := st.Timelines[rid]; len(tl) > 0 {
 			src.Raw = slices.Clone(tl)
 		}
+		src.Threads = maps.Clone(st.Threads[rid])
 	})
 	if unchanged {
 		return

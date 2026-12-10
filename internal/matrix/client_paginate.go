@@ -208,6 +208,9 @@ func (s *Service) LoadMessageContext(ctx context.Context, roomID id.RoomID, targ
 	if s == nil || s.client == nil || !s.client.IsLoggedIn() || roomID == "" || targetEventID == "" {
 		return false
 	}
+	if root := s.threadRootOfEventID(ctx, roomID, targetEventID); root != "" {
+		targetEventID = root
+	}
 
 	targetLoaded := func() bool {
 		var found bool

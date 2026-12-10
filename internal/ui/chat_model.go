@@ -58,6 +58,8 @@ type chatTimelineSource struct {
 	HasEndFooter   bool
 	Raw            []*state.Message
 	UnreadDivider  chatUnreadDivider
+	// Threads holds the summaries of thread roots, keyed by root event ID.
+	Threads map[id.EventID]state.ThreadSummary
 	// Loc is the time zone days are split in; time.Local when nil.
 	Loc *time.Location
 }
@@ -73,6 +75,7 @@ type chatRow struct {
 	AnchorEventID id.EventID // real persistable Matrix event ID for scroll anchors
 	ReadEventID   id.EventID // real persistable Matrix event ID for read-position watermarks
 	ReadMsg       *state.Message
+	Thread        *state.ThreadSummary // non-nil on thread roots with known replies
 }
 
 // chatTimelineModel is the single immutable display projection shared by
@@ -96,6 +99,7 @@ type chatRowSnapshot struct {
 	Msg         *state.Message
 	StatusItems []*state.Message
 	Day         int64
+	Thread      *state.ThreadSummary
 }
 
 // chatHeadSnapshot is the comparable sender-avatar snapshot for a mounted
@@ -364,6 +368,11 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 			ReadEventID:   realID,
 			ReadMsg:       readMsg,
 		}
+		if sum, ok := src.Threads[cur.EventID]; ok && cur.EventID != "" {
+			row.Thread = &sum
+			// The summary sits under the root, so the next message starts a new group.
+			headSender, headTS, headIdx = "", time.Time{}, -1
+		}
 		rows = append(rows, row)
 		if row.Key != "" {
 			keyToRow[row.Key] = rowIdx
@@ -536,6 +545,10 @@ func snapshotChatRow(r chatRow) chatRowSnapshot {
 		Compact: r.Compact,
 		Day:     dayDividerUnix(r),
 	}
+	if r.Thread != nil {
+		sum := *r.Thread
+		snap.Thread = &sum
+	}
 	if r.Msg != nil {
 		snap.Msg = cloneMessageSnapshot(r.Msg)
 	}
@@ -631,6 +644,9 @@ func messageSnapshotsEqual(a, b *state.Message) bool {
 
 func chatRowSnapshotEqual(a, b chatRowSnapshot) bool {
 	if a.Key != b.Key || a.Kind != b.Kind || a.Compact != b.Compact || a.Day != b.Day {
+		return false
+	}
+	if (a.Thread == nil) != (b.Thread == nil) || (a.Thread != nil && *a.Thread != *b.Thread) {
 		return false
 	}
 	if !messageSnapshotsEqual(a.Msg, b.Msg) {

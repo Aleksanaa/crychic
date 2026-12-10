@@ -45,6 +45,18 @@ func TestRoomsAndTimelineOrdering(t *testing.T) {
 	})
 }
 
+func TestMainTimelineSkipsThreadEvents(t *testing.T) {
+	st := state.NewStore()
+	rid := id.RoomID("!r:example.org")
+	st.WithLock(func(s *state.Store) {
+		s.UpsertMessageLocked(rid, &state.Message{EventID: "$root", RoomID: rid})
+		s.UpsertMessageLocked(rid, &state.Message{EventID: "$reply", RoomID: rid, ThreadRoot: "$root"})
+		if tl := s.Timelines[rid]; len(tl) != 1 || tl[0].EventID != "$root" {
+			t.Fatalf("main timeline = %v, want only the root", tl)
+		}
+	})
+}
+
 func TestReadPositionTracking(t *testing.T) {
 	st := state.NewStore()
 	rid := id.RoomID("!room:example.org")

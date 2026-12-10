@@ -121,6 +121,9 @@ func (s *Service) FocusMessage(ctx context.Context, roomID id.RoomID, targetEven
 	if s == nil || s.client == nil || !s.client.IsLoggedIn() || roomID == "" || targetEventID == "" {
 		return "", false
 	}
+	if root := s.threadRootOfEventID(ctx, roomID, targetEventID); root != "" {
+		targetEventID = root
+	}
 	resolved, err := s.focusEvent(ctx, roomID, targetEventID, false)
 	return resolved, err == nil
 }
@@ -180,7 +183,7 @@ func (s *Service) focusEvent(ctx context.Context, roomID id.RoomID, targetEventI
 			return
 		}
 		msg := s.convertEvent(ev)
-		if msg == nil {
+		if msg == nil || msg.ThreadRoot != "" {
 			return
 		}
 		if msg.EventID != "" {
@@ -330,7 +333,7 @@ func (s *Service) PaginateFocusedOlder(ctx context.Context, roomID id.RoomID) er
 		// DirectionBackward returns newest first; reverse into chronological order.
 		converted := make([]*state.Message, 0, len(resp.Events))
 		for i := len(resp.Events) - 1; i >= 0; i-- {
-			if msg := s.convertEvent(resp.Events[i]); msg != nil {
+			if msg := s.convertEvent(resp.Events[i]); msg != nil && msg.ThreadRoot == "" {
 				converted = append(converted, msg)
 			}
 		}
@@ -440,7 +443,7 @@ func (s *Service) PaginateFocusedNewer(ctx context.Context, roomID id.RoomID) er
 		// DirectionForward returns events in chronological order.
 		converted := make([]*state.Message, 0, len(resp.Events))
 		for _, ev := range resp.Events {
-			if msg := s.convertEvent(ev); msg != nil {
+			if msg := s.convertEvent(ev); msg != nil && msg.ThreadRoot == "" {
 				converted = append(converted, msg)
 			}
 		}

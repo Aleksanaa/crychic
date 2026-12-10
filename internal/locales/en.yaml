@@ -1164,6 +1164,9 @@ msgSenderDeviceInsecure: Sent from a device its owner has not verified
 msgRepliedUserLabel: "Replied user {name}"
 msgCustomReactionCount: "Custom reaction {count}"
 msgReactionCount: "Reaction {emoji} {count}"
+threadReplyCount:
+  message: "{count, plural, one {# reply} other {# replies}}"
+  description: Reply count on a thread summary under its root message.
 msgViewStickerLabel: View sticker
 msgViewSticker: View Sticker
 msgAddingStickerPack: Adding sticker pack...

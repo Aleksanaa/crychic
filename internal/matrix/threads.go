@@ -6,9 +6,11 @@ package matrix
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 
+	"github.com/tidwall/gjson"
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -23,6 +25,21 @@ func threadRootOf(ev *database.Event) id.EventID {
 		return ""
 	}
 	return ev.RelatesTo
+}
+
+// replyTargetOf returns the event ev replies to. A thread event's
+// is_falling_back reply only exists for clients without threads, so it is not
+// a reply.
+func replyTargetOf(ev *database.Event) id.EventID {
+	replyID := ev.GetReplyTo()
+	if replyID == "" || ev.RelationType != event.RelThread {
+		return replyID
+	}
+	const path = `m\.relates_to.is_falling_back`
+	if gjson.GetBytes(ev.Content, path).Bool() || gjson.GetBytes(ev.Decrypted, path).Bool() {
+		return ""
+	}
+	return replyID
 }
 
 type threadAggregate struct {
@@ -204,6 +221,25 @@ func (s *Service) refreshTouchedThreads(ctx context.Context, roots map[id.RoomID
 		}
 	}
 	return changed
+}
+
+// latestMainMessageRowID returns the newest message of roomID's main
+// timeline in the local database, or 0 when there is none.
+func latestMainMessageRowID(ctx context.Context, db *sql.DB, roomID id.RoomID) (database.EventRowID, error) {
+	if db == nil {
+		return 0, nil
+	}
+	var rowID database.EventRowID
+	err := db.QueryRowContext(ctx, `SELECT e.rowid
+		FROM timeline t JOIN event e ON e.rowid = t.event_rowid
+		WHERE t.room_id = ? AND e.state_key IS NULL
+			AND COALESCE(e.relation_type, '') NOT IN ('m.thread', 'm.replace', 'm.annotation')
+			AND COALESCE(e.decrypted_type, e.type) IN ('m.room.message', 'm.sticker', 'm.room.encrypted')
+		ORDER BY t.rowid DESC LIMIT 1`, roomID).Scan(&rowID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return rowID, err
 }
 
 // threadRootCandidates returns the IDs of evts that can be thread roots.

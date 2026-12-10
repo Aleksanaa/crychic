@@ -662,14 +662,16 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	msg.MediaThumbMime = gjson.GetBytes(raw, "info.thumbnail_info.mimetype").Str
 	msg.ServerNotice = parseServerNotice(raw, msg.MsgType)
 
-	// Reply reference + legacy reply fallback stripping (using hicli's GetReplyTo)
-	if replyID := ev.GetReplyTo(); replyID != "" {
+	// Reply reference + legacy reply fallback stripping
+	if inReplyTo := ev.GetReplyTo(); inReplyTo != "" {
 		if trimmed := event.TrimReplyFallbackText(rawBody); trimmed != "" {
 			msg.Body = trimmed
 		}
 		if msg.FormattedBody != "" {
 			msg.FormattedBody = strings.TrimSpace(event.TrimReplyFallbackHTML(msg.FormattedBody))
 		}
+	}
+	if replyID := replyTargetOf(ev); replyID != "" {
 		s.mu.Lock()
 		targetEvt := s.eventCache.GetByID(replyID)
 		s.mu.Unlock()
