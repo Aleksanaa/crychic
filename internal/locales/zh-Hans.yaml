@@ -387,8 +387,6 @@ settingsServerRoleAdmin: 管理员
 settingsServerRoleSecurity: 安全联系人
 settingsServerSupportPage: 支持页面
 settingsAboutVersion: 版本
-settingsAboutCopyVersion: 复制版本号
-settingsAboutCopiedVersion: 已复制版本号
 settingsAboutCommit: 提交
 settingsDevGroupTools: 开发者工具
 settingsDevShowMessageProperties: 在右键菜单中显示消息属性
