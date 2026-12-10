@@ -1084,13 +1084,13 @@ func TestCustomMXCReactionPillDoesNotRenderRawURI(t *testing.T) {
 	if raw := app.Query("text:" + mxc); len(raw) != 0 {
 		t.Fatalf("custom reaction must not render raw mxc URI string")
 	}
-	if cnt := app.Find("text:4"); cnt.Frame.Size.Width <= 0 {
+	if cnt := app.Find("label:Custom reaction 4 >> text:/^4$/"); cnt.Frame.Size.Width <= 0 {
 		t.Fatalf("expected custom reaction count '4' to render")
 	}
-	if std := app.Find("text:👍"); std.Frame.Size.Width <= 0 {
+	if std := app.Find("label:Reaction 👍 2 >> text:👍"); std.Frame.Size.Width <= 0 {
 		t.Fatalf("expected standard emoji reaction '👍' to render")
 	}
-	if stdCnt := app.Find("text:2"); stdCnt.Frame.Size.Width <= 0 {
+	if stdCnt := app.Find("label:Reaction 👍 2 >> text:/^2$/"); stdCnt.Frame.Size.Width <= 0 {
 		t.Fatalf("expected standard emoji reaction count '2' to render")
 	}
 }
@@ -1162,7 +1162,7 @@ func TestReactionPillsUniformHeightAndBoundedWidth(t *testing.T) {
 	if longText.MaxLines != 1 || longText.Ellipsize != core.EllipsizeTail {
 		t.Fatalf("expected long reaction text MaxLines=1 Ellipsize=EllipsizeTail, got MaxLines=%d Ellipsize=%v", longText.MaxLines, longText.Ellipsize)
 	}
-	longCnt := app.Find("text:7")
+	longCnt := app.Find("label:Reaction " + longKey + " 7 >> text:/^7$/")
 	longCntWin := longCnt.WindowFrame()
 	if longCntWin.Size.Width <= 0 || longCntWin.Origin.X+longCntWin.Size.Width > longWin.Origin.X+longWin.Size.Width {
 		t.Fatalf("expected long reaction count to remain visible inside pill: count=%+v pill=%+v", longCntWin, longWin)
