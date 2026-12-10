@@ -1254,7 +1254,7 @@ func (a *App) chatComposer(cx *core.Scope, currentRoom func() state.Room, canSen
 		}
 		a.pasteClipboardMediaIfPresent(cx)
 	})
-	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() {
+	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways, FocusWithin: composerInputRef}, func() {
 		if !composerFocused.Get() || suggest.Open() {
 			return
 		}
