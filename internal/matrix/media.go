@@ -136,9 +136,12 @@ type MediaManager struct {
 	inFlight map[string]*inflightFetch
 
 	uploadSizeLimit atomic.Int64
-	failed          map[string]failedFetch
-	maxItems        int
-	maxBytes        int64
+	// rangeSupport holds, per homeserver URL, whether it answers byte
+	// range requests (servesRanges).
+	rangeSupport sync.Map
+	failed       map[string]failedFetch
+	maxItems     int
+	maxBytes     int64
 }
 
 // NewMediaManager creates a MediaManager with bounded L1/L2 caches.
@@ -866,8 +869,9 @@ func (m *MediaManager) CachedMediaFile(ctx context.Context, mxc id.ContentURIStr
 
 // StreamSource returns the URL and request headers a player streams the
 // upload ref names from. An encrypted upload has none: its hash covers the
-// whole file, so nothing may play before all of it is checked.
-func (m *MediaManager) StreamSource(ref FileRef) (string, map[string]string, bool) {
+// whole file, so nothing may play before all of it is checked. Neither has
+// a homeserver that does not serve byte ranges.
+func (m *MediaManager) StreamSource(ctx context.Context, ref FileRef) (string, map[string]string, bool) {
 	if m == nil || ref.MXC == "" || ref.File != nil {
 		return "", nil, false
 	}
@@ -879,7 +883,41 @@ func (m *MediaManager) StreamSource(ref FileRef) (string, map[string]string, boo
 	if err != nil || parsed.IsEmpty() {
 		return "", nil, false
 	}
-	return mediaEndpoint(baseURL, "download", parsed), map[string]string{"Authorization": "Bearer " + token}, true
+	download := mediaEndpoint(baseURL, "download", parsed)
+	if !m.servesRanges(ctx, baseURL, download, token) {
+		return "", nil, false
+	}
+	return download, map[string]string{"Authorization": "Bearer " + token}, true
+}
+
+// servesRanges reports whether the homeserver at baseURL answers byte range
+// requests, which players need to seek and to read an MP4 whose index comes
+// last. Synapse answers them with the whole file (synapse#4780), which
+// GStreamer fails on and AVFoundation waits on forever. It asks once per
+// homeserver, with download, and asks again after a failed request.
+func (m *MediaManager) servesRanges(ctx context.Context, baseURL, download, token string) bool {
+	if known, ok := m.rangeSupport.Load(baseURL); ok {
+		return known.(bool)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, download, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Range", "bytes=0-0")
+	resp, err := m.httpClient.Do(req)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusPartialContent:
+		m.rangeSupport.Store(baseURL, true)
+		return true
+	case http.StatusOK:
+		m.rangeSupport.Store(baseURL, false)
+	}
+	return false
 }
 
 // MediaFile returns the path of a local copy of the upload ref names,

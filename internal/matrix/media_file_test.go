@@ -144,12 +144,44 @@ func TestMediaFileRefusesFilesOverTheCacheBudget(t *testing.T) {
 }
 
 func TestStreamSourceOnlyForPlainUploads(t *testing.T) {
-	mm := newServedMediaManager(t, func(w http.ResponseWriter, r *http.Request) {})
-	url, headers, ok := mm.StreamSource(FileRef{MXC: "mxc://example.org/v"})
-	if !ok || !strings.HasSuffix(url, "/_matrix/client/v1/media/download/example.org/v") || headers["Authorization"] != "Bearer token" {
-		t.Fatalf("StreamSource = %q, %v, %v; want the authenticated download", url, headers, ok)
+	var probes atomic.Int32
+	mm := newServedMediaManager(t, func(w http.ResponseWriter, r *http.Request) {
+		probes.Add(1)
+		if r.Header.Get("Range") != "bytes=0-0" || r.Header.Get("Authorization") != "Bearer token" {
+			t.Errorf("probe headers %v", r.Header)
+		}
+		w.Header().Set("Content-Range", "bytes 0-0/10")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write([]byte("x"))
+	})
+	ctx := context.Background()
+	for range 2 {
+		url, headers, ok := mm.StreamSource(ctx, FileRef{MXC: "mxc://example.org/v"})
+		if !ok || !strings.HasSuffix(url, "/_matrix/client/v1/media/download/example.org/v") || headers["Authorization"] != "Bearer token" {
+			t.Fatalf("StreamSource = %q, %v, %v; want the authenticated download", url, headers, ok)
+		}
 	}
-	if _, _, ok := mm.StreamSource(FileRef{MXC: "mxc://example.org/e", File: &event.EncryptedFileInfo{}}); ok {
+	if n := probes.Load(); n != 1 {
+		t.Errorf("probes = %d, want one per homeserver", n)
+	}
+	if _, _, ok := mm.StreamSource(ctx, FileRef{MXC: "mxc://example.org/e", File: &event.EncryptedFileInfo{}}); ok {
 		t.Fatal("StreamSource offered an encrypted upload")
+	}
+}
+
+// Synapse answers a range request with the whole file, which players cannot stream.
+func TestStreamSourceNeedsByteRanges(t *testing.T) {
+	var probes atomic.Int32
+	mm := newServedMediaManager(t, func(w http.ResponseWriter, r *http.Request) {
+		probes.Add(1)
+		_, _ = w.Write(bytes.Repeat([]byte("x"), 10))
+	})
+	for range 2 {
+		if url, _, ok := mm.StreamSource(context.Background(), FileRef{MXC: "mxc://example.org/v"}); ok {
+			t.Fatalf("StreamSource = %q on a homeserver without byte ranges", url)
+		}
+	}
+	if n := probes.Load(); n != 1 {
+		t.Errorf("probes = %d, want one per homeserver", n)
 	}
 }

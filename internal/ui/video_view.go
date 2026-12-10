@@ -172,7 +172,7 @@ func (a *App) videoStage(cx *core.Scope, onLayout func(core.Bounds), openExterna
 				return videoSource{mxc: mxc, path: path}, nil
 			}
 			if load.stream {
-				if url, headers, ok := media.StreamSource(load.ref); ok {
+				if url, headers, ok := media.StreamSource(ctx, load.ref); ok {
 					return videoSource{mxc: mxc, url: url, headers: headers}, nil
 				}
 			}
