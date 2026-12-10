@@ -20,145 +20,129 @@ import (
 	"crychic/internal/state"
 )
 
-func (a *App) isRoomFavourite(roomID id.RoomID) bool {
+// roomToggle is one boolean room state shown as a context menu item that
+// flips it, such as favourite or marked unread.
+type roomToggle struct {
+	get func(*state.Room) bool
+	// setLocal applies the new value when there is no matrix service (UI tests).
+	setLocal func(r *state.Room, on bool)
+	remote   func(s *matrix.Service, ctx context.Context, roomID id.RoomID, on bool) error
+
+	onIcon, offIcon   func() *core.SVG
+	onLabel, offLabel func(*core.Scope) string
+	onToast, offToast func(*core.Scope) string
+	failed            func(cx *core.Scope, reason string) string
+}
+
+var roomFavouriteToggle = roomToggle{
+	get:      func(r *state.Room) bool { return r.IsFavourite },
+	setLocal: func(r *state.Room, on bool) { r.IsFavourite = on },
+	remote:   (*matrix.Service).SetRoomFavourite,
+	onIcon:   lucide.Heart, offIcon: lucide.HeartOff,
+	onLabel: locales.RoomFavSet, offLabel: locales.RoomFavUnset,
+	onToast: locales.RoomFavAdded, offToast: locales.RoomFavRemoved,
+	failed: locales.RoomFavUpdateFailed,
+}
+
+var roomLowPriorityToggle = roomToggle{
+	get: func(r *state.Room) bool { return r.IsLowPriority },
+	setLocal: func(r *state.Room, on bool) {
+		r.IsLowPriority = on
+		if on {
+			r.IsFavourite = false
+		}
+	},
+	remote: (*matrix.Service).SetRoomLowPriority,
+	onIcon: lucide.ArrowDown, offIcon: lucide.ArrowUp,
+	onLabel: locales.RoomLowPrioSet, offLabel: locales.RoomLowPrioUnset,
+	onToast: locales.RoomLowPrioMoved, offToast: locales.RoomLowPrioRemoved,
+	failed: locales.RoomLowPrioUpdateFailed,
+}
+
+var roomUnreadToggle = roomToggle{
+	get: func(r *state.Room) bool { return r.MarkedUnread || r.UnreadMessages > 0 || r.UnreadNotifs > 0 },
+	setLocal: func(r *state.Room, on bool) {
+		r.MarkedUnread = on
+		if !on {
+			r.UnreadMessages = 0
+			r.UnreadNotifs = 0
+			r.UnreadHighlights = 0
+		}
+	},
+	remote: (*matrix.Service).SetRoomMarkedUnread,
+	onIcon: lucide.Mail, offIcon: lucide.MailOpen,
+	onLabel: locales.RoomMarkUnread, offLabel: locales.RoomMarkRead,
+	onToast: locales.RoomMarkedUnread, offToast: locales.RoomMarkedRead,
+	failed: locales.RoomReadUpdateFailed,
+}
+
+// roomFlag reads one field of a room and tracks the store revision so
+// reactive callers update when it changes.
+func (a *App) roomFlag(roomID id.RoomID, get func(*state.Room) bool) bool {
 	if roomID == "" || a.store == nil {
 		return false
 	}
 	if a.rev != nil {
 		_ = a.rev.Get()
 	}
-	var fav bool
+	var v bool
 	a.store.WithRLock(func(st *state.Store) {
 		if r := st.Rooms[roomID]; r != nil {
-			fav = r.IsFavourite
+			v = get(r)
 		}
 	})
-	return fav
+	return v
 }
 
-func (a *App) toggleRoomFavourite(cx *core.Scope, roomID id.RoomID) {
+func (a *App) toggleRoom(cx *core.Scope, roomID id.RoomID, t roomToggle) {
 	if roomID == "" || a.store == nil {
 		return
 	}
-	next := !a.isRoomFavourite(roomID)
+	next := !a.roomFlag(roomID, t.get)
 	if a.matrix == nil {
 		a.store.WithLock(func(st *state.Store) {
 			if r := st.Rooms[roomID]; r != nil {
-				r.IsFavourite = next
+				t.setLocal(r, next)
 			}
 		})
 		a.NotifyStateChanged()
 		return
 	}
 	go func() {
-		err := a.matrix.SetRoomFavourite(context.Background(), roomID, next)
+		err := t.remote(a.matrix, context.Background(), roomID, next)
 		cx.Post(func() {
-			if err != nil {
-				a.showToast(locales.RoomFavUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
-				return
-			}
-			if next {
-				a.showToast(locales.RoomFavAdded(cx))
-			} else {
-				a.showToast(locales.RoomFavRemoved(cx))
+			switch {
+			case err != nil:
+				a.showToast(t.failed(cx, formatMatrixError(locales.For(cx), err)))
+			case next:
+				a.showToast(t.onToast(cx))
+			default:
+				a.showToast(t.offToast(cx))
 			}
 		})
 	}()
 }
 
-// adwRoomFavoriteMenuItem renders "[heart] Set Favorite" or "[heart-off] Unset Favorite"
-// for a joined room.
-func (a *App) adwRoomFavoriteMenuItem(cx *core.Scope, roomID func() id.RoomID) core.Node {
+// adwRoomToggleMenuItem shows the action that sets the flag when it is off
+// and the one that clears it when it is on.
+func (a *App) adwRoomToggleMenuItem(cx *core.Scope, roomID func() id.RoomID, t roomToggle) core.Node {
 	return core.Show{
-		When: func() bool { return a.isRoomFavourite(roomID()) },
+		When: func() bool { return a.roomFlag(roomID(), t.get) },
 		Then: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItemFunc(lucide.HeartOff, func() string { return locales.RoomFavUnset(cx) }, func() {
-				a.toggleRoomFavourite(cx, roomID())
+			return a.adwContextMenuItemFunc(t.offIcon, func() string { return t.offLabel(cx) }, func() {
+				a.toggleRoom(cx, roomID(), t)
 			})
 		},
 		Else: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItemFunc(lucide.Heart, func() string { return locales.RoomFavSet(cx) }, func() {
-				a.toggleRoomFavourite(cx, roomID())
+			return a.adwContextMenuItemFunc(t.onIcon, func() string { return t.onLabel(cx) }, func() {
+				a.toggleRoom(cx, roomID(), t)
 			})
 		},
 	}
 }
 
 func (a *App) isServerNoticeRoom(roomID id.RoomID) bool {
-	if roomID == "" || a.store == nil {
-		return false
-	}
-	_ = a.rev.Get()
-	var notice bool
-	a.store.WithRLock(func(st *state.Store) {
-		if r := st.Rooms[roomID]; r != nil {
-			notice = r.IsServerNotice
-		}
-	})
-	return notice
-}
-
-func (a *App) isRoomLowPriority(roomID id.RoomID) bool {
-	if roomID == "" || a.store == nil {
-		return false
-	}
-	_ = a.rev.Get()
-	var low bool
-	a.store.WithRLock(func(st *state.Store) {
-		if r := st.Rooms[roomID]; r != nil {
-			low = r.IsLowPriority
-		}
-	})
-	return low
-}
-
-func (a *App) toggleRoomLowPriority(cx *core.Scope, roomID id.RoomID) {
-	if roomID == "" || a.store == nil {
-		return
-	}
-	next := !a.isRoomLowPriority(roomID)
-	if a.matrix == nil {
-		a.store.WithLock(func(st *state.Store) {
-			if r := st.Rooms[roomID]; r != nil {
-				r.IsLowPriority = next
-				if next {
-					r.IsFavourite = false
-				}
-			}
-		})
-		a.NotifyStateChanged()
-		return
-	}
-	go func() {
-		err := a.matrix.SetRoomLowPriority(context.Background(), roomID, next)
-		cx.Post(func() {
-			if err != nil {
-				a.showToast(locales.RoomLowPrioUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
-				return
-			}
-			if next {
-				a.showToast(locales.RoomLowPrioMoved(cx))
-			} else {
-				a.showToast(locales.RoomLowPrioRemoved(cx))
-			}
-		})
-	}()
-}
-
-func (a *App) adwRoomLowPriorityMenuItem(cx *core.Scope, roomID func() id.RoomID) core.Node {
-	return core.Show{
-		When: func() bool { return a.isRoomLowPriority(roomID()) },
-		Then: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItemFunc(lucide.ArrowUp, func() string { return locales.RoomLowPrioUnset(cx) }, func() {
-				a.toggleRoomLowPriority(cx, roomID())
-			})
-		},
-		Else: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItemFunc(lucide.ArrowDown, func() string { return locales.RoomLowPrioSet(cx) }, func() {
-				a.toggleRoomLowPriority(cx, roomID())
-			})
-		},
-	}
+	return a.roomFlag(roomID, func(r *state.Room) bool { return r.IsServerNotice })
 }
 
 // roomNotifyChoice is one room notification level as the menu and the
@@ -312,72 +296,6 @@ func (a *App) adwRoomNotifyRows(cx *core.Scope, roomID id.RoomID) []core.Node {
 	}
 }
 
-func (a *App) isRoomUnread(roomID id.RoomID) bool {
-	if roomID == "" || a.store == nil {
-		return false
-	}
-	_ = a.rev.Get()
-	var unread bool
-	a.store.WithRLock(func(st *state.Store) {
-		if r := st.Rooms[roomID]; r != nil {
-			unread = r.MarkedUnread || r.UnreadMessages > 0 || r.UnreadNotifs > 0
-		}
-	})
-	return unread
-}
-
-func (a *App) toggleRoomUnread(cx *core.Scope, roomID id.RoomID) {
-	if roomID == "" || a.store == nil {
-		return
-	}
-	next := !a.isRoomUnread(roomID)
-	if a.matrix == nil {
-		a.store.WithLock(func(st *state.Store) {
-			if r := st.Rooms[roomID]; r != nil {
-				r.MarkedUnread = next
-				if !next {
-					r.UnreadMessages = 0
-					r.UnreadNotifs = 0
-					r.UnreadHighlights = 0
-				}
-			}
-		})
-		a.NotifyStateChanged()
-		return
-	}
-	go func() {
-		err := a.matrix.SetRoomMarkedUnread(context.Background(), roomID, next)
-		cx.Post(func() {
-			if err != nil {
-				a.showToast(locales.RoomReadUpdateFailed(cx, formatMatrixError(locales.For(cx), err)))
-				return
-			}
-			if next {
-				a.showToast(locales.RoomMarkedUnread(cx))
-			} else {
-				a.showToast(locales.RoomMarkedRead(cx))
-			}
-		})
-	}()
-}
-
-func (a *App) adwRoomUnreadMenuItem(cx *core.Scope, roomID func() id.RoomID) core.Node {
-	return core.Show{
-		When: func() bool { return a.isRoomUnread(roomID()) },
-		Then: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItemFunc(lucide.MailOpen, func() string { return locales.RoomMarkRead(cx) }, func() {
-				a.toggleRoomUnread(cx, roomID())
-			})
-		},
-		Else: func(cx *core.Scope) core.Node {
-			return a.adwContextMenuItemFunc(lucide.Mail, func() string { return locales.RoomMarkUnread(cx) }, func() {
-				a.toggleRoomUnread(cx, roomID())
-			})
-		},
-	}
-}
-
-// adwUserContextMenu wraps any user avatar, name, or member row with a shared right-click menu.
 func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func() id.UserID, roomID func() id.RoomID, trigger core.Node) core.Node {
 	return a.adwContextMenu(
 		style,
@@ -1039,7 +957,7 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 					core.Show{
 						When: func() bool { return !resolveRoom().isSpace },
 						Then: func(cx *core.Scope) core.Node {
-							return a.adwRoomFavoriteMenuItem(cx, func() id.RoomID { return resolveRoom().roomID })
+							return a.adwRoomToggleMenuItem(cx, func() id.RoomID { return resolveRoom().roomID }, roomFavouriteToggle)
 						},
 					},
 					a.adwContextMenuSeparator(),

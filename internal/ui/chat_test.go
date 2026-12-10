@@ -3751,6 +3751,57 @@ func TestSidebarRoomRowShowsPreviewSenderAndText(t *testing.T) {
 	}
 }
 
+func TestRoomContextMenuLowPriorityAndUnread(t *testing.T) {
+	rid := id.RoomID("!lowtest:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "LowRoom", Abbr: "LR", IsFavourite: true, UnreadMessages: 3}
+	})
+
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
+	app.Advance(0)
+	room := func() (r state.Room) {
+		st.WithRLock(func(s *state.Store) { r = *s.Rooms[rid] })
+		return r
+	}
+
+	// Moving to low priority clears favourite.
+	app.RightClick("text:LowRoom >> nth=0")
+	app.Advance(0)
+	app.Press("label:Low Priority")
+	app.Advance(0)
+	if r := room(); !r.IsLowPriority || r.IsFavourite {
+		t.Fatalf("after Low Priority: low=%v fav=%v, want true false", r.IsLowPriority, r.IsFavourite)
+	}
+	app.RightClick("text:LowRoom >> nth=0")
+	app.Advance(0)
+	app.Press("label:Remove from Low Priority")
+	app.Advance(0)
+	if room().IsLowPriority {
+		t.Fatalf("expected IsLowPriority=false after Remove from Low Priority")
+	}
+
+	// Unread counts make the room unread; Mark as Read clears them.
+	app.RightClick("text:LowRoom >> nth=0")
+	app.Advance(0)
+	app.Press("label:Mark as Read")
+	app.Advance(0)
+	if r := room(); r.MarkedUnread || r.UnreadMessages != 0 {
+		t.Fatalf("after Mark as Read: marked=%v unread=%d", r.MarkedUnread, r.UnreadMessages)
+	}
+	app.RightClick("text:LowRoom >> nth=0")
+	app.Advance(0)
+	app.Press("label:Mark as Unread")
+	app.Advance(0)
+	if !room().MarkedUnread {
+		t.Fatalf("expected MarkedUnread after Mark as Unread")
+	}
+}
+
 func TestRoomContextMenuFavoriteAndLeave(t *testing.T) {
 	rid := id.RoomID("!favtest:example.org")
 	st := state.NewStore()
