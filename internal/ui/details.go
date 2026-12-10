@@ -466,40 +466,34 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						var sections []core.Node
 
 						// 1. Hero header: avatar + name + primary subtitle + compact stats
-						var avatarNode core.Node
+						// Spaces keep a rounded square; rooms and DMs are circles. A DM's
+						// presence lives on the status line, not as a dot on the avatar.
+						avatarRadius := core.Points(999)
 						if d.IsSpace {
-							avatarNode = a.adwAvatar(
-								cx,
-								func() id.ContentURIString { _, _, mxc := liveIdentity(d); return mxc },
-								func() string { _, abbr, _ := liveIdentity(d); return abbr },
-								func() int { return d.ColorIndex },
-								56, 14, 20,
-							)
-						} else {
-							avatarNode = a.adwAvatarWithPresence(
-								cx,
-								func() id.UserID { return d.DMUserID },
-								func() id.ContentURIString { _, _, mxc := liveIdentity(d); return mxc },
-								func() string { _, abbr, _ := liveIdentity(d); return abbr },
-								func() int { return d.ColorIndex },
-								56, 20,
-								func() core.Color { return a.palette().SidebarBG },
-							)
+							avatarRadius = 15
 						}
+						avatarNode := a.adwAvatar(
+							cx,
+							func() id.ContentURIString { _, _, mxc := liveIdentity(d); return mxc },
+							func() string { _, abbr, _ := liveIdentity(d); return abbr },
+							func() int { return d.ColorIndex },
+							60, avatarRadius, 22,
+						)
 
-						primarySub := ""
-						primarySubMono := false
+						var primarySub core.Node
 						switch {
 						case d.CanonicalAlias != "":
-							primarySub = string(d.CanonicalAlias)
-							primarySubMono = true
+							primarySub = a.adwMatrixIDHandle(cx, string(d.CanonicalAlias),
+								func() string { return locales.RoomCopyAddress(cx) },
+								func() string { return locales.RoomCopiedAddress(cx) })
 						case d.DMUserID != "":
-							primarySub = string(d.DMUserID)
-							primarySubMono = true
+							primarySub = a.adwMatrixIDHandle(cx, string(d.DMUserID),
+								func() string { return locales.UserCopyID(cx) },
+								func() string { return locales.UserCopiedID(cx) })
 						case d.IsSpace:
-							primarySub = locales.DetailsKindSpace(cx)
+							primarySub = a.adwMetaText(locales.DetailsKindSpace(cx))
 						default:
-							primarySub = locales.DetailsKindRoom(cx)
+							primarySub = a.adwMetaText(locales.DetailsKindRoom(cx))
 						}
 
 						roomIDForMembers := d.ID
@@ -523,6 +517,14 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 							}
 						})
 
+						// A one-to-one DM needs no member stack or count: the header
+						// already is the other person.
+						memberCount := d.JoinedMembers
+						if memberCount == 0 {
+							memberCount = len(memberItems)
+						}
+						privateChat := d.DMUserID != "" && memberCount <= 2
+
 						var stats []string
 						if d.IsSpace {
 							if d.ChildRooms > 0 {
@@ -532,7 +534,7 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 								stats = append(stats, locales.DetailsCountSubSpaces(cx, d.ChildSpaces))
 							}
 						}
-						if len(memberItems) == 0 && d.JoinedMembers > 0 {
+						if len(memberItems) == 0 && d.JoinedMembers > 0 && !privateChat {
 							stats = append(stats, locales.MembersCount(cx, d.JoinedMembers))
 						}
 						if !d.IsSpace && d.IsEncrypted {
@@ -540,127 +542,66 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						}
 
 						heroMeta := []core.Node{
-							core.Text{
-								ContentFunc: func() string { name, _, _ := liveIdentity(d); return name },
-								Selectable:  core.SelectableOn,
-								MaxLines:    2,
-								StyleFunc: func() core.Style {
-									return core.Style{
-										FontSize:   17,
-										FontWeight: core.FontWeightBold,
-										Color:      a.palette().Text,
-									}
-								},
-							},
-							core.Text{
-								Content:    primarySub,
-								Selectable: core.SelectableOn,
-								MaxLines:   1,
-								StyleFunc: func() core.Style {
-									st := core.Style{
-										FontSize: 12.5,
-										Color:    a.palette().Subtext0,
-									}
-									if primarySubMono {
-										st.FontFamily = core.FontMonospace
-									}
-									return st
-								},
-							},
+							a.adwProfileName(func() string { name, _, _ := liveIdentity(d); return name }),
+							primarySub,
 						}
-
-						if len(memberItems) > 0 || len(stats) > 0 {
-							var metaRowChildren []core.Node
-							if len(memberItems) > 0 {
-								metaRowChildren = append(metaRowChildren, core.View{
-									TestID:    "details-hero-members",
-									LabelFunc: func() string { return locales.DetailsViewMembers(cx) },
-									Tooltip:   a.tooltipFunc(func() string { return locales.DetailsViewMembers(cx) }),
-									Role:      core.RoleButton,
-									OnPress:   func(core.PressEvent) { openMembers() },
-									StyleFunc: func() core.Style {
-										return core.Style{
-											Direction:    core.Row,
-											AlignItems:   core.AlignCenter,
-											Margin:       core.Edges{Left: -3},
-											Padding:      core.Edges{Left: 3, Right: 4, Top: 2, Bottom: 2},
-											CornerRadius: 999,
-											Cursor:       core.CursorPointer,
-											Hover:        &core.Style{Background: a.palette().HoverBG},
-										}
-									},
-									Children: []core.Node{
-										a.adwAvatarStack(cx, memberItems, d.JoinedMembers, 10, func() core.Color {
-											return a.palette().SidebarBG
-										}),
-									},
-								})
+						var metaRowChildren []core.Node
+						if len(memberItems) > 0 && !privateChat {
+							metaRowChildren = append(metaRowChildren, core.View{
+								TestID:    "details-hero-members",
+								LabelFunc: func() string { return locales.DetailsViewMembers(cx) },
+								Tooltip:   a.tooltipFunc(func() string { return locales.DetailsViewMembers(cx) }),
+								Role:      core.RoleButton,
+								OnPress:   func(core.PressEvent) { openMembers() },
+								StyleFunc: func() core.Style {
+									// The hover pill bleeds 3pt past the text edge so the
+									// stack's first avatar lines up with the text above.
+									return core.Style{
+										Direction:    core.Row,
+										AlignItems:   core.AlignCenter,
+										Margin:       core.Edges{Left: -3, Right: -3},
+										Padding:      edgesXY(3, 2),
+										CornerRadius: 999,
+										Cursor:       core.CursorPointer,
+										Hover:        &core.Style{Background: a.palette().HoverBG},
+									}
+								},
+								Children: []core.Node{
+									a.adwAvatarStack(cx, memberItems, d.JoinedMembers, 10, func() core.Color {
+										return a.palette().SidebarBG
+									}),
+								},
+							})
+						}
+						for _, stat := range stats {
+							if len(metaRowChildren) > 0 {
+								metaRowChildren = append(metaRowChildren, a.adwMetaSeparator())
 							}
-							if len(stats) > 0 {
-								statText := strings.Join(stats, " · ")
-								if len(memberItems) > 0 {
-									statText = "· " + statText
-								}
-								metaRowChildren = append(metaRowChildren, core.Text{
-									Content:  statText,
-									MaxLines: 1,
-									StyleFunc: func() core.Style {
-										return core.Style{
-											FontSize: 12,
-											Color:    a.palette().Overlay1,
-										}
-									},
-								})
-							}
+							metaRowChildren = append(metaRowChildren, a.adwMetaText(stat))
+						}
+						switch {
+						case d.DMUserID != "":
+							// DMs keep presence, status, members, and facts on one line.
+							dmUser := d.DMUserID
+							heroMeta = append(heroMeta, a.adwProfileStatusLine(
+								a.userPresenceLabel(cx, dmUser),
+								a.userPresenceDot(dmUser),
+								func() string { return a.userStatusMessage(dmUser) },
+								metaRowChildren...,
+							))
+						case len(metaRowChildren) > 0:
 							heroMeta = append(heroMeta, core.View{
 								Style: core.Style{
 									Direction:  core.Row,
 									AlignItems: core.AlignCenter,
 									Gap:        6,
-									Margin:     core.Edges{Top: 2},
+									MinWidth:   core.Pt(0),
 								},
 								Children: metaRowChildren,
 							})
 						}
 
-						sections = append(sections, core.View{
-							Style: core.Style{
-								Direction:  core.Row,
-								AlignItems: core.AlignCenter,
-								Gap:        14,
-								Padding:    core.Edges{Right: 40},
-							},
-							Children: []core.Node{
-								core.View{
-									StyleFunc: func() core.Style {
-										prog := scrollProgress.Get()
-										fade := clamp01(1 - prog*1.4)
-										return core.Style{
-											FlexShrink: core.NoShrink,
-											Opacity:    core.Alpha(fade),
-											Transform:  core.Transform{Scale: 1 - 0.22*prog},
-										}
-									},
-									Children: []core.Node{avatarNode},
-								},
-								core.View{
-									StyleFunc: func() core.Style {
-										prog := scrollProgress.Get()
-										fade := clamp01(1 - prog*1.4)
-										return core.Style{
-											FlexGrow:   1,
-											FlexShrink: core.Shrink(1),
-											FlexBasis:  core.Pt(0),
-											MinWidth:   core.Pt(0),
-											Gap:        2,
-											Opacity:    core.Alpha(fade),
-											Transform:  core.Transform{TranslateY: core.Points(-4 * prog)},
-										}
-									},
-									Children: heroMeta,
-								},
-							},
-						})
+						sections = append(sections, a.adwProfileHero(avatarNode, heroMeta, 40, scrollProgress.Get))
 
 						// 2. Tombstone banner (if this room/space was upgraded)
 						if d.TombstoneReplacement != "" || d.TombstoneBody != "" {

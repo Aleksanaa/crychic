@@ -492,81 +492,15 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 							}
 						}
 
+						uid := d.UserID
 						heroMeta := []core.Node{
-							core.Text{
-								Content:    d.DisplayName,
-								Selectable: core.SelectableOn,
-								MaxLines:   2,
-								StyleFunc: func() core.Style {
-									return core.Style{
-										FontSize:   17,
-										FontWeight: core.FontWeightBold,
-										Color:      a.palette().Text,
-									}
-								},
-							},
-							core.Text{
-								Content:    string(d.UserID),
-								Selectable: core.SelectableOn,
-								MaxLines:   1,
-								StyleFunc: func() core.Style {
-									return core.Style{
-										FontFamily: core.FontMonospace,
-										FontSize:   12.5,
-										Color:      a.palette().Subtext0,
-									}
-								},
-							},
-						}
-
-						hasPresence := false
-						switch a.userPresence(d.UserID) {
-						case state.PresenceOnline, state.PresenceUnavailable, state.PresenceOffline:
-							hasPresence = true
-						}
-						if hasPresence {
-							uid := d.UserID
-							heroMeta = append(heroMeta, core.Text{
-								ContentFunc: func() string {
-									switch a.userPresence(uid) {
-									case state.PresenceOnline:
-										return locales.DetailsPresenceOnline(cx)
-									case state.PresenceUnavailable:
-										return locales.DetailsPresenceIdle(cx)
-									case state.PresenceOffline:
-										return locales.DetailsPresenceOffline(cx)
-									default:
-										return ""
-									}
-								},
-								StyleFunc: func() core.Style {
-									p := a.palette()
-									c := p.Subtext0
-									switch a.userPresence(uid) {
-									case state.PresenceOnline:
-										c = p.Green
-									case state.PresenceUnavailable:
-										c = p.Yellow
-									}
-									return core.Style{
-										FontSize:   12,
-										FontWeight: core.FontWeightMedium,
-										Color:      c,
-									}
-								},
-							}, core.Show{
-								When: func() bool { return a.userStatusMessage(uid) != "" },
-								Then: func(cx *core.Scope) core.Node {
-									return core.Text{
-										ContentFunc: func() string { return a.userStatusMessage(uid) },
-										Selectable:  core.SelectableOn,
-										MaxLines:    3,
-										StyleFunc: func() core.Style {
-											return core.Style{FontSize: 12.5, Color: a.palette().Subtext1}
-										},
-									}
-								},
-							})
+							a.adwProfileName(func() string { return d.DisplayName }),
+							a.adwMatrixIDHandle(cx, string(uid), func() string { return locales.UserCopyID(cx) }, func() string { return locales.UserCopiedID(cx) }),
+							a.adwProfileStatusLine(
+								a.userPresenceLabel(cx, uid),
+								a.userPresenceDot(uid),
+								func() string { return a.userStatusMessage(uid) },
+							),
 						}
 
 						uidStr := string(d.UserID)
@@ -637,54 +571,16 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 						}
 
 						groups := []core.Node{
-							core.View{
-								Style: core.Style{
-									Direction:  core.Row,
-									AlignItems: core.AlignCenter,
-									Gap:        14,
-									Padding:    core.Edges{Right: 40},
-								},
-								Children: []core.Node{
-									core.View{
-										StyleFunc: func() core.Style {
-											prog := scrollProgress.Get()
-											fade := clamp01(1 - prog*1.4)
-											return core.Style{
-												FlexShrink: core.NoShrink,
-												Opacity:    core.Alpha(fade),
-												Transform:  core.Transform{Scale: 1 - 0.22*prog},
-											}
-										},
-										Children: []core.Node{
-											a.adwAvatarWithPresence(
-												cx,
-												func() id.UserID { return d.UserID },
-												func() id.ContentURIString { return d.AvatarMXC },
-												func() string { return d.Abbr },
-												func() int { return d.ColorIndex },
-												56, 20,
-												func() core.Color { return a.palette().SidebarBG },
-											),
-										},
-									},
-									core.View{
-										StyleFunc: func() core.Style {
-											prog := scrollProgress.Get()
-											fade := clamp01(1 - prog*1.4)
-											return core.Style{
-												FlexGrow:   1,
-												FlexShrink: core.Shrink(1),
-												FlexBasis:  core.Pt(0),
-												MinWidth:   core.Pt(0),
-												Gap:        2,
-												Opacity:    core.Alpha(fade),
-												Transform:  core.Transform{TranslateY: core.Points(-4 * prog)},
-											}
-										},
-										Children: heroMeta,
-									},
-								},
-							},
+							a.adwProfileHero(
+								a.adwAvatar(
+									cx,
+									func() id.ContentURIString { return d.AvatarMXC },
+									func() string { return d.Abbr },
+									func() int { return d.ColorIndex },
+									60, 999, 22,
+								),
+								heroMeta, 40, scrollProgress.Get,
+							),
 							a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsTabProfile(cx) }, nil, rows...),
 						}
 

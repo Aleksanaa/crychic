@@ -252,7 +252,7 @@ func TestUserDetailsMutualRoomsLocalizedAndPseudoLocale(t *testing.T) {
 		})
 		fixture := map[string]bool{
 			"Alpha": true, "Beta": true, "Alice": true, "Me": true,
-			"A": true, "B": true, "M": true, "#": true,
+			"A": true, "B": true, "M": true, "#": true, "example.org": true,
 		}
 		for _, s := range app.Texts() {
 			s = strings.TrimSpace(s)

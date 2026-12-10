@@ -22,12 +22,6 @@ func (s *settingsState) profilePage(cx *core.Scope) core.Node {
 	uidStr := string(acc.UserID)
 	devStr := string(acc.DeviceID)
 
-	localpart, server := uidStr, ""
-	if idx := strings.IndexByte(uidStr, ':'); idx > 0 {
-		localpart = uidStr[:idx]
-		server = uidStr[idx+1:]
-	}
-
 	syncLabel := func() string {
 		switch acc.SyncStatus {
 		case "waiting":
@@ -46,291 +40,205 @@ func (s *settingsState) profilePage(cx *core.Scope) core.Node {
 		syncColor = func(p Palette) core.Color { return p.Red }
 	}
 
-	handleNodes := []core.Node{
-		core.Text{
-			Content:  localpart,
-			MaxLines: 1,
-			StyleFunc: func() core.Style {
-				return core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontFamily: core.FontMonospace, FontSize: 12, FontWeight: core.FontWeightMedium, Color: s.app.palette().Subtext1}
-			},
-		},
-	}
-	if server != "" {
-		handleNodes = append(handleNodes,
-			core.Text{
-				Content: ":",
-				StyleFunc: func() core.Style {
-					return core.Style{FontFamily: core.FontMonospace, FontSize: 12, Color: s.app.palette().Overlay1, FlexShrink: core.NoShrink}
-				},
-			},
-			core.View{
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Padding:      edgesXY(6, 1),
-						CornerRadius: 5,
-						Background:   s.app.palette().HoverBG,
-						FlexShrink:   core.Shrink(1),
-						MinWidth:     core.Pt(0),
-					}
-				},
-				Children: []core.Node{
-					core.Text{
-						Content:  server,
-						MaxLines: 1,
-						StyleFunc: func() core.Style {
-							return core.Style{FontFamily: core.FontMonospace, FontSize: 11.5, FontWeight: core.FontWeightMedium, Color: s.app.palette().Subtext0}
-						},
-					},
-				},
-			},
-		)
-	}
-
 	return core.View{
 		Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
 		Children: []core.Node{
-			// Clean User Hero (clickable avatar + inline editable name with trailing pencil + @user : [server])
-			core.View{
-				Style: core.Style{
-					Direction:  core.Row,
-					AlignItems: core.AlignCenter,
-					Gap:        16,
-				},
-				Children: []core.Node{
-					core.View{
-						Tooltip: core.Show{
-							When: func() bool { return s.serverCaps().CanSetAvatar },
+			// Profile header: clickable avatar, inline editable name, @user : [server], connection and status.
+			s.app.adwProfileHero(
+				core.View{
+					Tooltip: core.Show{
+						When: func() bool { return s.serverCaps().CanSetAvatar },
+						Then: func(cx *core.Scope) core.Node {
+							return s.app.tooltipFunc(func() string { return locales.SettingsChangeAvatar(cx) })
+						},
+					},
+					OnPress: func(core.PressEvent) { s.pickAvatar() },
+					StyleFunc: func() core.Style {
+						st := core.Style{Position: core.Relative, FlexShrink: core.NoShrink}
+						if s.serverCaps().CanSetAvatar {
+							st.Hover = &core.Style{Opacity: core.Alpha(0.85)}
+						}
+						return st
+					},
+					Children: []core.Node{
+						s.app.adwAvatar(
+							cx,
+							func() id.ContentURIString { return s.accountSnapshot().AvatarMXC },
+							func() string { return state.AbbrFor(s.accountSnapshot().DisplayName) },
+							func() int { return state.ColorIndexFor(string(s.accountSnapshot().UserID)) },
+							60, 999, 22,
+						),
+						core.Show{
+							When: s.uploadingAvatar.Get,
 							Then: func(cx *core.Scope) core.Node {
-								return s.app.tooltipFunc(func() string { return locales.SettingsChangeAvatar(cx) })
-							},
-						},
-						OnPress: func(core.PressEvent) { s.pickAvatar() },
-						StyleFunc: func() core.Style {
-							st := core.Style{Position: core.Relative, FlexShrink: core.NoShrink}
-							if s.serverCaps().CanSetAvatar {
-								st.Hover = &core.Style{Opacity: core.Alpha(0.85)}
-							}
-							return st
-						},
-						Children: []core.Node{
-							s.app.adwAvatar(
-								cx,
-								func() id.ContentURIString { return s.accountSnapshot().AvatarMXC },
-								func() string { return state.AbbrFor(s.accountSnapshot().DisplayName) },
-								func() int { return state.ColorIndexFor(string(s.accountSnapshot().UserID)) },
-								60, 999, 22,
-							),
-							core.Show{
-								When: s.uploadingAvatar.Get,
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{
-											Position:       core.Absolute,
-											Top:            core.Pt(0),
-											Left:           core.Pt(0),
-											Width:          core.Pt(60),
-											Height:         core.Pt(60),
-											CornerRadius:   30,
-											Background:     core.RGBA(0x000000, 0.45),
-											AlignItems:     core.AlignCenter,
-											JustifyContent: core.JustifyCenter,
-										},
-										Children: []core.Node{
-											nsui.Spinner{Size: 18, LineWidth: 2, Tint: func() core.Color { return s.app.palette().Blue }},
-										},
-									}
-								},
+								return core.View{
+									Style: core.Style{
+										Position:       core.Absolute,
+										Top:            core.Pt(0),
+										Left:           core.Pt(0),
+										Width:          core.Pt(60),
+										Height:         core.Pt(60),
+										CornerRadius:   30,
+										Background:     core.RGBA(0x000000, 0.45),
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+									},
+									Children: []core.Node{
+										nsui.Spinner{Size: 18, LineWidth: 2, Tint: func() core.Color { return s.app.palette().Blue }},
+									},
+								}
 							},
 						},
 					},
-					core.View{
-						Style: core.Style{
-							FlexGrow:   1,
-							FlexShrink: core.Shrink(1),
-							FlexBasis:  core.Pt(0),
-							MinWidth:   core.Pt(0),
-							Gap:        4,
-						},
-						Children: []core.Node{
-							core.Show{
-								When: s.editingName.Get,
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
-										Children: []core.Node{
-											core.Func(func(*core.Scope) core.Node {
-												nameInputRef := new(core.Ref)
-												return core.View{
-													NoFocus: true,
-													OnPress: func(core.PressEvent) { nameInputRef.Focus() },
-													StyleFunc: func() core.Style {
-														p := s.app.palette()
-														return core.Style{
-															FlexGrow:       1,
-															FlexShrink:     core.Shrink(1),
-															FlexBasis:      core.Pt(0),
-															MinWidth:       core.Pt(0),
-															Height:         core.Pt(32),
-															Padding:        edgesXY(10, 0),
-															CornerRadius:   7,
-															Background:     p.EntryBG,
-															BorderWidth:    1,
-															BorderColor:    p.FocusRing,
-															JustifyContent: core.JustifyCenter,
-														}
-													},
-													Children: []core.Node{
-														core.Input{
-															Ref:             nameInputRef,
-															Value:           s.displayNameInput.Get,
-															PlaceholderFunc: func() string { return locales.SettingsDisplayName(cx) },
-															OnChange:        func(v string) { s.displayNameInput.Set(v) },
-															OnSubmit:        func(string) { s.saveDisplayName() },
-															StyleFunc: func() core.Style {
-																return core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold, Color: s.app.palette().Text}
-															},
-														},
-													},
+				},
+				[]core.Node{
+					core.Show{
+						When: s.editingName.Get,
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
+								Children: []core.Node{
+									core.Func(func(*core.Scope) core.Node {
+										nameInputRef := new(core.Ref)
+										return core.View{
+											NoFocus: true,
+											OnPress: func(core.PressEvent) { nameInputRef.Focus() },
+											StyleFunc: func() core.Style {
+												p := s.app.palette()
+												return core.Style{
+													FlexGrow:       1,
+													FlexShrink:     core.Shrink(1),
+													FlexBasis:      core.Pt(0),
+													MinWidth:       core.Pt(0),
+													Height:         core.Pt(32),
+													Padding:        edgesXY(10, 0),
+													CornerRadius:   7,
+													Background:     p.EntryBG,
+													BorderWidth:    1,
+													BorderColor:    p.FocusRing,
+													JustifyContent: core.JustifyCenter,
 												}
-											}),
-											core.Show{
-												When: s.savingName.Get,
-												Then: func(cx *core.Scope) core.Node {
-													return adwRowTrailingIcon(nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return s.app.palette().Blue }})
+											},
+											Children: []core.Node{
+												core.Input{
+													Ref:             nameInputRef,
+													Value:           s.displayNameInput.Get,
+													PlaceholderFunc: func() string { return locales.SettingsDisplayName(cx) },
+													OnChange:        func(v string) { s.displayNameInput.Set(v) },
+													OnSubmit:        func(string) { s.saveDisplayName() },
+													StyleFunc: func() core.Style {
+														return core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold, Color: s.app.palette().Text}
+													},
 												},
-												Else: func(cx *core.Scope) core.Node {
-													return core.View{
-														LabelFunc: func() string { return locales.SettingsSaveDisplayName(cx) },
-														Tooltip:   s.app.tooltipFunc(func() string { return locales.SettingsSaveDisplayName(cx) }),
-														OnPress:   func(core.PressEvent) { s.saveDisplayName() },
+											},
+										}
+									}),
+									core.Show{
+										When: s.savingName.Get,
+										Then: func(cx *core.Scope) core.Node {
+											return adwRowTrailingIcon(nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return s.app.palette().Blue }})
+										},
+										Else: func(cx *core.Scope) core.Node {
+											return core.View{
+												LabelFunc: func() string { return locales.SettingsSaveDisplayName(cx) },
+												Tooltip:   s.app.tooltipFunc(func() string { return locales.SettingsSaveDisplayName(cx) }),
+												OnPress:   func(core.PressEvent) { s.saveDisplayName() },
+												StyleFunc: func() core.Style {
+													p := s.app.palette()
+													bg := p.HoverBG
+													if s.hasNameChanges() {
+														bg = p.Blue
+													}
+													return core.Style{
+														Width:          core.Pt(32),
+														Height:         core.Pt(32),
+														CornerRadius:   7,
+														Background:     bg,
+														FlexShrink:     core.NoShrink,
+														AlignItems:     core.AlignCenter,
+														JustifyContent: core.JustifyCenter,
+													}
+												},
+												Children: []core.Node{
+													core.Icon{
+														SVG: lucide.Check(),
 														StyleFunc: func() core.Style {
 															p := s.app.palette()
-															bg := p.HoverBG
+															c := p.Subtext0
 															if s.hasNameChanges() {
-																bg = p.Blue
+																c = p.AccentFG
 															}
-															return core.Style{
-																Width:          core.Pt(32),
-																Height:         core.Pt(32),
-																CornerRadius:   7,
-																Background:     bg,
-																FlexShrink:     core.NoShrink,
-																AlignItems:     core.AlignCenter,
-																JustifyContent: core.JustifyCenter,
-															}
-														},
-														Children: []core.Node{
-															core.Icon{
-																SVG: lucide.Check(),
-																StyleFunc: func() core.Style {
-																	p := s.app.palette()
-																	c := p.Subtext0
-																	if s.hasNameChanges() {
-																		c = p.AccentFG
-																	}
-																	return core.Style{FontSize: 15, Color: c}
-																},
-															},
-														},
-													}
-												},
-											},
-											s.app.adwIconButtonFunc(cx, lucide.X, func() string { return locales.CommonCancel(cx) }, nil, s.cancelEditName),
-										},
-									}
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
-										Children: []core.Node{
-											core.View{
-												OnPress: func(core.PressEvent) { s.startEditName() },
-												Style:   core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-												Children: []core.Node{
-													core.Text{
-														ContentFunc: func() string {
-															if n := s.accountSnapshot().DisplayName; n != "" {
-																return n
-															}
-															return locales.CommonUser(cx)
-														},
-														MaxLines: 1,
-														StyleFunc: func() core.Style {
-															return core.Style{FontSize: 17, FontWeight: core.FontWeightBold, Color: s.app.palette().Text}
+															return core.Style{FontSize: 15, Color: c}
 														},
 													},
 												},
-											},
-											core.Show{
-												When: func() bool { return s.serverCaps().CanSetDisplayName },
-												Then: func(cx *core.Scope) core.Node {
-													return core.View{
-														LabelFunc: func() string { return locales.SettingsEditDisplayName(cx) },
-														Tooltip:   s.app.tooltipFunc(func() string { return locales.SettingsEditDisplayName(cx) }),
-														OnPress:   func(core.PressEvent) { s.startEditName() },
-														StyleFunc: func() core.Style {
-															return core.Style{
-																Width:          core.Pt(26),
-																Height:         core.Pt(26),
-																CornerRadius:   6,
-																FlexShrink:     core.NoShrink,
-																AlignItems:     core.AlignCenter,
-																JustifyContent: core.JustifyCenter,
-																Hover:          &core.Style{Background: s.app.palette().HoverBG},
-															}
-														},
-														Children: []core.Node{
-															core.Icon{
-																SVG: lucide.Pencil(),
-																StyleFunc: func() core.Style {
-																	return core.Style{FontSize: 13.5, Color: s.app.palette().Subtext0}
-																},
-															},
-														},
-													}
-												},
-											},
-										},
-									}
-								},
-							},
-							core.View{
-								Tooltip: s.app.tooltipFunc(func() string { return locales.SidebarCopyMatrixID(cx) }),
-								OnPress: func(core.PressEvent) {
-									if uidStr != "" {
-										s.cx.SetClipboard(uidStr)
-										s.app.showToast(locales.SidebarCopiedMatrixID(cx))
-									}
-								},
-								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
-								Children: handleNodes,
-							},
-							core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-								Children: []core.Node{
-									core.View{
-										StyleFunc: func() core.Style {
-											return core.Style{
-												Width:        core.Pt(7),
-												Height:       core.Pt(7),
-												CornerRadius: 4,
-												Background:   syncColor(s.app.palette()),
-												FlexShrink:   core.NoShrink,
 											}
 										},
 									},
-									core.Text{
-										ContentFunc: syncLabel,
-										StyleFunc: func() core.Style {
-											return core.Style{FontSize: 12, Color: s.app.palette().Subtext0}
+									s.app.adwIconButtonFunc(cx, lucide.X, func() string { return locales.CommonCancel(cx) }, nil, s.cancelEditName),
+								},
+							}
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
+								Children: []core.Node{
+									core.View{
+										OnPress: func(core.PressEvent) { s.startEditName() },
+										Style:   core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string {
+													if n := s.accountSnapshot().DisplayName; n != "" {
+														return n
+													}
+													return locales.CommonUser(cx)
+												},
+												MaxLines: 1,
+												StyleFunc: func() core.Style {
+													return core.Style{FontSize: 17, FontWeight: core.FontWeightBold, Color: s.app.palette().Text}
+												},
+											},
+										},
+									},
+									core.Show{
+										When: func() bool { return s.serverCaps().CanSetDisplayName },
+										Then: func(cx *core.Scope) core.Node {
+											return core.View{
+												LabelFunc: func() string { return locales.SettingsEditDisplayName(cx) },
+												Tooltip:   s.app.tooltipFunc(func() string { return locales.SettingsEditDisplayName(cx) }),
+												OnPress:   func(core.PressEvent) { s.startEditName() },
+												StyleFunc: func() core.Style {
+													return core.Style{
+														Width:          core.Pt(26),
+														Height:         core.Pt(26),
+														CornerRadius:   6,
+														FlexShrink:     core.NoShrink,
+														AlignItems:     core.AlignCenter,
+														JustifyContent: core.JustifyCenter,
+														Hover:          &core.Style{Background: s.app.palette().HoverBG},
+													}
+												},
+												Children: []core.Node{
+													core.Icon{
+														SVG: lucide.Pencil(),
+														StyleFunc: func() core.Style {
+															return core.Style{FontSize: 13.5, Color: s.app.palette().Subtext0}
+														},
+													},
+												},
+											}
 										},
 									},
 								},
-							},
+							}
 						},
 					},
+					s.app.adwMatrixIDHandle(cx, uidStr, func() string { return locales.SidebarCopyMatrixID(cx) }, func() string { return locales.SidebarCopiedMatrixID(cx) }),
+					s.app.adwProfileStatusLine(syncLabel, syncColor, s.ownStatus),
 				},
-			},
+				0, nil,
+			),
 			// Avatar, Time Zone & Identity rows
 			core.Func(func(cx *core.Scope) core.Node {
 				canSetAvatar := core.NewMemo(cx, func() bool { return s.serverCaps().CanSetAvatar })
