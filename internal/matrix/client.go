@@ -145,6 +145,13 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 	return svc, nil
 }
 
+// NewLocalService returns a client-less Service sharing store, for local
+// view-state writes (read position, scroll anchor, focused timeline, failed
+// send dismissal) when no homeserver service is bound.
+func NewLocalService(store *state.Store) *Service {
+	return &Service{store: store}
+}
+
 func (s *Service) openClient(ctx context.Context) error {
 	dbPath := filepath.Join(s.dirs.Data, "matrix.db")
 	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)", dbPath)

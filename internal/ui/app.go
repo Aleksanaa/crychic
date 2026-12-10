@@ -231,6 +231,19 @@ func (a *App) SetProfiler(p *uiprof.Recorder) {
 	}
 }
 
+// localMatrix returns the bound Matrix service, or a service sharing this
+// App's store for local-only writes when none is bound. The returned service
+// has no hicli client, so its mutating methods apply to the local store only.
+func (a *App) localMatrix() *matrix.Service {
+	if a.matrix != nil {
+		return a.matrix
+	}
+	if a.store == nil {
+		return nil
+	}
+	return matrix.NewLocalService(a.store)
+}
+
 // BindMatrix attaches the Matrix service once initialized.
 func (a *App) BindMatrix(svc *matrix.Service) {
 	a.matrix = svc
@@ -399,19 +412,9 @@ func (a *App) selectRoom(roomID id.RoomID) {
 
 	nextDraft := a.drafts[roomID]
 	if a.matrix == nil {
-		a.store.WithLock(func(st *state.Store) {
-			hasScrollAnchor := st.ReadPositions[roomID].ScrollAnchorID != ""
-			unreadAfterRead, _ := st.UnreadCountAfterReadLocked(roomID)
-			if unreadAfterRead == 0 && !hasScrollAnchor {
-				if r, ok := st.Rooms[roomID]; ok {
-					r.UnreadMessages = 0
-					r.UnreadNotifs = 0
-					r.UnreadHighlights = 0
-					r.MarkedUnread = false
-				}
-				st.RebuildSpacesLocked()
-			}
-		})
+		if svc := a.localMatrix(); svc != nil {
+			svc.MarkRoomEnteredRead(context.Background(), roomID)
+		}
 	}
 
 	a.selectedRoom.Set(roomID)

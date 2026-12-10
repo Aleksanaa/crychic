@@ -23,9 +23,7 @@ import (
 // roomToggle is one boolean room state shown as a context menu item that
 // flips it, such as favourite or marked unread.
 type roomToggle struct {
-	get func(*state.Room) bool
-	// set applies the new value when there is no matrix service (UI tests).
-	set    func(r *state.Room, on bool)
+	get    func(*state.Room) bool
 	remote func(s *matrix.Service, ctx context.Context, roomID id.RoomID, on bool) error
 
 	onIcon, offIcon   func() *core.SVG
@@ -36,7 +34,6 @@ type roomToggle struct {
 
 var roomFavouriteToggle = roomToggle{
 	get:    func(r *state.Room) bool { return r.IsFavourite },
-	set:    (*state.Room).SetFavourite,
 	remote: (*matrix.Service).SetRoomFavourite,
 	onIcon: lucide.Heart, offIcon: lucide.HeartOff,
 	onLabel: locales.RoomFavSet, offLabel: locales.RoomFavUnset,
@@ -46,7 +43,6 @@ var roomFavouriteToggle = roomToggle{
 
 var roomLowPriorityToggle = roomToggle{
 	get:    func(r *state.Room) bool { return r.IsLowPriority },
-	set:    (*state.Room).SetLowPriority,
 	remote: (*matrix.Service).SetRoomLowPriority,
 	onIcon: lucide.ArrowDown, offIcon: lucide.ArrowUp,
 	onLabel: locales.RoomLowPrioSet, offLabel: locales.RoomLowPrioUnset,
@@ -56,7 +52,6 @@ var roomLowPriorityToggle = roomToggle{
 
 var roomUnreadToggle = roomToggle{
 	get:    (*state.Room).IsUnread,
-	set:    (*state.Room).SetMarkedUnread,
 	remote: (*matrix.Service).SetRoomMarkedUnread,
 	onIcon: lucide.Mail, offIcon: lucide.MailOpen,
 	onLabel: locales.RoomMarkUnread, offLabel: locales.RoomMarkRead,
@@ -88,12 +83,6 @@ func (a *App) toggleRoom(cx *core.Scope, roomID id.RoomID, t roomToggle) {
 	}
 	next := !a.roomFlag(roomID, t.get)
 	if a.matrix == nil {
-		a.store.WithLock(func(st *state.Store) {
-			if r := st.Rooms[roomID]; r != nil {
-				t.set(r, next)
-			}
-		})
-		a.NotifyStateChanged()
 		return
 	}
 	go func() {
@@ -192,12 +181,6 @@ func (a *App) setRoomNotifyLevel(cx *core.Scope, roomID id.RoomID, choice roomNo
 		applyFn = a.matrix.SetRoomNotifyLevel
 	}
 	if applyFn == nil {
-		a.store.WithLock(func(st *state.Store) {
-			if r := st.Rooms[roomID]; r != nil {
-				r.NotifyLevel = choice.level
-			}
-		})
-		a.NotifyStateChanged()
 		return
 	}
 	if a.roomNotifyPending == nil {
@@ -1270,41 +1253,6 @@ func (a *App) togglePinMessage(cx *core.Scope, roomID id.RoomID, eventID id.Even
 	}
 	pinned := a.isMessagePinned(roomID, eventID)
 	if a.matrix == nil {
-		a.store.WithLock(func(st *state.Store) {
-			if pinned {
-				list := st.PinnedMessages[roomID]
-				out := list[:0]
-				for _, p := range list {
-					if p.EventID != eventID {
-						out = append(out, p)
-					}
-				}
-				if len(out) == 0 {
-					delete(st.PinnedMessages, roomID)
-				} else {
-					st.PinnedMessages[roomID] = out
-				}
-				return
-			}
-			pm := state.PinnedMessage{
-				EventID:  eventID,
-				Preview:  state.MessagePreview{Kind: state.PreviewMessage},
-				Resolved: true,
-			}
-			for _, m := range st.ActiveTimelineLocked(roomID) {
-				if m != nil && m.EventID == eventID {
-					pm.Sender = m.Sender
-					pm.SenderName = m.SenderName
-					if prev := matrix.BuildMessagePreview(m, "", true); prev.HasContent() {
-						pm.Preview = prev
-					}
-					pm.Timestamp = m.Timestamp
-					break
-				}
-			}
-			st.PinnedMessages[roomID] = append([]state.PinnedMessage{pm}, st.PinnedMessages[roomID]...)
-		})
-		a.NotifyStateChanged()
 		return
 	}
 	go func() {

@@ -2393,26 +2393,10 @@ func (v *chatView) markRoomReadUpTo(roomID id.RoomID, msg *state.Message, atBott
 	if v.host == nil || v.host.chatStore() == nil || roomID == "" || msg == nil || msg.EventID == "" {
 		return
 	}
-	if v.host.chatMatrix() != nil {
-		v.host.chatMatrix().AdvanceReadPosition(context.Background(), roomID, msg, atBottom)
-		return
-	}
-	var changed bool
-	v.host.chatStore().WithLock(func(st *state.Store) {
-		advanced := st.AdvanceReadPositionLocked(roomID, msg)
-		var anchorCleared, clearedUnread bool
-		if atBottom {
-			anchorCleared = st.SetScrollAnchorLocked(roomID, "", 0)
-			if r, ok := st.Rooms[roomID]; ok && r.IsUnread() {
-				r.SetMarkedUnread(false)
-				clearedUnread = true
-				st.RebuildSpacesLocked()
-			}
+	if svc := v.host.chatLocalMatrix(); svc != nil {
+		if svc.AdvanceReadPosition(context.Background(), roomID, msg, atBottom) && v.host.chatMatrix() == nil && v.host.chatRevSignal() != nil {
+			v.host.chatRevSignal().Update(func(n uint64) uint64 { return n + 1 })
 		}
-		changed = advanced || anchorCleared || clearedUnread
-	})
-	if changed && v.host.chatRevSignal() != nil {
-		v.host.chatRevSignal().Update(func(n uint64) uint64 { return n + 1 })
 	}
 }
 
@@ -2420,63 +2404,30 @@ func (v *chatView) setScrollAnchor(roomID id.RoomID, anchorID id.EventID, offset
 	if v.host == nil || roomID == "" {
 		return false
 	}
-	if v.host.chatMatrix() != nil {
-		return v.host.chatMatrix().SetScrollAnchor(roomID, anchorID, offset, immediate)
+	if svc := v.host.chatLocalMatrix(); svc != nil {
+		return svc.SetScrollAnchor(roomID, anchorID, offset, immediate)
 	}
-	if v.host.chatStore() == nil {
-		return false
-	}
-	var changed bool
-	v.host.chatStore().WithLock(func(st *state.Store) {
-		changed = st.SetScrollAnchorLocked(roomID, anchorID, offset)
-	})
-	return changed
+	return false
 }
 
 func (v *chatView) clearFocusedTimeline(roomID id.RoomID) bool {
 	if v.host == nil || roomID == "" {
 		return false
 	}
-	if v.host.chatMatrix() != nil {
-		return v.host.chatMatrix().ClearFocusedTimeline(roomID)
+	if svc := v.host.chatLocalMatrix(); svc != nil {
+		return svc.ClearFocusedTimeline(roomID)
 	}
-	if v.host.chatStore() == nil {
-		return false
-	}
-	var cleared bool
-	v.host.chatStore().WithLock(func(st *state.Store) {
-		cleared = st.ClearFocusedTimelineLocked(roomID)
-	})
-	return cleared
+	return false
 }
 
 func (v *chatView) promoteFocusedToLive(roomID id.RoomID, topID id.EventID) (switched, caughtUp bool) {
 	if v.host == nil || roomID == "" || topID == "" {
 		return false, false
 	}
-	if v.host.chatMatrix() != nil {
-		return v.host.chatMatrix().PromoteFocusedToLive(roomID, topID)
+	if svc := v.host.chatLocalMatrix(); svc != nil {
+		return svc.PromoteFocusedToLive(roomID, topID)
 	}
-	if v.host.chatStore() == nil {
-		return false, false
-	}
-	v.host.chatStore().WithLock(func(st *state.Store) {
-		ft := st.FocusedTimelines[roomID]
-		if ft == nil || ft.HistoryEnd != state.HistoryReached {
-			return
-		}
-		live := st.Timelines[roomID]
-		if len(live) == 0 || state.MessageIndexInSlice(live, topID) < 0 {
-			return
-		}
-		latest := live[len(live)-1]
-		if len(ft.Messages) > 0 && ft.Messages[len(ft.Messages)-1] != nil && latest != nil {
-			caughtUp = ft.Messages[len(ft.Messages)-1].EventID == latest.EventID
-		}
-		st.ClearFocusedTimelineLocked(roomID)
-		switched = true
-	})
-	return switched, caughtUp
+	return false, false
 }
 
 func (v *chatView) FlushAsync() {

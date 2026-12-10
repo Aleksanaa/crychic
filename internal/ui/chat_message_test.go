@@ -1263,58 +1263,7 @@ func TestSidebarRoomRowShowsPreviewSenderAndText(t *testing.T) {
 	}
 }
 
-func TestRoomContextMenuLowPriorityAndUnread(t *testing.T) {
-	rid := id.RoomID("!lowtest:example.org")
-	st := state.NewStore()
-	st.WithLock(func(s *state.Store) {
-		s.Account.LoggedIn = true
-		s.Account.Verified = true
-		s.Account.UserID = "@me:example.org"
-		s.Rooms[rid] = &state.Room{ID: rid, Name: "LowRoom", Abbr: "LR", IsFavourite: true, UnreadMessages: 3}
-	})
-
-	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
-	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
-	app.Advance(0)
-	room := func() (r state.Room) {
-		st.WithRLock(func(s *state.Store) { r = *s.Rooms[rid] })
-		return r
-	}
-
-	// Moving to low priority clears favourite.
-	app.RightClick("text:LowRoom >> nth=0")
-	app.Advance(0)
-	app.Press("label:Low Priority")
-	app.Advance(0)
-	if r := room(); !r.IsLowPriority || r.IsFavourite {
-		t.Fatalf("after Low Priority: low=%v fav=%v, want true false", r.IsLowPriority, r.IsFavourite)
-	}
-	app.RightClick("text:LowRoom >> nth=0")
-	app.Advance(0)
-	app.Press("label:Remove from Low Priority")
-	app.Advance(0)
-	if room().IsLowPriority {
-		t.Fatalf("expected IsLowPriority=false after Remove from Low Priority")
-	}
-
-	// Unread counts make the room unread; Mark as Read clears them.
-	app.RightClick("text:LowRoom >> nth=0")
-	app.Advance(0)
-	app.Press("label:Mark as Read")
-	app.Advance(0)
-	if r := room(); r.MarkedUnread || r.UnreadMessages != 0 {
-		t.Fatalf("after Mark as Read: marked=%v unread=%d", r.MarkedUnread, r.UnreadMessages)
-	}
-	app.RightClick("text:LowRoom >> nth=0")
-	app.Advance(0)
-	app.Press("label:Mark as Unread")
-	app.Advance(0)
-	if !room().MarkedUnread {
-		t.Fatalf("expected MarkedUnread after Mark as Unread")
-	}
-}
-
-func TestRoomContextMenuFavoriteAndLeave(t *testing.T) {
+func TestRoomContextMenuLeaveRoom(t *testing.T) {
 	rid := id.RoomID("!favtest:example.org")
 	st := state.NewStore()
 	st.WithLock(func(s *state.Store) {
@@ -1332,35 +1281,6 @@ func TestRoomContextMenuFavoriteAndLeave(t *testing.T) {
 	a.SetInitialRoom(rid)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
-
-	// Right-clicking a non-favorite room shows Set Favorite and Leave Room.
-	app.RightClick("text:FavRoom >> nth=0")
-	app.Advance(0)
-	if len(app.Query("label:Set Favorite")) != 1 || len(app.Query("label:Leave Room")) != 1 {
-		t.Fatalf("expected Set Favorite and Leave Room in room context menu")
-	}
-
-	// Clicking Set Favorite marks the room as favorite.
-	app.Press("label:Set Favorite")
-	app.Advance(0)
-	var isFav bool
-	st.WithRLock(func(s *state.Store) { isFav = s.Rooms[rid].IsFavourite })
-	if !isFav {
-		t.Fatalf("expected room to be marked IsFavourite after Set Favorite")
-	}
-
-	// Right-clicking again now shows Unset Favorite.
-	app.RightClick("text:FavRoom >> nth=0")
-	app.Advance(0)
-	if len(app.Query("label:Unset Favorite")) != 1 {
-		t.Fatalf("expected Unset Favorite for favorited room")
-	}
-	app.Press("label:Unset Favorite")
-	app.Advance(0)
-	st.WithRLock(func(s *state.Store) { isFav = s.Rooms[rid].IsFavourite })
-	if isFav {
-		t.Fatalf("expected room IsFavourite=false after Unset Favorite")
-	}
 
 	// Clicking Leave Room opens the confirmation dialog for rid.
 	app.RightClick("text:FavRoom >> nth=0")

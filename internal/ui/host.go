@@ -19,7 +19,12 @@ import (
 // chatHost is the narrow UI contract chatView needs from the hosting shell.
 type chatHost interface {
 	chatStore() *state.Store
+	// chatMatrix returns the bound Matrix service for homeserver-backed
+	// operations, or nil in local-only mode.
 	chatMatrix() *matrix.Service
+	// chatLocalMatrix returns a service for local store writes even when no
+	// service is bound; it is never nil when chatStore is non-nil.
+	chatLocalMatrix() *matrix.Service
 	chatRevSignal() *core.Signal[uint64]
 	chatSelectedRoomSignal() *core.Signal[id.RoomID]
 	chatInitialRoom() id.RoomID
@@ -32,8 +37,10 @@ type chatHost interface {
 	noteInput()
 }
 
-func (a *App) chatStore() *state.Store                         { return a.store }
-func (a *App) chatMatrix() *matrix.Service                     { return a.matrix }
+func (a *App) chatStore() *state.Store     { return a.store }
+func (a *App) chatMatrix() *matrix.Service { return a.matrix }
+
+func (a *App) chatLocalMatrix() *matrix.Service                { return a.localMatrix() }
 func (a *App) chatRevSignal() *core.Signal[uint64]             { return a.rev }
 func (a *App) chatSelectedRoomSignal() *core.Signal[id.RoomID] { return a.selectedRoom }
 func (a *App) chatInitialRoom() id.RoomID                      { return a.initialRoom }

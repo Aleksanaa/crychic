@@ -116,7 +116,7 @@ func TestStickerTimelineRightClickPackActions(t *testing.T) {
 	}
 }
 
-func TestPinnedMessageBarCycleAndPinUnpin(t *testing.T) {
+func TestPinnedMessageBarCycleAndHide(t *testing.T) {
 	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	rid := id.RoomID("!pins:example.org")
 	st := state.NewStore()
@@ -141,6 +141,24 @@ func TestPinnedMessageBarCycleAndPinUnpin(t *testing.T) {
 			Body:       "Second important announcement",
 			Timestamp:  t0.Add(time.Minute),
 		})
+		s.PinnedMessages[rid] = []state.PinnedMessage{
+			{
+				EventID:    "$p2",
+				Sender:     "@bob:example.org",
+				SenderName: "Bob",
+				Preview:    state.MessagePreview{Kind: state.PreviewMessage, Text: "Second important announcement"},
+				Timestamp:  t0.Add(time.Minute),
+				Resolved:   true,
+			},
+			{
+				EventID:    "$p1",
+				Sender:     "@alice:example.org",
+				SenderName: "Alice",
+				Preview:    state.MessagePreview{Kind: state.PreviewMessage, Text: "First rule of the room"},
+				Timestamp:  t0,
+				Resolved:   true,
+			},
+		}
 	})
 
 	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
@@ -148,27 +166,9 @@ func TestPinnedMessageBarCycleAndPinUnpin(t *testing.T) {
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
 	app.Advance(0)
 
-	if len(app.Query("id:pinned-message-bar")) != 0 {
-		t.Fatalf("expected no pinned-message-bar initially")
-	}
-
-	// Pin $p1 via right-click menu.
-	app.RightClick("text:First rule of the room")
-	app.Advance(0)
-	app.Press("label:Pin")
-	app.Advance(0)
 	if len(app.Query("id:pinned-message-bar")) != 1 {
-		t.Fatalf("expected pinned-message-bar after pinning $p1")
+		t.Fatalf("expected pinned-message-bar")
 	}
-	if len(app.Query("text:Alice: First rule of the room")) != 1 {
-		t.Fatalf("expected pinned bar snippet for $p1")
-	}
-
-	// Pin $p2 via right-click menu -> shows 1 of 2; clicking jumps to $p2 and cycles to 2 of 2.
-	app.RightClick("text:Second important announcement")
-	app.Advance(0)
-	app.Press("label:Pin")
-	app.Advance(0)
 	if len(app.Query("text:Pinned message · 1 of 2")) != 1 {
 		t.Fatalf("expected 'Pinned message · 1 of 2'")
 	}
@@ -197,16 +197,11 @@ func TestPinnedMessageBarCycleAndPinUnpin(t *testing.T) {
 		t.Fatalf("expected pinned-message-bar to hide after clicking X")
 	}
 
-	// Right-clicking $p2 shows Unpin and removes it from pinned list.
+	// Right-clicking $p2 shows Unpin in context menu for pinned messages.
 	app.RightClick("text:Second important announcement")
 	app.Advance(0)
 	if len(app.Query("label:Unpin")) != 1 {
 		t.Fatalf("expected Unpin in context menu for pinned message $p2")
-	}
-	app.Press("label:Unpin")
-	app.Advance(0)
-	if a.isMessagePinned(rid, "$p2") {
-		t.Fatalf("expected $p2 to be unpinned")
 	}
 }
 

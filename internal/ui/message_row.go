@@ -67,18 +67,9 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 			}()
 			return
 		}
-		a.store.WithLock(func(st *state.Store) {
-			tl := st.Timelines[roomID]
-			out := tl[:0]
-			for _, item := range tl {
-				if item != nil && ((txnID != "" && item.TransactionID == txnID) || (evtID != "" && item.EventID == evtID)) {
-					continue
-				}
-				out = append(out, item)
-			}
-			st.Timelines[roomID] = out
-			st.TimelineRev[roomID]++
-		})
+		if svc := a.localMatrix(); svc != nil {
+			_ = svc.CancelFailedMessage(context.Background(), roomID, evtID, txnID)
+		}
 		a.NotifyStateChanged()
 	}
 
