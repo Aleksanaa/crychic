@@ -147,6 +147,7 @@ func (a *App) toggleMessageReaction(cx *core.Scope, m *state.Message, key string
 	}
 	if !messageHasOwnReaction(m, key) {
 		a.recordRecentReaction(key)
+		a.recordEmojiUse(key)
 	}
 	if a.matrix != nil {
 		roomID, evtID := m.RoomID, m.EventID

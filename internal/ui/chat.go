@@ -259,11 +259,15 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 				if err := a.matrix.SendText(ctx, rid, text, reply, formatted); err != nil {
 					errCopy := err
 					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
+				} else {
+					a.recordEmojiUse(emojisInText(text)...)
 				}
 			case 1:
 				if err := a.matrix.SendMedia(ctx, rid, uploads[0], text, reply); err != nil {
 					errCopy := err
 					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
+				} else {
+					a.recordEmojiUse(emojisInText(text)...)
 				}
 			default:
 				for i, u := range uploads {
@@ -281,6 +285,8 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 					if err := a.matrix.SendText(ctx, rid, text, nil, formatted); err != nil {
 						errCopy := err
 						cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
+					} else {
+						a.recordEmojiUse(emojisInText(text)...)
 					}
 				}
 			}

@@ -341,8 +341,69 @@ func (a *App) quickReactionKeys() []string {
 	for _, k := range recent {
 		add(k)
 	}
+	for _, k := range a.syncedRecentEmoji() {
+		if _, ok := base.EmojiByString(k); ok {
+			add(k)
+		}
+	}
 	for _, k := range defaultQuickReactions {
 		add(k)
+	}
+	return out
+}
+
+// syncedRecentEmoji returns the account's recent emoji, which may include
+// values the picker does not recognise. Callers read it once so remote
+// updates do not reshuffle an open picker or menu.
+func (a *App) syncedRecentEmoji() []string {
+	if a.store == nil {
+		return nil
+	}
+	var out []string
+	a.store.WithRLock(func(st *state.Store) { out = slices.Clone(st.Account.RecentEmoji) })
+	return out
+}
+
+// recordEmojiUse records the emoji in keys, in order, in the account's recent
+// emoji. Keys that are not emoji (custom or freeform reactions) are ignored.
+func (a *App) recordEmojiUse(keys ...string) {
+	if a.matrix == nil {
+		return
+	}
+	var uses []string
+	for _, k := range keys {
+		if em, ok := base.EmojiByString(k); ok {
+			uses = append(uses, em.Emoji)
+		}
+	}
+	a.matrix.RecordEmojiUse(uses...)
+}
+
+// maxEmojiRunes bounds the longest emoji sequence (ZWJ with skin tones).
+const maxEmojiRunes = 12
+
+// emojisInText returns the emoji in text in order of appearance, matching the
+// longest known sequence at each position.
+func emojisInText(text string) []string {
+	runes := []rune(text)
+	var out []string
+	for i := 0; i < len(runes); {
+		step := 1
+		for l := min(maxEmojiRunes, len(runes)-i); l > 0; l-- {
+			cand := runes[i : i+l]
+			// Plain ASCII and Latin-1 text such as digits or "©" also matches
+			// emoji table entries; only count sequences with an emoji code point
+			// or presentation selector.
+			if !slices.ContainsFunc(cand, func(r rune) bool { return r >= 0x2000 }) {
+				continue
+			}
+			if em, ok := base.EmojiByString(string(cand)); ok {
+				out = append(out, em.Emoji)
+				step = l
+				break
+			}
+		}
+		i += step
 	}
 	return out
 }
@@ -433,6 +494,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 	showInlineTab := opts.AllowCustomPacks && (len(inlinePacks) > 0 || len(a.prefsStore.Get().RecentInlineEmoji) > 0)
 	showTabs := showStickerTab || showInlineTab
 
+	recentEmoji := a.syncedRecentEmoji()
 	activeTab := core.NewSignal(cx, "emoji") // "emoji", "sticker", or "inline"
 	searchQuery := core.NewSignal(cx, "")
 	customQuery := core.NewSignal(cx, "")
@@ -525,6 +587,7 @@ func (a *App) emojiPickerPanel(cx *core.Scope, opts emojiPickerOptions) core.Nod
 		Children: []core.Node{
 			nsui.EmojiPicker{
 				AutoFocus:       true,
+				Recent:          func() []string { return recentEmoji },
 				DefaultCategory: parseEmojiCategory(a.prefsStore.Get().LastEmojiCategory),
 				OnCategoryChange: func(c base.EmojiCategory) {
 					name := emojiCategoryName(c)
