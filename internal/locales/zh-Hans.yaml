@@ -914,6 +914,7 @@ chatPinUpdateFailed: "无法更新置顶消息：{err}"
 chatMessageUnpinned: 已取消置顶消息
 chatMessagePinned: 已置顶消息
 chatJumpToPinned: 跳转到置顶消息
+chatJumpToServerNotice: 跳转到通知
 chatPinnedTitle: 置顶消息
 chatPinnedTitleOf: "置顶消息 · 第 {index} / {total} 条"
 chatAllPinned: 所有置顶消息

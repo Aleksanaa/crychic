@@ -1319,6 +1319,23 @@ func (a *App) roomPinnedMessages(roomID id.RoomID) []state.PinnedMessage {
 	return out
 }
 
+// splitRoomPins separates the active server notices of the server notices room
+// from the pins the normal pinned bar shows.
+func (a *App) splitRoomPins(roomID id.RoomID) (pinned, notices []state.PinnedMessage) {
+	pins := a.roomPinnedMessages(roomID)
+	if !a.isServerNoticeRoom(roomID) {
+		return pins, nil
+	}
+	for _, p := range pins {
+		if p.ServerNotice != nil {
+			notices = append(notices, p)
+		} else {
+			pinned = append(pinned, p)
+		}
+	}
+	return pinned, notices
+}
+
 func (a *App) isMessagePinned(roomID id.RoomID, eventID id.EventID) bool {
 	if roomID == "" || eventID == "" {
 		return false

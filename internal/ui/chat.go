@@ -304,6 +304,7 @@ func (a *App) chatPane(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			a.chatHeaderBar(cx, currentRoom),
+			a.serverNoticeBanner(cx),
 			a.pinnedMessageBar(cx),
 			a.chatTimeline(cx, newMessagesCount, newMsgSenders),
 			a.chatTypingStrip(typingText),
@@ -370,7 +371,7 @@ func (a *App) pinnedMessageBar(cx *core.Scope) core.Node {
 
 	visiblePins := func() []state.PinnedMessage {
 		rid := a.selectedRoom.Get()
-		pins := a.roomPinnedMessages(rid)
+		pins, _ := a.splitRoomPins(rid)
 		if len(pins) == 0 {
 			return nil
 		}
@@ -539,7 +540,7 @@ func (a *App) pinnedMessageBar(cx *core.Scope) core.Node {
 						Tooltip:   a.tooltipFunc(func() string { return locales.ChatHidePinned(cx) }),
 						OnPress: func(core.PressEvent) {
 							rid := a.selectedRoom.Get()
-							pins := a.roomPinnedMessages(rid)
+							pins, _ := a.splitRoomPins(rid)
 							if rid != "" && len(pins) > 0 {
 								a.dismissedPinMu.Lock()
 								a.dismissedPin[rid] = pins[0].EventID

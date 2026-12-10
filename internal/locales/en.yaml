@@ -962,6 +962,7 @@ chatPinUpdateFailed: "Could not update pinned message: {err}"
 chatMessageUnpinned: Message unpinned
 chatMessagePinned: Message pinned
 chatJumpToPinned: Jump to pinned message
+chatJumpToServerNotice: Jump to notice
 chatPinnedTitle: Pinned message
 chatPinnedTitleOf: "Pinned message · {index} of {total}"
 chatAllPinned: All pinned messages

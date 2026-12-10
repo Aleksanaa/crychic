@@ -30,6 +30,20 @@ func TestParseServerNotice(t *testing.T) {
 	}
 }
 
+func TestPinnedFromMessageKeepsServerNotice(t *testing.T) {
+	notice := &state.ServerNotice{Type: "m.server_notice.usage_limit_reached", LimitType: "monthly_active_user"}
+	pm := pinnedFromMessage(&state.Message{EventID: "$n", MsgType: "m.server_notice", Body: "Limit reached", ServerNotice: notice})
+	if pm.ServerNotice != notice || pm.Body != "Limit reached" {
+		t.Fatalf("pin = %+v", pm)
+	}
+	if pm := pinnedFromMessage(&state.Message{EventID: "$r", IsRedacted: true, ServerNotice: notice}); pm.ServerNotice != nil {
+		t.Fatal("redacted notice kept as active")
+	}
+	if pm := pinnedFromMessage(&state.Message{EventID: "$t", MsgType: "m.text", Body: "hi"}); pm.ServerNotice != nil || pm.Body != "" {
+		t.Fatalf("plain pin = %+v", pm)
+	}
+}
+
 func TestServerNoticeTagFollowsSync(t *testing.T) {
 	const roomID = id.RoomID("!notices:example.org")
 	s := &Service{store: state.NewStore()}

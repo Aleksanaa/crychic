@@ -127,7 +127,7 @@ func pinnedFromMessage(m *state.Message) state.PinnedMessage {
 	if !preview.HasContent() {
 		preview = state.MessagePreview{Kind: state.PreviewMessage}
 	}
-	return state.PinnedMessage{
+	pm := state.PinnedMessage{
 		EventID:    m.EventID,
 		Sender:     m.Sender,
 		SenderName: m.SenderName,
@@ -135,6 +135,11 @@ func pinnedFromMessage(m *state.Message) state.PinnedMessage {
 		Timestamp:  m.Timestamp,
 		Resolved:   true,
 	}
+	if m.ServerNotice != nil && !m.IsRedacted {
+		pm.Body = m.Body
+		pm.ServerNotice = m.ServerNotice
+	}
+	return pm
 }
 
 func (s *Service) resolveMissingPinnedEvents(roomID id.RoomID, ids []id.EventID) {

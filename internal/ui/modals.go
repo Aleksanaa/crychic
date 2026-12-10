@@ -2920,7 +2920,7 @@ func (a *App) pinnedMessagesDialog(cx *core.Scope) core.Node {
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						rid := a.selectedRoom.Get()
-						pins := a.roomPinnedMessages(rid)
+						pins, _ := a.splitRoomPins(rid)
 						if len(pins) == 0 {
 							return core.View{
 								Style: core.Style{Padding: core.All(28), AlignItems: core.AlignCenter},

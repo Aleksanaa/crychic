@@ -264,6 +264,10 @@ type PinnedMessage struct {
 	Preview    MessagePreview
 	Timestamp  time.Time
 	Resolved   bool
+	// Body and ServerNotice describe a pinned m.server_notice message, which
+	// the server notices room shows as an active notice.
+	Body         string
+	ServerNotice *ServerNotice
 }
 
 // Receipt represents a user's latest read receipt on an event.
