@@ -362,3 +362,28 @@ func TestMakeThumbnail(t *testing.T) {
 		t.Fatal("thumbnail made for an animation")
 	}
 }
+
+func TestUploadThumbnailPlainAndEncrypted(t *testing.T) {
+	var types []string
+	mm := newServedMediaManager(t, func(w http.ResponseWriter, r *http.Request) {
+		types = append(types, r.Header.Get("Content-Type"))
+		_, _ = w.Write([]byte(`{"content_uri":"mxc://example.org/thumb"}`))
+	})
+	thumb := &pictureThumbnail{data: []byte("jpeg"), mime: "image/jpeg", width: 8, height: 6}
+	var plain, encrypted event.FileInfo
+	if err := mm.uploadThumbnail(context.Background(), &plain, thumb, false); err != nil {
+		t.Fatal(err)
+	}
+	if plain.ThumbnailURL != "mxc://example.org/thumb" || plain.ThumbnailFile != nil || plain.ThumbnailInfo.Width != 8 {
+		t.Errorf("plain thumbnail info = %+v", plain)
+	}
+	if err := mm.uploadThumbnail(context.Background(), &encrypted, thumb, true); err != nil {
+		t.Fatal(err)
+	}
+	if encrypted.ThumbnailFile == nil || encrypted.ThumbnailFile.URL != "mxc://example.org/thumb" || encrypted.ThumbnailURL != "" {
+		t.Errorf("encrypted thumbnail info = %+v", encrypted)
+	}
+	if len(types) != 2 || types[0] != "image/jpeg" || types[1] != "application/octet-stream" {
+		t.Errorf("uploaded content types %v", types)
+	}
+}

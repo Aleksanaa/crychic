@@ -35,6 +35,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"go.mau.fi/gomuks/pkg/hicli"
 
 	"crychic/internal/cache"
@@ -1493,8 +1494,8 @@ func (m *MediaManager) uploadLimit() int64 {
 	return maxUploadBytes
 }
 
-// uploadThumbnailEdge bounds the thumbnails encrypted pictures carry,
-// within Element's 800×600.
+// uploadThumbnailEdge bounds the thumbnails uploads carry, within
+// Element's 800×600.
 const uploadThumbnailEdge = 800
 
 // pictureThumbnail is an encoded thumbnail to upload with a picture.
@@ -1534,19 +1535,49 @@ func makeThumbnail(raw []byte) *pictureThumbnail {
 	return t
 }
 
-// uploadThumbnail encrypts and uploads t and records it in info.
-func (m *MediaManager) uploadThumbnail(ctx context.Context, info *event.FileInfo, t *pictureThumbnail) error {
-	enc := attachment.NewEncryptedFile()
-	cipher := bytes.Clone(t.data)
-	enc.EncryptInPlace(cipher)
+// videoThumbnail reads the video at path's size and length into info and
+// returns its first frame as a JPEG thumbnail, nil where the platform cannot
+// decode it.
+func videoThumbnail(ctx context.Context, path string, info *event.FileInfo) *pictureThumbnail {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	frame, err := core.ExtractVideoFrame(ctx, path, core.VideoFrameOptions{MaxEdge: uploadThumbnailEdge})
+	if err != nil {
+		return nil
+	}
+	info.Width, info.Height = frame.Width, frame.Height
+	info.Duration = int(frame.Duration.Milliseconds())
+	var buf bytes.Buffer
+	if jpeg.Encode(&buf, frame.Image, &jpeg.Options{Quality: 85}) != nil {
+		return nil
+	}
+	b := frame.Image.Bounds()
+	return &pictureThumbnail{data: buf.Bytes(), mime: "image/jpeg", width: b.Dx(), height: b.Dy()}
+}
+
+// uploadThumbnail uploads t, encrypted when encrypt is true, and records it
+// in info.
+func (m *MediaManager) uploadThumbnail(ctx context.Context, info *event.FileInfo, t *pictureThumbnail, encrypt bool) error {
+	data, contentType := t.data, t.mime
+	var enc *attachment.EncryptedFile
+	if encrypt {
+		enc = attachment.NewEncryptedFile()
+		data = bytes.Clone(t.data)
+		enc.EncryptInPlace(data)
+		contentType = "application/octet-stream"
+	}
 	resp, err := m.client.Client.UploadMedia(ctx, mautrix.ReqUploadMedia{
-		ContentBytes: cipher,
-		ContentType:  "application/octet-stream",
+		ContentBytes: data,
+		ContentType:  contentType,
 	})
 	if err != nil {
 		return err
 	}
-	info.ThumbnailFile = &event.EncryptedFileInfo{EncryptedFile: *enc, URL: resp.ContentURI.CUString()}
+	if enc != nil {
+		info.ThumbnailFile = &event.EncryptedFileInfo{EncryptedFile: *enc, URL: resp.ContentURI.CUString()}
+	} else {
+		info.ThumbnailURL = resp.ContentURI.CUString()
+	}
 	info.ThumbnailInfo = &event.FileInfo{MimeType: t.mime, Width: t.width, Height: t.height, Size: len(t.data)}
 	return nil
 }
@@ -1596,6 +1627,7 @@ func (m *MediaManager) UploadMedia(
 
 	msgType := event.MsgFile
 	var raw []byte
+	var videoThumb *pictureThumbnail
 	var extra map[string]any
 	info := &event.FileInfo{
 		MimeType: mimeType,
@@ -1619,6 +1651,7 @@ func (m *MediaManager) UploadMedia(
 		}
 	case strings.HasPrefix(mimeType, "video/"):
 		msgType = event.MsgVideo
+		videoThumb = videoThumbnail(ctx, filePath, info)
 	case strings.HasPrefix(mimeType, "audio/"):
 		msgType = event.MsgAudio
 	}
@@ -1676,10 +1709,15 @@ func (m *MediaManager) UploadMedia(
 	}
 
 	var thumb *pictureThumbnail
-	if encFile != nil && len(raw) > 0 {
+	switch {
+	case videoThumb != nil:
+		// No homeserver thumbnails video, so without one every client shows
+		// a blank box until it downloads the whole file.
+		_ = m.uploadThumbnail(ctx, info, videoThumb, encFile != nil)
+	case encFile != nil && len(raw) > 0:
 		// The homeserver cannot thumbnail ciphertext, so without one every
 		// client downloads the whole picture to show it in the timeline.
-		if t := makeThumbnail(raw); t != nil && m.uploadThumbnail(ctx, info, t) == nil {
+		if t := makeThumbnail(raw); t != nil && m.uploadThumbnail(ctx, info, t, true) == nil {
 			thumb = t
 		}
 	}
