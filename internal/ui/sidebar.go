@@ -730,16 +730,11 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 										Then: func(*core.Scope) core.Node {
 											return core.View{
 												StyleFunc: func() core.Style {
-													p := a.palette()
-													bg := p.Blue
-													if it := item(); a.displayNotifyLevel(it.ID, it.NotifyLevel).Quiet() {
-														bg = p.Overlay1
-													}
 													return core.Style{
 														Width:        core.Pt(8),
 														Height:       core.Pt(8),
 														CornerRadius: 999,
-														Background:   bg,
+														Background:   a.palette().Blue,
 														FlexShrink:   core.NoShrink,
 													}
 												},

@@ -73,11 +73,6 @@ const (
 	RoomNotifyMute
 )
 
-// Quiet reports whether ordinary messages in the room stay silent.
-func (l RoomNotifyLevel) Quiet() bool {
-	return l == RoomNotifyMentions || l == RoomNotifyMute
-}
-
 // Room holds the view state for a Matrix room or DM.
 type Room struct {
 	ID               id.RoomID
