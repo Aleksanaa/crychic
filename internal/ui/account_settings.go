@@ -99,6 +99,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	devices := core.NewSignal[*[]matrix.OwnDeviceInfo](cx, nil)
 	devicesLoading := core.NewSignal(cx, false)
 	devicesErr := core.NewSignal(cx, "")
+	serverView := newServerInfoView(cx)
 
 	confirmLogout := core.NewSignal(cx, false)
 	// Narrow-window drill-down state: false = sidebar menu, true = active page.
@@ -152,7 +153,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	activeSection := func() string {
 		sec := a.settingsTab.Get()
 		switch sec {
-		case "profile", "appearance", "notifications", "privacy", "storage", "devices", "development", "about":
+		case "profile", "appearance", "notifications", "privacy", "storage", "devices", "server", "development", "about":
 			return sec
 		case "general":
 			return "appearance"
@@ -263,6 +264,12 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		if a.settingsOpen.Get() && activeSection() == "devices" && devices.GetUntracked() == nil {
 			refreshDevices()
+		}
+	})
+
+	cx.Effect(func() {
+		if a.settingsOpen.Get() && activeSection() == "server" {
+			a.refreshServerInfo(cx, serverView)
 		}
 	})
 
@@ -476,6 +483,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		{key: "privacy", label: locales.SettingsTabPrivacy, icon: lucide.Shield},
 		{key: "storage", label: locales.SettingsTabStorage, icon: lucide.HardDrive},
 		{key: "devices", label: locales.SettingsTabDevices, icon: lucide.Laptop},
+		{key: "server", label: locales.SettingsTabServer, icon: lucide.Server},
 		{key: "development", label: locales.SettingsTabDevelopment, icon: lucide.Code},
 		{key: "about", label: locales.SettingsTabAbout, icon: lucide.Info},
 	}
@@ -728,7 +736,6 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 		acc := accountSnapshot()
 		uidStr := string(acc.UserID)
 		devStr := string(acc.DeviceID)
-		hsStr := acc.HomeserverURL
 
 		localpart, server := uidStr, ""
 		if idx := strings.IndexByte(uidStr, ':'); idx > 0 {
@@ -1286,16 +1293,6 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.SidebarCopyMatrixID(cx) }, nil, func() {
 									cx.SetClipboard(uidStr)
 									a.showToast(locales.SidebarCopiedMatrixID(cx))
-								}),
-								nil,
-							),
-							a.adwMonoActionRowFunc(
-								cx,
-								func() string { return locales.SettingsHomeserver(cx) },
-								func() string { return hsStr },
-								a.adwIconButtonFunc(cx, lucide.Copy, func() string { return locales.SettingsCopyHomeserver(cx) }, nil, func() {
-									cx.SetClipboard(hsStr)
-									a.showToast(locales.SettingsCopiedHomeserver(cx))
 								}),
 								nil,
 							),
@@ -1979,12 +1976,33 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 			return locales.SettingsTabStorage(cx)
 		case "devices":
 			return locales.SettingsTabDevices(cx)
+		case "server":
+			return locales.SettingsTabServer(cx)
 		case "development":
 			return locales.SettingsTabDevelopment(cx)
 		case "about":
 			return locales.SettingsTabAbout(cx)
 		default:
 			return locales.SettingsTabProfile(cx)
+		}
+	}
+
+	// refreshControl is the header's reload button for section, replaced in
+	// place by a spinner while loading.
+	refreshControl := func(cx *core.Scope, section string, loading func() bool, label func(*core.Scope) string, refresh func()) core.Node {
+		return core.Show{
+			When: func() bool { return activeSection() == section },
+			Then: func(cx *core.Scope) core.Node {
+				return core.Show{
+					When: loading,
+					Then: func(cx *core.Scope) core.Node {
+						return adwRowTrailingIcon(nsui.Spinner{Size: 14, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }})
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return a.adwIconButtonFunc(cx, lucide.RefreshCw, func() string { return label(cx) }, nil, refresh)
+					},
+				}
+			},
 		}
 	}
 
@@ -2040,20 +2058,10 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								},
 							},
 						},
-						core.Show{
-							When: func() bool { return activeSection() == "devices" },
-							Then: func(cx *core.Scope) core.Node {
-								return core.Show{
-									When: devicesLoading.Get,
-									Then: func(cx *core.Scope) core.Node {
-										return adwRowTrailingIcon(nsui.Spinner{Size: 14, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }})
-									},
-									Else: func(cx *core.Scope) core.Node {
-										return a.adwIconButtonFunc(cx, lucide.RefreshCw, func() string { return locales.SettingsDevicesRefresh(cx) }, nil, refreshDevices)
-									},
-								}
-							},
-						},
+						refreshControl(cx, "devices", devicesLoading.Get, locales.SettingsDevicesRefresh, refreshDevices),
+						refreshControl(cx, "server", serverView.loading.Get, locales.SettingsServerRefresh, func() {
+							a.refreshServerInfo(cx, serverView)
+						}),
 					},
 				},
 				core.Scroll{
@@ -2071,6 +2079,8 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 								return buildStoragePage(cx)
 							case "devices":
 								return buildDevicesPage(cx)
+							case "server":
+								return a.serverSettingsPage(cx, serverView)
 							case "development":
 								return buildDevelopmentPage(cx)
 							case "about":

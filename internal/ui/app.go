@@ -112,6 +112,7 @@ type App struct {
 	mutualRoomsFn          func(ctx context.Context, userID id.UserID) (*matrix.MutualRoomsResult, error)
 	jumpToDateFn           func(ctx context.Context, roomID id.RoomID, day time.Time) (id.EventID, error)
 	serverCapsFn           func() matrix.ServerCapabilities
+	fetchServerInfoFn      func(ctx context.Context) (matrix.ServerInfo, error)
 	getUserTimeZoneFn      func(ctx context.Context, userID id.UserID) (string, error)
 	getOwnTimeZoneFn       func(ctx context.Context) (string, error)
 	setOwnTimeZoneFn       func(ctx context.Context, tz string) error

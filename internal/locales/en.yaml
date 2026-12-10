@@ -287,6 +287,7 @@ settingsTabNotifications: Notifications
 settingsTabPrivacy: Privacy
 settingsTabStorage: Storage
 settingsTabDevices: Devices
+settingsTabServer: Server
 settingsTabDevelopment: Development
 settingsTabAbout: About
 settingsConfirmLogOut: Confirm Log Out
@@ -397,6 +398,43 @@ settingsDevicesRefresh: Refresh devices
 settingsDevicesEmpty: No devices found.
 settingsDevicesThisDevice: This device
 settingsDevicesGroup: Signed-in Devices
+settingsServerRefresh: Refresh server details
+settingsServerGroupOverview: Overview
+settingsServerName: Server Name
+settingsServerCopyName: Copy server name
+settingsServerCopiedName: Copied server name
+settingsServerSoftware: Software
+settingsServerIdentityServer: Identity Server
+settingsServerUnknown: Unknown
+settingsServerNone: None
+settingsServerGroupProtocol: Protocol
+settingsServerSpecVersions: Spec Versions
+settingsServerUnstableFeatures: Unstable Features
+settingsServerFeatureCount:
+  message: "{count, plural, one {# feature} other {# features}}"
+  description: Number of unstable protocol features the homeserver enables.
+settingsServerGroupCapabilities: Capabilities
+settingsServerDefaultRoomVersion: Default Room Version
+settingsServerStableRoomVersions: Stable Room Versions
+settingsServerUnstableRoomVersions: Experimental Room Versions
+settingsServerUploadLimit: Upload Size Limit
+settingsServerChangePassword: Change Password
+settingsServerChangeDisplayName: Change Display Name
+settingsServerChangeAvatar: Change Avatar
+settingsServerChangeThreePID: Change Email and Phone
+settingsServerAllowed: Allowed
+settingsServerNotAllowed: Not allowed
+settingsServerGroupAuth: Sign-in
+settingsServerLoginMethods: Sign-in Methods
+settingsServerLoginOAuth: OAuth 2.0
+settingsServerLoginSSO: Single Sign-On
+settingsServerLoginPassword: Password
+settingsServerManageAccount: Manage Account
+settingsServerGroupSupport: Support
+settingsServerContacts: Contacts
+settingsServerRoleAdmin: Administrator
+settingsServerRoleSecurity: Security Contact
+settingsServerSupportPage: Support Page
 settingsAboutVersion: Version
 settingsAboutCopyVersion: Copy version
 settingsAboutCopiedVersion: Copied version

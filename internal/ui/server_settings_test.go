@@ -1,0 +1,145 @@
+// Copyright (C) 2026 Crychic Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package ui
+
+import (
+	"context"
+	"slices"
+	"sync/atomic"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+
+	"crychic/internal/config"
+	"crychic/internal/matrix"
+	"crychic/internal/state"
+)
+
+func newServerSettingsTestApp(t *testing.T, fetch func(context.Context) (matrix.ServerInfo, error)) (*App, *nsgotest.App) {
+	t.Helper()
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account = state.AccountState{
+			Initialized:   true,
+			LoggedIn:      true,
+			Verified:      true,
+			UserID:        "@alice:example.org",
+			DisplayName:   "Alice",
+			HomeserverURL: "https://matrix.example.org",
+			SyncStatus:    "ok",
+		}
+	})
+	a := NewApp(config.Dirs{}, config.DefaultPreferences(), st)
+	a.fetchServerInfoFn = fetch
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 900))
+	app.Advance(0)
+	return a, app
+}
+
+func requireTexts(t *testing.T, app *nsgotest.App, want ...string) {
+	t.Helper()
+	texts := app.Texts()
+	for _, w := range want {
+		if !slices.Contains(texts, w) {
+			t.Fatalf("expected %q in texts %v", w, texts)
+		}
+	}
+}
+
+func TestServerSettingsShowsDetails(t *testing.T) {
+	var calls atomic.Int32
+	a, app := newServerSettingsTestApp(t, func(context.Context) (matrix.ServerInfo, error) {
+		calls.Add(1)
+		return matrix.ServerInfo{
+			ServerName:    "example.org",
+			HomeserverURL: "https://matrix.example.org",
+			Discovery:     &matrix.ServerDiscovery{},
+			Software:      &matrix.ServerSoftware{Name: "Synapse", Version: "1.120.0"},
+			Versions: &matrix.ServerVersions{
+				Spec:             []string{"v1.12", "v1.11"},
+				UnstableFeatures: []string{"org.matrix.msc3916", "org.matrix.msc4133"},
+			},
+			Capabilities: &matrix.ServerCapabilityInfo{
+				DefaultRoomVersion: "10",
+				RoomVersions:       []matrix.ServerRoomVersion{{Version: "9", Stable: true}, {Version: "10", Stable: true}, {Version: "org.matrix.msc4289", Stable: false}},
+				SetDisplayName:     true,
+				UploadSizeLimit:    100 * 1024 * 1024,
+			},
+			Auth: &matrix.ServerAuth{OAuth: true, Password: true, AccountManagementURL: "https://auth.example.org/account"},
+			Support: &matrix.ServerSupport{
+				Contacts:    []matrix.ServerContact{{MatrixID: "@admin:example.org", Role: matrix.ServerContactRoleAdmin}, {Email: "abuse@example.org", Role: "org.example.abuse"}},
+				SupportPage: "https://example.org/help",
+			},
+		}, nil
+	})
+
+	a.openSettingsTab("profile")
+	app.Settle()
+	app.Press("text:Server")
+	waitUntil(t, app, "server details loaded", func() bool { return slices.Contains(app.Texts(), "Synapse 1.120.0") })
+
+	requireTexts(t, app,
+		"example.org", "https://matrix.example.org", "None",
+		"v1.12", "2 features",
+		"10", "9, 10", "org.matrix.msc4289", "100.0 MB",
+		"OAuth 2.0 · Password", "https://auth.example.org/account",
+		"Administrator", "@admin:example.org", "org.example.abuse", "abuse@example.org", "https://example.org/help",
+	)
+	if got := len(app.Query("text:Allowed")); got != 1 {
+		t.Fatalf("Allowed rows = %d, want 1", got)
+	}
+	if got := len(app.Query("text:Not allowed")); got != 3 {
+		t.Fatalf("Not allowed rows = %d, want 3", got)
+	}
+
+	featureList := "org.matrix.msc3916\norg.matrix.msc4133"
+	if slices.Contains(app.Texts(), featureList) {
+		t.Fatal("feature list visible before expanding")
+	}
+	app.Press("text:Unstable Features")
+	app.Settle()
+	requireTexts(t, app, featureList)
+
+	// A refresh keeps the expanded list and refetches.
+	app.Press("label:Refresh server details")
+	waitUntil(t, app, "refetched", func() bool { return calls.Load() >= 2 && len(app.Query("label:Refresh server details")) == 1 })
+	requireTexts(t, app, featureList)
+}
+
+func TestServerSettingsUnknownParts(t *testing.T) {
+	a, app := newServerSettingsTestApp(t, func(context.Context) (matrix.ServerInfo, error) {
+		return matrix.ServerInfo{ServerName: "example.org", HomeserverURL: "https://matrix.example.org"}, nil
+	})
+
+	a.openSettingsTab("server")
+	waitUntil(t, app, "server details loaded", func() bool { return slices.Contains(app.Texts(), "example.org") })
+
+	// Software, identity server, spec versions, features, default room
+	// version, stable room versions, upload limit, four permissions,
+	// sign-in methods and contacts.
+	if got := len(app.Query("text:Unknown")); got != 13 {
+		t.Fatalf("Unknown values = %d, want 13; texts %v", got, app.Texts())
+	}
+	if got := len(app.Query("text:Manage Account")); got != 0 {
+		t.Fatalf("Manage Account rows = %d, want 0", got)
+	}
+}
+
+func TestServerSettingsLocalizedAndProfileMovesHomeserver(t *testing.T) {
+	a, app := newServerSettingsTestApp(t, func(context.Context) (matrix.ServerInfo, error) {
+		return matrix.ServerInfo{ServerName: "example.org", HomeserverURL: "https://matrix.example.org"}, nil
+	})
+
+	a.openSettingsTab("profile")
+	app.Settle()
+	if slices.Contains(app.Texts(), "Homeserver") {
+		t.Fatal("Homeserver row still on the Profile page")
+	}
+
+	app.SetEnvironment(core.Environment{Locale: "zh-Hans"})
+	a.openSettingsTab("server")
+	waitUntil(t, app, "server details loaded", func() bool { return slices.Contains(app.Texts(), "example.org") })
+	requireTexts(t, app, "服务器", "概览", "主服务器", "未知")
+}
