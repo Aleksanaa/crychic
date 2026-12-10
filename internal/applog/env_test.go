@@ -130,7 +130,7 @@ func TestCollectEnvironmentAndFormatText(t *testing.T) {
 	dark := true
 	report := CollectEnvironment(EnvironmentInput{
 		AppName:       "Crychic",
-		AppID:         "moe.aleksana.crychic",
+		AppID:         "crychic.moe",
 		AppBuild:      "1",
 		Development:   true,
 		OS:            "linux",

@@ -23,7 +23,7 @@ func TestResolveDirsLogsBesideCrashReports(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
 
 	for _, tc := range []struct{ id, want string }{
-		{"moe.aleksana.crychic", filepath.Join(root, "state", "moe.aleksana.crychic")},
+		{"crychic.moe", filepath.Join(root, "state", "crychic.moe")},
 		{"", filepath.Join(root, "state", "crychic")},
 	} {
 		dirs, err := ResolveDirs(tc.id)

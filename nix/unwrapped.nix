@@ -99,7 +99,7 @@
     allowedReferences = if forDistribution then [ ] else null;
 
     passthru = {
-      appID = "moe.aleksana.crychic";
+      appID = "crychic.moe";
 
       desktopItem = pkgsBuildBuild.makeDesktopItem {
         name = finalAttrs.passthru.appID;
