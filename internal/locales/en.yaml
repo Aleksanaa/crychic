@@ -201,9 +201,9 @@ userIgnoring: Ignoring...
 userIgnoredToast: "Ignored {name}"
 userUnignoredToast: "Unignored {name}"
 userUnignoreFailed: "Could not unignore {name}: {err}"
-reportMessageDesc: This message will be sent to your homeserver administrators for review.
-reportRoomDesc: This room will be reported to your homeserver administrators for review.
-reportSpaceDesc: This space will be reported to your homeserver administrators for review.
+reportMessageDesc: "{user}'s message will be sent to your homeserver administrators for review."
+reportRoomDesc: "{room} will be reported to your homeserver administrators for review."
+reportSpaceDesc: "{space} will be reported to your homeserver administrators for review."
 reportUserDesc: "{user} will be reported to your homeserver administrators for review."
 reportButton: Report
 reportSending: Reporting...

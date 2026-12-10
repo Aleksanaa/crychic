@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	statusActorToken  = "\uE001"
-	statusTargetToken = "\uE002"
+	pillTokenA = "\uE001"
+	pillTokenB = "\uE002"
 )
 
 func statusActorFallback(m *state.Message) string {
@@ -203,13 +203,13 @@ func buildStatusSpans(msgs locales.Messages, m *state.Message, actorPill, target
 	}
 	actorArg := ""
 	if m.Sender != "" && actorPill != nil {
-		actorArg = statusActorToken
+		actorArg = pillTokenA
 	} else {
 		actorArg = statusActorFallback(m)
 	}
 	targetArg := ""
 	if m.StatusTarget != "" && targetPill != nil {
-		targetArg = statusTargetToken
+		targetArg = pillTokenB
 	} else {
 		targetArg = statusTargetFallback(m)
 	}
@@ -222,20 +222,29 @@ func buildStatusSpans(msgs locales.Messages, m *state.Message, actorPill, target
 		return nil
 	}
 
+	return spliceTemplateSpans(templated,
+		pillSlot{Token: pillTokenA, Text: statusActorFallback(m), Pill: actorPill},
+		pillSlot{Token: pillTokenB, Text: statusTargetFallback(m), Pill: targetPill},
+	)
+}
+
+// pillSlot is a pill that replaces Token in a localized template.
+type pillSlot struct {
+	Token string
+	Text  string
+	Pill  core.Node
+}
+
+// spliceTemplateSpans splits templated at each slot's token and puts the
+// slot's pill there, so pills follow each language's word order.
+func spliceTemplateSpans(templated string, slots ...pillSlot) []core.Span {
 	var spans []core.Span
-	actorText := statusActorFallback(m)
-	targetText := statusTargetFallback(m)
-	for len(templated) > 0 {
-		ai := strings.Index(templated, statusActorToken)
-		ti := strings.Index(templated, statusTargetToken)
-		next := -1
-		isActor := false
-		switch {
-		case ai >= 0 && (ti < 0 || ai < ti):
-			next = ai
-			isActor = true
-		case ti >= 0:
-			next = ti
+	for templated != "" {
+		next, slot := -1, -1
+		for i, s := range slots {
+			if at := strings.Index(templated, s.Token); at >= 0 && (next < 0 || at < next) {
+				next, slot = at, i
+			}
 		}
 		if next < 0 {
 			spans = append(spans, core.Span{Content: templated})
@@ -244,21 +253,13 @@ func buildStatusSpans(msgs locales.Messages, m *state.Message, actorPill, target
 		if next > 0 {
 			spans = append(spans, core.Span{Content: templated[:next]})
 		}
-		if isActor {
-			spans = append(spans, core.Span{
-				Content:    actorText,
-				Style:      core.Style{VerticalAlign: core.VerticalAlignMiddle},
-				Attachment: actorPill,
-			})
-			templated = templated[next+len(statusActorToken):]
-		} else {
-			spans = append(spans, core.Span{
-				Content:    targetText,
-				Style:      core.Style{VerticalAlign: core.VerticalAlignMiddle},
-				Attachment: targetPill,
-			})
-			templated = templated[next+len(statusTargetToken):]
-		}
+		s := slots[slot]
+		spans = append(spans, core.Span{
+			Content:    s.Text,
+			Style:      core.Style{VerticalAlign: core.VerticalAlignMiddle},
+			Attachment: s.Pill,
+		})
+		templated = templated[next+len(s.Token):]
 	}
 	return spans
 }

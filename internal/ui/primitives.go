@@ -701,7 +701,7 @@ func lastParagraph(blocks []textview.Block) (textview.Paragraph, bool) {
 
 func emoteTemplateInlines(s string, m *state.Message) []textview.Inline {
 	var out []textview.Inline
-	before, after, found := strings.Cut(s, statusActorToken)
+	before, after, found := strings.Cut(s, pillTokenA)
 	if before != "" {
 		out = append(out, textview.Text{Text: before})
 	}

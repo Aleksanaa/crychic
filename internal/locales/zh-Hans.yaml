@@ -160,9 +160,9 @@ userIgnoring: 正在屏蔽…
 userIgnoredToast: "已屏蔽 {name}"
 userUnignoredToast: "已取消屏蔽 {name}"
 userUnignoreFailed: "无法取消屏蔽 {name}：{err}"
-reportMessageDesc: 此消息将发送给你的主服务器管理员审核。
-reportRoomDesc: 此房间将被举报给你的主服务器管理员审核。
-reportSpaceDesc: 此空间将被举报给你的主服务器管理员审核。
+reportMessageDesc: "{user} 的这条消息将发送给你的主服务器管理员审核。"
+reportRoomDesc: "{room} 将被举报给你的主服务器管理员审核。"
+reportSpaceDesc: "{space} 将被举报给你的主服务器管理员审核。"
 reportUserDesc: "{user} 将被举报给你的主服务器管理员审核。"
 reportButton: 举报
 reportSending: 正在举报…

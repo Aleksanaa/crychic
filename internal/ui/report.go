@@ -27,6 +27,7 @@ type reportTarget struct {
 	RoomID  id.RoomID
 	EventID id.EventID
 	UserID  id.UserID
+	Sender  id.UserID
 	IsSpace bool
 }
 
@@ -36,7 +37,7 @@ func (a *App) canReportMessage(m *state.Message) bool {
 
 func (a *App) openReportMessage(m *state.Message) {
 	if a.canReportMessage(m) {
-		a.reportTarget.Set(&reportTarget{Kind: reportKindMessage, RoomID: m.RoomID, EventID: m.EventID})
+		a.reportTarget.Set(&reportTarget{Kind: reportKindMessage, RoomID: m.RoomID, EventID: m.EventID, Sender: m.Sender})
 	}
 }
 
@@ -109,6 +110,31 @@ func (a *App) reportDialog(cx *core.Scope) core.Node {
 		}()
 	}
 
+	targetUser := func() id.UserID {
+		if t := a.reportTarget.Get(); t != nil {
+			if t.Kind == reportKindMessage {
+				return t.Sender
+			}
+			return t.UserID
+		}
+		return ""
+	}
+	targetRoom := func() id.RoomID {
+		if t := a.reportTarget.Get(); t != nil && t.RoomID != "" {
+			return t.RoomID
+		}
+		return a.selectedRoom.Get()
+	}
+	userPill := a.adwUserPill(cx, adwUserPillOptions{
+		UserID: targetUser,
+		RoomID: targetRoom,
+		TestID: "report-user-pill",
+	})
+	roomPill := a.adwRoomPill(cx, adwRoomPillOptions{
+		Target: func() string { return string(targetRoom()) },
+		TestID: "report-room-pill",
+	})
+
 	return a.adwPopup(cx, adwPopupSpec{
 		Open: func() bool { return a.reportTarget.Get() != nil },
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -136,25 +162,28 @@ func (a *App) reportDialog(cx *core.Scope) core.Node {
 				Style: core.Style{Padding: core.Edges{Left: 20, Right: 20, Top: 16, Bottom: 8}, Gap: 12},
 				Children: []core.Node{
 					core.Text{
-						ContentFunc: func() string {
+						SpansFunc: func() []core.Span {
 							t := a.reportTarget.Get()
 							if t == nil {
-								return ""
+								return nil
 							}
+							msgs := locales.For(cx)
+							room := pillSlot{Token: pillTokenA, Text: string(t.RoomID), Pill: roomPill}
+							user := pillSlot{Token: pillTokenA, Text: string(targetUser()), Pill: userPill}
 							switch t.Kind {
 							case reportKindRoom:
 								if t.IsSpace {
-									return locales.ReportSpaceDesc(cx)
+									return spliceTemplateSpans(msgs.ReportSpaceDesc(pillTokenA), room)
 								}
-								return locales.ReportRoomDesc(cx)
+								return spliceTemplateSpans(msgs.ReportRoomDesc(pillTokenA), room)
 							case reportKindUser:
-								return locales.ReportUserDesc(cx, string(t.UserID))
+								return spliceTemplateSpans(msgs.ReportUserDesc(pillTokenA), user)
 							default:
-								return locales.ReportMessageDesc(cx)
+								return spliceTemplateSpans(msgs.ReportMessageDesc(pillTokenA), user)
 							}
 						},
 						StyleFunc: func() core.Style {
-							return core.Style{FontSize: 13.5, Color: a.palette().Subtext1}
+							return core.Style{FontSize: 13.5, LineHeight: 20, Color: a.palette().Subtext1}
 						},
 					},
 					a.adwBoxedList(cx,

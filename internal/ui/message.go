@@ -2748,7 +2748,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 															}
 															emote := ""
 															if isEmoteMessage(m) {
-																emote = locales.MsgEmote(cx, statusActorToken, emoteActionToken)
+																emote = locales.MsgEmote(cx, pillTokenA, emoteActionToken)
 															}
 															if cachedDocReady && cachedDocFormatted == formatted && cachedDocSrc == src && cachedDocEmote == emote {
 																return cachedDoc
