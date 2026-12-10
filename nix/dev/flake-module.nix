@@ -26,6 +26,29 @@
         ];
       };
 
+      checks.go = config.packages.crychic-unwrapped.overrideAttrs (finalAttrs: {
+        pname = "crychic-go-check";
+        # Reuse crychic-unwrapped's FOD so Nix does not re-vendor under a new name.
+        inherit (config.packages.crychic-unwrapped) goModules;
+        # Run vet and tests directly instead of compiling cmd/crychic first.
+        dontBuild = true;
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          export HOME="$TMPDIR"
+          export GOFLAGS="''${GOFLAGS//-trimpath/}"
+          go vet -tags "${pkgs.lib.concatStringsSep "," finalAttrs.tags}" ./...
+          go test -tags "${pkgs.lib.concatStringsSep "," finalAttrs.tags}" ./...
+          runHook postCheck
+        '';
+        installPhase = ''
+          runHook preInstall
+          touch $out
+          runHook postInstall
+        '';
+        dontFixup = true;
+      });
+
       pre-commit.settings.hooks.treefmt = {
         enable = true;
         package = config.treefmt.build.wrapper;

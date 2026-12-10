@@ -37,6 +37,8 @@
     vendorHash = "sha256-3L3fjYm9gpKn/I1yQq7epgPptw9DZvEJC1KJE8psl+c=";
 
     subPackages = [ "cmd/crychic" ];
+    # Tests cover internal/... and run once in checks.go instead of per target.
+    doCheck = false;
     tags = [
       "goolm"
       "sqlite_fts5"
