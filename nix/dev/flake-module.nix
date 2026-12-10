@@ -58,6 +58,7 @@
           export GST_PLUGIN_SYSTEM_PATH_1_0="${
             pkgs.lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" crychic.gstPlugins
           }''${GST_PLUGIN_SYSTEM_PATH_1_0:+:$GST_PLUGIN_SYSTEM_PATH_1_0}"
+          export XDG_DATA_DIRS="${crychic.gsettingsPath}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
         '';
       };
     };
