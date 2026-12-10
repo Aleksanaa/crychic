@@ -2404,7 +2404,7 @@ func (v *chatView) markRoomReadUpTo(roomID id.RoomID, msg *state.Message, atBott
 		if atBottom {
 			anchorCleared = st.SetScrollAnchorLocked(roomID, "", 0)
 			if r, ok := st.Rooms[roomID]; ok && r.IsUnread() {
-				r.UnreadMessages, r.UnreadNotifs, r.MarkedUnread = 0, 0, false
+				r.SetMarkedUnread(false)
 				clearedUnread = true
 				st.RebuildSpacesLocked()
 			}
