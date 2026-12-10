@@ -1693,6 +1693,7 @@ func (a *App) settingsDialog(cx *core.Scope) core.Node {
 						nil,
 					),
 				),
+				a.ignoredUsersGroup(pageCx),
 			},
 		}
 	}

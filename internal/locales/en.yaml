@@ -118,14 +118,14 @@ inviteAccept: Accept
 inviteJoining: Joining...
 inviteDecline: Decline
 inviteDeclining: Declining...
-inviteDeclineAndBlock: Decline and Block
+inviteDeclineAndIgnore: Decline and Ignore
 inviteInvitedByLabel: Invited by
 inviteInviterLabel: "Inviter {name}"
-inviteBlockedToast: "Blocked {name}"
-inviteBlockTitle: Decline and Block?
+inviteIgnoredToast: "Ignored {name}"
+inviteIgnoreTitle: Decline and Ignore?
 inviteUserWithID: "{name} ({id})"
-inviteBlockBody: "You will no longer see messages or invites from {name}."
-inviteBlocking: Blocking...
+inviteIgnoreBody: "You will no longer see messages or invites from {name}."
+inviteIgnoring: Ignoring...
 sidebarNoMessagesYet: No messages yet
 sidebarUnreadOnly: Unread rooms only
 sidebarShowingUnread: Showing unread rooms
@@ -191,6 +191,14 @@ reportMessage: Report Message
 reportRoom: Report Room
 reportSpace: Report Space
 reportUser: Report User
+userIgnore: Ignore
+userUnignore: Unignore
+userIgnoreTitle: Ignore User?
+userIgnoreBody: "You will no longer see messages or invites from {name}."
+userIgnoring: Ignoring...
+userIgnoredToast: "Ignored {name}"
+userUnignoredToast: "Unignored {name}"
+userUnignoreFailed: "Could not unignore {name}: {err}"
 reportMessageDesc: This message will be sent to your homeserver administrators for review.
 reportRoomDesc: This room will be reported to your homeserver administrators for review.
 reportSpaceDesc: This space will be reported to your homeserver administrators for review.
@@ -363,6 +371,8 @@ settingsPrivacyGroupInvites: Invites
 settingsPrivacyBlockInvites: Block all room invites
 settingsPrivacyBlockInvitesDesc: Automatically reject incoming room invites from all users, synced across devices
 settingsPrivacyBlockInvitesFailed: "Could not update invite setting: {err}"
+settingsPrivacyGroupIgnored: Ignored Users
+settingsPrivacyNoIgnored: No ignored users
 settingsStorageGroupCache: Media Cache
 settingsStorageCacheLimit: Cache Limit
 settingsStorageCachedMedia: Cached Media
@@ -637,6 +647,7 @@ errInviteBlocked: This user has blocked room invites
 errNotifyRulesNotLoaded: Notification settings have not loaded yet
 errInvalidTimeZone: Enter a valid time zone name, such as Europe/London
 errTimeZoneUnsupported: Your homeserver does not support profile time zones
+errIgnoreSelf: You cannot ignore yourself
 
 # Attachments & downloads
 attachTitle: Attachments

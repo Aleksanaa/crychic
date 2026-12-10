@@ -105,6 +105,8 @@ type App struct {
 	rejectInviteFn         func(ctx context.Context, roomID id.RoomID) error
 	rejectInviteAndBlockFn func(ctx context.Context, roomID id.RoomID) error
 	setBlockInvitesFn      func(ctx context.Context, block bool) error
+	ignoreUserFn           func(ctx context.Context, userID id.UserID) error
+	unignoreUserFn         func(ctx context.Context, userID id.UserID) error
 	mutualRoomsFn          func(ctx context.Context, userID id.UserID) (*matrix.MutualRoomsResult, error)
 	serverCapsFn           func() matrix.ServerCapabilities
 	getUserTimeZoneFn      func(ctx context.Context, userID id.UserID) (string, error)
@@ -555,6 +557,8 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.modActionTarget = core.NewSignal[*moderationTarget](cx, nil)
 	a.bannedRoomTarget = core.NewSignal[id.RoomID](cx, "")
 	a.reportTarget = core.NewSignal[*reportTarget](cx, nil)
+	a.ignoreTarget = core.NewSignal[id.UserID](cx, "")
+	a.unignoringUser = core.NewSignal[id.UserID](cx, "")
 	a.dismissedPin = make(map[id.RoomID]id.EventID)
 	a.dismissedPinRev = core.NewSignal[uint64](cx, 0)
 
@@ -667,6 +671,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.blockInviterDialog(cx),
 					a.inviteUserDialog(cx),
 					a.moderationConfirmDialog(cx),
+					a.ignoreUserConfirmDialog(cx),
 					a.bannedMembersDialog(cx),
 					a.reportDialog(cx),
 					a.deleteMessageDialog(cx),

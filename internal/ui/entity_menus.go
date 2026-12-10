@@ -424,6 +424,34 @@ func (a *App) adwUserContextMenu(cx *core.Scope, style core.Style, userID func()
 		core.Show{
 			When: func() bool {
 				uid := userID()
+				return uid != "" && !a.isSelfUser(uid)
+			},
+			Then: func(cx *core.Scope) core.Node {
+				ignored := func() bool { return a.isUserIgnored(userID()) }
+				icon := func() *core.SVG {
+					if ignored() {
+						return lucide.Eye()
+					}
+					return lucide.EyeOff()
+				}
+				return a.adwContextMenuItemFunc(icon, func() string {
+					if ignored() {
+						return locales.UserUnignore(cx)
+					}
+					return locales.UserIgnore(cx)
+				}, func() {
+					uid := userID()
+					if a.isUserIgnored(uid) {
+						a.unignoreUser(cx, uid)
+						return
+					}
+					a.openIgnoreUserConfirm(uid)
+				})
+			},
+		},
+		core.Show{
+			When: func() bool {
+				uid := userID()
 				if uid == "" || a.isSelfUser(uid) || roomID == nil {
 					return false
 				}

@@ -474,7 +474,7 @@ func (a *App) invitePane(cx *core.Scope) core.Node {
 											core.Show{
 												When: func() bool { return invite().Inviter != "" },
 												Then: func(cx *core.Scope) core.Node {
-													return a.adwPillButton(cx, func() string { return locales.InviteDeclineAndBlock(cx) }, adwButtonDestructive, func() {
+													return a.adwPillButton(cx, func() string { return locales.InviteDeclineAndIgnore(cx) }, adwButtonDestructive, func() {
 														if busy.Get() == inviteIdle {
 															a.blockInviteRoom.Set(a.selectedInvite.Get())
 														}
@@ -573,7 +573,7 @@ func (a *App) blockInviterDialog(cx *core.Scope) core.Node {
 					return
 				}
 				a.blockInviteRoom.Set("")
-				a.showToast(locales.InviteBlockedToast(cx, name))
+				a.showToast(locales.InviteIgnoredToast(cx, name))
 			})
 		}()
 	}
@@ -585,7 +585,7 @@ func (a *App) blockInviterDialog(cx *core.Scope) core.Node {
 				closeDialog()
 			}
 		},
-		TitleFunc: func() string { return locales.InviteBlockTitle(cx) },
+		TitleFunc: func() string { return locales.InviteIgnoreTitle(cx) },
 		Width:     380,
 		Body: []core.Node{
 			core.View{
@@ -597,7 +597,7 @@ func (a *App) blockInviterDialog(cx *core.Scope) core.Node {
 							if name != string(uid) && uid != "" {
 								name = locales.InviteUserWithID(cx, name, string(uid))
 							}
-							return locales.InviteBlockBody(cx, name)
+							return locales.InviteIgnoreBody(cx, name)
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{FontSize: 13.5, Color: a.palette().Text}
@@ -621,9 +621,9 @@ func (a *App) blockInviterDialog(cx *core.Scope) core.Node {
 			a.adwCompactButton(cx, func() string { return locales.CommonCancel(cx) }, adwButtonRegular, closeDialog),
 			a.adwCompactButton(cx, func() string {
 				if busy.Get() {
-					return locales.InviteBlocking(cx)
+					return locales.InviteIgnoring(cx)
 				}
-				return locales.InviteDeclineAndBlock(cx)
+				return locales.InviteDeclineAndIgnore(cx)
 			}, adwButtonDestructive, confirm),
 		},
 	})

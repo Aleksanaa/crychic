@@ -79,14 +79,14 @@ inviteAccept: 接受
 inviteJoining: 正在加入…
 inviteDecline: 拒绝
 inviteDeclining: 正在拒绝…
-inviteDeclineAndBlock: 拒绝并屏蔽
+inviteDeclineAndIgnore: 拒绝并忽略
 inviteInvitedByLabel: 邀请人
 inviteInviterLabel: "邀请人 {name}"
-inviteBlockedToast: "已屏蔽 {name}"
-inviteBlockTitle: 拒绝并屏蔽？
+inviteIgnoredToast: "已忽略 {name}"
+inviteIgnoreTitle: 拒绝并忽略？
 inviteUserWithID: "{name}（{id}）"
-inviteBlockBody: "你将不再看到来自 {name} 的消息和邀请。"
-inviteBlocking: 正在屏蔽…
+inviteIgnoreBody: "你将不再看到来自 {name} 的消息和邀请。"
+inviteIgnoring: 正在忽略…
 sidebarNoMessagesYet: 暂无消息
 sidebarUnreadOnly: 仅显示未读房间
 sidebarShowingUnread: 仅显示未读房间
@@ -150,6 +150,14 @@ reportMessage: 举报消息
 reportRoom: 举报房间
 reportSpace: 举报空间
 reportUser: 举报用户
+userIgnore: 忽略
+userUnignore: 取消忽略
+userIgnoreTitle: 忽略用户？
+userIgnoreBody: "你将不再看到来自 {name} 的消息和邀请。"
+userIgnoring: 正在忽略…
+userIgnoredToast: "已忽略 {name}"
+userUnignoredToast: "已取消忽略 {name}"
+userUnignoreFailed: "无法取消忽略 {name}：{err}"
 reportMessageDesc: 此消息将发送给你的主服务器管理员审核。
 reportRoomDesc: 此房间将被举报给你的主服务器管理员审核。
 reportSpaceDesc: 此空间将被举报给你的主服务器管理员审核。
@@ -317,6 +325,8 @@ settingsPrivacyGroupInvites: 邀请
 settingsPrivacyBlockInvites: 屏蔽所有房间邀请
 settingsPrivacyBlockInvitesDesc: 自动拒绝来自所有用户的房间邀请，跨设备同步
 settingsPrivacyBlockInvitesFailed: "无法更新邀请设置：{err}"
+settingsPrivacyGroupIgnored: 已忽略的用户
+settingsPrivacyNoIgnored: 没有已忽略的用户
 settingsStorageGroupCache: 媒体缓存
 settingsStorageCacheLimit: 缓存上限
 settingsStorageCachedMedia: 已缓存媒体
@@ -589,6 +599,7 @@ errReportUnsupported: 你的主服务器不支持此类举报
 errInviteBlocked: 该用户已屏蔽房间邀请
 errInvalidTimeZone: 请输入有效的时区名称，例如 Asia/Shanghai
 errTimeZoneUnsupported: 你的主服务器不支持个人资料时区
+errIgnoreSelf: 你不能忽略自己
 
 # Attachments & downloads
 attachTitle: 附件

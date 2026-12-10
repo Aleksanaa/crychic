@@ -2421,18 +2421,21 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 						}
 						if !d.IsSelf {
 							userID := d.UserID
-							groups = append(groups, a.adwPreferencesGroupFunc(cx, nil, nil, a.adwActionRowFunc(
-								cx,
-								func() string { return locales.ReportUser(cx) },
-								nil,
-								adwRowTrailingIcon(core.Icon{
-									SVG: lucide.Flag(),
-									StyleFunc: func() core.Style {
-										return core.Style{FontSize: 16, Color: a.palette().Subtext0}
-									},
-								}),
-								func() { a.openReportUser(userID) },
-							)))
+							groups = append(groups, a.adwPreferencesGroupFunc(cx, nil, nil,
+								a.ignoreActionRow(cx, userID),
+								a.adwActionRowFunc(
+									cx,
+									func() string { return locales.ReportUser(cx) },
+									nil,
+									adwRowTrailingIcon(core.Icon{
+										SVG: lucide.Flag(),
+										StyleFunc: func() core.Style {
+											return core.Style{FontSize: 16, Color: a.palette().Subtext0}
+										},
+									}),
+									func() { a.openReportUser(userID) },
+								),
+							))
 						}
 
 						return core.View{

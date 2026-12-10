@@ -180,7 +180,7 @@ func TestInvitePreviewAndAcceptFlow(t *testing.T) {
 	app.Find("text:“Come discuss chapter 3”")
 	app.Find("text:Accept")
 	app.Find("text:Decline >> nth=0")
-	app.Find("text:Decline and Block")
+	app.Find("text:Decline and Ignore")
 
 	// First accept fails: inline error is displayed and button returns to Accept.
 	a.acceptInviteFn = func(_ context.Context, rid id.RoomID) error {
@@ -223,7 +223,7 @@ func TestInvitePreviewAndAcceptFlow(t *testing.T) {
 	app.Find("text:Message Book Club")
 }
 
-func TestInviteDeclineAndBlockConfirmationFlow(t *testing.T) {
+func TestInviteDeclineAndIgnoreConfirmationFlow(t *testing.T) {
 	now := time.Now()
 	const invID = id.RoomID("!spam:example.org")
 	a, st, app := newInviteTestApp(t, 1100, 700, func(s *state.Store) {
@@ -250,7 +250,7 @@ func TestInviteDeclineAndBlockConfirmationFlow(t *testing.T) {
 		return len(app.Query("text:network error")) == 1
 	})
 
-	// Clicking Decline and Block opens the confirmation dialog first.
+	// Clicking Decline and Ignore opens the confirmation dialog first.
 	blockCalls := 0
 	a.rejectInviteAndBlockFn = func(_ context.Context, rid id.RoomID) error {
 		blockCalls++
@@ -265,15 +265,15 @@ func TestInviteDeclineAndBlockConfirmationFlow(t *testing.T) {
 		return nil
 	}
 
-	app.Press("text:Decline and Block")
+	app.Press("text:Decline and Ignore")
 	app.Advance(0)
-	app.Find("text:Decline and Block?")
+	app.Find("text:Decline and Ignore?")
 	app.Find("text:You will no longer see messages or invites from Spammer (@spammer:example.org).")
 
 	// Cancel closes the confirmation dialog without blocking.
 	app.Press("text:Cancel")
 	app.Advance(0)
-	if len(app.Query("text:Decline and Block?")) != 0 {
+	if len(app.Query("text:Decline and Ignore?")) != 0 {
 		t.Fatalf("expected confirmation dialog closed after Cancel")
 	}
 	if blockCalls != 0 {
@@ -281,9 +281,9 @@ func TestInviteDeclineAndBlockConfirmationFlow(t *testing.T) {
 	}
 
 	// Reopen and confirm: first call fails and displays error in dialog.
-	app.Press("text:Decline and Block")
+	app.Press("text:Decline and Ignore")
 	app.Advance(0)
-	app.Press("text:Decline and Block >> nth=1")
+	app.Press("text:Decline and Ignore >> nth=1")
 	waitUntil(t, app, "block error in dialog", func() bool {
 		return len(app.Query("text:ignore failed")) == 1
 	})
@@ -292,7 +292,7 @@ func TestInviteDeclineAndBlockConfirmationFlow(t *testing.T) {
 	}
 
 	// Retry confirm: succeeds, closes dialog and invite preview, returns to General.
-	app.Press("text:Decline and Block >> nth=1")
+	app.Press("text:Decline and Ignore >> nth=1")
 	waitUntil(t, app, "invite closed after block", func() bool {
 		return a.blockInviteRoom.Get() == "" && a.selectedInvite.Get() == ""
 	})
@@ -320,8 +320,8 @@ func TestInviteWithoutInviterHidesBlockButton(t *testing.T) {
 	app.Advance(0)
 	app.Find("text:Accept")
 	app.Find("text:Decline")
-	if len(app.Query("text:Decline and Block")) != 0 {
-		t.Fatalf("Decline and Block should be hidden when inviter is unknown")
+	if len(app.Query("text:Decline and Ignore")) != 0 {
+		t.Fatalf("Decline and Ignore should be hidden when inviter is unknown")
 	}
 }
 
