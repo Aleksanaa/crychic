@@ -2064,28 +2064,47 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 										Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
 										Children: []core.Node{
 											core.View{
-												Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8},
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 												Children: []core.Node{
-													core.Text{
-														ContentFunc: func() string {
+													a.adwUserPill(cx, adwUserPillOptions{
+														UserID: func() id.UserID {
+															if t := a.lightbox.Get(); t != nil {
+																return t.Sender
+															}
+															return ""
+														},
+														RoomID: func() id.RoomID {
+															if t := a.lightbox.Get(); t != nil {
+																return t.RoomID
+															}
+															return ""
+														},
+														FallbackName: func() string {
 															if t := a.lightbox.Get(); t != nil {
 																return t.SenderName
 															}
 															return ""
 														},
-														MaxLines: 1,
-														StyleFunc: func() core.Style {
-															idx := 0
+														FallbackAbbr: func() string {
 															if t := a.lightbox.Get(); t != nil {
-																idx = t.SenderColorIdx
+																return t.SenderAbbr
 															}
-															return core.Style{
-																FontSize:   13,
-																FontWeight: core.FontWeightBold,
-																Color:      a.palette().UserColor(idx),
-															}
+															return ""
 														},
-													},
+														FallbackMXC: func() id.ContentURIString {
+															if t := a.lightbox.Get(); t != nil {
+																return t.SenderAvatarMXC
+															}
+															return ""
+														},
+														FallbackColor: func() int {
+															if t := a.lightbox.Get(); t != nil {
+																return t.SenderColorIdx
+															}
+															return 0
+														},
+														TestID: "lightbox-sender-pill",
+													}),
 													core.Text{
 														ContentFunc: func() string {
 															if t := a.lightbox.Get(); t != nil && !t.Timestamp.IsZero() {

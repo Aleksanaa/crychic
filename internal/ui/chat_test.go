@@ -2792,7 +2792,7 @@ func TestDeleteAndEditMessageUI(t *testing.T) {
 		t.Fatalf("expected 2 Edited badges (normal + compact), got %d", len(badges))
 	}
 	// Verbose deleted message renders clearly.
-	if del := app.Query("text:Bob deleted Alice's message (off-topic)"); len(del) != 1 {
+	if del := app.Query("text:\uFFFC deleted \uFFFC's message (off-topic)"); len(del) != 1 {
 		t.Fatalf("expected verbose deleted message text, got %d", len(del))
 	}
 

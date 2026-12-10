@@ -2058,6 +2058,17 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				m := msgAt()
 				return isLocationMessage(m) && m.Location.Self
 			}
+			senderPill := a.adwUserPill(cx, adwUserPillOptions{
+				UserID: senderIDFn,
+				RoomID: msgRoomIDFn,
+				FallbackName: func() string {
+					if m := msgAt(); m != nil {
+						return m.SenderName
+					}
+					return ""
+				},
+				TestID: "location-sender-pill",
+			})
 			title := func() string {
 				m := msgAt()
 				if !isLocationMessage(m) {
@@ -2243,11 +2254,17 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
 						Children: []core.Node{
 							core.Text{
-								ContentFunc: title,
-								MaxLines:    1,
+								SpansFunc: func() []core.Span {
+									if isSelf() {
+										return spliceTemplateSpans(locales.MsgLocationOfUser(cx, pillTokenA), pillSlot{Token: pillTokenA, Text: title(), Pill: senderPill})
+									}
+									return []core.Span{{Content: title()}}
+								},
+								MaxLines: 1,
 								StyleFunc: func() core.Style {
 									return core.Style{
 										FontSize:   13.5,
+										LineHeight: 20,
 										FontWeight: core.FontWeightSemibold,
 										Color:      a.palette().Text,
 									}
@@ -2788,6 +2805,31 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 															return m != nil && m.IsRedacted
 														},
 														Then: func(redCx *core.Scope) core.Node {
+															redactorPill := a.adwUserPill(redCx, adwUserPillOptions{
+																UserID: func() id.UserID {
+																	if m := msgAt(); m != nil {
+																		return m.RedactedBySender
+																	}
+																	return ""
+																},
+																RoomID: msgRoomIDFn,
+																FallbackName: func() string {
+																	if m := msgAt(); m != nil {
+																		return m.RedactedByName
+																	}
+																	return ""
+																},
+															})
+															senderPill := a.adwUserPill(redCx, adwUserPillOptions{
+																UserID: senderIDFn,
+																RoomID: msgRoomIDFn,
+																FallbackName: func() string {
+																	if m := msgAt(); m != nil {
+																		return m.SenderName
+																	}
+																	return ""
+																},
+															})
 															return core.View{
 																Style: core.Style{
 																	FlexGrow:   1,
@@ -2808,11 +2850,8 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 																		},
 																	},
 																	core.Text{
-																		ContentFunc: func() string {
-																			if m := msgAt(); m != nil {
-																				return formatRedactedMessage(locales.For(redCx), m)
-																			}
-																			return ""
+																		SpansFunc: func() []core.Span {
+																			return buildRedactedSpans(locales.For(redCx), msgAt(), redactorPill, senderPill)
 																		},
 																		StyleFunc: func() core.Style {
 																			return core.Style{

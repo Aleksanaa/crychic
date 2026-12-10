@@ -281,29 +281,42 @@ func formatRedactedMessage(msgs locales.Messages, m *state.Message) string {
 	if m == nil {
 		return msgs.MsgDeletedGeneric()
 	}
-	reason := strings.TrimSpace(m.RedactedReason)
-	redactor := m.RedactedBySender
-	redactorName := m.RedactedByName
-	sender := m.Sender
-	senderName := m.SenderName
+	return formatRedactedWithNames(msgs, m, m.RedactedByName, m.SenderName)
+}
 
+// buildRedactedSpans formats the deleted-message line with the redactor and
+// the original sender as pills.
+func buildRedactedSpans(msgs locales.Messages, m *state.Message, redactorPill, senderPill core.Node) []core.Span {
+	if m == nil {
+		return []core.Span{{Content: msgs.MsgDeletedGeneric()}}
+	}
+	return spliceTemplateSpans(formatRedactedWithNames(msgs, m, pillTokenA, pillTokenB),
+		pillSlot{Token: pillTokenA, Text: m.RedactedByName, Pill: redactorPill},
+		pillSlot{Token: pillTokenB, Text: m.SenderName, Pill: senderPill},
+	)
+}
+
+// formatRedactedWithNames picks the deleted-message wording from m and fills
+// it with redactor and sender, which stand for m's redactor and sender.
+func formatRedactedWithNames(msgs locales.Messages, m *state.Message, redactor, sender string) string {
+	reason := strings.TrimSpace(m.RedactedReason)
 	switch {
-	case redactor != "" && redactorName != "":
-		if sender == "" || redactor == sender || senderName == "" {
+	case m.RedactedBySender != "" && m.RedactedByName != "":
+		if m.Sender == "" || m.RedactedBySender == m.Sender || m.SenderName == "" {
 			if reason != "" {
-				return msgs.MsgDeletedSelfReason(redactorName, reason)
+				return msgs.MsgDeletedSelfReason(redactor, reason)
 			}
-			return msgs.MsgDeletedSelf(redactorName)
+			return msgs.MsgDeletedSelf(redactor)
 		}
 		if reason != "" {
-			return msgs.MsgDeletedOtherReason(redactorName, senderName, reason)
+			return msgs.MsgDeletedOtherReason(redactor, sender, reason)
 		}
-		return msgs.MsgDeletedOther(redactorName, senderName)
-	case senderName != "":
+		return msgs.MsgDeletedOther(redactor, sender)
+	case m.SenderName != "":
 		if reason != "" {
-			return msgs.MsgDeletedSelfReason(senderName, reason)
+			return msgs.MsgDeletedSelfReason(sender, reason)
 		}
-		return msgs.MsgDeletedSelf(senderName)
+		return msgs.MsgDeletedSelf(sender)
 	default:
 		if reason != "" {
 			return msgs.MsgDeletedGenericReason(reason)

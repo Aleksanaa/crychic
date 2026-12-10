@@ -477,7 +477,7 @@ func TestStage3LiveSwitchStatusRedactedPreviewAndMembers(t *testing.T) {
 	app.Advance(0)
 
 	app.Find("text:You: Photo")
-	app.Find("text:Alice deleted Carol's message")
+	app.Find("text:\uFFFC deleted \uFFFC's message")
 	app.Find("text:Unable to decrypt message (unknown session)")
 	app.Find("text:Admins")
 	app.Find("text:Moderators")
@@ -497,7 +497,7 @@ func TestStage3LiveSwitchStatusRedactedPreviewAndMembers(t *testing.T) {
 	app.Advance(0)
 
 	app.Find("text:你：图片")
-	app.Find("text:Alice 删除了 Carol 的消息")
+	app.Find("text:\uFFFC 删除了 \uFFFC 的消息")
 	app.Find("text:无法解密消息（unknown session）")
 	app.Find("text:管理员")
 	app.Find("text:版主")
