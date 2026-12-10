@@ -113,8 +113,10 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 		s.store.WithLock(func(st *state.Store) {
 			st.Account.BlockInvites = false
 			s.setRecentEmojiSyncedLocked(st, nil)
+			st.Account.MediaPreview = state.MediaPreviewConfig{}
 		})
 		s.loadReadPositions(context.Background())
+		s.loadRevealedMedia(context.Background())
 	}
 
 	pendingReplies := make(map[id.RoomID][]id.EventID)
@@ -159,6 +161,8 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 				delete(s.powerLevels, rid)
 				delete(s.createEvents, rid)
 				delete(s.joinRules, rid)
+				delete(s.roomJoinRules, rid)
+				delete(s.roomMediaPreview, rid)
 				delete(s.canonicalAliases, rid)
 			}
 			s.mu.Unlock()
@@ -275,6 +279,11 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 						_, r.IsServerNotice = tags.Tags[event.RoomTagServerNotice]
 					}
 				}
+			}
+			if ad, ok := sr.AccountData[accountDataMediaPreviewConfig]; ok {
+				s.mu.Lock()
+				s.setRoomMediaPreviewLocked(roomID, ad)
+				s.mu.Unlock()
 			}
 			if unreadData, ok := sr.AccountData[event.AccountDataMarkedUnread]; ok && unreadData != nil {
 				var mu event.MarkedUnreadEventContent
@@ -417,6 +426,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 		applyInvitePermissionConfigLocked(st, syncEvt.AccountData)
 		s.applyRecentEmojiLocked(st, syncEvt.AccountData)
 		unignored = applyIgnoredUserListLocked(s, st, syncEvt.AccountData)
+		applyMediaPreviewConfigLocked(st, syncEvt.AccountData)
 		addedInvites, removedInvites = applyInvitesLocked(st, syncEvt)
 		st.RebuildSpacesLocked()
 	})

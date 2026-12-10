@@ -58,7 +58,8 @@ type Service struct {
 	invitePermMu sync.Mutex
 	ignoreMu     sync.Mutex
 	// ignoredUsers is read by convertEvent, which also runs under the store lock.
-	ignoredUsers atomic.Pointer[map[id.UserID]struct{}]
+	ignoredUsers   atomic.Pointer[map[id.UserID]struct{}]
+	mediaPreviewMu sync.Mutex
 
 	readSaveMu       sync.Mutex
 	pendingReadPos   map[id.RoomID]state.ReadPosition
@@ -99,6 +100,9 @@ type Service struct {
 	powerLevels            map[id.RoomID]*event.PowerLevelsEventContent
 	createEvents           map[id.RoomID]*event.Event
 	joinRules              map[id.RoomID]event.JoinRule
+	roomJoinRules          map[id.RoomID]event.JoinRule
+	roomMediaPreview       map[id.RoomID]state.MediaPreviewConfig
+	revealedMedia          map[id.EventID]struct{}
 	canonicalAliases       map[id.RoomID]event.CanonicalAliasEventContent
 	eventCache             *eventLRU
 	replyFetching          map[id.EventID]bool
@@ -209,6 +213,11 @@ func (s *Service) openClient(ctx context.Context) error {
 		_ = sqlDB.Close()
 		s.sqlDB = nil
 		return fmt.Errorf("init read positions table: %w", err)
+	}
+	if err := ensureRevealedMediaSchema(ctx, s.sqlDB); err != nil {
+		_ = sqlDB.Close()
+		s.sqlDB = nil
+		return fmt.Errorf("init revealed media table: %w", err)
 	}
 	// The search index's triggers sit on gomuks' event table, so they must
 	// exist before the first sync.
@@ -681,6 +690,8 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 	s.loadReadPositions(ctx)
 	s.loadInvitePermissionConfig(ctx)
 	s.loadRecentEmoji(ctx)
+	s.loadMediaPreviewConfig(ctx)
+	s.loadRevealedMedia(ctx)
 	go s.fetchServerCapabilities(ctx)
 	s.mu.Lock()
 	s.initialLoaded = true

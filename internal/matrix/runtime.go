@@ -114,6 +114,9 @@ func (s *Service) clearMemoryCaches() {
 	clear(s.powerLevels)
 	clear(s.createEvents)
 	clear(s.joinRules)
+	clear(s.roomJoinRules)
+	clear(s.roomMediaPreview)
+	clear(s.revealedMedia)
 	clear(s.canonicalAliases)
 	s.eventCache.Clear()
 	clear(s.replyFetching)
@@ -200,6 +203,10 @@ func (s *Service) cacheStateEventLocked(roomID id.RoomID, ev *database.Event) {
 		}
 	case event.StateJoinRules.Type:
 		delete(s.joinRules, roomID)
+		if s.roomJoinRules == nil {
+			s.roomJoinRules = make(map[id.RoomID]event.JoinRule)
+		}
+		s.roomJoinRules[roomID] = event.JoinRule(gjson.GetBytes(ev.Content, "join_rule").Str)
 	case event.StateCanonicalAlias.Type:
 		delete(s.canonicalAliases, roomID)
 	}

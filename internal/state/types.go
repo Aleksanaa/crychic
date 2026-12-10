@@ -467,6 +467,7 @@ type AccountState struct {
 	HasSSSS             bool
 	BlockInvites        bool
 	IgnoredUsers        []id.UserID
+	MediaPreview        MediaPreviewConfig
 	UserID              id.UserID
 	DeviceID            id.DeviceID
 	HomeserverURL       string
@@ -478,6 +479,24 @@ type AccountState struct {
 	RecentEmoji []string
 	SyncStatus  string
 	SyncError   string
+}
+
+// MediaPreviewValue is one property of a media preview config. The empty
+// value means the event leaves the property unset.
+type MediaPreviewValue string
+
+const (
+	MediaPreviewUnset   MediaPreviewValue = ""
+	MediaPreviewOn      MediaPreviewValue = "on"
+	MediaPreviewOff     MediaPreviewValue = "off"
+	MediaPreviewPrivate MediaPreviewValue = "private"
+)
+
+// MediaPreviewConfig holds the properties of one m.media_preview_config
+// event, global or room-level, as stored.
+type MediaPreviewConfig struct {
+	MediaPreviews MediaPreviewValue
+	InviteAvatars MediaPreviewValue
 }
 
 // VerificationPhase is the step an interactive device verification is in.
