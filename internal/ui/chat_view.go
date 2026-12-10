@@ -1117,8 +1117,17 @@ func (v *chatView) ApplyModel(cx *core.Scope, model *chatTimelineModel) {
 	}
 
 	var tailID id.EventID
+	var ownTail bool
 	if model.LatestReal != nil {
 		tailID = model.LatestReal.EventID
+		ownTail = model.LatestReal.IsPending
+		if !ownTail && model.LatestReal.Sender != "" && v.host != nil && v.host.chatStore() != nil {
+			var selfID id.UserID
+			v.host.chatStore().WithRLock(func(st *state.Store) {
+				selfID = st.Account.UserID
+			})
+			ownTail = selfID != "" && model.LatestReal.Sender == selfID
+		}
 	}
 
 	v.mu.Lock()
@@ -1138,7 +1147,7 @@ func (v *chatView) ApplyModel(cx *core.Scope, model *chatTimelineModel) {
 	if !restored && !vpReady {
 		v.pendingRestore = true
 	}
-	keepBottom := restored && follow && !dragging && (prevTailID == "" || tailID == prevTailID)
+	keepBottom := restored && follow && !dragging && (prevTailID == "" || tailID == prevTailID || ownTail)
 	v.lastStamp = stampFromSource(model.Source)
 	v.mu.Unlock()
 
