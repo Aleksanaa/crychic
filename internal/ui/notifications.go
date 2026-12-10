@@ -331,6 +331,32 @@ func (a *App) displayNotifyLevel(roomID id.RoomID, shared state.RoomNotifyLevel)
 	return shared
 }
 
+// unreadBadge is how loudly the room list shows a room's unread count.
+type unreadBadge uint8
+
+const (
+	unreadBadgeQuiet unreadBadge = iota
+	unreadBadgeNotify
+	unreadBadgeHighlight
+)
+
+// unreadBadge ranks r's unread count. The counts come from the push rules,
+// so a room left at the default level shows what the account's rules
+// announce. An explicit mute or mentions level still narrows them, since
+// counts keep the rules they arrived under.
+func (a *App) unreadBadge(r state.Room) unreadBadge {
+	level := a.displayNotifyLevel(r.ID, r.NotifyLevel)
+	switch {
+	case level == state.RoomNotifyMute:
+		return unreadBadgeQuiet
+	case r.UnreadHighlights > 0:
+		return unreadBadgeHighlight
+	case r.UnreadNotifs > 0 && level != state.RoomNotifyMentions:
+		return unreadBadgeNotify
+	}
+	return unreadBadgeQuiet
+}
+
 // showBadge keeps the app's icon showing how many unread messages mention
 // the user, while this device announces notifications, leaving out rooms
 // it keeps off.

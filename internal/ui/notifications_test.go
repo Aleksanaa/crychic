@@ -405,3 +405,38 @@ func TestRoomDetailsNotifyTogglesUpdateImmediately(t *testing.T) {
 		t.Fatalf("prefsStore override = %q, want %q", got, config.RoomNotifyMentions)
 	}
 }
+
+func TestUnreadBadgeFollowsPushRuleCounts(t *testing.T) {
+	const room = id.RoomID("!room:example.org")
+	tests := []struct {
+		name     string
+		level    state.RoomNotifyLevel
+		override config.RoomNotifyOverride
+		notifs   int
+		hls      int
+		want     unreadBadge
+	}{
+		{"default without notifying rules", state.RoomNotifyDefault, config.RoomNotifyFollow, 0, 0, unreadBadgeQuiet},
+		{"default with notifying rules", state.RoomNotifyDefault, config.RoomNotifyFollow, 2, 0, unreadBadgeNotify},
+		{"mention", state.RoomNotifyDefault, config.RoomNotifyFollow, 2, 1, unreadBadgeHighlight},
+		{"mentions level keeps older counts quiet", state.RoomNotifyMentions, config.RoomNotifyFollow, 2, 0, unreadBadgeQuiet},
+		{"device mentions", state.RoomNotifyDefault, config.RoomNotifyMentions, 2, 0, unreadBadgeQuiet},
+		{"device mentions keeps mention", state.RoomNotifyDefault, config.RoomNotifyMentions, 2, 1, unreadBadgeHighlight},
+		{"mute", state.RoomNotifyMute, config.RoomNotifyFollow, 2, 1, unreadBadgeQuiet},
+		{"device off", state.RoomNotifyAll, config.RoomNotifyOff, 2, 1, unreadBadgeQuiet},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prefs := config.DefaultPreferences()
+			if tt.override != config.RoomNotifyFollow {
+				prefs.Notifications.Rooms = map[string]config.RoomNotifyOverride{string(room): tt.override}
+			}
+			a := NewApp(config.Dirs{}, config.NewPrefsStore("", prefs), state.NewStore())
+			nsgotest.Start(t, a.Root, nsgotest.Size(800, 600)).Advance(0)
+			r := state.Room{ID: room, NotifyLevel: tt.level, UnreadMessages: 3, UnreadNotifs: tt.notifs, UnreadHighlights: tt.hls}
+			if got := a.unreadBadge(r); got != tt.want {
+				t.Fatalf("unreadBadge = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}

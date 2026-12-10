@@ -680,12 +680,12 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 										StyleFunc: func() core.Style {
 											p := a.palette()
 											r := item()
-											bg := p.Blue
-											level := a.displayNotifyLevel(r.ID, r.NotifyLevel)
-											if r.UnreadHighlights > 0 && level != state.RoomNotifyMute {
+											bg := p.Surface1
+											switch a.unreadBadge(r) {
+											case unreadBadgeHighlight:
 												bg = p.Red
-											} else if level.Quiet() {
-												bg = p.Surface1
+											case unreadBadgeNotify:
+												bg = p.Blue
 											}
 											return core.Style{
 												MinWidth:       core.Pt(19),
@@ -710,10 +710,8 @@ func (a *App) roomRow(cx *core.Scope, item func() state.Room) core.Node {
 												},
 												StyleFunc: func() core.Style {
 													p := a.palette()
-													r := item()
 													fg := p.AccentFG
-													level := a.displayNotifyLevel(r.ID, r.NotifyLevel)
-													if level.Quiet() && (r.UnreadHighlights == 0 || level == state.RoomNotifyMute) {
+													if a.unreadBadge(item()) == unreadBadgeQuiet {
 														fg = p.Subtext1
 													}
 													return core.Style{
