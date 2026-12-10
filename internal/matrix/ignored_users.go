@@ -6,12 +6,10 @@ package matrix
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"math"
 	"slices"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
-	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -286,19 +284,14 @@ func (s *Service) setUserIgnored(ctx context.Context, userID id.UserID, ignore b
 	s.ignoreMu.Lock()
 	defer s.ignoreMu.Unlock()
 
-	var existing json.RawMessage
-	err := s.client.Client.GetAccountData(ctx, event.AccountDataIgnoredUserList.Type, &existing)
-	if err != nil && !errors.Is(err, mautrix.MNotFound) {
-		return err
-	}
-	content, users, changed, err := buildIgnoredUserList(existing, userID, ignore)
+	var users []id.UserID
+	err := s.updateAccountData(ctx, event.AccountDataIgnoredUserList.Type, func(existing json.RawMessage) (any, bool, error) {
+		content, list, changed, err := buildIgnoredUserList(existing, userID, ignore)
+		users = list
+		return content, changed, err
+	})
 	if err != nil {
 		return err
-	}
-	if changed {
-		if err := s.client.Client.SetAccountData(ctx, event.AccountDataIgnoredUserList.Type, content); err != nil {
-			return err
-		}
 	}
 	var unignored []id.UserID
 	s.store.WithLock(func(st *state.Store) {

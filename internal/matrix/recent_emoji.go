@@ -6,13 +6,11 @@ package matrix
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"math"
 	"strings"
 	"time"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
-	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 
 	"crychic/internal/state"
@@ -271,13 +269,12 @@ func (s *Service) writeRecentEmoji(ctx context.Context, uses []string) (recentEm
 	if s.client == nil || s.client.Client == nil {
 		return recentEmojiContent{}, ErrClientUnavailable
 	}
-	var existing json.RawMessage
-	err := s.client.Client.GetAccountData(ctx, recentEmojiType, &existing)
-	if err != nil && !errors.Is(err, mautrix.MNotFound) {
-		return recentEmojiContent{}, err
-	}
-	updated := parseRecentEmoji(existing).withUses(uses)
-	if err := s.client.Client.SetAccountData(ctx, recentEmojiType, updated.marshal()); err != nil {
+	var updated recentEmojiContent
+	err := s.updateAccountData(ctx, recentEmojiType, func(existing json.RawMessage) (any, bool, error) {
+		updated = parseRecentEmoji(existing).withUses(uses)
+		return updated.marshal(), true, nil
+	})
+	if err != nil {
 		return recentEmojiContent{}, err
 	}
 	return updated, nil

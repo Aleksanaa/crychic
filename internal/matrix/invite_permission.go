@@ -115,13 +115,10 @@ func (s *Service) SetBlockInvites(ctx context.Context, block bool) error {
 	s.invitePermMu.Lock()
 	defer s.invitePermMu.Unlock()
 
-	var existing json.RawMessage
-	err := s.client.Client.GetAccountData(ctx, invitePermissionConfigType, &existing)
-	if err != nil && !errors.Is(err, mautrix.MNotFound) {
-		return err
-	}
-	updated := buildInvitePermissionConfig(existing, block)
-	if err := s.client.Client.SetAccountData(ctx, invitePermissionConfigType, updated); err != nil {
+	err := s.updateAccountData(ctx, invitePermissionConfigType, func(existing json.RawMessage) (any, bool, error) {
+		return buildInvitePermissionConfig(existing, block), true, nil
+	})
+	if err != nil {
 		return err
 	}
 	if s.store != nil {

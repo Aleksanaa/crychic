@@ -7,11 +7,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
-	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -296,11 +294,10 @@ func (s *Service) setGlobalMediaPreview(ctx context.Context, key string, v state
 	s.mediaPreviewMu.Lock()
 	defer s.mediaPreviewMu.Unlock()
 
-	var existing json.RawMessage
-	if err := s.client.Client.GetAccountData(ctx, mediaPreviewConfigType, &existing); err != nil && !errors.Is(err, mautrix.MNotFound) {
-		return err
-	}
-	if err := s.client.Client.SetAccountData(ctx, mediaPreviewConfigType, buildMediaPreviewConfig(existing, key, v)); err != nil {
+	err := s.updateAccountData(ctx, mediaPreviewConfigType, func(existing json.RawMessage) (any, bool, error) {
+		return buildMediaPreviewConfig(existing, key, v), true, nil
+	})
+	if err != nil {
 		return err
 	}
 	if s.store != nil {
@@ -319,12 +316,12 @@ func (s *Service) SetRoomMediaPreviews(ctx context.Context, roomID id.RoomID, v 
 	s.mediaPreviewMu.Lock()
 	defer s.mediaPreviewMu.Unlock()
 
-	var existing json.RawMessage
-	if err := s.client.Client.GetRoomAccountData(ctx, roomID, mediaPreviewConfigType, &existing); err != nil && !errors.Is(err, mautrix.MNotFound) {
-		return err
-	}
-	updated := buildMediaPreviewConfig(existing, mediaPreviewsKey, v)
-	if err := s.client.Client.SetRoomAccountData(ctx, roomID, mediaPreviewConfigType, updated); err != nil {
+	var updated map[string]json.RawMessage
+	err := s.updateRoomAccountData(ctx, roomID, mediaPreviewConfigType, func(existing json.RawMessage) (any, bool, error) {
+		updated = buildMediaPreviewConfig(existing, mediaPreviewsKey, v)
+		return updated, true, nil
+	})
+	if err != nil {
 		return err
 	}
 	raw, _ := json.Marshal(updated)
