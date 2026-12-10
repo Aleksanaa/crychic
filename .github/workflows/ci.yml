@@ -27,44 +27,11 @@ jobs:
           name: crychic
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - run: nix flake check --print-build-logs
-
-  crychic:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: wimpysworld/nothing-but-nix@v12
-      - uses: NixOS/nix-installer-action@v1
-        with:
-          extra-conf: |
-            experimental-features = nix-command flakes
-      - uses: cachix/cachix-action@v18
-        with:
-          name: crychic
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - run: nix build --print-build-logs .#crychic
 
-  dist:
+  dist-linux:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-linux
-            kind: linux
-            arch: x86_64
-          - target: aarch64-linux
-            kind: linux
-            arch: aarch64
-          - target: x86_64-windows
-            kind: windows
-            arch: x86_64
-          - target: aarch64-windows
-            kind: windows
-            arch: aarch64
-          - target: aarch64-darwin
-            kind: darwin
-            arch: aarch64
     steps:
       - uses: actions/checkout@v7
       - uses: wimpysworld/nothing-but-nix@v12
@@ -76,62 +43,109 @@ jobs:
         with:
           name: crychic
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-
-      - name: Build ${{ matrix.target }}
+      - name: Build Linux packages
         id: build
         run: |
           version=$(nix eval --raw .#crychic-unwrapped.version)
-          prefix="crychic-${version}-${{ matrix.kind }}-${{ matrix.arch }}"
+          outs_raw=$(nix build --print-build-logs --no-link --print-out-paths \
+            .#crychic-deb-x86_64-linux \
+            .#crychic-tarball-x86_64-linux \
+            .#crychic-deb-aarch64-linux \
+            .#crychic-tarball-aarch64-linux)
+          mapfile -t outs <<< "$outs_raw"
           mkdir artifacts
-          case "${{ matrix.kind }}" in
-            linux)
-              outs_raw=$(nix build --print-build-logs --no-link --print-out-paths \
-                .#crychic-deb-${{ matrix.target }} \
-                .#crychic-tarball-${{ matrix.target }})
-              mapfile -t outs <<< "$outs_raw"
-              cp -L "${outs[0]}/crychic.deb" "artifacts/${prefix}.deb"
-              cp -L "${outs[1]}/crychic.tar.gz" "artifacts/${prefix}.tar.gz"
-              echo "deb=${prefix}.deb" >> "$GITHUB_OUTPUT"
-              echo "tarball=${prefix}.tar.gz" >> "$GITHUB_OUTPUT"
-              ;;
-            windows)
-              out=$(nix build --print-build-logs --no-link --print-out-paths \
-                .#crychic-unwrapped-${{ matrix.target }})
-              cp -L "$out/bin/crychic.exe" "artifacts/${prefix}.exe"
-              echo "file=${prefix}.exe" >> "$GITHUB_OUTPUT"
-              ;;
-            darwin)
-              out=$(nix build --print-build-logs --no-link --print-out-paths \
-                .#crychic-dmg-${{ matrix.target }})
-              cp -L "$out/Crychic.dmg" "artifacts/${prefix}.dmg"
-              echo "file=${prefix}.dmg" >> "$GITHUB_OUTPUT"
-              ;;
-          esac
+          cp -L "${outs[0]}/crychic.deb" "artifacts/crychic-${version}-linux-x86_64.deb"
+          cp -L "${outs[1]}/crychic.tar.gz" "artifacts/crychic-${version}-linux-x86_64.tar.gz"
+          cp -L "${outs[2]}/crychic.deb" "artifacts/crychic-${version}-linux-aarch64.deb"
+          cp -L "${outs[3]}/crychic.tar.gz" "artifacts/crychic-${version}-linux-aarch64.tar.gz"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: crychic-${{ steps.build.outputs.version }}-linux-x86_64.deb
+          path: artifacts/crychic-${{ steps.build.outputs.version }}-linux-x86_64.deb
+          archive: false
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: crychic-${{ steps.build.outputs.version }}-linux-x86_64.tar.gz
+          path: artifacts/crychic-${{ steps.build.outputs.version }}-linux-x86_64.tar.gz
+          archive: false
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: crychic-${{ steps.build.outputs.version }}-linux-aarch64.deb
+          path: artifacts/crychic-${{ steps.build.outputs.version }}-linux-aarch64.deb
+          archive: false
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: crychic-${{ steps.build.outputs.version }}-linux-aarch64.tar.gz
+          path: artifacts/crychic-${{ steps.build.outputs.version }}-linux-aarch64.tar.gz
+          archive: false
+          retention-days: 3
 
-      - uses: actions/upload-artifact@v7
-        if: matrix.kind == 'linux'
+  dist-windows:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: wimpysworld/nothing-but-nix@v12
+      - uses: NixOS/nix-installer-action@v1
         with:
-          name: ${{ steps.build.outputs.deb }}
-          path: artifacts/${{ steps.build.outputs.deb }}
-          archive: false
+          extra-conf: |
+            experimental-features = nix-command flakes
+      - uses: cachix/cachix-action@v18
+        with:
+          name: crychic
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Build Windows binaries
+        id: build
+        run: |
+          version=$(nix eval --raw .#crychic-unwrapped.version)
+          outs_raw=$(nix build --print-build-logs --no-link --print-out-paths \
+            .#crychic-unwrapped-x86_64-windows \
+            .#crychic-unwrapped-aarch64-windows)
+          mapfile -t outs <<< "$outs_raw"
+          mkdir artifacts
+          cp -L "${outs[0]}/bin/crychic.exe" "artifacts/crychic-${version}-windows-x86_64.exe"
+          cp -L "${outs[1]}/bin/crychic.exe" "artifacts/crychic-${version}-windows-aarch64.exe"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: crychic-${{ steps.build.outputs.version }}-windows-x86_64.exe
+          path: artifacts/crychic-${{ steps.build.outputs.version }}-windows-x86_64.exe
           retention-days: 3
       - uses: actions/upload-artifact@v7
-        if: matrix.kind == 'linux'
         with:
-          name: ${{ steps.build.outputs.tarball }}
-          path: artifacts/${{ steps.build.outputs.tarball }}
-          archive: false
+          name: crychic-${{ steps.build.outputs.version }}-windows-aarch64.exe
+          path: artifacts/crychic-${{ steps.build.outputs.version }}-windows-aarch64.exe
           retention-days: 3
-      - uses: actions/upload-artifact@v7
-        if: matrix.kind == 'windows'
+
+  dist-darwin:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: wimpysworld/nothing-but-nix@v12
+      - uses: NixOS/nix-installer-action@v1
         with:
-          name: ${{ steps.build.outputs.file }}
-          path: artifacts/${{ steps.build.outputs.file }}
-          retention-days: 3
-      - uses: actions/upload-artifact@v7
-        if: matrix.kind == 'darwin'
+          extra-conf: |
+            experimental-features = nix-command flakes
+      - uses: cachix/cachix-action@v18
         with:
-          name: ${{ steps.build.outputs.file }}
-          path: artifacts/${{ steps.build.outputs.file }}
+          name: crychic
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Build macOS DMG
+        id: build
+        run: |
+          version=$(nix eval --raw .#crychic-unwrapped.version)
+          out=$(nix build --print-build-logs --no-link --print-out-paths .#crychic-dmg-aarch64-darwin)
+          mkdir artifacts
+          cp -L "$out/Crychic.dmg" "artifacts/crychic-${version}-darwin-aarch64.dmg"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: crychic-${{ steps.build.outputs.version }}-darwin-aarch64.dmg
+          path: artifacts/crychic-${{ steps.build.outputs.version }}-darwin-aarch64.dmg
           archive: false
           retention-days: 3
