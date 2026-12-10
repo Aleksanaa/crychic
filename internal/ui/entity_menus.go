@@ -262,8 +262,8 @@ func (a *App) adwRoomNotifyRows(cx *core.Scope, roomID id.RoomID) []core.Node {
 		})
 	}
 	return []core.Node{
-		a.adwTitledToggleRow(cx, func() string { return locales.RoomNotifyAllDevices(cx) }, shared),
-		a.adwTitledToggleRow(cx, func() string { return locales.RoomNotifyThisDevice(cx) }, local),
+		a.adwInlineToggleRow(cx, func() string { return locales.RoomNotifyAllDevices(cx) }, shared),
+		a.adwInlineToggleRow(cx, func() string { return locales.RoomNotifyThisDevice(cx) }, local),
 	}
 }
 

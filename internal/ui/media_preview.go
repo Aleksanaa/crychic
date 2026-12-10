@@ -227,5 +227,5 @@ func (a *App) roomMediaPreviewRow(cx *core.Scope, roomID id.RoomID) core.Node {
 			},
 		})
 	}
-	return a.adwTitledToggleRow(cx, func() string { return locales.SettingsMediaPreviews(cx) }, opts)
+	return a.adwInlineToggleRow(cx, func() string { return locales.SettingsMediaPreviews(cx) }, opts)
 }

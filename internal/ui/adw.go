@@ -18,6 +18,8 @@ import (
 // snappyCurve is a fast-out exponential cubic Bézier (snappy launch, crisp settle).
 var snappyCurve = core.Curve{X1: 0.16, Y1: 1, X2: 0.3, Y2: 1}
 
+// adwTitledToggleRow renders a boxed-list row with a title above a
+// full-width toggle group. Use it when titles or option labels are long.
 func (a *App) adwTitledToggleRow(cx *core.Scope, title func() string, opts []adwToggleOption) core.Node {
 	return core.View{
 		LabelFunc: title,
@@ -30,6 +32,35 @@ func (a *App) adwTitledToggleRow(cx *core.Scope, title func() string, opts []adw
 				},
 			},
 			a.adwToggleGroup(cx, opts...),
+		},
+	}
+}
+
+// adwInlineToggleRow renders a boxed-list row with a title and an inline
+// toggle group at its end. Use it only for groups whose rows all fit on one
+// line at the usual container width, so sibling rows share one layout; on
+// narrower containers the toggle group wraps under the title.
+func (a *App) adwInlineToggleRow(cx *core.Scope, title func() string, opts []adwToggleOption) core.Node {
+	return core.View{
+		LabelFunc: title,
+		Style: core.Style{
+			Direction:      core.Row,
+			Wrap:           core.Wrap,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifySpaceBetween,
+			MinHeight:      core.Pt(52),
+			Padding:        edgesXY(14, 10),
+			ColumnGap:      12,
+			RowGap:         8,
+		},
+		Children: []core.Node{
+			core.Text{
+				ContentFunc: title,
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, Color: a.palette().Text}
+				},
+			},
+			a.adwInlineToggleGroup(cx, title, opts...),
 		},
 	}
 }
