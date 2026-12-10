@@ -96,32 +96,10 @@ func (s *Service) RejectInviteAndIgnoreInviter(ctx context.Context, roomID id.Ro
 	if inviter == "" {
 		return fmt.Errorf("inviter of %s is unknown", roomID)
 	}
-	if err := s.ignoreUser(ctx, inviter); err != nil {
+	if err := s.IgnoreUser(ctx, inviter); err != nil {
 		return err
 	}
 	return s.RejectInvite(ctx, roomID)
-}
-
-// ignoreUser adds userID to m.ignored_user_list. It reads the list from the
-// server rather than the synced copy so a change made on another device in
-// the meantime is not overwritten.
-func (s *Service) ignoreUser(ctx context.Context, userID id.UserID) error {
-	if s.client == nil || s.client.Client == nil || userID == "" {
-		return ErrClientUnavailable
-	}
-	var content event.IgnoredUserListEventContent
-	err := s.client.Client.GetAccountData(ctx, event.AccountDataIgnoredUserList.Type, &content)
-	if err != nil && !errors.Is(err, mautrix.MNotFound) {
-		return err
-	}
-	if _, ok := content.IgnoredUsers[userID]; ok {
-		return nil
-	}
-	if content.IgnoredUsers == nil {
-		content.IgnoredUsers = make(map[id.UserID]event.IgnoredUser)
-	}
-	content.IgnoredUsers[userID] = event.IgnoredUser{}
-	return s.client.Client.SetAccountData(ctx, event.AccountDataIgnoredUserList.Type, &content)
 }
 
 // inviteAlreadyGone matches the leave errors after which hicli deletes the

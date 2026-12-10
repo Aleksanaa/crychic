@@ -123,6 +123,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 	editUpdates := make(map[id.RoomID][]*database.Event)
 	missingPreviewRows := make(map[database.EventRowID]id.RoomID)
 	pinnedUpdateRooms := make(map[id.RoomID]struct{})
+	var unignored []id.UserID
 	addTarget := func(m map[id.RoomID]map[id.EventID]struct{}, roomID id.RoomID, evtID id.EventID) {
 		if roomID == "" || evtID == "" {
 			return
@@ -414,10 +415,14 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 
 		applyInvitePermissionConfigLocked(st, syncEvt.AccountData)
 		s.applyRecentEmojiLocked(st, syncEvt.AccountData)
+		unignored = applyIgnoredUserListLocked(s, st, syncEvt.AccountData)
 		addedInvites, removedInvites = applyInvitesLocked(st, syncEvt)
 		st.RebuildSpacesLocked()
 	})
 
+	if len(unignored) > 0 {
+		go s.revealUsers(context.Background(), unignored)
+	}
 	if len(missingPreviewRows) > 0 {
 		s.resolveMissingRoomPreviews(missingPreviewRows)
 	}

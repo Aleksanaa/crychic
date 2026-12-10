@@ -56,6 +56,9 @@ type Service struct {
 	// changes to one room cannot interleave into a mixed rule set.
 	pushRulesMu  sync.Mutex
 	invitePermMu sync.Mutex
+	ignoreMu     sync.Mutex
+	// ignoredUsers is read by convertEvent, which also runs under the store lock.
+	ignoredUsers atomic.Pointer[map[id.UserID]struct{}]
 
 	readSaveMu       sync.Mutex
 	pendingReadPos   map[id.RoomID]state.ReadPosition
@@ -671,6 +674,7 @@ func (s *Service) ClearMediaCache(ctx context.Context) error {
 }
 
 func (s *Service) loadInitialFromDB(ctx context.Context) {
+	s.loadIgnoredUserList(ctx)
 	for batch := range s.client.GetInitialSync(ctx, 64, 0) {
 		s.applySyncComplete(batch)
 	}
@@ -849,6 +853,7 @@ func (s *Service) Logout(ctx context.Context) error {
 		st.Account = state.AccountState{Initialized: true}
 		st.Verification = state.Verification{}
 	})
+	s.ignoredUsers.Store(nil)
 	s.notify()
 	return nil
 }

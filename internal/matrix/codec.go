@@ -545,6 +545,9 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	if ev.StateKey != nil {
 		return s.convertStateEvent(ev)
 	}
+	if s.isIgnoredSender(ev.Sender) {
+		return nil
+	}
 
 	// Only render message-like and VoIP call lifecycle events in the chat timeline.
 	isCall := isTimelineCallEventType(evtType)

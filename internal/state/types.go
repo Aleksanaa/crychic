@@ -446,6 +446,7 @@ type AccountState struct {
 	HasCrossSigning     bool
 	HasSSSS             bool
 	BlockInvites        bool
+	IgnoredUsers        []id.UserID
 	UserID              id.UserID
 	DeviceID            id.DeviceID
 	HomeserverURL       string

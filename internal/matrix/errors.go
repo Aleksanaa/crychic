@@ -29,6 +29,7 @@ var (
 	ErrTimeZoneUnsupported    = errors.New("this homeserver does not support profile time zones")
 	ErrMediaTooLarge          = errors.New("file is larger than the media cache allows")
 	ErrImageTooLarge          = errors.New("picture has too many pixels to show")
+	ErrIgnoreSelf             = errors.New("you cannot ignore yourself")
 )
 
 // UploadTooLargeError reports a file over the upload size limit, detected
