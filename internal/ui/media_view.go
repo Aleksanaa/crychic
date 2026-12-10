@@ -151,7 +151,8 @@ func (h *mediaHandle) View(spec mediaViewSpec) core.Node {
 }
 
 // pictureView draws the picture current returns, or empty while there is
-// none: an SVG as vectors, sharp at any size, anything else as an image.
+// none: an SVG drawn to pixels at its box's size (vectorPixelsView), anything
+// else as an image. Only the lightbox draws SVG as vectors, for zooming.
 func (a *App) pictureView(current func() *matrix.MediaImage, spec mediaViewSpec, empty func(*core.Scope) core.Node) core.Node {
 	vector := func() *core.SVG {
 		mi := current()
@@ -169,7 +170,7 @@ func (a *App) pictureView(current func() *matrix.MediaImage, spec mediaViewSpec,
 		Then: func(*core.Scope) core.Node {
 			return core.Show{
 				When: func() bool { return vector() != nil },
-				Then: func(*core.Scope) core.Node { return a.vectorView(vector, spec) },
+				Then: func(cx *core.Scope) core.Node { return a.vectorPixelsView(cx, current, vector, spec) },
 				Else: func(*core.Scope) core.Node {
 					return core.Image{
 						SourceFunc: func() core.ImageSource { return mediaImageSource(current()) },
@@ -250,6 +251,7 @@ const maxVectorDocs = 128
 // mediaState holds what pictures share across views.
 type mediaState struct {
 	vectors vectorDocs
+	rasters vectorRasters
 }
 
 // vectorDocs keeps the parsed documents of SVG pictures, keyed by the
