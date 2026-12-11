@@ -84,7 +84,6 @@ type Service struct {
 	mu                sync.Mutex
 	initialLoaded     bool
 	preferredSpace    id.RoomID
-	preferredRoom     id.RoomID
 	activeSpace       id.RoomID
 	activeRoom        id.RoomID
 	loadedRooms       map[id.RoomID]bool

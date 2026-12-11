@@ -83,25 +83,10 @@ func (s *Service) ActiveSpace() id.RoomID {
 	return sid
 }
 
-// InitialSelection returns the restored space and room resolved during local preload.
-func (s *Service) InitialSelection() (spaceID, roomID id.RoomID) {
-	if s == nil {
-		return state.SpaceIDHome, ""
-	}
-	s.mu.Lock()
-	spaceID, roomID = s.activeSpace, s.activeRoom
-	s.mu.Unlock()
-	if spaceID == "" {
-		spaceID = state.SpaceIDHome
-	}
-	return spaceID, roomID
-}
-
-// SetPreferredSelection sets the space and room to restore when loading local state.
-func (s *Service) SetPreferredSelection(spaceID, roomID id.RoomID) {
+// SetPreferredSpace sets the space to restore when loading local state.
+func (s *Service) SetPreferredSpace(spaceID id.RoomID) {
 	s.mu.Lock()
 	s.preferredSpace = spaceID
-	s.preferredRoom = roomID
 	s.mu.Unlock()
 }
 

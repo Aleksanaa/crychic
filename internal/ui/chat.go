@@ -536,7 +536,7 @@ func (a *App) chatHeaderBar(cx *core.Scope, currentRoom func() state.Room) core.
 													if r := currentRoom(); r.Name != "" {
 														return r.Name
 													}
-													return locales.ChatSelectRoom(cx)
+													return string(a.selectedRoom.Get())
 												},
 												MaxLines: 1,
 												StyleFunc: func() core.Style {

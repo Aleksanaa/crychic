@@ -81,14 +81,6 @@ func (a *App) NotifyStateChanged() {
 	}
 	cx.Post(func() {
 		a.rev.Update(func(n uint64) uint64 { return n + 1 })
-		if a.selectedRoom.Get() == "" && a.matrix != nil {
-			if initSpace, initRoom := a.matrix.InitialSelection(); initRoom != "" {
-				if initSpace != "" {
-					a.selectedSpace.Set(initSpace)
-				}
-				a.selectedRoom.Set(initRoom)
-			}
-		}
 	})
 }
 

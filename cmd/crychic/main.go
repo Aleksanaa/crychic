@@ -215,24 +215,19 @@ func main() {
 		}
 		svc.SetPrefsStore(prefsStore)
 
-		lastRoom := prefs.LastRoom
-		if r := prefs.LastSpaceRooms[prefs.LastSpace]; r != "" {
-			lastRoom = r
-		}
-		svc.SetPreferredSelection(id.RoomID(prefs.LastSpace), id.RoomID(lastRoom))
+		svc.SetPreferredSpace(id.RoomID(prefs.LastSpace))
 		if err := svc.LoadLocal(context.Background()); err != nil {
 			log.Warn().Err(err).Msg("Local session preload warning")
 		}
-		prof.Record(uiprof.ActorUI, "startup.local_db_loaded", lastRoom, map[string]any{
+		prof.Record(uiprof.ActorUI, "startup.local_db_loaded", "", map[string]any{
 			"last_space": prefs.LastSpace,
-			"last_room":  lastRoom,
 		})
 
 		app.BindMatrix(svc)
 		nsgo.SetMainView(cx, app.Root)
 		app.InstallTray(cx)
 		cx.Post(func() {
-			prof.Record(uiprof.ActorUI, "startup.matrix_sync_start", lastRoom, nil)
+			prof.Record(uiprof.ActorUI, "startup.matrix_sync_start", "", nil)
 			go func() {
 				if err := svc.Start(context.Background()); err != nil {
 					log.Warn().Err(err).Msg("Matrix startup warning")

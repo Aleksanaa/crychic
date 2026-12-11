@@ -139,6 +139,25 @@ func (a *App) mainPane(cx *core.Scope) core.Node {
 				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Direction: core.Column, Position: core.Relative},
 				Children: []core.Node{
 					a.chatPane(cx),
+					// The chat stays mounted under the blank pane so opening a
+					// room does not rebuild it.
+					core.Show{
+						When: func() bool { return a.selectedRoom.Get() == "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Position:   core.Absolute,
+										Left:       core.Pt(0),
+										Top:        core.Pt(0),
+										Right:      core.Pt(0),
+										Bottom:     core.Pt(0),
+										Background: a.palette().ViewBG,
+									}
+								},
+							}
+						},
+					},
 					core.Show{
 						When: a.threadPageOpen,
 						Then: func(cx *core.Scope) core.Node {

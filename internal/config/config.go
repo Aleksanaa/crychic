@@ -136,21 +136,19 @@ type Preferences struct {
 	ColorScheme ColorSchemeID  `json:"color_scheme,omitempty"`
 	Accent      AccentChoice   `json:"accent,omitempty"`
 	// Language is a BCP 47 tag (e.g. "en", "zh-Hans"), or "" to follow the OS.
-	Language          string            `json:"language,omitempty"`
-	MediaCacheMB      int               `json:"media_cache_mb,omitempty"`
-	ShowMembers       bool              `json:"show_members"`
-	WindowWidth       int               `json:"window_width"`
-	WindowHeight      int               `json:"window_height"`
-	WindowX           int               `json:"window_x,omitempty"`
-	WindowY           int               `json:"window_y,omitempty"`
-	WindowPlaced      bool              `json:"window_placed,omitempty"`
-	WindowMaximized   bool              `json:"window_maximized,omitempty"`
-	LeftSidebarWidth  int               `json:"left_sidebar_width,omitempty"`
-	RightSidebarWidth int               `json:"right_sidebar_width,omitempty"`
-	LastHomeserver    string            `json:"last_homeserver,omitempty"`
-	LastSpace         string            `json:"last_space,omitempty"`
-	LastRoom          string            `json:"last_room,omitempty"`
-	LastSpaceRooms    map[string]string `json:"last_space_rooms,omitempty"`
+	Language          string `json:"language,omitempty"`
+	MediaCacheMB      int    `json:"media_cache_mb,omitempty"`
+	ShowMembers       bool   `json:"show_members"`
+	WindowWidth       int    `json:"window_width"`
+	WindowHeight      int    `json:"window_height"`
+	WindowX           int    `json:"window_x,omitempty"`
+	WindowY           int    `json:"window_y,omitempty"`
+	WindowPlaced      bool   `json:"window_placed,omitempty"`
+	WindowMaximized   bool   `json:"window_maximized,omitempty"`
+	LeftSidebarWidth  int    `json:"left_sidebar_width,omitempty"`
+	RightSidebarWidth int    `json:"right_sidebar_width,omitempty"`
+	LastHomeserver    string `json:"last_homeserver,omitempty"`
+	LastSpace         string `json:"last_space,omitempty"`
 	// CollapsedSubSpaces lists the sub-spaces whose room sidebar group is collapsed.
 	CollapsedSubSpaces []string `json:"collapsed_sub_spaces,omitempty"`
 	LastEmojiCategory  string   `json:"last_emoji_category,omitempty"`
@@ -173,9 +171,6 @@ type Preferences struct {
 
 // Clone returns a deep copy of p safe to pass to background goroutines.
 func (p Preferences) Clone() Preferences {
-	if p.LastSpaceRooms != nil {
-		p.LastSpaceRooms = maps.Clone(p.LastSpaceRooms)
-	}
 	p.CollapsedSubSpaces = slices.Clone(p.CollapsedSubSpaces)
 	if p.RecentStickers != nil {
 		p.RecentStickers = append([]RecentCustomItem(nil), p.RecentStickers...)

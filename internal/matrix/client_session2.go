@@ -100,7 +100,6 @@ func (s *Service) Logout(ctx context.Context) error {
 	s.mu.Lock()
 	s.initialLoaded = false
 	s.preferredSpace = ""
-	s.preferredRoom = ""
 	s.activeSpace = ""
 	s.activeRoom = ""
 	s.mu.Unlock()

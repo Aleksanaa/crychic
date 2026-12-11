@@ -1042,7 +1042,6 @@ chatAllPinned: 所有置顶消息
 chatHidePinned: 隐藏置顶消息
 chatBackToRooms: 返回房间列表
 chatRoomDetails: 房间详情
-chatSelectRoom: 选择一个房间
 chatServerNoticesRoom: 来自你的主服务器的官方通知
 chatSearchMessages: 搜索消息
 chatJumpToDate: 跳转到日期

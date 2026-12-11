@@ -34,9 +34,8 @@ type App struct {
 	scopeMu sync.RWMutex
 	rootCx  *core.Scope
 
-	initialSpace id.RoomID
-	initialRoom  id.RoomID
-	drafts       map[id.RoomID]string
+	initialRoom id.RoomID
+	drafts      map[id.RoomID]string
 
 	// Navigation hooks wired by App shell so lower UI modules never depend on shell methods.
 	onSelectSpace  func(id.RoomID)
@@ -219,12 +218,6 @@ func NewApp(dirs config.Dirs, prefsStore *config.PrefsStore, store *state.Store)
 	return a
 }
 
-// SetInitialSelection sets the space and room shown when Root mounts.
-func (a *App) SetInitialSelection(spaceID, roomID id.RoomID) {
-	a.initialSpace = spaceID
-	a.initialRoom = roomID
-}
-
 // SetInitialRoom sets the room shown when Root mounts.
 func (a *App) SetInitialRoom(roomID id.RoomID) {
 	a.initialRoom = roomID
@@ -342,52 +335,12 @@ func (a *App) selectSpace(spaceID id.RoomID) {
 	if a.matrix != nil {
 		a.matrix.SetActiveSpace(spaceID)
 	}
-	remembered := id.RoomID(a.prefsStore.Update(func(p *config.Preferences) {
+	a.prefsStore.Save(func(p *config.Preferences) {
 		p.LastSpace = string(spaceID)
-	}).LastSpaceRooms[string(spaceID)])
-
-	// In compact/mobile view, switching spaces shows that space's room list
-	// instead of pushing straight into the chat view.
+	})
 	if a.isCompact() {
 		a.mobilePane.Set("list")
-		a.prefsStore.Save(nil)
-		return
 	}
-
-	// Restore the last opened room in this space if it still belongs to the space.
-	allFavs, allRooms := a.store.RoomsForSpace(spaceID, false)
-	if remembered != "" {
-		found := false
-		for _, r := range allFavs {
-			if r.ID == remembered {
-				found = true
-				break
-			}
-		}
-		if !found {
-			for _, r := range allRooms {
-				if r.ID == remembered {
-					found = true
-					break
-				}
-			}
-		}
-		if found {
-			a.selectRoom(remembered)
-			return
-		}
-	}
-
-	favs, rooms := a.store.RoomsForSpace(spaceID, a.onlyUnread.Get())
-	if len(rooms) > 0 {
-		a.selectRoom(rooms[0].ID)
-		return
-	}
-	if len(favs) > 0 {
-		a.selectRoom(favs[0].ID)
-		return
-	}
-	a.prefsStore.Save(nil)
 }
 
 // setSubSpaceCollapsed collapses or expands a sub-space group in the room
@@ -435,18 +388,6 @@ func (a *App) selectRoom(roomID id.RoomID) {
 	}
 
 	a.selectedRoom.Set(roomID)
-	curSpace := a.selectedSpace.Get()
-	if curSpace == "" {
-		curSpace = state.SpaceIDHome
-	}
-	a.prefsStore.Save(func(p *config.Preferences) {
-		p.LastSpace = string(curSpace)
-		p.LastRoom = string(roomID)
-		if p.LastSpaceRooms == nil {
-			p.LastSpaceRooms = make(map[string]string)
-		}
-		p.LastSpaceRooms[string(curSpace)] = string(roomID)
-	})
 	a.composer.text.Set(nextDraft)
 	a.composer.replyTo.Set(nil)
 	a.composer.editing.Set(nil)
@@ -487,18 +428,9 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	}
 	base.SetScrollbarTheme(cx, sbTheme)
 
-	initialSpace, initialRoom := a.initialSpace, a.initialRoom
+	initialSpace, initialRoom := id.RoomID(state.SpaceIDHome), a.initialRoom
 	if a.matrix != nil {
-		ms, mr := a.matrix.InitialSelection()
-		if initialSpace == "" {
-			initialSpace = ms
-		}
-		if initialRoom == "" {
-			initialRoom = mr
-		}
-	}
-	if initialSpace == "" {
-		initialSpace = state.SpaceIDHome
+		initialSpace = a.matrix.ActiveSpace()
 	}
 
 	a.language = core.NewSignal(cx, prefs.Language)

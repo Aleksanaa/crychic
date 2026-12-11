@@ -1120,7 +1120,6 @@ chatAllPinned: All pinned messages
 chatHidePinned: Hide pinned message
 chatBackToRooms: Back to rooms
 chatRoomDetails: Room details
-chatSelectRoom: Select a room
 chatServerNoticesRoom: Official notices from your homeserver
 chatSearchMessages: Search messages
 chatJumpToDate: Jump to date

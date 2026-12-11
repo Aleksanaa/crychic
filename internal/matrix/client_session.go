@@ -232,52 +232,25 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 	s.mu.Lock()
 	s.initialLoaded = true
 	prefSpace := s.preferredSpace
-	prefRoom := s.preferredRoom
-	s.mu.Unlock()
-
-	// Restore last selected space & room if still present, else fall back to most recent room.
-	s.mu.Lock()
 	curSpace := s.activeSpace
-	curRoom := s.activeRoom
 	s.mu.Unlock()
 
-	var firstSpace, firstRoom id.RoomID
+	// Restore the last selected space if it still exists. No room is opened.
+	firstSpace := curSpace
 	s.store.WithRLock(func(st *state.Store) {
-		firstSpace = curSpace
 		if slices.ContainsFunc(st.Spaces, func(sp state.Space) bool { return sp.ID == prefSpace }) {
 			firstSpace = prefSpace
 		}
-		if firstSpace == "" {
-			firstSpace = state.SpaceIDHome
-		}
-		firstRoom = curRoom
-		if firstRoom == "" && prefRoom != "" {
-			if r, ok := st.Rooms[prefRoom]; ok && !r.IsSpace {
-				firstRoom = prefRoom
-			}
-		}
-		if firstRoom == "" {
-			for _, r := range st.Rooms {
-				if !r.IsSpace {
-					if firstRoom == "" || r.SortingTimestamp.After(st.Rooms[firstRoom].SortingTimestamp) {
-						firstRoom = r.ID
-					}
-				}
-			}
-		}
 	})
+	if firstSpace == "" {
+		firstSpace = state.SpaceIDHome
+	}
 	s.mu.Lock()
 	if s.activeSpace == "" {
 		s.activeSpace = firstSpace
 	}
-	if s.activeRoom == "" && firstRoom != "" {
-		s.activeRoom = firstRoom
-	}
 	s.mu.Unlock()
 	s.notify()
-	if firstRoom != "" {
-		go s.EnsureRoomLoaded(ctx, firstRoom)
-	}
 }
 
 // Stop gracefully flushes pending read positions, stops sync loops, and closes the database.

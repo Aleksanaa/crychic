@@ -9,6 +9,9 @@ import (
 
 	"maunium.net/go/mautrix/id"
 
+	"github.com/nsgo-dev/nsgo/nsgotest"
+
+	"crychic/internal/config"
 	"crychic/internal/state"
 )
 
@@ -30,9 +33,9 @@ func TestSidebarGroupsRoomsBySubSpace(t *testing.T) {
 		s.SpaceEdges[inner] = []id.RoomID{"!vault:example.org"}
 	})
 	a.selectSpace(parent)
+	a.selectRoom("!lobby:example.org")
 	app.Advance(0)
 
-	// Selecting the space opens Lobby Chat, so its name also shows in the chat header.
 	for _, text := range []string{"Rooms", "Lobby Chat", "Guild Hall", "Quest Board", "Vault Chat"} {
 		if len(app.Query("text:"+text)) == 0 {
 			t.Fatalf("expected %q in the sidebar", text)
@@ -129,4 +132,43 @@ func TestSidebarUnjoinedSpaceRooms(t *testing.T) {
 		t.Fatal("unjoined details card should not show Leave Room")
 	}
 	app.Find("role:dialog >> text:Join")
+}
+
+func TestSelectSpaceKeepsOpenRoom(t *testing.T) {
+	const (
+		space = id.RoomID("!space:example.org")
+		lobby = id.RoomID("!lobby:example.org")
+		other = id.RoomID("!other:example.org")
+	)
+	a, _, app := newInviteTestApp(t, 1200, 720, func(s *state.Store) {
+		s.Rooms[space] = &state.Room{ID: space, Name: "Space", IsSpace: true}
+		s.Rooms[lobby] = &state.Room{ID: lobby, Name: "Lobby"}
+		s.SpaceEdges[space] = []id.RoomID{lobby}
+	})
+	a.selectRoom(other)
+	app.Advance(0)
+
+	a.selectSpace(space)
+	app.Advance(0)
+	if got := a.selectedRoom.Get(); got != other {
+		t.Fatalf("selectedRoom = %q after switching space, want %q", got, other)
+	}
+}
+
+func TestStartupOpensNoRoom(t *testing.T) {
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms["!lobby:example.org"] = &state.Room{ID: "!lobby:example.org", Name: "Lobby"}
+		s.RebuildSpacesLocked()
+	})
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1200, 720))
+	a.NotifyStateChanged()
+	app.Advance(0)
+	if got := a.selectedRoom.Get(); got != "" {
+		t.Fatalf("selectedRoom = %q at startup, want none", got)
+	}
 }
