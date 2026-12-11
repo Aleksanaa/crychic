@@ -355,6 +355,21 @@ func (a *App) setSubSpaceCollapsed(spaceID id.RoomID, collapsed bool) {
 	})
 }
 
+func (a *App) setRoomsCollapsed(c bool) {
+	a.roomCollapsed.Set(c)
+	a.prefsStore.Save(func(p *config.Preferences) { p.RoomsCollapsed = c })
+}
+
+func (a *App) setLowPriorityCollapsed(c bool) {
+	a.lowPrioCollapsed.Set(c)
+	a.prefsStore.Save(func(p *config.Preferences) { p.LowPriorityCollapsed = c })
+}
+
+func (a *App) setNotJoinedCollapsed(c bool) {
+	a.unjoinedCollapsed.Set(c)
+	a.prefsStore.Save(func(p *config.Preferences) { p.NotJoinedExpanded = !c })
+}
+
 func (a *App) selectRoom(roomID id.RoomID) {
 	if roomID == "" {
 		return
@@ -457,9 +472,9 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.rightSidebarWidth = core.NewSignal(cx, core.Points(prefs.RightSidebarWidth))
 	a.onlyUnread = core.NewSignal(cx, false)
 	a.roomSort = core.NewSignal(cx, prefs.RoomSort)
-	a.roomCollapsed = core.NewSignal(cx, false)
-	a.unjoinedCollapsed = core.NewSignal(cx, true)
-	a.lowPrioCollapsed = core.NewSignal(cx, false)
+	a.roomCollapsed = core.NewSignal(cx, prefs.RoomsCollapsed)
+	a.unjoinedCollapsed = core.NewSignal(cx, !prefs.NotJoinedExpanded)
+	a.lowPrioCollapsed = core.NewSignal(cx, prefs.LowPriorityCollapsed)
 	a.inviteCollapsed = core.NewSignal(cx, false)
 	a.collapsedSubSpaces = core.NewSignalFunc(cx, slices.Clone(prefs.CollapsedSubSpaces), slices.Equal[[]string])
 	a.memberQuery = core.NewSignal(cx, "")

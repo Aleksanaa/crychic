@@ -170,7 +170,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 											core.Show{
 												When: func() bool { return !isHome() },
 												Then: func(cx *core.Scope) core.Node {
-													return a.sectionHeader(cx, func() string { return locales.SidebarRooms(cx) }, a.roomCollapsed.Get, a.roomCollapsed.Set)
+													return a.sectionHeader(cx, func() string { return locales.SidebarRooms(cx) }, a.roomCollapsed.Get, a.setRoomsCollapsed)
 												},
 											},
 											// Without a header, a divider ends the sections above.
@@ -234,7 +234,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 2},
 										Children: []core.Node{
-											a.sectionHeader(cx, func() string { return locales.SidebarNotJoined(cx) }, a.unjoinedCollapsed.Get, a.unjoinedCollapsed.Set),
+											a.sectionHeader(cx, func() string { return locales.SidebarNotJoined(cx) }, a.unjoinedCollapsed.Get, a.setNotJoinedCollapsed),
 											core.Show{
 												When: func() bool { return !a.unjoinedCollapsed.Get() },
 												Then: func(cx *core.Scope) core.Node {
@@ -296,7 +296,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 2},
 										Children: []core.Node{
-											a.sectionHeader(cx, func() string { return locales.SidebarLowPriority(cx) }, a.lowPrioCollapsed.Get, a.lowPrioCollapsed.Set),
+											a.sectionHeader(cx, func() string { return locales.SidebarLowPriority(cx) }, a.lowPrioCollapsed.Get, a.setLowPriorityCollapsed),
 											core.Show{
 												When: func() bool { return !a.lowPrioCollapsed.Get() },
 												Then: func(cx *core.Scope) core.Node {

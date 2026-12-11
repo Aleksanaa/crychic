@@ -161,6 +161,10 @@ type Preferences struct {
 	// HomeHideSpaceRooms leaves rooms that belong to a space out of Home.
 	HomeHideSpaceRooms bool     `json:"home_hide_space_rooms,omitempty"`
 	RoomSort           RoomSort `json:"room_sort,omitempty"`
+	// RoomsCollapsed, LowPriorityCollapsed and NotJoinedExpanded keep room sidebar sections folded or unfolded.
+	RoomsCollapsed       bool `json:"rooms_collapsed,omitempty"`
+	LowPriorityCollapsed bool `json:"low_priority_collapsed,omitempty"`
+	NotJoinedExpanded    bool `json:"not_joined_expanded,omitempty"`
 	// CollapsedSubSpaces lists the sub-spaces whose room sidebar group is collapsed.
 	CollapsedSubSpaces []string `json:"collapsed_sub_spaces,omitempty"`
 	LastEmojiCategory  string   `json:"last_emoji_category,omitempty"`

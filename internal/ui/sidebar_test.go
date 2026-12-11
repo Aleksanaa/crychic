@@ -91,10 +91,13 @@ func TestSidebarUnjoinedSpaceRooms(t *testing.T) {
 		t.Fatal("expected Not Joined section collapsed by default")
 	}
 
-	// Unfolding reveals unjoined rows; folding hides them again.
+	// Unfolding reveals unjoined rows and is saved; folding hides them again.
 	app.Press("text:Not Joined")
 	app.Advance(0)
 	app.Find("text:Off-Topic")
+	if !a.prefsStore.Get().NotJoinedExpanded {
+		t.Fatal("expected the unfolded Not Joined section saved")
+	}
 	app.Press("text:Not Joined")
 	app.Advance(0)
 	if app.Exists("text:Off-Topic") {
