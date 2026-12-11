@@ -2015,8 +2015,9 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 														OnTextSelection: func(sel core.TextSelection) {
 															selectedText.Set(sel.Text)
 														},
-														OpenLinks:   true,
-														Highlighter: highlighter,
+														OpenLinks:         true,
+														Highlighter:       highlighter,
+														CodeBlockMaxLines: messageCodeBlockMaxLines,
 														StyleOf: func(part textview.Part) core.Style {
 															return a.messageTextViewStyle(part, msgAt())
 														},

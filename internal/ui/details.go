@@ -661,9 +661,10 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 												CustomSpan: func(c textview.Custom) core.Span {
 													return a.linkCustomSpan(cx, c, nil, hoveredLink)
 												},
-												Selectable:  true,
-												OpenLinks:   true,
-												Highlighter: highlighter,
+												Selectable:        true,
+												OpenLinks:         true,
+												Highlighter:       highlighter,
+												CodeBlockMaxLines: messageCodeBlockMaxLines,
 												StyleOf: func(part textview.Part) core.Style {
 													return a.messageTextViewStyle(part, nil)
 												},

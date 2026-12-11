@@ -1164,6 +1164,10 @@ func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 	return out
 }
 
+// messageCodeBlockMaxLines is how many lines of a code block show before it
+// scrolls.
+const messageCodeBlockMaxLines = 16
+
 func (a *App) messageTextViewStyle(part textview.Part, m *state.Message) core.Style {
 	p := a.palette()
 	textColor := p.Text
