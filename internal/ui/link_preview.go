@@ -59,13 +59,31 @@ func (a *App) urlPreviewKey(m *state.Message) (urlPreviewKey, bool) {
 	return urlPreviewKey{room: m.RoomID, url: m.PreviewURL}, true
 }
 
+// stablePreviewKey memoizes key, so a resource loading from it restarts
+// only when the link changes. Without it every store revision or keystroke
+// would cancel the fetch in flight, image upload included.
+func stablePreviewKey(cx *core.Scope, key func() (urlPreviewKey, bool)) func() (urlPreviewKey, bool) {
+	type keyed struct {
+		key urlPreviewKey
+		ok  bool
+	}
+	memo := core.NewMemo(cx, func() keyed {
+		k, ok := key()
+		return keyed{k, ok}
+	})
+	return func() (urlPreviewKey, bool) {
+		v := memo.Get()
+		return v.key, v.ok
+	}
+}
+
 // linkPreviewCard shows a message's link preview under its body: the one
 // the sender bundled, else one fetched from the homeserver. The second line
 // is the description, else the site name; the last line is the host the
 // card opens, which a preview cannot fake.
 func (a *App) linkPreviewCard(cx *core.Scope, msgAt func() *state.Message) core.Node {
 	fetched := core.NewResource(cx,
-		func() (urlPreviewKey, bool) { return a.urlPreviewKey(msgAt()) },
+		stablePreviewKey(cx, func() (urlPreviewKey, bool) { return a.urlPreviewKey(msgAt()) }),
 		func(ctx context.Context, k urlPreviewKey, _ core.ResourceInfo) (*state.LinkPreview, error) {
 			return a.matrix.URLPreview(ctx, k.room, k.url)
 		},
