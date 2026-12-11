@@ -349,6 +349,48 @@ func TestDecodeRefusesPicturesOverTheAreaLimit(t *testing.T) {
 	}
 }
 
+func TestDecodeScalesDownKeepingColorAndAspect(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 3000, 1500))
+	for i := range src.Pix {
+		src.Pix[i] = [4]byte{0x20, 0x80, 0xc0, 0xff}[i%4]
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, src); err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeAndScaleToRGBA(buf.Bytes(), 720)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Rect.Dx() != 720 || got.Rect.Dy() != 360 {
+		t.Fatalf("scaled to %v, want 720x360", got.Rect)
+	}
+	if c := got.RGBAAt(400, 200); c != (color.RGBA{0x20, 0x80, 0xc0, 0xff}) {
+		t.Fatalf("pixel = %v, want the source color", c)
+	}
+}
+
+func TestAreaScaleAveragesFineDetail(t *testing.T) {
+	// One-pixel black and white columns at a ratio between 1 and 2, where
+	// point-sampling scalers alias into stripes.
+	src := image.NewRGBA(image.Rect(0, 0, 1401, 3))
+	for y := range 3 {
+		for x := range 1401 {
+			if x%2 == 0 {
+				src.SetRGBA(x, y, color.RGBA{0xff, 0xff, 0xff, 0xff})
+			} else {
+				src.SetRGBA(x, y, color.RGBA{0, 0, 0, 0xff})
+			}
+		}
+	}
+	got := areaScale(src, 720, 2)
+	for x := range 720 {
+		if v := got.RGBAAt(x, 1).R; v < 0x60 || v > 0xa0 {
+			t.Fatalf("column %d = %d, want mid gray", x, v)
+		}
+	}
+}
+
 func TestMakeThumbnail(t *testing.T) {
 	// Noise, so the PNG is as large as a photo's.
 	photo := image.NewRGBA(image.Rect(0, 0, 1600, 1200))
