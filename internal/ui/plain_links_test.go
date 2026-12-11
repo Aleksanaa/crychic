@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base/textview"
@@ -46,5 +47,29 @@ func TestPlainTextLinksDocumentURLBoundaries(t *testing.T) {
 				t.Fatalf("plainTextLinkURLs(%q) = %v, want %v", c.body, got, c.want)
 			}
 		}
+	}
+}
+
+func TestHTMLBareURLsBecomeLinks(t *testing.T) {
+	doc := rewriteDocumentLinks(textview.ParseHTML(
+		`<a href="https://matrix.to/#/@bob:example.org">Bob</a> see https://example.org/x, and <code>https://example.org/code</code>`))
+	p, ok := doc.Blocks[0].(textview.Paragraph)
+	if !ok {
+		t.Fatalf("block = %T, want Paragraph", doc.Blocks[0])
+	}
+	var names, urls []string
+	for _, in := range p.Content {
+		if c, ok := in.(textview.Custom); ok {
+			names = append(names, c.Name)
+			if c.Name == "link" {
+				urls = append(urls, c.Attributes["url"])
+			}
+		}
+	}
+	if want := []string{"mx_mention", "link"}; !slices.Equal(names, want) {
+		t.Fatalf("custom inlines = %v, want %v", names, want)
+	}
+	if want := []string{"https://example.org/x"}; !slices.Equal(urls, want) {
+		t.Fatalf("link URLs = %v, want %v", urls, want)
 	}
 }

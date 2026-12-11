@@ -827,33 +827,38 @@ func plainTextLinksDocument(body string) textview.Document {
 		if line == "" {
 			continue
 		}
-		matches := plainURLRe.FindAllStringIndex(line, -1)
-		if len(matches) == 0 {
-			inlines = append(inlines, textview.Text{Text: line})
-			continue
-		}
-		pos := 0
-		for _, loc := range matches {
-			start, end := loc[0], loc[1]
-			if start > pos {
-				inlines = append(inlines, textview.Text{Text: line[pos:start]})
-			}
-			if end > start {
-				u := line[start:end]
-				inlines = append(inlines, textview.Link{
-					URL:     u,
-					Content: []textview.Inline{textview.Text{Text: u}},
-				})
-			}
-			pos = end
-		}
-		if pos < len(line) {
-			inlines = append(inlines, textview.Text{Text: line[pos:]})
-		}
+		inlines = appendURLLinks(inlines, line)
 	}
 	return textview.Document{
 		Blocks: []textview.Block{textview.Paragraph{Content: inlines}},
 	}
+}
+
+// appendURLLinks appends s to out with its bare http(s) URLs as links.
+func appendURLLinks(out []textview.Inline, s string) []textview.Inline {
+	matches := plainURLRe.FindAllStringIndex(s, -1)
+	if len(matches) == 0 {
+		return append(out, textview.Text{Text: s})
+	}
+	pos := 0
+	for _, loc := range matches {
+		start, end := loc[0], loc[1]
+		if start > pos {
+			out = append(out, textview.Text{Text: s[pos:start]})
+		}
+		if end > start {
+			u := s[start:end]
+			out = append(out, textview.Link{
+				URL:     u,
+				Content: []textview.Inline{textview.Text{Text: u}},
+			})
+		}
+		pos = end
+	}
+	if pos < len(s) {
+		out = append(out, textview.Text{Text: s[pos:]})
+	}
+	return out
 }
 
 func isSafeExternalURL(rawURL string) bool {
@@ -1050,6 +1055,39 @@ func matrixLinkInline(link matrix.MatrixLink, text, label string) textview.Inlin
 	return textview.Custom{Name: "mx_room", Text: text, Attributes: attrs}
 }
 
+// linkInline renders link as a user or room pill when it is a Matrix link,
+// else as a Custom "link" node.
+func linkInline(v textview.Link) textview.Inline {
+	label := inlinePlainText(v.Content)
+	if label == "" {
+		label = v.URL
+	}
+	if link, ok := matrix.ParseMatrixLink(v.URL); ok {
+		return matrixLinkInline(link, label, label)
+	}
+	return textview.Custom{
+		Name:       "link",
+		Text:       label,
+		Attributes: map[string]string{"url": v.URL},
+	}
+}
+
+// appendBareMatrixRefs appends text to out with its bare Matrix references
+// as pills.
+func appendBareMatrixRefs(out []textview.Inline, text string) []textview.Inline {
+	for _, seg := range matrix.SplitBareMatrixRefs(text) {
+		switch {
+		case seg.User != "":
+			out = append(out, matrixLinkInline(seg.MatrixLink, seg.Text, string(seg.User)))
+		case seg.Room != "":
+			out = append(out, matrixLinkInline(seg.MatrixLink, seg.Text, seg.Room))
+		case seg.Text != "":
+			out = append(out, textview.Text{Text: seg.Text})
+		}
+	}
+	return out
+}
+
 func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 	if len(inlines) == 0 {
 		return inlines
@@ -1058,35 +1096,18 @@ func rewriteInlinesLinks(inlines []textview.Inline) []textview.Inline {
 	for _, in := range inlines {
 		switch v := in.(type) {
 		case textview.Text:
-			segs := matrix.SplitBareMatrixRefs(v.Text)
-			if len(segs) == 1 && segs[0].Room == "" && segs[0].User == "" {
-				out = append(out, in)
-				continue
-			}
-			for _, seg := range segs {
-				switch {
-				case seg.User != "":
-					out = append(out, matrixLinkInline(seg.MatrixLink, seg.Text, string(seg.User)))
-				case seg.Room != "":
-					out = append(out, matrixLinkInline(seg.MatrixLink, seg.Text, seg.Room))
-				case seg.Text != "":
-					out = append(out, textview.Text{Text: seg.Text})
+			// HTML bodies keep bare URLs as text, as composers that add
+			// HTML only for mentions or formatting send them.
+			for _, part := range appendURLLinks(nil, v.Text) {
+				switch p := part.(type) {
+				case textview.Link:
+					out = append(out, linkInline(p))
+				case textview.Text:
+					out = appendBareMatrixRefs(out, p.Text)
 				}
 			}
 		case textview.Link:
-			label := inlinePlainText(v.Content)
-			if label == "" {
-				label = v.URL
-			}
-			if link, ok := matrix.ParseMatrixLink(v.URL); ok {
-				out = append(out, matrixLinkInline(link, label, label))
-				continue
-			}
-			out = append(out, textview.Custom{
-				Name:       "link",
-				Text:       label,
-				Attributes: map[string]string{"url": v.URL},
-			})
+			out = append(out, linkInline(v))
 		case textview.Image:
 			if isMXCReactionKey(v.Src) {
 				alt := strings.TrimSpace(v.Alt)
