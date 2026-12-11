@@ -170,6 +170,11 @@ type chatView struct {
 	layout    *chatLayout
 	model     *chatTimelineModel
 	lastStamp chatSourceStamp
+	// rowSnaps memoizes publishWindow's row snapshots for snapModel. Store
+	// edits that rows must show bump TimelineRev, which installs a new model,
+	// so scrolling and measuring within one model never re-clone a row.
+	snapModel *chatTimelineModel
+	rowSnaps  map[string]chatRowSnapshot
 
 	roomID           id.RoomID
 	focusedSession   uint64
@@ -701,6 +706,18 @@ type groupPublishPlan struct {
 	rowKeys   []string
 }
 
+func (v *chatView) rowSnapshotLocked(m *chatTimelineModel, row chatRow) chatRowSnapshot {
+	if v.snapModel != m {
+		v.snapModel, v.rowSnaps = m, make(map[string]chatRowSnapshot)
+	}
+	snap, ok := v.rowSnaps[row.Key]
+	if !ok {
+		snap = snapshotChatRow(row)
+		v.rowSnaps[row.Key] = snap
+	}
+	return snap
+}
+
 func (v *chatView) publishWindow() {
 	v.mu.Lock()
 	win := v.layout.ComputeWindow(v.scrollY)
@@ -752,7 +769,7 @@ func (v *chatView) publishWindow() {
 				for ri, rowIdx := range g.RowIndices {
 					row := m.Rows[rowIdx]
 					rkeys[ri] = row.Key
-					rowSnaps[row.Key] = snapshotChatRow(row)
+					rowSnaps[row.Key] = v.rowSnapshotLocked(m, row)
 				}
 				var headSnap chatHeadSnapshot
 				if hasAvatar {
