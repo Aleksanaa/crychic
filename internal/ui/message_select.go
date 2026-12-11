@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
@@ -17,6 +18,40 @@ import (
 	"crychic/internal/locales"
 	"crychic/internal/state"
 )
+
+func (a *App) isTimelineScrollDragging() bool {
+	return a.chatView != nil && a.chatView.IsDragging()
+}
+
+func (a *App) isMessageSelectionBlocked() bool {
+	return a.isTimelineScrollDragging() || a.openContextMenus > 0 || a.selectSuppressUntilRelease
+}
+
+func (a *App) noteContextMenuOpenChange(open bool, r base.Reason) {
+	if open {
+		a.openContextMenus++
+		a.cancelMessageSelectionDrag()
+		return
+	}
+	if a.openContextMenus > 0 {
+		a.openContextMenus--
+	}
+	if r == base.ReasonPressOutside {
+		a.selectSuppressUntilRelease = true
+		a.cancelMessageSelectionDrag()
+	}
+}
+
+func (a *App) clearMessageSelectionSuppress() {
+	a.selectSuppressUntilRelease = false
+}
+
+func (a *App) cancelMessageSelectionDrag() {
+	a.selectPendingAnchor = ""
+	if a.selectDragActive {
+		a.endSelectionDrag()
+	}
+}
 
 func (a *App) hasSelectedMessages() bool {
 	return a.selectionActive != nil && a.selectionActive.Get()
@@ -71,7 +106,7 @@ func (a *App) clearMessageSelection() {
 }
 
 func (a *App) toggleMessageSelection(evID id.EventID) {
-	if evID == "" || a.selectedMsgs == nil {
+	if evID == "" || a.selectedMsgs == nil || a.isMessageSelectionBlocked() {
 		return
 	}
 	a.selectDragActive = false
@@ -108,9 +143,9 @@ func (a *App) startMessageSelection(cx *core.Scope, evID id.EventID) {
 // beginSelectionDrag starts a press-and-drag selection gesture in selection
 // mode. Toggling an unselected message paints selection ON across dragged rows;
 // toggling an already-selected message paints selection OFF.
-func (a *App) beginSelectionDrag(roomID id.RoomID, evID id.EventID) {
-	if evID == "" || a.selectedMsgs == nil {
-		return
+func (a *App) beginSelectionDrag(roomID id.RoomID, evID id.EventID) bool {
+	if evID == "" || a.selectedMsgs == nil || a.isMessageSelectionBlocked() {
+		return false
 	}
 	cur := a.selectedMsgs.GetUntracked()
 	base := make(map[id.EventID]bool, len(cur))
@@ -121,6 +156,7 @@ func (a *App) beginSelectionDrag(roomID id.RoomID, evID id.EventID) {
 	a.selectDragValue = !base[evID]
 	a.selectDragBase = base
 	a.applySelectionDragRange(roomID, evID)
+	return true
 }
 
 func (a *App) endSelectionDrag() {
@@ -198,7 +234,15 @@ func (a *App) updateSelectionEdgeScroll(cx *core.Scope, localY, viewportH core.P
 // pointer actually crosses into another row so synthetic mouse-leave events
 // (such as clicking an image or link that opens a modal) never trigger it.
 func (a *App) handleMessageRowMouseLeave(roomID id.RoomID, evID id.EventID, e core.MouseEvent) {
-	if evID == "" || a.selectedMsgs == nil || a.selectDragActive || e.PressedButton != core.MouseButtonLeft {
+	if e.PressedButton != core.MouseButtonLeft {
+		a.selectSuppressUntilRelease = false
+		return
+	}
+	if a.isMessageSelectionBlocked() {
+		a.selectPendingAnchor = ""
+		return
+	}
+	if evID == "" || a.selectedMsgs == nil || a.selectDragActive {
 		return
 	}
 	if a.selectionActive != nil && a.selectionActive.GetUntracked() {
@@ -208,14 +252,19 @@ func (a *App) handleMessageRowMouseLeave(roomID id.RoomID, evID id.EventID, e co
 }
 
 func (a *App) handleMessageRowMouseEnter(cx *core.Scope, roomID id.RoomID, evID id.EventID, e core.MouseEvent) {
-	if evID == "" {
-		return
-	}
 	if e.PressedButton != core.MouseButtonLeft {
+		a.selectSuppressUntilRelease = false
 		a.selectPendingAnchor = ""
 		if a.selectDragActive {
 			a.endSelectionDrag()
 		}
+		return
+	}
+	if a.isMessageSelectionBlocked() {
+		a.cancelMessageSelectionDrag()
+		return
+	}
+	if evID == "" {
 		return
 	}
 	if !a.selectDragActive && a.selectPendingAnchor != "" && evID != a.selectPendingAnchor {

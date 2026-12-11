@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"maunium.net/go/mautrix/id"
@@ -127,6 +128,137 @@ func TestMultiMessageSelectionToolbarAndCopy(t *testing.T) {
 		t.Fatal("expected Close button to exit selection mode")
 	}
 	app.Find("id:chat-composer")
+}
+
+func TestMessageSelectionBlockedDuringScrollbarDrag(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 14, 30, 0, 0, time.UTC)
+	rid := id.RoomID("!selscroll:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "ScrollSelectRoom"}
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID: "$m1", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice",
+			MsgType: "m.text", Body: "First message", Timestamp: t0,
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID: "$m2", RoomID: rid, Sender: "@bob:example.org", SenderName: "Bob",
+			MsgType: "m.text", Body: "Second message", Timestamp: t0.Add(time.Minute),
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
+	a.SetInitialRoom(rid)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
+	app.Advance(0)
+
+	// Dragging the scrollbar must not trigger message selection when the pointer
+	// crosses message rows with the left button held.
+	a.chatView.OnDragStart(rid)
+	a.handleMessageRowMouseLeave(rid, "$m1", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	a.handleMessageRowMouseEnter(nil, rid, "$m2", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	if a.hasSelectedMessages() {
+		t.Fatal("expected scrollbar drag not to trigger message selection")
+	}
+	a.chatView.OnDragEnd(rid, core.ScrollEvent{})
+
+	// Once the scrollbar drag ends, a normal drag across rows selects messages.
+	a.handleMessageRowMouseLeave(rid, "$m1", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	a.handleMessageRowMouseEnter(nil, rid, "$m2", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	a.endSelectionDrag()
+	if !a.hasSelectedMessages() || a.selectedMessageCount() != 2 {
+		t.Fatalf("expected 2 selected messages after scrollbar drag ended, got %d", a.selectedMessageCount())
+	}
+
+	// While already in selection mode, an active scrollbar drag must not toggle rows.
+	a.chatView.OnDragStart(rid)
+	if a.beginSelectionDrag(rid, "$m1") {
+		t.Fatal("expected beginSelectionDrag blocked while scrollbar drag is active")
+	}
+	a.toggleMessageSelection("$m1")
+	if a.selectedMessageCount() != 2 {
+		t.Fatalf("expected selection unchanged during scrollbar drag, got %d", a.selectedMessageCount())
+	}
+	a.chatView.OnDragEnd(rid, core.ScrollEvent{})
+}
+
+func TestMessageSelectionBlockedDuringContextMenu(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 14, 30, 0, 0, time.UTC)
+	rid := id.RoomID("!selmenu:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "MenuSelectRoom"}
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID: "$m1", RoomID: rid, Sender: "@alice:example.org", SenderName: "Alice",
+			MsgType: "m.text", Body: "First message", Timestamp: t0,
+		})
+		s.UpsertMessageLocked(rid, &state.Message{
+			EventID: "$m2", RoomID: rid, Sender: "@bob:example.org", SenderName: "Bob",
+			MsgType: "m.text", Body: "Second message", Timestamp: t0.Add(time.Minute),
+		})
+	})
+
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
+	a.SetInitialRoom(rid)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 640))
+	app.Advance(0)
+
+	// Open the message right-click menu.
+	app.RightClick("text:First message")
+	app.Advance(0)
+	if a.openContextMenus == 0 {
+		t.Fatal("expected openContextMenus > 0 while right-click menu is open")
+	}
+
+	// Dragging across rows while the right-click menu is open must not trigger selection.
+	a.handleMessageRowMouseLeave(rid, "$m1", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	a.handleMessageRowMouseEnter(nil, rid, "$m2", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	if a.hasSelectedMessages() {
+		t.Fatal("expected open right-click menu not to trigger message selection")
+	}
+
+	// Dismissing the menu by clicking outside must not trigger selection during that same press.
+	a.noteContextMenuOpenChange(false, base.ReasonPressOutside)
+	a.handleMessageRowMouseLeave(rid, "$m1", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	a.handleMessageRowMouseEnter(nil, rid, "$m2", core.MouseEvent{PressedButton: core.MouseButtonLeft})
+	if a.hasSelectedMessages() {
+		t.Fatal("expected outside-press dismissal not to trigger message selection")
+	}
+	a.clearMessageSelectionSuppress()
+
+	// Restore openContextMenus count for the real menu still open in the tree, then choose Select.
+	a.openContextMenus++
+	app.Press("label:Select")
+	app.Advance(0)
+	if a.openContextMenus != 0 {
+		t.Fatalf("expected openContextMenus == 0 after selecting menu item, got %d", a.openContextMenus)
+	}
+	if !a.hasSelectedMessages() || a.selectedMessageCount() != 1 {
+		t.Fatalf("expected 1 selected message after Select menu item, got %d", a.selectedMessageCount())
+	}
+
+	// In selection mode, right-clicking and dismissing outside must not toggle another row.
+	app.RightClick("text:First message")
+	app.Advance(0)
+	if a.openContextMenus == 0 {
+		t.Fatal("expected openContextMenus > 0 while selection context menu is open")
+	}
+	if a.beginSelectionDrag(rid, "$m2") {
+		t.Fatal("expected beginSelectionDrag blocked while selection context menu is open")
+	}
+	app.Press("role:menu >> label:Cancel Selection")
+	app.Advance(0)
+	if a.openContextMenus != 0 {
+		t.Fatalf("expected openContextMenus == 0 after cancelling selection, got %d", a.openContextMenus)
+	}
+	if a.hasSelectedMessages() {
+		t.Fatal("expected selection cleared")
+	}
 }
 
 func TestBuildExportMessageGroups(t *testing.T) {

@@ -784,11 +784,20 @@ func (a *App) adwDropdownMenu(style core.Style, align core.Align, labelFunc func
 
 // adwContextMenu renders a Libadwaita-styled right-click popover menu.
 func (a *App) adwContextMenu(style core.Style, onOpenChange func(bool, base.Reason), trigger core.Node, items ...core.Node) base.ContextMenu {
+	var trackedOpen bool
 	return base.ContextMenu{
-		Style:          style,
-		Offset:         4,
-		Margin:         8,
-		OnOpenChange:   onOpenChange,
+		Style:  style,
+		Offset: 4,
+		Margin: 8,
+		OnOpenChange: func(open bool, r base.Reason) {
+			if open != trackedOpen {
+				trackedOpen = open
+				a.noteContextMenuOpenChange(open, r)
+			}
+			if onOpenChange != nil {
+				onOpenChange(open, r)
+			}
+		},
 		StartingStyle:  core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.94, TranslateY: -4}},
 		EndingStyle:    core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.97}},
 		PopupStyleFunc: a.adwMenuPopupStyle,

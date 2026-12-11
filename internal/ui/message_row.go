@@ -2199,17 +2199,27 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				When: a.hasSelectedMessages,
 				Then: func(ovCx *core.Scope) core.Node {
 					downed := false
+					suppressed := false
 					return core.View{
 						OnPressDown: func(core.PressEvent) {
+							if a.isMessageSelectionBlocked() {
+								suppressed = true
+								return
+							}
+							suppressed = false
 							if m := msgAt(); m != nil && m.EventID != "" {
-								downed = true
-								a.beginSelectionDrag(m.RoomID, m.EventID)
+								downed = a.beginSelectionDrag(m.RoomID, m.EventID)
 							}
 						},
 						OnPressUp: func(core.PressEvent) {
 							a.endSelectionDrag()
 						},
 						OnPress: func(core.PressEvent) {
+							if suppressed {
+								suppressed = false
+								downed = false
+								return
+							}
 							if !downed {
 								if m := msgAt(); m != nil && m.EventID != "" {
 									a.toggleMessageSelection(m.EventID)
@@ -2218,7 +2228,10 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 							downed = false
 						},
 						OnMouseEnter: rowMouseEnter,
-						OnMouseLeave: func(core.MouseEvent) { downed = false },
+						OnMouseLeave: func(core.MouseEvent) {
+							downed = false
+							suppressed = false
+						},
 						Style: core.Style{
 							Position: core.Absolute,
 							Top:      core.Pt(0),

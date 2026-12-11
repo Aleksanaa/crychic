@@ -76,23 +76,25 @@ type App struct {
 	lowPrioCollapsed           *core.Signal[bool]
 	inviteCollapsed            *core.Signal[bool]
 	// collapsedSubSpaces mirrors prefs.CollapsedSubSpaces.
-	collapsedSubSpaces  *core.Signal[[]string]
-	memberQuery         *core.Signal[string]
-	composer            *composerState
-	threadComposer      *composerState
-	threadRoot          *core.Signal[id.EventID] // open thread of the selected room
-	threadDrafts        map[composerTarget]string
-	selectedMsgs        *core.Signal[map[id.EventID]bool]
-	selectionActive     *core.Signal[bool]
-	selectAnchor        id.EventID
-	selectPendingAnchor id.EventID
-	selectDragActive    bool
-	selectDragValue     bool
-	selectDragBase      map[id.EventID]bool
-	selectScrollSpeed   core.Points
-	selectScrollGen     uint64
-	exportJob           *core.Signal[*messageExportJob]
-	fileDragOver        *core.Signal[bool]
+	collapsedSubSpaces         *core.Signal[[]string]
+	memberQuery                *core.Signal[string]
+	composer                   *composerState
+	threadComposer             *composerState
+	threadRoot                 *core.Signal[id.EventID] // open thread of the selected room
+	threadDrafts               map[composerTarget]string
+	selectedMsgs               *core.Signal[map[id.EventID]bool]
+	selectionActive            *core.Signal[bool]
+	selectAnchor               id.EventID
+	selectPendingAnchor        id.EventID
+	selectDragActive           bool
+	selectDragValue            bool
+	selectDragBase             map[id.EventID]bool
+	selectScrollSpeed          core.Points
+	selectScrollGen            uint64
+	openContextMenus           int
+	selectSuppressUntilRelease bool
+	exportJob                  *core.Signal[*messageExportJob]
+	fileDragOver               *core.Signal[bool]
 
 	dismissedPinMu  sync.Mutex
 	dismissedPin    map[id.RoomID]id.EventID
