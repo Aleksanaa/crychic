@@ -5,7 +5,6 @@ package ui
 
 import (
 	"reflect"
-	"slices"
 	"testing"
 	"time"
 
@@ -193,15 +192,38 @@ func TestTimelineSameRoomForwardHidesRoomPill(t *testing.T) {
 	if n := len(app.Query("id:forward-jump")); n != 3 {
 		t.Fatalf("jump buttons = %d, want one per forward that names its event", n)
 	}
-	if slices.Contains(app.Texts(), "in") && slices.Contains(app.Texts(), "Pills") {
-		// header shows the current room name regardless; only the
-		// attribution line segments matter, checked via Texts below
-	}
+	// The header names the current room, so look for the room only
+	// where the attribution sentence would put it.
 	texts := app.Texts()
 	for i, s := range texts {
 		if s == "in" && i+1 < len(texts) && texts[i+1] == "Pills" {
 			t.Fatalf("same-room forward must not name the source room, texts = %v", texts)
 		}
+	}
+}
+
+func TestTimelineDMForwardOmitsSourceRoom(t *testing.T) {
+	t0 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	a, app := newUserPillTimelineApp(t)
+	dm := id.RoomID("!dm:example.org")
+	a.store.WithLock(func(s *state.Store) {
+		s.Rooms[dm] = &state.Room{ID: dm, Name: "Alice", DMUserID: "@alice:example.org"}
+		rid := id.RoomID("!pills:example.org")
+		s.Timelines[rid] = []*state.Message{{
+			RoomID: rid, EventID: "$fromdm", Sender: "@bob:example.org", SenderName: "Bob", Timestamp: t0,
+			MsgType: string(event.MsgText), Body: "From a DM.",
+			Forward: &state.Forward{Sender: "@alice:example.org", SenderName: "Alice", RoomID: dm, RoomName: "Alice", EventID: "$dm-orig"},
+		}}
+		s.TimelineRev[rid]++
+	})
+	a.rev.Update(func(n uint64) uint64 { return n + 1 })
+	app.Advance(0)
+	requireTexts(t, app, "Forwarded from", "From a DM.")
+	if app.Exists("id:forward-room-pill") {
+		t.Fatal("a forward from a DM must not name the DM as a room")
+	}
+	if !app.Exists("id:forward-jump") {
+		t.Fatal("a forward from a DM must still jump to the original message")
 	}
 }
 

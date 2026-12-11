@@ -78,11 +78,12 @@ func (a *App) forwardAttribution(msgAt func() *state.Message) core.Node {
 					},
 				})
 			}
-			// Only name the source room when it differs from this
-			// room; the header already names the current room.
-			sameRoom := fw.RoomID != "" && fw.RoomID == m.RoomID
+			// The source room is named only when it adds something: the
+			// header already names the current room, and a DM's name is
+			// its other member, which repeats a person instead of a place.
+			nameRoom := fw.RoomID != "" && fw.RoomID != m.RoomID && a.roomDMUser(fw.RoomID) == ""
 			var roomPill core.Node
-			if fw.RoomID != "" && !sameRoom {
+			if nameRoom {
 				roomPill = a.adwRoomPill(cx, adwRoomPillOptions{
 					TestID:        "forward-room-pill",
 					Target:        func() string { return string(fw.RoomID) },
@@ -124,11 +125,11 @@ func (a *App) forwardAttribution(msgAt func() *state.Message) core.Node {
 				}
 			}
 			switch {
-			case fw.Sender != "" && fw.RoomID != "" && !sameRoom:
+			case fw.Sender != "" && nameRoom:
 				appendSegments(locales.MsgForwardedFromRoom(cx, pillTokenA, pillTokenB))
 			case fw.Sender != "":
 				appendSegments(locales.MsgForwardedFrom(cx, pillTokenA))
-			case fw.RoomID != "" && !sameRoom:
+			case nameRoom:
 				appendSegments(locales.MsgForwardedFromRoom(cx, pillTokenA, pillTokenB))
 				children = append(children, text(func() string { return locales.MsgForwardedMessage(cx) }))
 			default:
