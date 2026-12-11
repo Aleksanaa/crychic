@@ -708,12 +708,7 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 
 	if ev.LastEditRowID != 0 {
 		msg.IsEdited = true
-		s.mu.Lock()
-		editEv := s.eventCache.Get(ev.LastEditRowID)
-		s.mu.Unlock()
-		if editEv == nil && s.client != nil && s.client.DB != nil {
-			editEv, _ = s.client.DB.Event.GetByRowID(context.Background(), ev.LastEditRowID)
-		}
+		editEv := s.lastEditOf(ev)
 		if body, fmtBody, msgType, ok := extractEditNewContent(editEv); ok {
 			msg.Body = body
 			msg.FormattedBody = fmtBody
@@ -746,6 +741,21 @@ func parseEncryptedFile(res gjson.Result) *event.EncryptedFileInfo {
 	return &encFile
 }
 
+// lastEditOf returns the newest edit of ev, or nil when it has none or the
+// edit cannot be loaded.
+func (s *Service) lastEditOf(ev *database.Event) *database.Event {
+	if ev.LastEditRowID == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	editEv := s.eventCache.Get(ev.LastEditRowID)
+	s.mu.Unlock()
+	if editEv == nil && s.client != nil && s.client.DB != nil {
+		editEv, _ = s.client.DB.Event.GetByRowID(context.Background(), ev.LastEditRowID)
+	}
+	return editEv
+}
+
 func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {
 	if ev == nil {
 		return nil
@@ -759,10 +769,17 @@ func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {
 	senderName := s.resolveMemberName(ev.RoomID, ev.Sender)
 	msgType := gjson.GetBytes(raw, "msgtype").Str
 	body := gjson.GetBytes(raw, "body").Str
+	loc := parseLocation(raw, msgType, body)
+	if newBody, _, newType, ok := extractEditNewContent(s.lastEditOf(ev)); ok {
+		body = newBody
+		if newType != "" {
+			msgType = newType
+		}
+	}
 	isSticker := evtType == event.EventSticker.Type
 	isRedacted := ev.RedactedBy != ""
 	snippet := state.ReplySnippet(body, isRedacted)
-	if loc := parseLocation(raw, msgType, body); loc != nil {
+	if loc != nil {
 		snippet = loc.Description
 	}
 	return &state.ReplyRef{
