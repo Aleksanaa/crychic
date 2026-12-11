@@ -105,8 +105,8 @@ var Parameters = map[string][]string{
 	"SettingsMediaPreviewFailed":        {"err"},
 	"SettingsStorageCacheSummary":       {"count", "size"},
 	"SettingsServerFeatureCount":        {"count"},
-	"SettingsDevProfileRecording":       {"time_"},
-	"SettingsDevProfileFailed":          {"err"},
+	"SettingsDevDiagnosticActive":       {"time_"},
+	"SettingsDevDiagnosticFailed":       {"err"},
 	"SettingsAboutExportFailed":         {"err"},
 	"SettingsAboutOpenLogsFailed":       {"err"},
 	"StatusMemberJoined":                {"actor"},
@@ -369,8 +369,8 @@ type Translation struct {
 	SettingsMediaPreviewFailed        func(err string) string
 	SettingsStorageCacheSummary       func(count int, size string) string
 	SettingsServerFeatureCount        func(count int) string
-	SettingsDevProfileRecording       func(time_ string) string
-	SettingsDevProfileFailed          func(err string) string
+	SettingsDevDiagnosticActive       func(time_ string) string
+	SettingsDevDiagnosticFailed       func(err string) string
 	SettingsAboutExportFailed         func(err string) string
 	SettingsAboutOpenLogsFailed       func(err string) string
 	StatusMemberJoined                func(actor string) string
@@ -915,13 +915,12 @@ const (
 	textSettingsAboutCommit
 	textSettingsDevGroupTools
 	textSettingsDevShowMessageProperties
-	textSettingsDevProfileStart
-	textSettingsDevProfileStop
-	textSettingsDevProfileDesc
-	textSettingsDevProfileSaving
-	textSettingsDevProfileSaved
-	textSettingsDevProfileUnavailable
-	textProfileBanner
+	textSettingsDevDiagnosticEnter
+	textSettingsDevDiagnosticLeave
+	textSettingsDevDiagnosticDesc
+	textSettingsDevDiagnosticExporting
+	textSettingsDevDiagnosticUnavailable
+	textDiagnosticBanner
 	textSettingsAboutGroupDiagnostics
 	textSettingsAboutExportDiagnostics
 	textSettingsAboutExportDiagnosticsDesc
@@ -1830,13 +1829,12 @@ var keyOfText = [numTexts]string{
 	"settingsAboutCommit",
 	"settingsDevGroupTools",
 	"settingsDevShowMessageProperties",
-	"settingsDevProfileStart",
-	"settingsDevProfileStop",
-	"settingsDevProfileDesc",
-	"settingsDevProfileSaving",
-	"settingsDevProfileSaved",
-	"settingsDevProfileUnavailable",
-	"profileBanner",
+	"settingsDevDiagnosticEnter",
+	"settingsDevDiagnosticLeave",
+	"settingsDevDiagnosticDesc",
+	"settingsDevDiagnosticExporting",
+	"settingsDevDiagnosticUnavailable",
+	"diagnosticBanner",
 	"settingsAboutGroupDiagnostics",
 	"settingsAboutExportDiagnostics",
 	"settingsAboutExportDiagnosticsDesc",
@@ -2400,7 +2398,7 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("CrychicEnglishLanguageFollow systemStyleSystemLightDarkColor SchemeAccent ColorDefaultVariantHardMediumSoftBlueLavenderMauvePinkRedPeachYellowGreenTealBackCancelCloseContinueYesNoClearSelectorUserUnavailableCalculating...Log OutLogged outShow CrychicQuitNew messageEncrypted messageMark as ReadNew invitationInvited you to chatSpace invitationRoom invitationTodayYesterdayAppearance: LightAppearance: DarkSwitch appearanceSwitch AppearanceResize room sidebarResize right sidebarOuter SpaceDirect MessagesJoin room or spaceSpace DetailsSpace detailsOpen SpaceCopy Space IDCopied space IDSort rooms (Activity / A-Z)Sorted alphabeticallySorted by recent activityJoin roomSearch messagesFavouritesRoomsNot JoinedNo other roomsLow PriorityServer NoticesInvitesInvited you to chatRoom inviteBack to roomsAcceptJoining...DeclineDeclining...Decline and IgnoreInvited byDecline and Ignore?Ignoring...No messages yetUnread rooms onlyShowing unread roomsShowing all roomsDownloadsAccount & SettingsEdit profile & accountEdit ProfileDevices & SecurityPreferencesCopy Matrix IDCopied Matrix IDAdded to favoritesRemoved from favoritesSet FavoriteUnset FavoriteMoved to low priorityRemoved from low priorityLow PriorityRemove from Low PriorityDefaultAll MessagesAllMentions & KeywordsMentionsMuteFollowOffAll DevicesThis DeviceMarked as unreadMarked as readMark as ReadMark as UnreadOpen RoomRoom DetailsJoin RoomLeave RoomCopy AddressCopied addressCopy Room IDCopied room IDUser DetailsDirect ChatMentionCopy User IDCopied user IDKick from RoomBan from RoomReport MessageReport RoomReport SpaceReport UserIgnoreUnignoreIgnore User?Ignoring...ReportReporting...Report sentThe main public Matrix homeserverHomeserver run by MozillaPrivacy-respecting public homeserverNon-profit privacy homeserverEnter a homeserver address.Signed inThe code expired. Try again.The login was declined.Enter your username and password.Enter your recovery key.Device verifiedCustom homeserverChoose a HomeserverContinue in BrowserWaiting for BrowserLog In with Another DeviceRequesting CodeUsernamePasswordLogging in...Log InScan the code, or open the link and enter the code.Login codeCopy codeCopied codeOpen in browserWaiting for approvalOpen on This DeviceThe code could not be shown.the other deviceVerification RequestAcceptDeclineWaiting for Other DeviceAccept the request on one of your other signed-in devices.Compare Emoji InsteadScan the CodeVerification codeConfirm ScanCompare EmojiThey MatchThey Don't MatchGetting KeysCopying encryption keys from your other devices.Verification CancelledEncryption Not Set UpSet up encryption in another Matrix app, then sign in here again.Enter Recovery KeyEnter your recovery key or passphrase to decrypt message history.Recovery KeyVerifying...VerifyUse Another DeviceScan a code or compare emoji with a signed-in deviceUse Recovery KeyEnter the key you saved when you set up encryptionVerify This DeviceConfirm it's you to read your encrypted messages.Device VerificationProfileAppearanceNotificationsPrivacyStorageDevicesServerDevelopmentAboutConfirm Log OutCancel log outConnectedConnecting...Connection issueChange avatarRemove avatarDisplay nameSave display nameEdit display nameDisplay name updatedChoose profile avatarProfile avatar updatedProfile avatar removedAccountAvatarShown in rooms and member listsTime ZoneSave time zoneClear time zoneTime zone updatedTime zone clearedStatusWhat are you up to?Set statusClear statusStatus updatedStatus clearedPresenceShow me asAutomaticAwayAway when inactive forNeverMatrix IDHomeserverCopy homeserverCopied homeserverCurrent DeviceCopy device IDCopied device IDCould not open system settingsThis DeviceShow NotificationsBlocked in system settingsNot available on this systemOpen SettingsShow Message ContentPlay SoundAccount NotificationsGroup ChatsDirect MessagesMentionsRoom MentionsInvitationsSound for Direct MessagesSound for MentionsKeywordsAdd KeywordRemove keywordKeywords cannot contain slashesActivityPrivate Read ReceiptsClear unread counts without showing others you read their messagesSend Typing NotificationsLet others see when you are typing a messageInvitesBlock all room invitesAutomatically reject incoming room invites from all users, synced across devicesIgnored UsersNo ignored usersMediaShow Media PreviewsAlwaysPrivate RoomsNeverShow invite avatarsShow pictures of rooms and people that invite youDefaultShowHideShow mediaMedia CacheCache LimitCached MediaCache clearedRefresh devicesNo devices found.This deviceSigned-in DevicesRefresh server detailsOverviewServer NameCopy server nameCopied server nameSoftwareIdentity ServerUnknownNoneProtocolSpec VersionsUnstable FeaturesCapabilitiesDefault Room VersionStable Room VersionsExperimental Room VersionsUpload Size LimitChange PasswordChange Display NameChange AvatarChange Email and PhoneAllowedNot allowedSign-inSign-in MethodsOAuth 2.0Single Sign-OnPasswordManage AccountSupportContactsAdministratorSecurity ContactSupport PageVersionCommitDeveloper ToolsShow message properties in right-click menuStart Profile RecordingStop Profile RecordingRecord CPU, memory, and concurrency activity until stopped, for exported diagnosticsSaving recording…Profile saved. Export diagnostics to share itProfile recording is unavailableRecording profileDiagnosticsExport Diagnostics…Save recent logs and crash reportsOpen Logs FolderView log files and crash reportsLogs folder is unavailableCopy Environment InfoCopy build, library, and system details for bug reportsEnvironment info copiedMessage deletedUnable to decryptYouStickerPhotoImageVideoAudioFileLocationMessageLoading pinned message...ReplyOriginal messageAdminsModeratorsMembersPublic (anyone can join)Invite onlyKnock to request accessSpace members or inviteSpace members, knock, or invitePrivateAnyone (world readable)All members (shared)Members since invitedMembers since joiningAllowedNot allowedEnd-to-end encryptedThe verification timed out.The devices did not match. Nothing was verified.The verification was cancelled.The other device does not support emoji verification.Could not get the encryption keys from your other devices. Try again, or use your recovery key.The verification could not be completed.DogCatLionHorseUnicornPigElephantRabbitPandaRoosterPenguinTurtleFishOctopusButterflyFlowerTreeCactusMushroomGlobeMoonCloudFireBananaAppleStrawberryCornPizzaCakeHeartSmileyRobotHatGlassesSpannerSantaThumbs UpUmbrellaHourglassClockGiftLight BulbBookPencilPaperclipScissorsLockKeyHammerTelephoneFlagTrainBicycleAeroplaneRocketTrophyBallGuitarTrumpetBellAnchorHeadphonesFolderPin<action><message><html><json>[message]<room><@user:server><@user:server> [reason]<text><name>Send an action messageSend a notice messageSend an unformatted plain-text messageSend a message written in HTMLSend a message from raw JSON contentSend a message ending with ¯\\_(ツ)_/¯Send a message ending with (╯°□°)╯︵ ┻━┻Send a message ending with ┬─┬ノ( º _ ºノ)Join a room by #alias:server or !room_idLeave the current roomInvite a user to this roomKick a user from this roomBan a user from this roomUnban a user from this roomSet this room's topicSet this room's nameChange your global display nameChange your display name in this roomReset outbound encryption session for this roomLeft roomRoom topic updatedRoom name updatedDisplay name updatedRoom display name updatedOutbound encryption session reset/rawmsg expects a JSON objectClient unavailableNo room selectedEncryption store unavailableHomeserver does not support browser loginThis homeserver does not support logging in with another deviceNot logged inLarger than the media cache limitToo many pixels to showA verification is already in progressNo verification request to acceptNothing to confirmEmoji comparison is not availableYour homeserver does not support this kind of reportThis user has blocked room invitesNotification settings have not loaded yetInvalid time zoneYour homeserver does not support profile time zonesYou cannot ignore yourselfYour homeserver does not allow leaving the server notices roomNo messages around this dateYour homeserver does not support jumping to a dateAttachmentsMediaFilesNo MediaPictures and videos shared in this room will appear here.No FilesFiles shared in this room will appear here.View imageView ImagePlay videoPlay VideoOpen in Another AppOpen in another appDownloadDownload attachmentDownloading attachmentDownloading...SavedCopy ImageCopied imageCopy File NameCopied file nameDownloadsNo DownloadsFiles you download from rooms will appear here.Download failedNo application available to open this fileFromShow in folderShow in FolderRemove from ListUpload filesUploadCould not open file pickerCould not attach dropped itemPreview & edit imageUploading...Upload failedReadyRetry uploadRemoveEmojiStickerInlineSend custom reactionFilter custom emojis...Search custom emojisClear filterRecentPackNo matching custom emojisFilter stickers...Search stickersNo sticker packs availableNo matching stickersMore reactionsRemove ReactionAdd ReactionSave to Personal PackAdd PackAdding emoji pack...Added emoji packOpen Pack RoomCopy Image URLCopy EmojiCopied image URLCopied reactionInvite to RoomEnter the Matrix ID of the person you want to invite to this room.Enter a user ID to invite.InviteInviting...Ban MemberKick MemberReason (optional)Optional reasonBanBanning...KickKicking...Banned UsersNo banned users in this room.UnbanUnbanning...SettingsSettings savedChoose room avatarChoose space avatarSelectAvatar updatedAvatar removedShown in the list and headerNameRoom nameSpace nameTopicWhat is this room about?What is this space about?Who Can JoinInvite onlyKnockPublicRestrictedPublic DirectoryChecking directory status...Listed in your homeserver's public directoryNot listed in the public directoryUpdating...UnpublishPublishPublished to public directoryRemoved from public directoryAdding...AddUpgrading...VerifiedTrusted (TOFU)Key changedBlockedUnverifiedMembersSearch membersInvite userDetailsNo details available.SpaceRoomEncryptedView membersThis room has been upgraded.Open New RoomAboutPrimarySet as primary addressCopy addressRemove addressShow fewer addressesRoom IDSpace IDCopy IDCopied IDSpacesAddressesEncryptionNot encryptedHistory VisibilityGuest AccessFederationEnabledDisabled (local server only)Access & PrivacyLoadUnloadUnloading...Custom Emoji PacksYour RoleCreatorCreatedRoom VersionUnknownLeaving...Confirm LeaveLeave SpaceSaving...Save ChangesStarting direct chat...No user details available.OnlineIdleOfflineUser IDCopy user IDRole in RoomMutual RoomsLoading mutual rooms...No mutual roomsCould not load mutual roomsShow fewerLocal TimeMemberModeratorAdminRoleRemove this member from the roomRemove and prevent from rejoiningModerationEncryption & SecurityVerification StatusChecking devices...Identity key changedIdentity StatusMaster KeyCopy master keyCopied master keyIdentity Key ChangedReset trust if you verified this user's new keyResetting...Trust New KeyTrusted updated identity keyStarting...Direct MessageStart Direct ChatSeveral people are typing...Remove or retry failed uploads firstWait for upload to finishMessage unpinnedMessage pinnedJump to pinned messageJump to noticePinned messageAll pinned messagesHide pinned messageBack to roomsRoom detailsSelect a roomOfficial notices from your homeserverSearch messagesJump to dateLoading messages…No MessagesMessages in this room will appear here.Loading earlier messages…Loading newer messages…No earlier messagesJump to new messagesJump to latest messagesGo to bottomUnread messagesCouldn't load the first unread messageDrop files to uploadRelease to attach to this messageReplying toJump to replied messageJump to messageCancel replyJump to edited messageCancel editCancel edit (Esc)Attach file or imageWrite a messageEmojis & stickersSave editSend messageSend message (Ctrl+Enter without format)Original message not loadedOriginal message not found in historyAttachmentAudio fileVideo fileFile attachmentLocationOpen in MapThis server has reached its monthly active user limitThis server has reached a usage limitContact Server AdministratorCopy CoordinatesCopied coordinatesSenderForwarded messageCopy LinkCopied linkJump to MessageReplyEditCopy TextCopiedCopied messageCopy Message LinkCopied message linkPropertiesSelectCopyCopy ConversationGenerateGenerate ImageCancel SelectionCouldn't export imageDeleteView user detailsExpand room updatesCollapse room updatesHideRetry SendCancel SendSendingSending...Failed to sendRetryPinUnpinEditedSent from a device its owner has not verifiedThreadBack to chatOpen threadReply in threadReply in ThreadThreadsAllMy ThreadsNo threads yetYou have not taken part in any threadThreads could not be loadedRetryView stickerView StickerAdding sticker pack...Added sticker packEnter a room address or ID.AddressJoining...JoinSearch MessagesLocalServerMentionsSearch messages...SearchRecent MentionsLoading...RefreshNo recent mentions found.No matching messages.Updated imageCould not encode imageAdded edited image to composerImage PreviewImageVideo PlayerCan't play this videoCan't show this pictureEdit imageZoom outReset zoomReset ZoomZoom inOriginal resolutionLoad full original resolutionOriginalSaving imageSave videoSaving videoSave imageSaved · Open in another appRedYellowGreenBlueWhiteBlackSmall brushMedium brushLarge brushDrawCropRotate leftRotate rightUndoApply CropDonePreviousNextJump to message in chatDelete MessageThis message will be permanently deleted for everyone in the room.Why is this message being deleted?Message PropertiesEvent IDCopied event IDSenderTimestampTypeEvent SourceDecryptedCopy SourceCopied event sourceEnter a shortcode.Not connected.Saved sticker to Personal PackChoose a shortcode to use this custom emoji in any room.ShortcodeSaveLeave Room?Pinned MessagesNo pinned messages in this room.Unpin messageSigned InSign In FailedYou are signed in to Crychic. You can close this tab.State mismatch. Please try again.Missing authorization code.Missing login token.Crychic closed unexpectedly last timeSave Report…",
+var textsEn = i18n.NewTexts("CrychicEnglishLanguageFollow systemStyleSystemLightDarkColor SchemeAccent ColorDefaultVariantHardMediumSoftBlueLavenderMauvePinkRedPeachYellowGreenTealBackCancelCloseContinueYesNoClearSelectorUserUnavailableCalculating...Log OutLogged outShow CrychicQuitNew messageEncrypted messageMark as ReadNew invitationInvited you to chatSpace invitationRoom invitationTodayYesterdayAppearance: LightAppearance: DarkSwitch appearanceSwitch AppearanceResize room sidebarResize right sidebarOuter SpaceDirect MessagesJoin room or spaceSpace DetailsSpace detailsOpen SpaceCopy Space IDCopied space IDSort rooms (Activity / A-Z)Sorted alphabeticallySorted by recent activityJoin roomSearch messagesFavouritesRoomsNot JoinedNo other roomsLow PriorityServer NoticesInvitesInvited you to chatRoom inviteBack to roomsAcceptJoining...DeclineDeclining...Decline and IgnoreInvited byDecline and Ignore?Ignoring...No messages yetUnread rooms onlyShowing unread roomsShowing all roomsDownloadsAccount & SettingsEdit profile & accountEdit ProfileDevices & SecurityPreferencesCopy Matrix IDCopied Matrix IDAdded to favoritesRemoved from favoritesSet FavoriteUnset FavoriteMoved to low priorityRemoved from low priorityLow PriorityRemove from Low PriorityDefaultAll MessagesAllMentions & KeywordsMentionsMuteFollowOffAll DevicesThis DeviceMarked as unreadMarked as readMark as ReadMark as UnreadOpen RoomRoom DetailsJoin RoomLeave RoomCopy AddressCopied addressCopy Room IDCopied room IDUser DetailsDirect ChatMentionCopy User IDCopied user IDKick from RoomBan from RoomReport MessageReport RoomReport SpaceReport UserIgnoreUnignoreIgnore User?Ignoring...ReportReporting...Report sentThe main public Matrix homeserverHomeserver run by MozillaPrivacy-respecting public homeserverNon-profit privacy homeserverEnter a homeserver address.Signed inThe code expired. Try again.The login was declined.Enter your username and password.Enter your recovery key.Device verifiedCustom homeserverChoose a HomeserverContinue in BrowserWaiting for BrowserLog In with Another DeviceRequesting CodeUsernamePasswordLogging in...Log InScan the code, or open the link and enter the code.Login codeCopy codeCopied codeOpen in browserWaiting for approvalOpen on This DeviceThe code could not be shown.the other deviceVerification RequestAcceptDeclineWaiting for Other DeviceAccept the request on one of your other signed-in devices.Compare Emoji InsteadScan the CodeVerification codeConfirm ScanCompare EmojiThey MatchThey Don't MatchGetting KeysCopying encryption keys from your other devices.Verification CancelledEncryption Not Set UpSet up encryption in another Matrix app, then sign in here again.Enter Recovery KeyEnter your recovery key or passphrase to decrypt message history.Recovery KeyVerifying...VerifyUse Another DeviceScan a code or compare emoji with a signed-in deviceUse Recovery KeyEnter the key you saved when you set up encryptionVerify This DeviceConfirm it's you to read your encrypted messages.Device VerificationProfileAppearanceNotificationsPrivacyStorageDevicesServerDevelopmentAboutConfirm Log OutCancel log outConnectedConnecting...Connection issueChange avatarRemove avatarDisplay nameSave display nameEdit display nameDisplay name updatedChoose profile avatarProfile avatar updatedProfile avatar removedAccountAvatarShown in rooms and member listsTime ZoneSave time zoneClear time zoneTime zone updatedTime zone clearedStatusWhat are you up to?Set statusClear statusStatus updatedStatus clearedPresenceShow me asAutomaticAwayAway when inactive forNeverMatrix IDHomeserverCopy homeserverCopied homeserverCurrent DeviceCopy device IDCopied device IDCould not open system settingsThis DeviceShow NotificationsBlocked in system settingsNot available on this systemOpen SettingsShow Message ContentPlay SoundAccount NotificationsGroup ChatsDirect MessagesMentionsRoom MentionsInvitationsSound for Direct MessagesSound for MentionsKeywordsAdd KeywordRemove keywordKeywords cannot contain slashesActivityPrivate Read ReceiptsClear unread counts without showing others you read their messagesSend Typing NotificationsLet others see when you are typing a messageInvitesBlock all room invitesAutomatically reject incoming room invites from all users, synced across devicesIgnored UsersNo ignored usersMediaShow Media PreviewsAlwaysPrivate RoomsNeverShow invite avatarsShow pictures of rooms and people that invite youDefaultShowHideShow mediaMedia CacheCache LimitCached MediaCache clearedRefresh devicesNo devices found.This deviceSigned-in DevicesRefresh server detailsOverviewServer NameCopy server nameCopied server nameSoftwareIdentity ServerUnknownNoneProtocolSpec VersionsUnstable FeaturesCapabilitiesDefault Room VersionStable Room VersionsExperimental Room VersionsUpload Size LimitChange PasswordChange Display NameChange AvatarChange Email and PhoneAllowedNot allowedSign-inSign-in MethodsOAuth 2.0Single Sign-OnPasswordManage AccountSupportContactsAdministratorSecurity ContactSupport PageVersionCommitDeveloper ToolsShow message properties in right-click menuRestart in Diagnostic ModeRestart in Normal ModeRestart with detailed logs, performance recording, and a frame rate overlayPreparing diagnostics…Diagnostic mode is unavailableDiagnostic modeDiagnosticsExport Diagnostics…Save recent logs and crash reportsOpen Logs FolderView log files and crash reportsLogs folder is unavailableCopy Environment InfoCopy build, library, and system details for bug reportsEnvironment info copiedMessage deletedUnable to decryptYouStickerPhotoImageVideoAudioFileLocationMessageLoading pinned message...ReplyOriginal messageAdminsModeratorsMembersPublic (anyone can join)Invite onlyKnock to request accessSpace members or inviteSpace members, knock, or invitePrivateAnyone (world readable)All members (shared)Members since invitedMembers since joiningAllowedNot allowedEnd-to-end encryptedThe verification timed out.The devices did not match. Nothing was verified.The verification was cancelled.The other device does not support emoji verification.Could not get the encryption keys from your other devices. Try again, or use your recovery key.The verification could not be completed.DogCatLionHorseUnicornPigElephantRabbitPandaRoosterPenguinTurtleFishOctopusButterflyFlowerTreeCactusMushroomGlobeMoonCloudFireBananaAppleStrawberryCornPizzaCakeHeartSmileyRobotHatGlassesSpannerSantaThumbs UpUmbrellaHourglassClockGiftLight BulbBookPencilPaperclipScissorsLockKeyHammerTelephoneFlagTrainBicycleAeroplaneRocketTrophyBallGuitarTrumpetBellAnchorHeadphonesFolderPin<action><message><html><json>[message]<room><@user:server><@user:server> [reason]<text><name>Send an action messageSend a notice messageSend an unformatted plain-text messageSend a message written in HTMLSend a message from raw JSON contentSend a message ending with ¯\\_(ツ)_/¯Send a message ending with (╯°□°)╯︵ ┻━┻Send a message ending with ┬─┬ノ( º _ ºノ)Join a room by #alias:server or !room_idLeave the current roomInvite a user to this roomKick a user from this roomBan a user from this roomUnban a user from this roomSet this room's topicSet this room's nameChange your global display nameChange your display name in this roomReset outbound encryption session for this roomLeft roomRoom topic updatedRoom name updatedDisplay name updatedRoom display name updatedOutbound encryption session reset/rawmsg expects a JSON objectClient unavailableNo room selectedEncryption store unavailableHomeserver does not support browser loginThis homeserver does not support logging in with another deviceNot logged inLarger than the media cache limitToo many pixels to showA verification is already in progressNo verification request to acceptNothing to confirmEmoji comparison is not availableYour homeserver does not support this kind of reportThis user has blocked room invitesNotification settings have not loaded yetInvalid time zoneYour homeserver does not support profile time zonesYou cannot ignore yourselfYour homeserver does not allow leaving the server notices roomNo messages around this dateYour homeserver does not support jumping to a dateAttachmentsMediaFilesNo MediaPictures and videos shared in this room will appear here.No FilesFiles shared in this room will appear here.View imageView ImagePlay videoPlay VideoOpen in Another AppOpen in another appDownloadDownload attachmentDownloading attachmentDownloading...SavedCopy ImageCopied imageCopy File NameCopied file nameDownloadsNo DownloadsFiles you download from rooms will appear here.Download failedNo application available to open this fileFromShow in folderShow in FolderRemove from ListUpload filesUploadCould not open file pickerCould not attach dropped itemPreview & edit imageUploading...Upload failedReadyRetry uploadRemoveEmojiStickerInlineSend custom reactionFilter custom emojis...Search custom emojisClear filterRecentPackNo matching custom emojisFilter stickers...Search stickersNo sticker packs availableNo matching stickersMore reactionsRemove ReactionAdd ReactionSave to Personal PackAdd PackAdding emoji pack...Added emoji packOpen Pack RoomCopy Image URLCopy EmojiCopied image URLCopied reactionInvite to RoomEnter the Matrix ID of the person you want to invite to this room.Enter a user ID to invite.InviteInviting...Ban MemberKick MemberReason (optional)Optional reasonBanBanning...KickKicking...Banned UsersNo banned users in this room.UnbanUnbanning...SettingsSettings savedChoose room avatarChoose space avatarSelectAvatar updatedAvatar removedShown in the list and headerNameRoom nameSpace nameTopicWhat is this room about?What is this space about?Who Can JoinInvite onlyKnockPublicRestrictedPublic DirectoryChecking directory status...Listed in your homeserver's public directoryNot listed in the public directoryUpdating...UnpublishPublishPublished to public directoryRemoved from public directoryAdding...AddUpgrading...VerifiedTrusted (TOFU)Key changedBlockedUnverifiedMembersSearch membersInvite userDetailsNo details available.SpaceRoomEncryptedView membersThis room has been upgraded.Open New RoomAboutPrimarySet as primary addressCopy addressRemove addressShow fewer addressesRoom IDSpace IDCopy IDCopied IDSpacesAddressesEncryptionNot encryptedHistory VisibilityGuest AccessFederationEnabledDisabled (local server only)Access & PrivacyLoadUnloadUnloading...Custom Emoji PacksYour RoleCreatorCreatedRoom VersionUnknownLeaving...Confirm LeaveLeave SpaceSaving...Save ChangesStarting direct chat...No user details available.OnlineIdleOfflineUser IDCopy user IDRole in RoomMutual RoomsLoading mutual rooms...No mutual roomsCould not load mutual roomsShow fewerLocal TimeMemberModeratorAdminRoleRemove this member from the roomRemove and prevent from rejoiningModerationEncryption & SecurityVerification StatusChecking devices...Identity key changedIdentity StatusMaster KeyCopy master keyCopied master keyIdentity Key ChangedReset trust if you verified this user's new keyResetting...Trust New KeyTrusted updated identity keyStarting...Direct MessageStart Direct ChatSeveral people are typing...Remove or retry failed uploads firstWait for upload to finishMessage unpinnedMessage pinnedJump to pinned messageJump to noticePinned messageAll pinned messagesHide pinned messageBack to roomsRoom detailsSelect a roomOfficial notices from your homeserverSearch messagesJump to dateLoading messages…No MessagesMessages in this room will appear here.Loading earlier messages…Loading newer messages…No earlier messagesJump to new messagesJump to latest messagesGo to bottomUnread messagesCouldn't load the first unread messageDrop files to uploadRelease to attach to this messageReplying toJump to replied messageJump to messageCancel replyJump to edited messageCancel editCancel edit (Esc)Attach file or imageWrite a messageEmojis & stickersSave editSend messageSend message (Ctrl+Enter without format)Original message not loadedOriginal message not found in historyAttachmentAudio fileVideo fileFile attachmentLocationOpen in MapThis server has reached its monthly active user limitThis server has reached a usage limitContact Server AdministratorCopy CoordinatesCopied coordinatesSenderForwarded messageCopy LinkCopied linkJump to MessageReplyEditCopy TextCopiedCopied messageCopy Message LinkCopied message linkPropertiesSelectCopyCopy ConversationGenerateGenerate ImageCancel SelectionCouldn't export imageDeleteView user detailsExpand room updatesCollapse room updatesHideRetry SendCancel SendSendingSending...Failed to sendRetryPinUnpinEditedSent from a device its owner has not verifiedThreadBack to chatOpen threadReply in threadReply in ThreadThreadsAllMy ThreadsNo threads yetYou have not taken part in any threadThreads could not be loadedRetryView stickerView StickerAdding sticker pack...Added sticker packEnter a room address or ID.AddressJoining...JoinSearch MessagesLocalServerMentionsSearch messages...SearchRecent MentionsLoading...RefreshNo recent mentions found.No matching messages.Updated imageCould not encode imageAdded edited image to composerImage PreviewImageVideo PlayerCan't play this videoCan't show this pictureEdit imageZoom outReset zoomReset ZoomZoom inOriginal resolutionLoad full original resolutionOriginalSaving imageSave videoSaving videoSave imageSaved · Open in another appRedYellowGreenBlueWhiteBlackSmall brushMedium brushLarge brushDrawCropRotate leftRotate rightUndoApply CropDonePreviousNextJump to message in chatDelete MessageThis message will be permanently deleted for everyone in the room.Why is this message being deleted?Message PropertiesEvent IDCopied event IDSenderTimestampTypeEvent SourceDecryptedCopy SourceCopied event sourceEnter a shortcode.Not connected.Saved sticker to Personal PackChoose a shortcode to use this custom emoji in any room.ShortcodeSaveLeave Room?Pinned MessagesNo pinned messages in this room.Unpin messageSigned InSign In FailedYou are signed in to Crychic. You can close this tab.State mismatch. Please try again.Missing authorization code.Missing login token.Crychic closed unexpectedly last timeSave Report…",
 	[]uint16{
 		7, 7, 8, 13, 5, 6, 5, 4, 12, 12, 7, 7, 4, 6, 4, 4,
 		8, 5, 4, 3, 5, 6, 5, 4, 4, 6, 5, 8, 3, 2, 5, 6,
@@ -2423,46 +2421,46 @@ var textsEn = i18n.NewTexts("CrychicEnglishLanguageFollow systemStyleSystemLight
 		13, 5, 19, 49, 7, 4, 4, 10, 11, 11, 12, 13, 15, 17, 11, 17,
 		22, 8, 11, 16, 18, 8, 15, 7, 4, 8, 13, 17, 12, 20, 20, 26,
 		17, 15, 19, 13, 22, 7, 11, 7, 15, 9, 14, 8, 14, 7, 8, 13,
-		16, 12, 7, 6, 15, 43, 23, 22, 84, 19, 45, 32, 17, 11, 21, 34,
-		16, 32, 26, 21, 55, 23, 15, 17, 3, 7, 5, 5, 5, 5, 4, 8,
-		7, 25, 5, 16, 6, 10, 7, 24, 11, 23, 23, 31, 7, 23, 20, 21,
-		21, 7, 11, 20, 27, 48, 31, 53, 95, 40, 3, 3, 4, 5, 7, 3,
-		8, 6, 5, 7, 7, 6, 4, 7, 9, 6, 4, 6, 8, 5, 4, 5,
-		4, 6, 5, 10, 4, 5, 4, 5, 6, 5, 3, 7, 7, 5, 9, 8,
-		9, 5, 4, 10, 4, 6, 9, 8, 4, 3, 6, 9, 4, 5, 7, 9,
-		6, 6, 4, 6, 7, 4, 6, 10, 6, 3, 8, 9, 6, 6, 9, 6,
-		14, 23, 6, 6, 22, 21, 38, 30, 36, 40, 55, 52, 40, 22, 26, 26,
-		25, 27, 21, 20, 31, 37, 47, 9, 18, 17, 20, 25, 33, 29, 18, 16,
-		28, 41, 63, 13, 33, 23, 37, 33, 18, 33, 52, 34, 41, 17, 51, 26,
-		62, 28, 50, 11, 5, 5, 8, 57, 8, 43, 10, 10, 10, 10, 19, 19,
-		8, 19, 22, 14, 5, 10, 12, 14, 16, 9, 12, 47, 15, 42, 4, 14,
-		14, 16, 12, 6, 26, 29, 20, 12, 13, 5, 12, 6, 5, 7, 6, 20,
-		23, 20, 12, 6, 4, 25, 18, 15, 26, 20, 14, 15, 12, 21, 8, 20,
-		16, 14, 14, 10, 16, 15, 14, 66, 26, 6, 11, 10, 11, 17, 15, 3,
-		10, 4, 10, 12, 29, 5, 12, 8, 14, 18, 19, 6, 14, 14, 28, 4,
-		9, 10, 5, 24, 25, 12, 11, 5, 6, 10, 16, 28, 44, 34, 11, 9,
-		7, 29, 29, 9, 3, 12, 8, 14, 11, 7, 10, 7, 14, 11, 7, 21,
-		5, 4, 9, 12, 28, 13, 5, 7, 22, 12, 14, 20, 7, 8, 7, 9,
-		6, 9, 10, 13, 18, 12, 10, 7, 28, 16, 4, 6, 12, 18, 9, 7,
-		7, 12, 7, 10, 13, 11, 9, 12, 23, 26, 6, 4, 7, 7, 12, 12,
-		12, 23, 15, 27, 10, 10, 6, 9, 5, 4, 32, 33, 10, 21, 19, 19,
-		20, 15, 10, 15, 17, 20, 47, 12, 13, 28, 11, 14, 17, 28, 36, 25,
-		16, 14, 22, 14, 14, 19, 19, 13, 12, 13, 37, 15, 12, 19, 11, 39,
-		27, 25, 19, 20, 23, 12, 15, 38, 20, 33, 11, 23, 15, 12, 22, 11,
-		17, 20, 15, 17, 9, 12, 40, 27, 37, 10, 10, 10, 15, 8, 11, 53,
-		37, 28, 16, 18, 6, 17, 9, 11, 15, 5, 4, 9, 6, 14, 17, 19,
-		10, 6, 4, 17, 8, 14, 16, 21, 6, 17, 19, 21, 4, 10, 11, 7,
-		10, 14, 5, 3, 5, 6, 45, 6, 12, 11, 15, 15, 7, 3, 10, 14,
-		37, 27, 5, 12, 12, 22, 18, 27, 7, 10, 4, 15, 5, 6, 8, 18,
-		6, 15, 10, 7, 25, 21, 13, 22, 30, 13, 5, 12, 21, 23, 10, 8,
-		10, 10, 7, 19, 29, 8, 12, 10, 12, 10, 28, 3, 6, 5, 4, 5,
-		5, 11, 12, 11, 4, 4, 11, 12, 4, 10, 4, 8, 4, 23, 14, 66,
-		34, 18, 8, 15, 6, 9, 4, 12, 9, 11, 19, 18, 14, 30, 56, 9,
-		4, 11, 15, 32, 13, 9, 14, 53, 33, 27, 20, 37, 14,
+		16, 12, 7, 6, 15, 43, 26, 22, 75, 24, 30, 15, 11, 21, 34, 16,
+		32, 26, 21, 55, 23, 15, 17, 3, 7, 5, 5, 5, 5, 4, 8, 7,
+		25, 5, 16, 6, 10, 7, 24, 11, 23, 23, 31, 7, 23, 20, 21, 21,
+		7, 11, 20, 27, 48, 31, 53, 95, 40, 3, 3, 4, 5, 7, 3, 8,
+		6, 5, 7, 7, 6, 4, 7, 9, 6, 4, 6, 8, 5, 4, 5, 4,
+		6, 5, 10, 4, 5, 4, 5, 6, 5, 3, 7, 7, 5, 9, 8, 9,
+		5, 4, 10, 4, 6, 9, 8, 4, 3, 6, 9, 4, 5, 7, 9, 6,
+		6, 4, 6, 7, 4, 6, 10, 6, 3, 8, 9, 6, 6, 9, 6, 14,
+		23, 6, 6, 22, 21, 38, 30, 36, 40, 55, 52, 40, 22, 26, 26, 25,
+		27, 21, 20, 31, 37, 47, 9, 18, 17, 20, 25, 33, 29, 18, 16, 28,
+		41, 63, 13, 33, 23, 37, 33, 18, 33, 52, 34, 41, 17, 51, 26, 62,
+		28, 50, 11, 5, 5, 8, 57, 8, 43, 10, 10, 10, 10, 19, 19, 8,
+		19, 22, 14, 5, 10, 12, 14, 16, 9, 12, 47, 15, 42, 4, 14, 14,
+		16, 12, 6, 26, 29, 20, 12, 13, 5, 12, 6, 5, 7, 6, 20, 23,
+		20, 12, 6, 4, 25, 18, 15, 26, 20, 14, 15, 12, 21, 8, 20, 16,
+		14, 14, 10, 16, 15, 14, 66, 26, 6, 11, 10, 11, 17, 15, 3, 10,
+		4, 10, 12, 29, 5, 12, 8, 14, 18, 19, 6, 14, 14, 28, 4, 9,
+		10, 5, 24, 25, 12, 11, 5, 6, 10, 16, 28, 44, 34, 11, 9, 7,
+		29, 29, 9, 3, 12, 8, 14, 11, 7, 10, 7, 14, 11, 7, 21, 5,
+		4, 9, 12, 28, 13, 5, 7, 22, 12, 14, 20, 7, 8, 7, 9, 6,
+		9, 10, 13, 18, 12, 10, 7, 28, 16, 4, 6, 12, 18, 9, 7, 7,
+		12, 7, 10, 13, 11, 9, 12, 23, 26, 6, 4, 7, 7, 12, 12, 12,
+		23, 15, 27, 10, 10, 6, 9, 5, 4, 32, 33, 10, 21, 19, 19, 20,
+		15, 10, 15, 17, 20, 47, 12, 13, 28, 11, 14, 17, 28, 36, 25, 16,
+		14, 22, 14, 14, 19, 19, 13, 12, 13, 37, 15, 12, 19, 11, 39, 27,
+		25, 19, 20, 23, 12, 15, 38, 20, 33, 11, 23, 15, 12, 22, 11, 17,
+		20, 15, 17, 9, 12, 40, 27, 37, 10, 10, 10, 15, 8, 11, 53, 37,
+		28, 16, 18, 6, 17, 9, 11, 15, 5, 4, 9, 6, 14, 17, 19, 10,
+		6, 4, 17, 8, 14, 16, 21, 6, 17, 19, 21, 4, 10, 11, 7, 10,
+		14, 5, 3, 5, 6, 45, 6, 12, 11, 15, 15, 7, 3, 10, 14, 37,
+		27, 5, 12, 12, 22, 18, 27, 7, 10, 4, 15, 5, 6, 8, 18, 6,
+		15, 10, 7, 25, 21, 13, 22, 30, 13, 5, 12, 21, 23, 10, 8, 10,
+		10, 7, 19, 29, 8, 12, 10, 12, 10, 28, 3, 6, 5, 4, 5, 5,
+		11, 12, 11, 4, 4, 11, 12, 4, 10, 4, 8, 4, 23, 14, 66, 34,
+		18, 8, 15, 6, 9, 4, 12, 9, 11, 19, 18, 14, 30, 56, 9, 4,
+		11, 15, 32, 13, 9, 14, 53, 33, 27, 20, 37, 14,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("Crychic简体中文语言跟随系统明暗模式系统浅色深色配色方案强调色默认变体硬适中柔和蓝色薰衣草紫红粉色红色桃色黄色绿色青色返回取消关闭继续是否清除选择或用户不可用计算中…退出登录已退出登录显示 Crychic退出新消息加密消息标为已读新邀请邀请你私聊空间邀请房间邀请今天昨天外观：浅色外观：深色切换浅色/深色外观切换浅色/深色外观调整房间侧栏宽度调整右侧栏宽度主页私聊加入房间或空间空间详情空间详情打开空间复制空间 ID已复制空间 ID房间排序（最近活跃 / 字母顺序）已按字母顺序排序已按最近活跃排序加入房间搜索消息收藏房间未加入没有其他房间低优先级服务器通知邀请邀请你私聊房间邀请返回房间列表接受正在加入…拒绝正在拒绝…拒绝并屏蔽邀请人拒绝并屏蔽？正在屏蔽…暂无消息仅显示未读房间仅显示未读房间显示全部房间下载账号与设置编辑资料与账号编辑资料设备与安全偏好设置复制 Matrix ID已复制 Matrix ID已添加到收藏已取消收藏设为收藏取消收藏已移至低优先级已移出低优先级设为低优先级取消低优先级默认所有消息全部提及与关键词仅提及静音跟随关闭所有设备当前设备已标记为未读已标记为已读标为已读标为未读打开房间房间详情加入房间离开房间复制地址已复制地址复制房间 ID已复制房间 ID用户详情私聊提及复制用户 ID已复制用户 ID移出房间封禁成员举报消息举报房间举报空间举报用户屏蔽取消屏蔽屏蔽用户？正在屏蔽…举报正在举报…已发送举报主要公共 Matrix 主服务器由 Mozilla 运营的主服务器注重隐私的公共主服务器非营利隐私主服务器请输入主服务器地址。已登录验证码已过期，请重试。登录请求已被拒绝。请输入用户名和密码。请输入恢复密钥。设备已验证自定义主服务器选择主服务器在浏览器中继续等待浏览器响应使用其他设备登录正在请求验证码用户名密码登录中…登录扫描二维码，或打开链接并输入验证码。登录二维码复制验证码已复制验证码在浏览器中打开等待确认在当前设备打开无法显示二维码。另一台设备验证请求接受拒绝等待另一台设备请在你的其他已登录设备上接受此请求。改用表情符号核对扫描二维码验证二维码确认扫码核对表情符号一致不一致正在获取密钥正在从你的其他设备复制加密密钥。验证已取消尚未设置加密请先在其他 Matrix 应用中设置加密，然后在此重新登录。输入恢复密钥输入恢复密钥或密码短语以解密历史消息。恢复密钥验证中…验证使用其他设备与已登录设备扫码或核对表情符号使用恢复密钥输入设置加密时保存的密钥验证此设备确认本人身份以读取加密消息。设备验证个人资料外观通知隐私存储设备服务器开发关于确认退出登录取消退出登录已连接连接中…连接异常更换头像移除头像显示名称保存显示名称编辑显示名称显示名称已更新选择头像头像已更新头像已移除账号头像显示在房间与成员列表中时区保存时区清除时区时区已更新时区已清除状态你在做什么？设置状态清除状态状态已更新状态已清除在线状态显示为自动离开无操作多久后显示为离开从不Matrix ID主服务器复制主服务器地址已复制主服务器地址当前设备复制设备 ID已复制设备 ID无法打开系统设置当前设备显示通知已在系统设置中禁用当前系统不可用打开设置显示消息内容播放提示音账号通知群聊私聊提及我@room 提及邀请私聊提示音提及提示音关键词添加关键词移除关键词关键词不能包含斜杠活动私密已读回执清除未读计数，但不向他人显示已读状态发送输入状态向他人显示你正在输入消息邀请屏蔽所有房间邀请自动拒绝来自所有用户的房间邀请，跨设备同步已屏蔽的用户没有已屏蔽的用户媒体显示媒体预览总是私有房间从不显示邀请头像显示邀请你的房间和用户的图片默认显示隐藏显示媒体媒体缓存缓存上限已缓存媒体缓存已清除刷新设备列表未找到设备。当前设备已登录设备刷新服务器信息概览服务器名复制服务器名已复制服务器名软件身份服务器未知无协议规范版本实验性功能能力默认房间版本稳定房间版本实验性房间版本上传大小上限修改密码修改显示名称修改头像修改邮箱和手机号允许不允许登录登录方式OAuth 2.0单点登录密码管理账户支持联系方式管理员安全联系人支持页面版本提交开发者工具在右键菜单中显示消息属性开始录制性能分析停止录制性能分析录制 CPU、内存和并发活动，直到手动停止，结果随诊断信息导出正在保存录制…性能分析已保存，导出诊断信息即可分享无法录制性能分析正在录制性能分析诊断导出诊断信息…保存近期日志和崩溃报告打开日志文件夹查看日志文件和崩溃报告日志文件夹不可用复制环境信息复制构建、库和系统详情以便反馈问题环境信息已复制消息已删除无法解密你贴纸图片图片视频音频文件位置消息正在加载置顶消息…回复原消息管理员版主成员公开（任何人可加入）仅限受邀需申请加入空间成员或受邀空间成员、申请或受邀私密任何人（公开可读）所有成员（共享）受邀后的成员加入后的成员允许不允许端到端加密验证已超时。设备信息不一致，未完成验证。验证已取消。另一台设备不支持表情符号验证。无法从其他设备获取加密密钥。请重试，或使用恢复密钥。无法完成验证。狗猫狮子马独角兽猪大象兔子熊猫公鸡企鹅乌龟鱼章鱼蝴蝶花树仙人掌蘑菇地球月亮云火香蕉苹果草莓玉米披萨蛋糕爱心笑脸机器人帽子眼镜扳手圣诞老人点赞雨伞沙漏时钟礼物灯泡书铅笔回形针剪刀锁钥匙锤子电话旗帜火车自行车飞机火箭奖杯球吉他小号铃铛船锚耳机文件夹图钉<动作><消息><html><json>[消息]<房间><@用户:服务器><@用户:服务器> [原因]<文本><名称>发送动作消息发送通知消息发送无格式纯文本消息发送 HTML 格式消息通过原始 JSON 内容发送消息发送以 ¯\\_(ツ)_/¯ 结尾的消息发送以 (╯°□°)╯︵ ┻━┻ 结尾的消息发送以 ┬─┬ノ( º _ ºノ) 结尾的消息通过 #地址:服务器 或 !房间ID 加入房间离开当前房间邀请用户加入此房间将用户移出此房间在此房间封禁用户在此房间解除封禁设置此房间的主题设置此房间的名称更改全局显示名称更改在此房间中的显示名称重置此房间的发送加密会话已离开房间房间主题已更新房间名称已更新显示名称已更新房间显示名称已更新已重置发送加密会话/rawmsg 需要一个 JSON 对象客户端不可用未选择房间加密存储不可用主服务器不支持浏览器登录此主服务器不支持通过其他设备登录尚未登录超过媒体缓存上限像素过多，无法显示已有验证正在进行中没有可接受的验证请求没有可确认的内容当前无法使用表情符号核对你的主服务器不支持此类举报该用户已屏蔽房间邀请通知设置尚未加载无效的时区你的主服务器不支持个人资料时区你不能屏蔽自己你的主服务器不允许退出服务器通知房间此日期前后没有消息你的主服务器不支持跳转到日期附件媒体文件暂无媒体此房间中分享的图片和视频会显示在这里。暂无文件此房间中分享的文件会显示在这里。查看图片查看图片播放视频播放视频用其他应用打开用其他应用打开下载下载附件正在下载附件正在下载…已保存复制图片已复制图片复制文件名已复制文件名下载暂无下载你从房间下载的文件会显示在这里。下载失败没有可打开此文件的应用来自在文件夹中显示在文件夹中显示从列表中移除上传文件上传无法打开文件选择器无法附加拖放的项目预览并编辑图片正在上传…上传失败就绪重试上传移除表情贴纸自定义发送自定义回应筛选自定义表情…搜索自定义表情清除筛选最近使用表情包没有匹配的自定义表情筛选贴纸…搜索贴纸没有可用的贴纸包没有匹配的贴纸更多回应移除回应添加回应保存到个人表情包添加表情包正在添加表情包…已添加表情包打开表情包房间复制图片链接复制表情已复制图片链接已复制回应邀请加入房间输入要邀请加入此房间的成员 Matrix ID。请输入要邀请的用户 ID。邀请正在邀请…封禁成员移出成员原因（可选）可选原因封禁正在封禁…移出正在移出…已封禁用户此房间暂无已封禁用户。解除封禁正在解除封禁…设置设置已保存选择房间头像选择空间头像选择头像已更新头像已移除显示在列表和标题栏中名称房间名称空间名称主题这个房间是关于什么的？这个空间是关于什么的？加入权限仅限受邀需申请公开受限公开目录正在检查目录状态…已列在主服务器的公开目录中未列在公开目录中正在更新…取消发布发布已发布到公开目录已从公开目录移除正在添加…添加正在升级…已验证已信任（TOFU）密钥已更改已屏蔽未验证成员搜索成员邀请用户详情暂无详情。空间房间已加密查看成员此房间已升级。打开新房间简介主地址设为主地址复制地址移除地址收起地址房间 ID空间 ID复制 ID已复制 ID所属空间地址加密未加密历史消息可见性访客访问联邦已启用已禁用（仅本地服务器）访问与隐私加载卸载正在卸载…自定义表情包你的角色创建者创建时间房间版本未知正在退出…确认退出退出空间正在保存…保存更改正在发起私聊…暂无用户详情。在线离开离线用户 ID复制用户 ID房间内角色共同房间正在加载共同房间…暂无共同房间无法加载共同房间收起当地时间成员版主管理员角色将此成员移出房间移出并禁止其重新加入管理加密与安全验证状态正在检查设备…身份密钥已更改身份状态主密钥复制主密钥已复制主密钥身份密钥已更改若已验证该用户的新密钥，请重置信任状态正在重置…信任新密钥已信任更新后的身份密钥正在发起…私聊发起私聊多人正在输入…请先移除或重试失败的上传请等待上传完成已取消置顶消息已置顶消息跳转到置顶消息跳转到通知置顶消息所有置顶消息隐藏置顶消息返回房间列表房间详情选择一个房间来自你的主服务器的官方通知搜索消息跳转到日期正在加载消息…暂无消息此房间中的消息会显示在这里。正在加载更早的消息…正在加载更新的消息…没有更早的消息了跳转到新消息跳转到最新消息回到底部以下为未读消息无法加载第一条未读消息拖放文件以上传松开以附加到此消息正在回复跳转到被回复的消息跳转到消息取消回复跳转到正在编辑的消息取消编辑取消编辑（Esc）附加文件或图片输入消息表情与贴纸保存编辑发送消息发送消息（Ctrl+Enter 纯文本发送）原始消息尚未加载在历史记录中未找到原始消息附件音频文件视频文件文件附件位置在地图中打开此服务器已达到每月活跃用户上限此服务器已达到使用上限联系服务器管理员复制坐标已复制坐标发送者转发的消息复制链接已复制链接跳转到消息回复编辑复制文本已复制已复制消息复制消息链接已复制消息链接属性选择复制复制对话生成生成图片取消选择无法生成图片删除查看用户详情展开房间动态收起房间动态收起重试发送取消发送正在发送正在发送…发送失败重试置顶取消置顶已编辑由所有者未验证的设备发送话题返回聊天打开话题在话题中回复在话题中回复话题全部我参与的还没有话题你还没有参与任何话题无法加载话题重试查看贴纸查看贴纸正在添加贴纸包…已添加贴纸包输入房间地址或 ID。地址正在加入…加入搜索消息本地服务器提及搜索消息…搜索最近提及正在加载…刷新未找到最近提及。没有匹配的消息。图片已更新无法编码图片已将编辑后的图片添加到输入框图片预览图片视频播放器无法播放此视频无法显示此图片编辑图片缩小重置缩放重置缩放放大原始分辨率加载完整原始分辨率原图正在保存图片保存视频正在保存视频保存图片已保存 · 用其他应用打开红色黄色绿色蓝色白色黑色细画笔中等画笔粗画笔涂鸦裁剪向左旋转向右旋转撤销应用裁剪完成上一个下一个跳转到聊天中的消息删除消息此消息将为房间中的所有人永久删除。为什么删除这条消息？消息属性事件 ID已复制事件 ID发送者时间戳类型事件源码已解密复制源码已复制事件源码请输入短代码。未连接。已将贴纸保存到个人表情包选择一个短代码，以便在任意房间使用此自定义表情。短代码保存退出房间？置顶消息此房间暂无置顶消息。取消置顶消息已登录登录失败你已登录 Crychic，可以关闭此标签页。状态校验不匹配，请重试。缺少授权码。缺少登录令牌。Crychic 上次意外退出保存报告…",
+var textsZhHans = i18n.NewTexts("Crychic简体中文语言跟随系统明暗模式系统浅色深色配色方案强调色默认变体硬适中柔和蓝色薰衣草紫红粉色红色桃色黄色绿色青色返回取消关闭继续是否清除选择或用户不可用计算中…退出登录已退出登录显示 Crychic退出新消息加密消息标为已读新邀请邀请你私聊空间邀请房间邀请今天昨天外观：浅色外观：深色切换浅色/深色外观切换浅色/深色外观调整房间侧栏宽度调整右侧栏宽度主页私聊加入房间或空间空间详情空间详情打开空间复制空间 ID已复制空间 ID房间排序（最近活跃 / 字母顺序）已按字母顺序排序已按最近活跃排序加入房间搜索消息收藏房间未加入没有其他房间低优先级服务器通知邀请邀请你私聊房间邀请返回房间列表接受正在加入…拒绝正在拒绝…拒绝并屏蔽邀请人拒绝并屏蔽？正在屏蔽…暂无消息仅显示未读房间仅显示未读房间显示全部房间下载账号与设置编辑资料与账号编辑资料设备与安全偏好设置复制 Matrix ID已复制 Matrix ID已添加到收藏已取消收藏设为收藏取消收藏已移至低优先级已移出低优先级设为低优先级取消低优先级默认所有消息全部提及与关键词仅提及静音跟随关闭所有设备当前设备已标记为未读已标记为已读标为已读标为未读打开房间房间详情加入房间离开房间复制地址已复制地址复制房间 ID已复制房间 ID用户详情私聊提及复制用户 ID已复制用户 ID移出房间封禁成员举报消息举报房间举报空间举报用户屏蔽取消屏蔽屏蔽用户？正在屏蔽…举报正在举报…已发送举报主要公共 Matrix 主服务器由 Mozilla 运营的主服务器注重隐私的公共主服务器非营利隐私主服务器请输入主服务器地址。已登录验证码已过期，请重试。登录请求已被拒绝。请输入用户名和密码。请输入恢复密钥。设备已验证自定义主服务器选择主服务器在浏览器中继续等待浏览器响应使用其他设备登录正在请求验证码用户名密码登录中…登录扫描二维码，或打开链接并输入验证码。登录二维码复制验证码已复制验证码在浏览器中打开等待确认在当前设备打开无法显示二维码。另一台设备验证请求接受拒绝等待另一台设备请在你的其他已登录设备上接受此请求。改用表情符号核对扫描二维码验证二维码确认扫码核对表情符号一致不一致正在获取密钥正在从你的其他设备复制加密密钥。验证已取消尚未设置加密请先在其他 Matrix 应用中设置加密，然后在此重新登录。输入恢复密钥输入恢复密钥或密码短语以解密历史消息。恢复密钥验证中…验证使用其他设备与已登录设备扫码或核对表情符号使用恢复密钥输入设置加密时保存的密钥验证此设备确认本人身份以读取加密消息。设备验证个人资料外观通知隐私存储设备服务器开发关于确认退出登录取消退出登录已连接连接中…连接异常更换头像移除头像显示名称保存显示名称编辑显示名称显示名称已更新选择头像头像已更新头像已移除账号头像显示在房间与成员列表中时区保存时区清除时区时区已更新时区已清除状态你在做什么？设置状态清除状态状态已更新状态已清除在线状态显示为自动离开无操作多久后显示为离开从不Matrix ID主服务器复制主服务器地址已复制主服务器地址当前设备复制设备 ID已复制设备 ID无法打开系统设置当前设备显示通知已在系统设置中禁用当前系统不可用打开设置显示消息内容播放提示音账号通知群聊私聊提及我@room 提及邀请私聊提示音提及提示音关键词添加关键词移除关键词关键词不能包含斜杠活动私密已读回执清除未读计数，但不向他人显示已读状态发送输入状态向他人显示你正在输入消息邀请屏蔽所有房间邀请自动拒绝来自所有用户的房间邀请，跨设备同步已屏蔽的用户没有已屏蔽的用户媒体显示媒体预览总是私有房间从不显示邀请头像显示邀请你的房间和用户的图片默认显示隐藏显示媒体媒体缓存缓存上限已缓存媒体缓存已清除刷新设备列表未找到设备。当前设备已登录设备刷新服务器信息概览服务器名复制服务器名已复制服务器名软件身份服务器未知无协议规范版本实验性功能能力默认房间版本稳定房间版本实验性房间版本上传大小上限修改密码修改显示名称修改头像修改邮箱和手机号允许不允许登录登录方式OAuth 2.0单点登录密码管理账户支持联系方式管理员安全联系人支持页面版本提交开发者工具在右键菜单中显示消息属性重启到诊断模式重启到正常模式重启并记录详细日志和性能数据，显示帧率正在准备诊断信息…无法使用诊断模式诊断模式诊断导出诊断信息…保存近期日志和崩溃报告打开日志文件夹查看日志文件和崩溃报告日志文件夹不可用复制环境信息复制构建、库和系统详情以便反馈问题环境信息已复制消息已删除无法解密你贴纸图片图片视频音频文件位置消息正在加载置顶消息…回复原消息管理员版主成员公开（任何人可加入）仅限受邀需申请加入空间成员或受邀空间成员、申请或受邀私密任何人（公开可读）所有成员（共享）受邀后的成员加入后的成员允许不允许端到端加密验证已超时。设备信息不一致，未完成验证。验证已取消。另一台设备不支持表情符号验证。无法从其他设备获取加密密钥。请重试，或使用恢复密钥。无法完成验证。狗猫狮子马独角兽猪大象兔子熊猫公鸡企鹅乌龟鱼章鱼蝴蝶花树仙人掌蘑菇地球月亮云火香蕉苹果草莓玉米披萨蛋糕爱心笑脸机器人帽子眼镜扳手圣诞老人点赞雨伞沙漏时钟礼物灯泡书铅笔回形针剪刀锁钥匙锤子电话旗帜火车自行车飞机火箭奖杯球吉他小号铃铛船锚耳机文件夹图钉<动作><消息><html><json>[消息]<房间><@用户:服务器><@用户:服务器> [原因]<文本><名称>发送动作消息发送通知消息发送无格式纯文本消息发送 HTML 格式消息通过原始 JSON 内容发送消息发送以 ¯\\_(ツ)_/¯ 结尾的消息发送以 (╯°□°)╯︵ ┻━┻ 结尾的消息发送以 ┬─┬ノ( º _ ºノ) 结尾的消息通过 #地址:服务器 或 !房间ID 加入房间离开当前房间邀请用户加入此房间将用户移出此房间在此房间封禁用户在此房间解除封禁设置此房间的主题设置此房间的名称更改全局显示名称更改在此房间中的显示名称重置此房间的发送加密会话已离开房间房间主题已更新房间名称已更新显示名称已更新房间显示名称已更新已重置发送加密会话/rawmsg 需要一个 JSON 对象客户端不可用未选择房间加密存储不可用主服务器不支持浏览器登录此主服务器不支持通过其他设备登录尚未登录超过媒体缓存上限像素过多，无法显示已有验证正在进行中没有可接受的验证请求没有可确认的内容当前无法使用表情符号核对你的主服务器不支持此类举报该用户已屏蔽房间邀请通知设置尚未加载无效的时区你的主服务器不支持个人资料时区你不能屏蔽自己你的主服务器不允许退出服务器通知房间此日期前后没有消息你的主服务器不支持跳转到日期附件媒体文件暂无媒体此房间中分享的图片和视频会显示在这里。暂无文件此房间中分享的文件会显示在这里。查看图片查看图片播放视频播放视频用其他应用打开用其他应用打开下载下载附件正在下载附件正在下载…已保存复制图片已复制图片复制文件名已复制文件名下载暂无下载你从房间下载的文件会显示在这里。下载失败没有可打开此文件的应用来自在文件夹中显示在文件夹中显示从列表中移除上传文件上传无法打开文件选择器无法附加拖放的项目预览并编辑图片正在上传…上传失败就绪重试上传移除表情贴纸自定义发送自定义回应筛选自定义表情…搜索自定义表情清除筛选最近使用表情包没有匹配的自定义表情筛选贴纸…搜索贴纸没有可用的贴纸包没有匹配的贴纸更多回应移除回应添加回应保存到个人表情包添加表情包正在添加表情包…已添加表情包打开表情包房间复制图片链接复制表情已复制图片链接已复制回应邀请加入房间输入要邀请加入此房间的成员 Matrix ID。请输入要邀请的用户 ID。邀请正在邀请…封禁成员移出成员原因（可选）可选原因封禁正在封禁…移出正在移出…已封禁用户此房间暂无已封禁用户。解除封禁正在解除封禁…设置设置已保存选择房间头像选择空间头像选择头像已更新头像已移除显示在列表和标题栏中名称房间名称空间名称主题这个房间是关于什么的？这个空间是关于什么的？加入权限仅限受邀需申请公开受限公开目录正在检查目录状态…已列在主服务器的公开目录中未列在公开目录中正在更新…取消发布发布已发布到公开目录已从公开目录移除正在添加…添加正在升级…已验证已信任（TOFU）密钥已更改已屏蔽未验证成员搜索成员邀请用户详情暂无详情。空间房间已加密查看成员此房间已升级。打开新房间简介主地址设为主地址复制地址移除地址收起地址房间 ID空间 ID复制 ID已复制 ID所属空间地址加密未加密历史消息可见性访客访问联邦已启用已禁用（仅本地服务器）访问与隐私加载卸载正在卸载…自定义表情包你的角色创建者创建时间房间版本未知正在退出…确认退出退出空间正在保存…保存更改正在发起私聊…暂无用户详情。在线离开离线用户 ID复制用户 ID房间内角色共同房间正在加载共同房间…暂无共同房间无法加载共同房间收起当地时间成员版主管理员角色将此成员移出房间移出并禁止其重新加入管理加密与安全验证状态正在检查设备…身份密钥已更改身份状态主密钥复制主密钥已复制主密钥身份密钥已更改若已验证该用户的新密钥，请重置信任状态正在重置…信任新密钥已信任更新后的身份密钥正在发起…私聊发起私聊多人正在输入…请先移除或重试失败的上传请等待上传完成已取消置顶消息已置顶消息跳转到置顶消息跳转到通知置顶消息所有置顶消息隐藏置顶消息返回房间列表房间详情选择一个房间来自你的主服务器的官方通知搜索消息跳转到日期正在加载消息…暂无消息此房间中的消息会显示在这里。正在加载更早的消息…正在加载更新的消息…没有更早的消息了跳转到新消息跳转到最新消息回到底部以下为未读消息无法加载第一条未读消息拖放文件以上传松开以附加到此消息正在回复跳转到被回复的消息跳转到消息取消回复跳转到正在编辑的消息取消编辑取消编辑（Esc）附加文件或图片输入消息表情与贴纸保存编辑发送消息发送消息（Ctrl+Enter 纯文本发送）原始消息尚未加载在历史记录中未找到原始消息附件音频文件视频文件文件附件位置在地图中打开此服务器已达到每月活跃用户上限此服务器已达到使用上限联系服务器管理员复制坐标已复制坐标发送者转发的消息复制链接已复制链接跳转到消息回复编辑复制文本已复制已复制消息复制消息链接已复制消息链接属性选择复制复制对话生成生成图片取消选择无法生成图片删除查看用户详情展开房间动态收起房间动态收起重试发送取消发送正在发送正在发送…发送失败重试置顶取消置顶已编辑由所有者未验证的设备发送话题返回聊天打开话题在话题中回复在话题中回复话题全部我参与的还没有话题你还没有参与任何话题无法加载话题重试查看贴纸查看贴纸正在添加贴纸包…已添加贴纸包输入房间地址或 ID。地址正在加入…加入搜索消息本地服务器提及搜索消息…搜索最近提及正在加载…刷新未找到最近提及。没有匹配的消息。图片已更新无法编码图片已将编辑后的图片添加到输入框图片预览图片视频播放器无法播放此视频无法显示此图片编辑图片缩小重置缩放重置缩放放大原始分辨率加载完整原始分辨率原图正在保存图片保存视频正在保存视频保存图片已保存 · 用其他应用打开红色黄色绿色蓝色白色黑色细画笔中等画笔粗画笔涂鸦裁剪向左旋转向右旋转撤销应用裁剪完成上一个下一个跳转到聊天中的消息删除消息此消息将为房间中的所有人永久删除。为什么删除这条消息？消息属性事件 ID已复制事件 ID发送者时间戳类型事件源码已解密复制源码已复制事件源码请输入短代码。未连接。已将贴纸保存到个人表情包选择一个短代码，以便在任意房间使用此自定义表情。短代码保存退出房间？置顶消息此房间暂无置顶消息。取消置顶消息已登录登录失败你已登录 Crychic，可以关闭此标签页。状态校验不匹配，请重试。缺少授权码。缺少登录令牌。Crychic 上次意外退出保存报告…",
 	[]uint16{
 		7, 12, 6, 12, 12, 6, 6, 6, 12, 9, 6, 6, 3, 6, 6, 6,
 		9, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 3, 3, 6, 6,
@@ -2485,42 +2483,42 @@ var textsZhHans = i18n.NewTexts("Crychic简体中文语言跟随系统明暗模�
 		12, 6, 18, 42, 6, 6, 6, 12, 12, 12, 15, 15, 18, 18, 12, 15,
 		21, 6, 12, 18, 21, 6, 15, 6, 3, 6, 12, 15, 6, 18, 18, 21,
 		18, 12, 18, 12, 24, 6, 9, 6, 12, 9, 12, 6, 12, 6, 12, 9,
-		15, 12, 6, 6, 15, 36, 24, 24, 85, 21, 54, 24, 24, 6, 21, 33,
-		21, 33, 24, 18, 51, 21, 15, 12, 3, 6, 6, 6, 6, 6, 6, 6,
-		6, 27, 6, 9, 9, 6, 6, 30, 12, 15, 21, 30, 6, 27, 24, 18,
-		18, 6, 9, 15, 18, 42, 18, 45, 78, 21, 3, 3, 6, 3, 9, 3,
-		6, 6, 6, 6, 6, 6, 3, 6, 6, 3, 3, 9, 6, 6, 6, 3,
-		3, 6, 6, 6, 6, 6, 6, 6, 6, 9, 6, 6, 6, 12, 6, 6,
-		6, 6, 6, 6, 3, 6, 9, 6, 3, 6, 6, 6, 6, 6, 9, 6,
-		6, 6, 3, 6, 6, 6, 6, 6, 9, 6, 8, 8, 6, 6, 8, 8,
-		19, 28, 8, 8, 18, 18, 30, 24, 36, 39, 54, 51, 51, 18, 27, 24,
-		24, 24, 24, 24, 24, 36, 36, 15, 21, 21, 21, 27, 27, 32, 18, 15,
-		21, 36, 48, 12, 24, 27, 27, 30, 24, 36, 39, 30, 24, 15, 45, 21,
-		54, 27, 42, 6, 6, 6, 12, 57, 12, 48, 12, 12, 12, 12, 21, 21,
-		6, 12, 18, 15, 9, 12, 15, 15, 18, 6, 12, 48, 12, 33, 6, 21,
-		21, 18, 12, 6, 27, 27, 21, 15, 12, 6, 12, 6, 6, 6, 9, 21,
-		24, 21, 12, 12, 9, 30, 15, 12, 24, 21, 12, 12, 12, 24, 15, 24,
-		18, 21, 18, 12, 21, 15, 18, 52, 33, 6, 15, 12, 12, 18, 12, 6,
-		15, 6, 15, 15, 33, 12, 21, 6, 15, 18, 18, 6, 15, 15, 30, 6,
-		12, 12, 6, 33, 33, 12, 12, 9, 6, 6, 12, 27, 39, 24, 15, 12,
-		6, 24, 24, 15, 6, 15, 9, 19, 15, 9, 9, 6, 12, 12, 6, 15,
-		6, 6, 9, 12, 21, 15, 6, 9, 15, 12, 12, 12, 9, 9, 9, 12,
-		12, 6, 6, 9, 21, 12, 6, 9, 33, 15, 6, 6, 15, 18, 12, 9,
-		12, 12, 6, 15, 12, 12, 15, 12, 21, 21, 6, 6, 6, 9, 15, 15,
-		12, 27, 18, 24, 6, 12, 6, 6, 9, 6, 24, 30, 6, 15, 12, 21,
-		21, 12, 9, 15, 18, 21, 57, 15, 15, 33, 15, 6, 12, 21, 36, 21,
-		21, 15, 21, 15, 12, 18, 18, 18, 12, 18, 39, 12, 15, 21, 12, 42,
-		30, 30, 24, 18, 21, 12, 21, 33, 21, 27, 12, 27, 15, 12, 30, 12,
-		21, 21, 12, 15, 12, 12, 44, 24, 39, 6, 12, 12, 12, 6, 18, 45,
-		33, 24, 12, 15, 9, 15, 12, 15, 15, 6, 6, 12, 9, 15, 18, 21,
-		6, 6, 6, 12, 6, 12, 12, 18, 6, 18, 18, 18, 6, 12, 12, 12,
-		15, 12, 6, 6, 12, 9, 36, 6, 12, 12, 18, 18, 6, 6, 12, 15,
-		30, 18, 6, 12, 12, 24, 18, 27, 6, 15, 6, 12, 6, 9, 6, 15,
-		6, 12, 15, 6, 24, 24, 15, 18, 42, 12, 6, 15, 21, 21, 12, 6,
-		12, 12, 6, 15, 27, 6, 18, 12, 18, 12, 34, 6, 6, 6, 6, 6,
-		6, 9, 12, 9, 6, 6, 12, 12, 6, 12, 6, 9, 9, 27, 12, 51,
-		30, 12, 9, 18, 9, 9, 6, 12, 9, 12, 21, 21, 12, 36, 72, 9,
-		6, 15, 12, 30, 18, 9, 12, 50, 36, 18, 21, 26, 15,
+		15, 12, 6, 6, 15, 36, 21, 21, 57, 27, 24, 12, 6, 21, 33, 21,
+		33, 24, 18, 51, 21, 15, 12, 3, 6, 6, 6, 6, 6, 6, 6, 6,
+		27, 6, 9, 9, 6, 6, 30, 12, 15, 21, 30, 6, 27, 24, 18, 18,
+		6, 9, 15, 18, 42, 18, 45, 78, 21, 3, 3, 6, 3, 9, 3, 6,
+		6, 6, 6, 6, 6, 3, 6, 6, 3, 3, 9, 6, 6, 6, 3, 3,
+		6, 6, 6, 6, 6, 6, 6, 6, 9, 6, 6, 6, 12, 6, 6, 6,
+		6, 6, 6, 3, 6, 9, 6, 3, 6, 6, 6, 6, 6, 9, 6, 6,
+		6, 3, 6, 6, 6, 6, 6, 9, 6, 8, 8, 6, 6, 8, 8, 19,
+		28, 8, 8, 18, 18, 30, 24, 36, 39, 54, 51, 51, 18, 27, 24, 24,
+		24, 24, 24, 24, 36, 36, 15, 21, 21, 21, 27, 27, 32, 18, 15, 21,
+		36, 48, 12, 24, 27, 27, 30, 24, 36, 39, 30, 24, 15, 45, 21, 54,
+		27, 42, 6, 6, 6, 12, 57, 12, 48, 12, 12, 12, 12, 21, 21, 6,
+		12, 18, 15, 9, 12, 15, 15, 18, 6, 12, 48, 12, 33, 6, 21, 21,
+		18, 12, 6, 27, 27, 21, 15, 12, 6, 12, 6, 6, 6, 9, 21, 24,
+		21, 12, 12, 9, 30, 15, 12, 24, 21, 12, 12, 12, 24, 15, 24, 18,
+		21, 18, 12, 21, 15, 18, 52, 33, 6, 15, 12, 12, 18, 12, 6, 15,
+		6, 15, 15, 33, 12, 21, 6, 15, 18, 18, 6, 15, 15, 30, 6, 12,
+		12, 6, 33, 33, 12, 12, 9, 6, 6, 12, 27, 39, 24, 15, 12, 6,
+		24, 24, 15, 6, 15, 9, 19, 15, 9, 9, 6, 12, 12, 6, 15, 6,
+		6, 9, 12, 21, 15, 6, 9, 15, 12, 12, 12, 9, 9, 9, 12, 12,
+		6, 6, 9, 21, 12, 6, 9, 33, 15, 6, 6, 15, 18, 12, 9, 12,
+		12, 6, 15, 12, 12, 15, 12, 21, 21, 6, 6, 6, 9, 15, 15, 12,
+		27, 18, 24, 6, 12, 6, 6, 9, 6, 24, 30, 6, 15, 12, 21, 21,
+		12, 9, 15, 18, 21, 57, 15, 15, 33, 15, 6, 12, 21, 36, 21, 21,
+		15, 21, 15, 12, 18, 18, 18, 12, 18, 39, 12, 15, 21, 12, 42, 30,
+		30, 24, 18, 21, 12, 21, 33, 21, 27, 12, 27, 15, 12, 30, 12, 21,
+		21, 12, 15, 12, 12, 44, 24, 39, 6, 12, 12, 12, 6, 18, 45, 33,
+		24, 12, 15, 9, 15, 12, 15, 15, 6, 6, 12, 9, 15, 18, 21, 6,
+		6, 6, 12, 6, 12, 12, 18, 6, 18, 18, 18, 6, 12, 12, 12, 15,
+		12, 6, 6, 12, 9, 36, 6, 12, 12, 18, 18, 6, 6, 12, 15, 30,
+		18, 6, 12, 12, 24, 18, 27, 6, 15, 6, 12, 6, 9, 6, 15, 6,
+		12, 15, 6, 24, 24, 15, 18, 42, 12, 6, 15, 21, 21, 12, 6, 12,
+		12, 6, 15, 27, 6, 18, 12, 18, 12, 34, 6, 6, 6, 6, 6, 6,
+		9, 12, 9, 6, 6, 12, 12, 6, 12, 6, 9, 9, 27, 12, 51, 30,
+		12, 9, 18, 9, 9, 6, 12, 9, 12, 21, 21, 12, 36, 72, 9, 6,
+		15, 12, 30, 18, 9, 12, 50, 36, 18, 21, 26, 15,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -2761,11 +2759,11 @@ func Supply(lang string, t Translation) {
 	if t.SettingsServerFeatureCount != nil {
 		s.SettingsServerFeatureCount = t.SettingsServerFeatureCount
 	}
-	if t.SettingsDevProfileRecording != nil {
-		s.SettingsDevProfileRecording = t.SettingsDevProfileRecording
+	if t.SettingsDevDiagnosticActive != nil {
+		s.SettingsDevDiagnosticActive = t.SettingsDevDiagnosticActive
 	}
-	if t.SettingsDevProfileFailed != nil {
-		s.SettingsDevProfileFailed = t.SettingsDevProfileFailed
+	if t.SettingsDevDiagnosticFailed != nil {
+		s.SettingsDevDiagnosticFailed = t.SettingsDevDiagnosticFailed
 	}
 	if t.SettingsAboutExportFailed != nil {
 		s.SettingsAboutExportFailed = t.SettingsAboutExportFailed
@@ -7487,110 +7485,115 @@ func (msgs Messages) SettingsDevShowMessageProperties() string {
 	return msgs.text(textSettingsDevShowMessageProperties)
 }
 
-// SettingsDevProfileStart says "Start Profile Recording"
+// SettingsDevDiagnosticEnter says "Restart in Diagnostic Mode"
 // in the language the app shows under cx.
-func SettingsDevProfileStart(cx *core.Scope) string { return textFor(cx, textSettingsDevProfileStart) }
-
-// SettingsDevProfileStart is the package's SettingsDevProfileStart in the language of msgs.
-func (msgs Messages) SettingsDevProfileStart() string { return msgs.text(textSettingsDevProfileStart) }
-
-// SettingsDevProfileStop says "Stop Profile Recording"
-// in the language the app shows under cx.
-func SettingsDevProfileStop(cx *core.Scope) string { return textFor(cx, textSettingsDevProfileStop) }
-
-// SettingsDevProfileStop is the package's SettingsDevProfileStop in the language of msgs.
-func (msgs Messages) SettingsDevProfileStop() string { return msgs.text(textSettingsDevProfileStop) }
-
-// SettingsDevProfileDesc says "Record CPU, memory, and concurrency activity until stopped, for exported diagnostics"
-// in the language the app shows under cx.
-func SettingsDevProfileDesc(cx *core.Scope) string { return textFor(cx, textSettingsDevProfileDesc) }
-
-// SettingsDevProfileDesc is the package's SettingsDevProfileDesc in the language of msgs.
-func (msgs Messages) SettingsDevProfileDesc() string { return msgs.text(textSettingsDevProfileDesc) }
-
-// SettingsDevProfileRecording says "Recording since {time}"
-// in the language the app shows under cx.
-func SettingsDevProfileRecording(cx *core.Scope, time_ string) string {
-	return For(cx).SettingsDevProfileRecording(time_)
+func SettingsDevDiagnosticEnter(cx *core.Scope) string {
+	return textFor(cx, textSettingsDevDiagnosticEnter)
 }
 
-// SettingsDevProfileRecording is the package's SettingsDevProfileRecording in the language of msgs.
-func (msgs Messages) SettingsDevProfileRecording(time_ string) string {
+// SettingsDevDiagnosticEnter is the package's SettingsDevDiagnosticEnter in the language of msgs.
+func (msgs Messages) SettingsDevDiagnosticEnter() string {
+	return msgs.text(textSettingsDevDiagnosticEnter)
+}
+
+// SettingsDevDiagnosticLeave says "Restart in Normal Mode"
+// in the language the app shows under cx.
+func SettingsDevDiagnosticLeave(cx *core.Scope) string {
+	return textFor(cx, textSettingsDevDiagnosticLeave)
+}
+
+// SettingsDevDiagnosticLeave is the package's SettingsDevDiagnosticLeave in the language of msgs.
+func (msgs Messages) SettingsDevDiagnosticLeave() string {
+	return msgs.text(textSettingsDevDiagnosticLeave)
+}
+
+// SettingsDevDiagnosticDesc says "Restart with detailed logs, performance recording, and a frame rate overlay"
+// in the language the app shows under cx.
+func SettingsDevDiagnosticDesc(cx *core.Scope) string {
+	return textFor(cx, textSettingsDevDiagnosticDesc)
+}
+
+// SettingsDevDiagnosticDesc is the package's SettingsDevDiagnosticDesc in the language of msgs.
+func (msgs Messages) SettingsDevDiagnosticDesc() string {
+	return msgs.text(textSettingsDevDiagnosticDesc)
+}
+
+// SettingsDevDiagnosticActive says "Since {time}. Diagnostics are exported before restarting"
+// in the language the app shows under cx.
+func SettingsDevDiagnosticActive(cx *core.Scope, time_ string) string {
+	return For(cx).SettingsDevDiagnosticActive(time_)
+}
+
+// SettingsDevDiagnosticActive is the package's SettingsDevDiagnosticActive in the language of msgs.
+func (msgs Messages) SettingsDevDiagnosticActive(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsDevProfileRecording(time_))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsDevDiagnosticActive(time_))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SettingsDevProfileRecording; f != nil {
+		if f := supplied[lang].SettingsDevDiagnosticActive; f != nil {
 			return f(time_)
 		}
 		switch lang {
 		case "", "en":
-			return "Recording since " + msgs.arg(time_)
+			return "Since " + msgs.arg(time_) + ". Diagnostics are exported before restarting"
 		case "zh-Hans":
-			return "自 " + time_ + " 起录制中"
+			return "自 " + time_ + " 起。重启前会导出诊断信息"
 		}
 	}
 }
 
-// SettingsDevProfileSaving says "Saving recording…"
+// SettingsDevDiagnosticExporting says "Preparing diagnostics…"
 // in the language the app shows under cx.
-func SettingsDevProfileSaving(cx *core.Scope) string {
-	return textFor(cx, textSettingsDevProfileSaving)
+func SettingsDevDiagnosticExporting(cx *core.Scope) string {
+	return textFor(cx, textSettingsDevDiagnosticExporting)
 }
 
-// SettingsDevProfileSaving is the package's SettingsDevProfileSaving in the language of msgs.
-func (msgs Messages) SettingsDevProfileSaving() string {
-	return msgs.text(textSettingsDevProfileSaving)
+// SettingsDevDiagnosticExporting is the package's SettingsDevDiagnosticExporting in the language of msgs.
+func (msgs Messages) SettingsDevDiagnosticExporting() string {
+	return msgs.text(textSettingsDevDiagnosticExporting)
 }
 
-// SettingsDevProfileSaved says "Profile saved. Export diagnostics to share it"
+// SettingsDevDiagnosticFailed says "Could not switch diagnostic mode: {err}"
 // in the language the app shows under cx.
-func SettingsDevProfileSaved(cx *core.Scope) string { return textFor(cx, textSettingsDevProfileSaved) }
-
-// SettingsDevProfileSaved is the package's SettingsDevProfileSaved in the language of msgs.
-func (msgs Messages) SettingsDevProfileSaved() string { return msgs.text(textSettingsDevProfileSaved) }
-
-// SettingsDevProfileFailed says "Could not record profile: {err}"
-// in the language the app shows under cx.
-func SettingsDevProfileFailed(cx *core.Scope, err string) string {
-	return For(cx).SettingsDevProfileFailed(err)
+func SettingsDevDiagnosticFailed(cx *core.Scope, err string) string {
+	return For(cx).SettingsDevDiagnosticFailed(err)
 }
 
-// SettingsDevProfileFailed is the package's SettingsDevProfileFailed in the language of msgs.
-func (msgs Messages) SettingsDevProfileFailed(err string) string {
+// SettingsDevDiagnosticFailed is the package's SettingsDevDiagnosticFailed in the language of msgs.
+func (msgs Messages) SettingsDevDiagnosticFailed(err string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsDevProfileFailed(err))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsDevDiagnosticFailed(err))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SettingsDevProfileFailed; f != nil {
+		if f := supplied[lang].SettingsDevDiagnosticFailed; f != nil {
 			return f(err)
 		}
 		switch lang {
 		case "", "en":
-			return "Could not record profile: " + msgs.arg(err)
+			return "Could not switch diagnostic mode: " + msgs.arg(err)
 		case "zh-Hans":
-			return "无法录制性能分析：" + err
+			return "无法切换诊断模式：" + err
 		}
 	}
 }
 
-// SettingsDevProfileUnavailable says "Profile recording is unavailable"
+// SettingsDevDiagnosticUnavailable says "Diagnostic mode is unavailable"
 // in the language the app shows under cx.
-func SettingsDevProfileUnavailable(cx *core.Scope) string {
-	return textFor(cx, textSettingsDevProfileUnavailable)
+func SettingsDevDiagnosticUnavailable(cx *core.Scope) string {
+	return textFor(cx, textSettingsDevDiagnosticUnavailable)
 }
 
-// SettingsDevProfileUnavailable is the package's SettingsDevProfileUnavailable in the language of msgs.
-func (msgs Messages) SettingsDevProfileUnavailable() string {
-	return msgs.text(textSettingsDevProfileUnavailable)
+// SettingsDevDiagnosticUnavailable is the package's SettingsDevDiagnosticUnavailable in the language of msgs.
+func (msgs Messages) SettingsDevDiagnosticUnavailable() string {
+	return msgs.text(textSettingsDevDiagnosticUnavailable)
 }
 
-// ProfileBanner says "Recording profile"
+// DiagnosticBanner says "Diagnostic mode"
 // in the language the app shows under cx.
-func ProfileBanner(cx *core.Scope) string { return textFor(cx, textProfileBanner) }
+func DiagnosticBanner(cx *core.Scope) string { return textFor(cx, textDiagnosticBanner) }
 
-// ProfileBanner is the package's ProfileBanner in the language of msgs.
-func (msgs Messages) ProfileBanner() string { return msgs.text(textProfileBanner) }
+// DiagnosticBanner is the package's DiagnosticBanner in the language of msgs.
+func (msgs Messages) DiagnosticBanner() string { return msgs.text(textDiagnosticBanner) }
 
 // SettingsAboutGroupDiagnostics says "Diagnostics"
 // in the language the app shows under cx.

@@ -200,7 +200,9 @@ func main() {
 		store := state.NewStore()
 		app = ui.NewApp(dirs, prefsStore, store)
 		app.SetProfiler(prof)
-		app.SetProfileRecording(profileRec)
+		if diagnostic {
+			app.SetDiagnosticMode(profileRec)
+		}
 		if report := lastExitReport(cx, log, unfinishedLogs); len(report.Crashes) > 0 || len(report.Logs) > 0 {
 			app.SetExitReport(report)
 		}

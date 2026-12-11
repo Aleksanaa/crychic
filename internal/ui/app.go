@@ -537,11 +537,11 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.toastText = core.NewSignal(cx, "")
 	a.exitReport = core.NewSignal(cx, a.exitReportAtStart)
 	a.diagnosticsExporting = core.NewSignal(cx, false)
-	initialProfile := profileIdle
-	if !a.profileStartedAt().IsZero() {
-		initialProfile = profileRecording
+	initialDiagnostic := diagnosticOff
+	if !a.diagnosticSince.IsZero() {
+		initialDiagnostic = diagnosticOn
 	}
-	a.profileState = core.NewSignal(cx, initialProfile)
+	a.diagnosticState = core.NewSignal(cx, initialDiagnostic)
 	a.dlRev = core.NewSignal(cx, uint64(0))
 	a.ulRev = core.NewSignal(cx, uint64(0))
 
@@ -689,7 +689,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.imageLightboxDialog(cx),
 					a.messageExportOverlay(cx),
 					a.toastOverlay(cx),
-					a.profileBanner(cx),
+					a.diagnosticBanner(cx),
 				},
 			},
 		},

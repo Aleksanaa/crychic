@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 
 	"crychic"
 	"crychic/internal/applog"
+	"crychic/internal/config"
 	"crychic/internal/locales"
 	"crychic/internal/profiling"
 	"crychic/internal/uiprof"
@@ -24,9 +26,17 @@ import (
 // exportDiagnostics collects app metadata, startup crash traces, recent log
 // segments, the last finished profile recording, and UI trace recordings
 // into a zip archive off the engine goroutine, then prompts where to save
-// it. cx must outlive the settings page (the root scope).
-func (a *App) exportDiagnostics(cx *core.Scope) {
+// it. cx must outlive the settings page (the root scope). done, if not nil,
+// runs once the save prompt closes, saved or not, with false when the
+// archive could not be built or an export is already running.
+func (a *App) exportDiagnostics(cx *core.Scope, done func(ok bool)) {
+	finish := func(ok bool) {
+		if done != nil {
+			done(ok)
+		}
+	}
 	if a.diagnosticsExporting == nil || a.diagnosticsExporting.Get() {
+		finish(false)
 		return
 	}
 	a.diagnosticsExporting.Set(true)
@@ -72,6 +82,7 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 			if err != nil {
 				a.diagnosticsExporting.Set(false)
 				a.showToast(locales.SettingsAboutExportFailed(cx, err.Error()))
+				finish(false)
 				return
 			}
 			name := "crychic-diagnostics-" + time.Now().Format("20060102-150405") + ".zip"
@@ -83,6 +94,7 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 				case saved:
 					a.showToast(locales.DlSavedToast(cx, filepath.Base(path)))
 				}
+				finish(true)
 			})
 		})
 	}()
@@ -163,19 +175,23 @@ func (a *App) copyEnvironmentInfo(cx *core.Scope) {
 	a.showToast(locales.SettingsAboutCopiedEnvironment(cx))
 }
 
-// profileState is the developer profile recording lifecycle.
-type profileState int
+// diagnosticState is the diagnostic mode lifecycle of this launch.
+type diagnosticState int
 
 const (
-	profileIdle profileState = iota
-	profileRecording
-	profileSaving
+	diagnosticOff diagnosticState = iota
+	diagnosticOn
+	// diagnosticLeaving stops the recording and exports diagnostics before
+	// restarting in normal mode.
+	diagnosticLeaving
 )
 
-// SetProfileRecording hands a recording started at launch to the App, so the
-// developer settings can show and stop it. Call before Root.
-func (a *App) SetProfileRecording(rec *profiling.Recorder) {
+// SetDiagnosticMode marks this launch as started in diagnostic mode and
+// hands over the profile recording started at launch, nil if it could not
+// start. Call before Root.
+func (a *App) SetDiagnosticMode(rec *profiling.Recorder) {
 	a.profileMu.Lock()
+	a.diagnosticSince = time.Now()
 	a.profileRec = rec
 	a.profileMu.Unlock()
 }
@@ -190,55 +206,51 @@ func (a *App) StopProfileRecording() error {
 	return rec.Stop()
 }
 
-// profileStartedAt is when the running recording began, or zero.
-func (a *App) profileStartedAt() time.Time {
-	a.profileMu.Lock()
-	defer a.profileMu.Unlock()
-	if a.profileRec == nil {
-		return time.Time{}
+// restartInDiagnosticMode asks the next launch to start in diagnostic mode
+// and restarts.
+func (a *App) restartInDiagnosticMode(cx *core.Scope) {
+	if a.dirs.Data == "" {
+		a.showToast(locales.SettingsDevDiagnosticUnavailable(cx))
+		return
 	}
-	return a.profileRec.Started()
+	if err := config.RequestDiagnosticLaunch(a.dirs.Data); err != nil {
+		a.showToast(locales.SettingsDevDiagnosticFailed(cx, err.Error()))
+		return
+	}
+	desktop.RequestRestart(cx)
 }
 
-// toggleProfileRecording starts a recording of profiling.AllKinds, or
-// stops the running one off the engine goroutine because the final heap
-// snapshot forces a garbage collection.
-func (a *App) toggleProfileRecording(cx *core.Scope) {
-	switch a.profileState.Get() {
-	case profileIdle:
-		if a.dirs.Cache == "" {
-			a.showToast(locales.SettingsDevProfileUnavailable(cx))
-			return
-		}
-		rec, err := profiling.Start(profiling.Dir(a.dirs.Cache), profiling.AllKinds)
-		if err != nil {
-			a.showToast(locales.SettingsDevProfileFailed(cx, err.Error()))
-			return
-		}
-		a.SetProfileRecording(rec)
-		a.profileState.Set(profileRecording)
-	case profileRecording:
-		a.profileState.Set(profileSaving)
-		go func() {
-			err := a.StopProfileRecording()
-			cx.Post(func() {
-				a.profileState.Set(profileIdle)
-				if err != nil {
-					a.showToast(locales.SettingsDevProfileFailed(cx, err.Error()))
+// restartInNormalMode stops the recording off the engine goroutine, because
+// the final heap snapshot forces a garbage collection, then exports
+// diagnostics and restarts whether or not they were saved.
+func (a *App) restartInNormalMode(cx *core.Scope) {
+	if a.diagnosticState.Get() != diagnosticOn || a.diagnosticsExporting.Get() {
+		return
+	}
+	a.diagnosticState.Set(diagnosticLeaving)
+	go func() {
+		err := a.StopProfileRecording()
+		cx.Post(func() {
+			if err != nil {
+				a.showToast(locales.SettingsDevDiagnosticFailed(cx, err.Error()))
+			}
+			a.exportDiagnostics(cx, func(ok bool) {
+				if !ok {
+					a.diagnosticState.Set(diagnosticOn)
 					return
 				}
-				a.showToast(locales.SettingsDevProfileSaved(cx))
+				desktop.RequestRestart(cx)
 			})
-		}()
-	}
+		})
+	}()
 }
 
-// profileBanner is a top-center accent pill shown while a profile is
-// recording, so the run is visibly not in its normal state. Pressing it opens Developer
-// settings, where the recording can be stopped.
-func (a *App) profileBanner(cx *core.Scope) core.Node {
+// diagnosticBanner is a top-center accent pill shown in diagnostic mode, so
+// the run is visibly not in its normal state. Pressing it opens Developer
+// settings, where the app can restart in normal mode.
+func (a *App) diagnosticBanner(cx *core.Scope) core.Node {
 	return core.Show{
-		When: func() bool { return a.profileState != nil && a.profileState.Get() != profileIdle },
+		When: func() bool { return a.diagnosticState != nil && a.diagnosticState.Get() != diagnosticOff },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{
@@ -276,7 +288,7 @@ func (a *App) profileBanner(cx *core.Scope) core.Node {
 								},
 							},
 							core.Text{
-								ContentFunc: func() string { return locales.ProfileBanner(cx) },
+								ContentFunc: func() string { return locales.DiagnosticBanner(cx) },
 								StyleFunc: func() core.Style {
 									return core.Style{
 										Color:      a.palette().AccentFG,
@@ -323,7 +335,8 @@ type diagState struct {
 	exitReportSaving     bool
 	startupCrashes       []applog.Crash
 	diagnosticsExporting *core.Signal[bool]
-	profileState         *core.Signal[profileState]
+	diagnosticState      *core.Signal[diagnosticState]
 	profileMu            sync.Mutex
+	diagnosticSince      time.Time
 	profileRec           *profiling.Recorder
 }

@@ -479,15 +479,14 @@ settingsAboutVersion: Version
 settingsAboutCommit: Commit
 settingsDevGroupTools: Developer Tools
 settingsDevShowMessageProperties: Show message properties in right-click menu
-settingsDevProfileStart: Start Profile Recording
-settingsDevProfileStop: Stop Profile Recording
-settingsDevProfileDesc: Record CPU, memory, and concurrency activity until stopped, for exported diagnostics
-settingsDevProfileRecording: "Recording since {time}"
-settingsDevProfileSaving: Saving recording…
-settingsDevProfileSaved: Profile saved. Export diagnostics to share it
-settingsDevProfileFailed: "Could not record profile: {err}"
-settingsDevProfileUnavailable: Profile recording is unavailable
-profileBanner: Recording profile
+settingsDevDiagnosticEnter: Restart in Diagnostic Mode
+settingsDevDiagnosticLeave: Restart in Normal Mode
+settingsDevDiagnosticDesc: Restart with detailed logs, performance recording, and a frame rate overlay
+settingsDevDiagnosticActive: "Since {time}. Diagnostics are exported before restarting"
+settingsDevDiagnosticExporting: Preparing diagnostics…
+settingsDevDiagnosticFailed: "Could not switch diagnostic mode: {err}"
+settingsDevDiagnosticUnavailable: Diagnostic mode is unavailable
+diagnosticBanner: Diagnostic mode
 settingsAboutGroupDiagnostics: Diagnostics
 settingsAboutExportDiagnostics: Export Diagnostics…
 settingsAboutExportDiagnosticsDesc: Save recent logs and crash reports

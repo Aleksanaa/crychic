@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -202,70 +203,76 @@ func TestAboutOpenLogsFolder(t *testing.T) {
 	}
 }
 
-func TestProfileRecordingStartStop(t *testing.T) {
-	cacheDir := t.TempDir()
-	a := NewApp(config.Dirs{Config: t.TempDir(), Cache: cacheDir}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
-	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
-	t.Cleanup(func() { _ = a.StopProfileRecording() })
+// linuxDesktop runs a test as a desktop app, where restarting is available.
+var linuxDesktop = nsgotest.Environment(core.Environment{OS: core.OSLinux, Locale: "en-US"})
+
+func TestDiagnosticModeRestartRequestsDiagnosticLaunch(t *testing.T) {
+	dataDir := t.TempDir()
+	a := NewApp(config.Dirs{Config: t.TempDir(), Data: dataDir}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), linuxDesktop)
 
 	a.openSettingsTab("development")
 	app.Advance(0)
-	app.Press("text:Start Profile Recording")
+	app.Press("text:Restart in Diagnostic Mode")
 	app.Advance(0)
-	app.Find("text:Recording profile")
-	app.Press("text:Stop Profile Recording")
-	// Stopping runs off the engine goroutine.
-	deadline := time.Now().Add(5 * time.Second)
-	for !app.Exists("text:Start Profile Recording") {
-		if time.Now().After(deadline) {
-			t.Fatal("recording did not stop")
-		}
-		time.Sleep(10 * time.Millisecond)
-		app.Advance(0)
+	if app.Restarts != 1 {
+		t.Fatalf("restarts = %d, want 1", app.Restarts)
 	}
-	if app.Exists("text:Recording profile") {
-		t.Fatal("banner should hide after the recording stops")
-	}
-	files, err := profiling.LatestFiles(profiling.Dir(cacheDir))
-	// AllKinds profiles + meta.json; heap also writes memory.json and, on
-	// Linux, the two /proc/self copies (see profiling.snapshot).
-	want := len(profiling.AllKinds) + 2 // meta.json, memory.json
-	if runtime.GOOS == "linux" {
-		want += 2 // proc-smaps_rollup.txt, proc-status.txt
-	}
-	if err != nil || len(files) != want {
-		t.Fatalf("latest files = %v, %v; want %d files", files, err, want)
+	if got, err := config.TakeDiagnosticLaunch(dataDir); !got || err != nil {
+		t.Fatalf("diagnostic launch requested = %v, %v", got, err)
 	}
 }
 
-func TestProfileRecordingFromLaunch(t *testing.T) {
-	cacheDir := t.TempDir()
-	rec, err := profiling.Start(profiling.Dir(cacheDir), []profiling.Kind{profiling.Goroutine})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := NewApp(config.Dirs{Config: t.TempDir(), Cache: cacheDir}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
-	a.SetProfileRecording(rec)
-	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
-
-	app.Find("text:Recording profile")
-	if err := a.StopProfileRecording(); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.StopProfileRecording(); err != nil {
-		t.Fatalf("second stop: %v", err)
-	}
-}
-
-func TestProfileRecordingUnavailable(t *testing.T) {
+func TestDiagnosticModeUnavailable(t *testing.T) {
 	a := NewApp(config.Dirs{Config: t.TempDir()}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
 
 	a.openSettingsTab("development")
 	app.Advance(0)
-	app.Press("text:Start Profile Recording")
+	app.Press("text:Restart in Diagnostic Mode")
 	app.Advance(0)
-	app.Find("text:Profile recording is unavailable")
+	app.Find("text:Diagnostic mode is unavailable")
+	if app.Restarts != 0 {
+		t.Fatalf("restarts = %d, want 0", app.Restarts)
+	}
+}
+
+func TestDiagnosticModeLeaveExportsThenRestarts(t *testing.T) {
+	cacheDir := t.TempDir()
+	rec, err := profiling.Start(profiling.Dir(cacheDir), []profiling.Kind{profiling.Goroutine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: t.TempDir(), Cache: cacheDir}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	a.SetDiagnosticMode(rec)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), linuxDesktop)
+	app.Find("text:Diagnostic mode")
+
+	out := filepath.Join(t.TempDir(), "diag.zip")
+	app.SaveFile = func(nsgotest.FileSave) string { return out }
+	a.openSettingsTab("development")
+	app.Advance(0)
+	app.Press("text:Restart in Normal Mode")
+	deadline := time.Now().Add(5 * time.Second)
+	for app.Restarts == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("did not restart after export")
+		}
+		time.Sleep(10 * time.Millisecond)
+		app.Advance(0)
+	}
+	zr, err := zip.OpenReader(out)
+	if err != nil {
+		t.Fatalf("saved file is not a zip: %v", err)
+	}
+	defer zr.Close()
+	var names []string
+	for _, f := range zr.File {
+		names = append(names, f.Name)
+	}
+	if !slices.Contains(names, "profiles/goroutine.pprof") {
+		t.Fatalf("exported %v, want the stopped profile", names)
+	}
 }
 
 func TestAboutOpenLogsFolderUnavailable(t *testing.T) {
