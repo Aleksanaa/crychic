@@ -488,6 +488,8 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		return m.Reactions
 	}
 
+	forwardNode := a.forwardAttribution(msgAt)
+
 	replyNode := core.Show{
 		When: func() bool {
 			m := msgAt()
@@ -1930,6 +1932,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 									}
 								},
 							},
+							forwardNode,
 							// Inline image / sticker or file attachment (when applicable)
 							inlineImageNode,
 							attachmentNode,

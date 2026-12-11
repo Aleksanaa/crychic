@@ -119,3 +119,44 @@ func TestFormatForwardedEmotePreview(t *testing.T) {
 		t.Fatalf("own forward preview sender = %q, want You", sender)
 	}
 }
+
+func TestTimelineShowsForwardAttribution(t *testing.T) {
+	t0 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	a, app := newUserPillTimelineApp(t,
+		&state.Message{
+			EventID: "$fwd", Sender: "@bob:example.org", SenderName: "Bob", Timestamp: t0,
+			MsgType: string(event.MsgText), Body: "Meeting starts at noon.",
+			Forward: &state.Forward{
+				Sender: "@alice:example.org", SenderName: "Alice",
+				RoomID: "!source:example.org", RoomName: "Announcements", EventID: "$orig:example.org",
+				OriginTS: t0.Add(-time.Hour),
+			},
+		},
+		&state.Message{
+			EventID: "$anon", Sender: "@bob:example.org", SenderName: "Bob", Timestamp: t0.Add(time.Hour),
+			MsgType: string(event.MsgText), Body: "No one to credit.", Forward: &state.Forward{},
+		},
+	)
+	requireTexts(t, app, "Forwarded from", "Forwarded message", "Meeting starts at noon.")
+	if n := len(app.Query("id:forward-attribution")); n != 2 {
+		t.Fatalf("attribution lines = %d, want one per forward", n)
+	}
+	if n := len(app.Query("id:forward-room-pill")); n != 1 {
+		t.Fatalf("room pills = %d, want one for the forward that names its room", n)
+	}
+	app.Press("id:forward-sender-pill")
+	app.Advance(0)
+	if got := a.userDetailsID.Get(); got != "@alice:example.org" {
+		t.Fatalf("forward sender pill opened details for %q", got)
+	}
+}
+
+func TestEstimateChatRowHeightForward(t *testing.T) {
+	m := &state.Message{Sender: "@bob:x.org", MsgType: string(event.MsgText), Body: "hi"}
+	plain := estimateChatRowHeight(chatRow{Kind: chatRowMessage, Msg: m}, 600)
+	fw := *m
+	fw.Forward = &state.Forward{}
+	if got := estimateChatRowHeight(chatRow{Kind: chatRowMessage, Msg: &fw}, 600); got != plain+forwardRowHeight {
+		t.Fatalf("forward estimate = %v, want %v plus the attribution line", got, plain)
+	}
+}

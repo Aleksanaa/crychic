@@ -1049,6 +1049,9 @@ msgOpenHostURL: "打开 {host}\n{url}"
 msgMentionLabel: "提及 {name}"
 msgEmote: "* {actor} {action}"
 msgForwardGenericActor: 发送者
+msgForwardedFrom: "转发自 {sender}"
+msgForwardedMessage: 转发的消息
+msgForwardOriginallySent: "原消息发送于 {time}"
 msgCopyLink: 复制链接
 msgCopiedLink: 已复制链接
 msgReactionUpdateFailed: "无法更新回应：{err}"

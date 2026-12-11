@@ -1119,6 +1119,9 @@ msgOpenHostURL: "Open {host}\n{url}"
 msgMentionLabel: "Mention {name}"
 msgEmote: "* {actor} {action}"
 msgForwardGenericActor: Sender
+msgForwardedFrom: "Forwarded from {sender}"
+msgForwardedMessage: Forwarded message
+msgForwardOriginallySent: "Originally sent {time}"
 msgCopyLink: Copy Link
 msgCopiedLink: Copied link
 msgReactionUpdateFailed: "Failed to update reaction: {err}"
