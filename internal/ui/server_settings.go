@@ -17,9 +17,11 @@ import (
 	"crychic/internal/matrix"
 )
 
-// serverInfoView holds the server settings page state. The expanded flags
-// outlive a refresh, so reloading never collapses a list the user opened.
+// serverInfoView holds the server page state. The expanded flags outlive a
+// refresh, so reloading never collapses a list the user opened.
 type serverInfoView struct {
+	// serverName is the server shown, or "" for the account's own.
+	serverName       string
 	info             *core.Signal[*matrix.ServerInfo]
 	loading          *core.Signal[bool]
 	err              *core.Signal[string]
@@ -37,14 +39,27 @@ func newServerInfoView(cx *core.Scope) *serverInfoView {
 	}
 }
 
-func (a *App) fetchServerInfo(ctx context.Context) (matrix.ServerInfo, error) {
+// reset points the view at another server and forgets the previous one.
+func (v *serverInfoView) reset(serverName string) {
+	v.serverName = serverName
+	v.info.Set(nil)
+	v.err.Set("")
+	v.loading.Set(false)
+	v.specExpanded.Set(false)
+	v.featuresExpanded.Set(false)
+}
+
+func (a *App) fetchServerInfo(ctx context.Context, serverName string) (matrix.ServerInfo, error) {
 	if a.fetchServerInfoFn != nil {
-		return a.fetchServerInfoFn(ctx)
+		return a.fetchServerInfoFn(ctx, serverName)
 	}
 	if a.matrix == nil {
 		return matrix.ServerInfo{}, matrix.ErrClientUnavailable
 	}
-	return a.matrix.FetchServerInfo(ctx)
+	if serverName == "" {
+		return a.matrix.FetchServerInfo(ctx)
+	}
+	return a.matrix.FetchRemoteServerInfo(ctx, serverName)
 }
 
 // refreshServerInfo reloads the page in the background and keeps the
@@ -54,9 +69,13 @@ func (a *App) refreshServerInfo(cx *core.Scope, v *serverInfoView) {
 		return
 	}
 	v.loading.Set(true)
+	serverName := v.serverName
 	go func() {
-		info, err := a.fetchServerInfo(context.Background())
+		info, err := a.fetchServerInfo(context.Background(), serverName)
 		cx.Post(func() {
+			if v.serverName != serverName {
+				return
+			}
 			v.loading.Set(false)
 			if err != nil {
 				v.err.Set(formatMatrixError(locales.For(cx), err))
@@ -68,7 +87,7 @@ func (a *App) refreshServerInfo(cx *core.Scope, v *serverInfoView) {
 	}()
 }
 
-func (a *App) serverSettingsPage(cx *core.Scope, v *serverInfoView) core.Node {
+func (a *App) serverInfoPage(cx *core.Scope, v *serverInfoView) core.Node {
 	return core.View{
 		Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}},
 		Children: []core.Node{
@@ -95,7 +114,7 @@ func (a *App) serverSettingsPage(cx *core.Scope, v *serverInfoView) core.Node {
 					Children: []core.Node{
 						a.serverOverviewGroup(cx, info),
 						core.Dynamic(func(cx *core.Scope) core.Node { return a.serverProtocolGroup(cx, info.Versions, v) }),
-						a.serverCapabilitiesGroup(cx, info.Capabilities),
+						a.serverCapabilitiesGroup(cx, info),
 						a.serverAuthGroup(cx, info.Auth),
 						a.serverSupportGroup(cx, info.Support),
 						a.serverEndpointsGroup(cx, info.Endpoints),
@@ -113,6 +132,12 @@ func (a *App) serverOverviewGroup(cx *core.Scope, info *matrix.ServerInfo) core.
 			return locales.SettingsServerUnknown(cx)
 		}
 		return strings.TrimSpace(info.Software.Name + " " + info.Software.Version)
+	}
+	federationHost := func() string {
+		if info.FederationHost == "" {
+			return locales.SettingsServerUnknown(cx)
+		}
+		return info.FederationHost
 	}
 	identityServer := func() string {
 		switch {
@@ -142,6 +167,7 @@ func (a *App) serverOverviewGroup(cx *core.Scope, info *matrix.ServerInfo) core.
 			}),
 			nil,
 		),
+		a.adwMonoActionRowFunc(cx, func() string { return locales.SettingsServerFederationHost(cx) }, federationHost, nil, nil),
 		a.adwMonoActionRowFunc(cx, func() string { return locales.SettingsServerSoftware(cx) }, software, nil, nil),
 		a.adwMonoActionRowFunc(cx, func() string { return locales.SettingsServerIdentityServer(cx) }, identityServer, nil, nil),
 	)
@@ -220,7 +246,13 @@ func (a *App) serverValueRow(cx *core.Scope, title, value func() string) core.No
 	}, nil)
 }
 
-func (a *App) serverCapabilitiesGroup(cx *core.Scope, caps *matrix.ServerCapabilityInfo) core.Node {
+// serverCapabilitiesGroup is empty for a remote server, which only tells
+// its own accounts what they may do.
+func (a *App) serverCapabilitiesGroup(cx *core.Scope, info *matrix.ServerInfo) core.Node {
+	if info.Remote {
+		return core.Group{}
+	}
+	caps := info.Capabilities
 	unknown := func() string { return locales.SettingsServerUnknown(cx) }
 	allowed := func(get func(*matrix.ServerCapabilityInfo) bool) func() string {
 		if caps == nil {

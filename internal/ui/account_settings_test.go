@@ -48,7 +48,7 @@ func TestSwitchingSettingsTabsSkipsProfileRefetch(t *testing.T) {
 func TestDeveloperTabsFollowDeveloperMode(t *testing.T) {
 	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
 	var fetches atomic.Int32
-	a.fetchServerInfoFn = func(context.Context) (matrix.ServerInfo, error) {
+	a.fetchServerInfoFn = func(context.Context, string) (matrix.ServerInfo, error) {
 		fetches.Add(1)
 		return matrix.ServerInfo{ServerName: "example.org"}, nil
 	}

@@ -1078,6 +1078,13 @@ func (a *App) userDetailsDialog(cx *core.Scope) core.Node {
 								return a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsEncryptionSecurity(cx) }, nil, secRows...)
 							}))
 						}
+						userServer := d.UserID.Homeserver()
+						groups = append(groups, core.Show{
+							When: a.developerMode.Get,
+							Then: func(cx *core.Scope) core.Node {
+								return a.adwPreferencesGroupFunc(cx, nil, nil, a.serverRow(cx, userServer))
+							},
+						})
 						if !d.IsSelf {
 							userID := d.UserID
 							groups = append(groups, a.adwPreferencesGroupFunc(cx, nil, nil,

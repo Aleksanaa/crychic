@@ -12,12 +12,14 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
+	"maunium.net/go/mautrix/id"
+
 	"crychic/internal/config"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
 
-func newServerSettingsTestApp(t *testing.T, fetch func(context.Context) (matrix.ServerInfo, error)) (*App, *nsgotest.App) {
+func newServerSettingsTestApp(t *testing.T, fetch func(ctx context.Context, serverName string) (matrix.ServerInfo, error)) (*App, *nsgotest.App) {
 	t.Helper()
 	st := state.NewStore()
 	st.WithLock(func(s *state.Store) {
@@ -40,7 +42,7 @@ func newServerSettingsTestApp(t *testing.T, fetch func(context.Context) (matrix.
 
 func TestServerSettingsShowsDetails(t *testing.T) {
 	var calls atomic.Int32
-	a, app := newServerSettingsTestApp(t, func(context.Context) (matrix.ServerInfo, error) {
+	a, app := newServerSettingsTestApp(t, func(context.Context, string) (matrix.ServerInfo, error) {
 		calls.Add(1)
 		return matrix.ServerInfo{
 			ServerName:    "example.org",
@@ -125,18 +127,18 @@ func TestServerSettingsShowsDetails(t *testing.T) {
 }
 
 func TestServerSettingsUnknownParts(t *testing.T) {
-	a, app := newServerSettingsTestApp(t, func(context.Context) (matrix.ServerInfo, error) {
+	a, app := newServerSettingsTestApp(t, func(context.Context, string) (matrix.ServerInfo, error) {
 		return matrix.ServerInfo{ServerName: "example.org", HomeserverURL: "https://matrix.example.org"}, nil
 	})
 
 	a.openSettingsTab("server")
 	waitUntil(t, app, "server details loaded", func() bool { return slices.Contains(app.Texts(), "example.org") })
 
-	// Software, identity server, spec versions, features, default room
-	// version, stable room versions, upload limit, four permissions,
-	// sign-in methods and contacts.
-	if got := len(app.Query("text:Unknown")); got != 13 {
-		t.Fatalf("Unknown values = %d, want 13; texts %v", got, app.Texts())
+	// Federation address, software, identity server, spec versions,
+	// features, default room version, stable room versions, upload limit,
+	// four permissions, sign-in methods and contacts.
+	if got := len(app.Query("text:Unknown")); got != 14 {
+		t.Fatalf("Unknown values = %d, want 14; texts %v", got, app.Texts())
 	}
 	if got := len(app.Query("text:Manage Account")); got != 0 {
 		t.Fatalf("Manage Account rows = %d, want 0", got)
@@ -144,7 +146,7 @@ func TestServerSettingsUnknownParts(t *testing.T) {
 }
 
 func TestServerSettingsLocalizedAndProfileMovesHomeserver(t *testing.T) {
-	a, app := newServerSettingsTestApp(t, func(context.Context) (matrix.ServerInfo, error) {
+	a, app := newServerSettingsTestApp(t, func(context.Context, string) (matrix.ServerInfo, error) {
 		return matrix.ServerInfo{ServerName: "example.org", HomeserverURL: "https://matrix.example.org"}, nil
 	})
 
@@ -158,4 +160,59 @@ func TestServerSettingsLocalizedAndProfileMovesHomeserver(t *testing.T) {
 	a.openSettingsTab("server")
 	waitUntil(t, app, "server details loaded", func() bool { return slices.Contains(app.Texts(), "example.org") })
 	requireTexts(t, app, "服务器", "概览", "主服务器", "未知")
+}
+
+func TestUserDetailsOpensServerDetails(t *testing.T) {
+	var remoteFetches atomic.Int32
+	a, app := newServerSettingsTestApp(t, func(_ context.Context, serverName string) (matrix.ServerInfo, error) {
+		if serverName == "" {
+			return matrix.ServerInfo{ServerName: "example.org", HomeserverURL: "https://matrix.example.org"}, nil
+		}
+		remoteFetches.Add(1)
+		return matrix.ServerInfo{
+			ServerName:     serverName,
+			HomeserverURL:  "https://matrix." + serverName,
+			Remote:         true,
+			FederationHost: "matrix." + serverName + ":443",
+			Software:       &matrix.ServerSoftware{Name: "Conduit", Version: "0.9"},
+		}, nil
+	})
+	openUser := func(uid id.UserID) {
+		a.userDetailsData.Set(&matrix.UserDetails{UserID: uid, DisplayName: "Bob", Abbr: "B"})
+		a.userDetailsID.Set(uid)
+		app.Settle()
+	}
+
+	openUser("@bob:remote.org")
+	app.Press(`role:dialog >> text:"Server"`)
+	waitUntil(t, app, "remote server loaded", func() bool { return slices.Contains(app.Texts(), "Conduit 0.9") })
+	requireTexts(t, app, "https://matrix.remote.org", "matrix.remote.org:443")
+	if app.Exists(`text:"Capabilities"`) {
+		t.Fatal("capabilities shown for a remote server")
+	}
+	if n := remoteFetches.Load(); n != 1 {
+		t.Fatalf("remote fetches = %d, want 1", n)
+	}
+	a.serverDetailsName.Set("")
+	a.userDetailsID.Set("")
+	app.Settle()
+
+	// The account's own server opens on the Server settings tab instead.
+	openUser("@carol:example.org")
+	app.Press(`role:dialog >> text:"Server"`)
+	app.Settle()
+	if a.userDetailsID.Get() != "" || !a.settingsOpen.Get() || a.settingsTab.Get() != "server" || a.serverDetailsName.Get() != "" {
+		t.Fatalf("own server: details %q, settings %v %q, server dialog %q", a.userDetailsID.Get(), a.settingsOpen.Get(), a.settingsTab.Get(), a.serverDetailsName.Get())
+	}
+	a.settingsOpen.Set(false)
+	app.Settle()
+
+	a.setDeveloperMode(false)
+	openUser("@bob:remote.org")
+	if app.Exists(`role:dialog >> text:"Server"`) {
+		t.Fatal("server row shown with developer mode off")
+	}
+	if n := remoteFetches.Load(); n != 1 {
+		t.Fatalf("remote fetches = %d, want 1", n)
+	}
 }

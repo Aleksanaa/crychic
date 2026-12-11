@@ -472,6 +472,8 @@ settingsServerLoginPassword: Password
 settingsServerManageAccount: Manage Account
 settingsServerGroupSupport: Support
 settingsServerGroupEndpoints: Endpoints
+settingsServerFederationHost: Federation Address
+detailsServer: Server
 settingsServerContacts: Contacts
 settingsServerRoleAdmin: Administrator
 settingsServerRoleSecurity: Security Contact

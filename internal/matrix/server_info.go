@@ -27,17 +27,23 @@ import (
 
 const serverInfoPartTimeout = 10 * time.Second
 
-// ServerInfo describes the account's homeserver. A nil part means the server
-// did not answer that query, which the UI shows as unknown rather than absent.
+// ServerInfo describes a homeserver. A nil part means the server did not
+// answer that query, which the UI shows as unknown rather than absent.
 type ServerInfo struct {
 	ServerName    string
 	HomeserverURL string
-	Discovery     *ServerDiscovery
-	Software      *ServerSoftware
-	Versions      *ServerVersions
-	Capabilities  *ServerCapabilityInfo
-	Auth          *ServerAuth
-	Support       *ServerSupport
+	// Remote marks a server the account is not on. It answers only requests
+	// that need no account, so Capabilities stays nil.
+	Remote bool
+	// FederationHost is where other servers reach this one after delegation,
+	// or "" when it could not be resolved.
+	FederationHost string
+	Discovery      *ServerDiscovery
+	Software       *ServerSoftware
+	Versions       *ServerVersions
+	Capabilities   *ServerCapabilityInfo
+	Auth           *ServerAuth
+	Support        *ServerSupport
 	// Endpoints lists every response the parts above came from, in a fixed order.
 	Endpoints []ServerEndpoint
 }
@@ -148,22 +154,45 @@ type serverInfoEndpoints struct {
 	httpClient    *http.Client
 	wellKnownURL  func(serverName, name string) string
 	federationGet func(ctx context.Context, serverName string, path mautrix.PrefixableURLPath, dst any) ([]byte, *http.Response, error)
+	resolve       func(ctx context.Context, serverName string) (*federation.ResolvedServerName, error)
 }
 
-var defaultServerInfoEndpoints = serverInfoEndpoints{
-	httpClient: http.DefaultClient,
-	wellKnownURL: func(serverName, name string) string {
-		return "https://" + serverName + "/.well-known/matrix/" + name
-	},
-	federationGet: federationGet,
+func wellKnownURL(serverName, name string) string {
+	return "https://" + serverName + "/.well-known/matrix/" + name
 }
 
-func federationGet(ctx context.Context, serverName string, path mautrix.PrefixableURLPath, dst any) ([]byte, *http.Response, error) {
-	cli := federation.NewClient("", nil, nil, exhttp.SensibleClientSettings)
-	defer cli.HTTP.CloseIdleConnections()
-	// The target is the user's own homeserver, which may live on a private network.
-	cli.AllowIP = func(net.IP) bool { return true }
-	return cli.MakeFullRequest(ctx, federation.RequestParams{ServerName: serverName, Method: http.MethodGet, Path: path, ResponseJSON: dst})
+// ownServerInfoEndpoints may reach private addresses, where the user's own
+// homeserver often lives.
+func ownServerInfoEndpoints() serverInfoEndpoints {
+	return federationServerInfoEndpoints(http.DefaultClient, func(net.IP) bool { return true })
+}
+
+// remoteServerInfoEndpoints reach only public addresses, so a server name
+// someone else chose cannot steer requests into the local network.
+func remoteServerInfoEndpoints() serverInfoEndpoints {
+	return federationServerInfoEndpoints(newPublicHTTPClient(http.ProxyFromEnvironment), federation.DefaultAllowIP)
+}
+
+func federationServerInfoEndpoints(httpClient *http.Client, allowIP func(net.IP) bool) serverInfoEndpoints {
+	newClient := func() *federation.Client {
+		cli := federation.NewClient("", nil, nil, exhttp.SensibleClientSettings)
+		cli.AllowIP = allowIP
+		return cli
+	}
+	return serverInfoEndpoints{
+		httpClient:   httpClient,
+		wellKnownURL: wellKnownURL,
+		federationGet: func(ctx context.Context, serverName string, path mautrix.PrefixableURLPath, dst any) ([]byte, *http.Response, error) {
+			cli := newClient()
+			defer cli.HTTP.CloseIdleConnections()
+			return cli.MakeFullRequest(ctx, federation.RequestParams{ServerName: serverName, Method: http.MethodGet, Path: path, ResponseJSON: dst})
+		},
+		resolve: func(ctx context.Context, serverName string) (*federation.ResolvedServerName, error) {
+			cli := newClient()
+			defer cli.ExtHTTP.CloseIdleConnections()
+			return federation.ResolveServerName(ctx, serverName, &federation.ResolveServerNameOpts{HTTPClient: cli.ExtHTTP})
+		},
+	}
 }
 
 // pendingEndpoint is a reserved ServerEndpoint slot and the URL that fills it.
@@ -181,7 +210,7 @@ func getClientJSON(ctx context.Context, cli *mautrix.Client, p pendingEndpoint, 
 // FetchServerInfo queries the account's homeserver. Each part is fetched
 // independently, so a failing endpoint only leaves its own part unknown.
 func (s *Service) FetchServerInfo(ctx context.Context) (ServerInfo, error) {
-	return s.fetchServerInfo(ctx, defaultServerInfoEndpoints)
+	return s.fetchServerInfo(ctx, ownServerInfoEndpoints())
 }
 
 func (s *Service) fetchServerInfo(ctx context.Context, ep serverInfoEndpoints) (ServerInfo, error) {
@@ -189,13 +218,35 @@ func (s *Service) fetchServerInfo(ctx context.Context, ep serverInfoEndpoints) (
 		return ServerInfo{}, ErrClientUnavailable
 	}
 	cli := s.client.Client
-	info := ServerInfo{
-		ServerName:    cli.UserID.Homeserver(),
-		HomeserverURL: strings.TrimRight(cli.HomeserverURL.String(), "/"),
+	return s.collectServerInfo(ctx, ep, cli.UserID.Homeserver(), cli), nil
+}
+
+// FetchRemoteServerInfo queries another homeserver, directly from this
+// device, through the requests that need no account there.
+func (s *Service) FetchRemoteServerInfo(ctx context.Context, serverName string) (ServerInfo, error) {
+	ep := remoteServerInfoEndpoints()
+	defer ep.httpClient.CloseIdleConnections()
+	return s.fetchRemoteServerInfo(ctx, ep, serverName)
+}
+
+func (s *Service) fetchRemoteServerInfo(ctx context.Context, ep serverInfoEndpoints, serverName string) (ServerInfo, error) {
+	if !id.ValidateServerName(serverName) {
+		return ServerInfo{}, federation.ErrInvalidServerName
 	}
+	return s.collectServerInfo(ctx, ep, serverName, nil), nil
+}
+
+// collectServerInfo queries serverName through cli, its account's client.
+// Without one the server is remote: its client API is found through its
+// discovery document and only answers requests that need no account.
+func (s *Service) collectServerInfo(ctx context.Context, ep serverInfoEndpoints, serverName string, cli *mautrix.Client) ServerInfo {
+	info := ServerInfo{ServerName: serverName, Remote: cli == nil}
 	var (
-		wg         sync.WaitGroup
-		endpoints  []*ServerEndpoint
+		wg sync.WaitGroup
+		// Each group keeps its slots in call order, so the list stays stable
+		// although the requests finish in any order.
+		clientEPs, wellKnownEPs, federationEPs []*ServerEndpoint
+
 		versions   *mautrix.RespVersions
 		caps       *mautrix.RespCapabilities
 		media      *mautrix.RespMediaConfig
@@ -203,11 +254,9 @@ func (s *Service) fetchServerInfo(ctx context.Context, ep serverInfoEndpoints) (
 		wkClient   mautrix.ClientWellKnown
 		wkSupport  wellKnownSupport
 	)
-	// endpoint reserves the next slot in call order, so the list stays stable
-	// although the requests finish in any order.
-	endpoint := func(rawURL string) pendingEndpoint {
+	reserve := func(group *[]*ServerEndpoint, rawURL string) pendingEndpoint {
 		p := pendingEndpoint{ServerEndpoint: newServerEndpoint(rawURL), url: rawURL}
-		endpoints = append(endpoints, p.ServerEndpoint)
+		*group = append(*group, p.ServerEndpoint)
 		return p
 	}
 	run := func(part string, fn func(context.Context) error) {
@@ -215,44 +264,49 @@ func (s *Service) fetchServerInfo(ctx context.Context, ep serverInfoEndpoints) (
 			partCtx, cancel := context.WithTimeout(ctx, serverInfoPartTimeout)
 			defer cancel()
 			if err := fn(partCtx); err != nil {
-				s.log.Debug().Err(err).Str("part", part).Msg("Failed to fetch server info")
+				s.log.Debug().Err(err).Str("server", serverName).Str("part", part).Msg("Failed to fetch server info")
 			}
 		})
 	}
-	clientPart := func(part string, dst any, path ...any) {
-		p := endpoint(cli.BuildClientURL(path...))
-		run(part, func(ctx context.Context) error { return getClientJSON(ctx, cli, p, dst) })
-	}
-	clientPart("versions", &versions, "versions")
-	clientPart("capabilities", &caps, "v3", "capabilities")
-	clientPart("media_config", &media, "v1", "media", "config")
-	login, oauth := endpoint(cli.BuildClientURL("v3", "login")), endpoint(cli.BuildClientURL("v1", "auth_metadata"))
-	run("auth", func(ctx context.Context) (err error) {
-		info.Auth, err = fetchServerAuth(ctx, cli, login, oauth)
-		return err
-	})
-	if info.ServerName != "" {
-		wellKnownPart := func(part, name string, dst any, parsed func()) {
-			p := endpoint(ep.wellKnownURL(info.ServerName, name))
-			run(part, func(ctx context.Context) error {
-				err := getWellKnown(ctx, ep, p, dst)
-				if err == nil && parsed != nil {
-					parsed()
-				}
-				return err
-			})
+	wellKnown := func(name string, dst any, parsed func()) func(context.Context) error {
+		p := reserve(&wellKnownEPs, ep.wellKnownURL(serverName, name))
+		return func(ctx context.Context) error {
+			err := getWellKnown(ctx, ep, p, dst)
+			if err == nil && parsed != nil {
+				parsed()
+			}
+			return err
 		}
-		wellKnownPart("well_known_client", "client", &wkClient, func() {
+	}
+	if serverName != "" {
+		clientDiscovery := wellKnown("client", &wkClient, func() {
 			info.Discovery = &ServerDiscovery{IdentityServer: strings.TrimRight(wkClient.IdentityServer.BaseURL, "/")}
 		})
-		wellKnownPart("well_known_support", "support", &wkSupport, func() {
+		if cli == nil {
+			partCtx, cancel := context.WithTimeout(ctx, serverInfoPartTimeout)
+			if err := clientDiscovery(partCtx); err != nil {
+				s.log.Debug().Err(err).Str("server", serverName).Str("part", "well_known_client").Msg("Failed to fetch server info")
+			}
+			cancel()
+			cli = anonymousClient(ep, serverName, wkClient.Homeserver.BaseURL)
+		} else {
+			run("well_known_client", clientDiscovery)
+		}
+		run("well_known_support", wellKnown("support", &wkSupport, func() {
 			info.Support = serverSupportFrom(&wkSupport)
+		}))
+		run("well_known_server", wellKnown("server", nil, nil))
+		run("federation_resolve", func(ctx context.Context) error {
+			resolved, err := ep.resolve(ctx, serverName)
+			if err == nil {
+				info.FederationHost = resolved.HostHeader
+			}
+			return err
 		})
-		wellKnownPart("well_known_server", "server", nil, nil)
 		federationPart := func(part string, path mautrix.PrefixableURLPath, dst any) {
-			p := endpoint(mautrix.BuildURL(&url.URL{}, path.FullPath()...).String())
+			p := reserve(&federationEPs, mautrix.BuildURL(&url.URL{}, path.FullPath()...).String())
 			run(part, func(ctx context.Context) error {
-				body, resp, err := ep.federationGet(ctx, info.ServerName, path, dst)
+				body, resp, err := ep.federationGet(ctx, serverName, path, dst)
 				p.record(resp, body, err)
 				return err
 			})
@@ -260,10 +314,29 @@ func (s *Service) fetchServerInfo(ctx context.Context, ep serverInfoEndpoints) (
 		federationPart("federation_version", federation.URLPath{"v1", "version"}, &fedVersion)
 		federationPart("server_keys", federation.KeyURLPath{"v2", "server"}, nil)
 	}
+	if cli != nil {
+		info.HomeserverURL = strings.TrimRight(cli.HomeserverURL.String(), "/")
+		clientPart := func(part string, dst any, path ...any) {
+			p := reserve(&clientEPs, cli.BuildClientURL(path...))
+			run(part, func(ctx context.Context) error { return getClientJSON(ctx, cli, p, dst) })
+		}
+		clientPart("versions", &versions, "versions")
+		if !info.Remote {
+			clientPart("capabilities", &caps, "v3", "capabilities")
+			clientPart("media_config", &media, "v1", "media", "config")
+		}
+		login, oauth := reserve(&clientEPs, cli.BuildClientURL("v3", "login")), reserve(&clientEPs, cli.BuildClientURL("v1", "auth_metadata"))
+		run("auth", func(ctx context.Context) (err error) {
+			info.Auth, err = fetchServerAuth(ctx, cli, login, oauth)
+			return err
+		})
+	}
 	wg.Wait()
 	if versions != nil {
-		// Keep the client's view current, as mautrix's Versions call does.
-		cli.SpecVersions = versions
+		if !info.Remote {
+			// Keep the client's view current, as mautrix's Versions call does.
+			cli.SpecVersions = versions
+		}
 		info.Versions = serverVersionsFrom(versions)
 	}
 	if caps != nil {
@@ -272,11 +345,26 @@ func (s *Service) fetchServerInfo(ctx context.Context, ep serverInfoEndpoints) (
 	if fedVersion != nil && fedVersion.Server.Name != "" {
 		info.Software = &ServerSoftware{Name: fedVersion.Server.Name, Version: fedVersion.Server.Version}
 	}
-	info.Endpoints = make([]ServerEndpoint, len(endpoints))
-	for i, e := range endpoints {
-		info.Endpoints[i] = *e
+	for _, group := range [][]*ServerEndpoint{clientEPs, wellKnownEPs, federationEPs} {
+		for _, e := range group {
+			info.Endpoints = append(info.Endpoints, *e)
+		}
 	}
-	return info, nil
+	return info
+}
+
+// anonymousClient reaches a remote server's client API at the base URL its
+// discovery document names, or at the server name when it names none.
+func anonymousClient(ep serverInfoEndpoints, serverName, baseURL string) *mautrix.Client {
+	if baseURL == "" {
+		baseURL = "https://" + serverName
+	}
+	cli, err := mautrix.NewClient(baseURL, "", "")
+	if err != nil {
+		return nil
+	}
+	cli.Client = ep.httpClient
+	return cli
 }
 
 func serverVersionsFrom(resp *mautrix.RespVersions) *ServerVersions {

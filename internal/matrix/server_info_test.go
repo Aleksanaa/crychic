@@ -15,24 +15,29 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/rs/zerolog"
 	"go.mau.fi/gomuks/pkg/hicli"
 	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/federation"
 )
 
 // newServerInfoTestService serves routes for the client, well-known and
 // federation requests alike. fedErr makes every federation request fail
 // without a response.
-func newServerInfoTestService(t *testing.T, routes map[string]string, fedErr error) (*Service, serverInfoEndpoints) {
+func newServerInfoTestService(t *testing.T, routes map[string]string, fedErr error) (*Service, serverInfoEndpoints, *sync.Map) {
 	t.Helper()
+	var requested sync.Map
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 		if strings.HasSuffix(path, "/media/config") || path == "/_matrix/media/v3/config" {
 			path = "media_config"
 		}
+		requested.Store(path, true)
 		body, ok := routes[path]
+		body = strings.ReplaceAll(body, "{base}", "http://"+r.Host)
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"errcode":"M_UNRECOGNIZED","error":"Unrecognized request"}`))
@@ -81,8 +86,14 @@ func newServerInfoTestService(t *testing.T, routes map[string]string, fedErr err
 			}
 			return body, resp, err
 		},
+		resolve: func(_ context.Context, serverName string) (*federation.ResolvedServerName, error) {
+			if fedErr != nil {
+				return nil, fedErr
+			}
+			return &federation.ResolvedServerName{ServerName: serverName, HostHeader: "matrix.example.org:443"}, nil
+		},
 	}
-	return &Service{log: zerolog.Nop(), client: &hicli.HiClient{Client: cli}}, ep
+	return &Service{log: zerolog.Nop(), client: &hicli.HiClient{Client: cli}}, ep, &requested
 }
 
 func TestFetchServerInfoComplete(t *testing.T) {
@@ -104,7 +115,7 @@ func TestFetchServerInfoComplete(t *testing.T) {
 		"/_matrix/federation/v1/version": `{"server":{"name":"Synapse","version":"1.120.0"}}`,
 		"/_matrix/key/v2/server":         `{"server_name":"example.org","verify_keys":{}}`,
 	}
-	svc, ep := newServerInfoTestService(t, routes, nil)
+	svc, ep, _ := newServerInfoTestService(t, routes, nil)
 
 	info, err := svc.fetchServerInfo(context.Background(), ep)
 	if err != nil {
@@ -115,6 +126,9 @@ func TestFetchServerInfoComplete(t *testing.T) {
 	}
 	if info.Discovery == nil || info.Discovery.IdentityServer != "https://vector.im" {
 		t.Fatalf("discovery = %+v", info.Discovery)
+	}
+	if info.Remote || info.FederationHost != "matrix.example.org:443" {
+		t.Fatalf("remote = %v, federation host = %q", info.Remote, info.FederationHost)
 	}
 	if info.Software == nil || *info.Software != (ServerSoftware{Name: "Synapse", Version: "1.120.0"}) {
 		t.Fatalf("software = %+v", info.Software)
@@ -183,7 +197,7 @@ func TestFetchServerInfoPartialFailure(t *testing.T) {
 		"/_matrix/client/v3/capabilities": "500",
 		"/_matrix/client/v3/login":        `{"flows":[{"type":"m.login.password"}]}`,
 	}
-	svc, ep := newServerInfoTestService(t, routes, errors.New("connection refused"))
+	svc, ep, _ := newServerInfoTestService(t, routes, errors.New("connection refused"))
 
 	info, err := svc.fetchServerInfo(context.Background(), ep)
 	if err != nil {
@@ -192,8 +206,8 @@ func TestFetchServerInfoPartialFailure(t *testing.T) {
 	if info.Capabilities != nil {
 		t.Errorf("capabilities = %+v, want unknown", info.Capabilities)
 	}
-	if info.Software != nil {
-		t.Errorf("software = %+v, want unknown", info.Software)
+	if info.Software != nil || info.FederationHost != "" {
+		t.Errorf("software = %+v, federation host = %q, want unknown", info.Software, info.FederationHost)
 	}
 	if info.Versions == nil || !slices.Equal(info.Versions.Spec, []string{"v1.11"}) || len(info.Versions.UnstableFeatures) != 0 {
 		t.Errorf("versions = %+v", info.Versions)
@@ -220,6 +234,81 @@ func TestFetchServerInfoPartialFailure(t *testing.T) {
 	if e := byPath["/_matrix/federation/v1/version"]; e.Status != 0 || e.Err != "connection refused" {
 		t.Errorf("federation version endpoint = %+v, want no response", e)
 	}
+}
+
+// A remote server is found through its discovery document and asked only
+// what needs no account there.
+func TestFetchRemoteServerInfo(t *testing.T) {
+	routes := map[string]string{
+		"/.well-known/matrix/client":      `{"m.homeserver":{"base_url":"{base}/"}}`,
+		"/_matrix/client/versions":        `{"versions":["v1.12"]}`,
+		"/_matrix/client/v3/login":        `{"flows":[{"type":"m.login.sso"}]}`,
+		"/_matrix/client/v3/capabilities": `{"capabilities":{}}`,
+		"/_matrix/federation/v1/version":  `{"server":{"name":"Conduit","version":"0.9"}}`,
+	}
+	svc, ep, requested := newServerInfoTestService(t, routes, nil)
+
+	info, err := svc.fetchRemoteServerInfo(context.Background(), ep, "example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Remote || info.ServerName != "example.org" || !strings.HasPrefix(info.HomeserverURL, "http://127.0.0.1") {
+		t.Fatalf("overview = %v %q %q", info.Remote, info.ServerName, info.HomeserverURL)
+	}
+	if info.Versions == nil || !slices.Equal(info.Versions.Spec, []string{"v1.12"}) {
+		t.Fatalf("versions = %+v", info.Versions)
+	}
+	if !reflect.DeepEqual(info.Auth, &ServerAuth{SSO: true}) {
+		t.Fatalf("auth = %+v, want SSO only", info.Auth)
+	}
+	if info.Software == nil || info.Software.Name != "Conduit" {
+		t.Fatalf("software = %+v", info.Software)
+	}
+	if info.Capabilities != nil {
+		t.Fatalf("capabilities = %+v, want none for a remote server", info.Capabilities)
+	}
+	for _, path := range []string{"/_matrix/client/v3/capabilities", "/_matrix/client/v1/media/config", "media_config"} {
+		if _, ok := requested.Load(path); ok {
+			t.Errorf("requested %s from a remote server", path)
+		}
+	}
+	var paths []string
+	for _, e := range info.Endpoints {
+		paths = append(paths, e.Path)
+	}
+	wantPaths := []string{
+		"/_matrix/client/versions", "/_matrix/client/v3/login", "/_matrix/client/v1/auth_metadata",
+		"/.well-known/matrix/client", "/.well-known/matrix/support", "/.well-known/matrix/server",
+		"/_matrix/federation/v1/version", "/_matrix/key/v2/server",
+	}
+	if !slices.Equal(paths, wantPaths) {
+		t.Fatalf("endpoint paths = %v, want %v", paths, wantPaths)
+	}
+
+	if _, err := svc.fetchRemoteServerInfo(context.Background(), ep, "bad name/"); !errors.Is(err, federation.ErrInvalidServerName) {
+		t.Fatalf("invalid server name err = %v", err)
+	}
+}
+
+func TestPublicHTTPClientRejectsLocalAddresses(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	t.Cleanup(srv.Close)
+
+	noProxy := newPublicHTTPClient(func(*http.Request) (*url.URL, error) { return nil, nil })
+	if _, err := noProxy.Get(srv.URL); !errors.Is(err, federation.ErrIPFiltered) {
+		t.Fatalf("direct request to %s: err = %v, want ErrIPFiltered", srv.URL, err)
+	}
+
+	// The user's own proxy may live on a local address.
+	proxyURL, _ := url.Parse(srv.URL)
+	viaProxy := newPublicHTTPClient(http.ProxyURL(proxyURL))
+	resp, err := viaProxy.Get("http://example.invalid/")
+	if err != nil {
+		t.Fatalf("request through a local proxy: %v", err)
+	}
+	_ = resp.Body.Close()
 }
 
 func TestFetchServerInfoWithoutClient(t *testing.T) {

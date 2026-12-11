@@ -402,6 +402,8 @@ settingsServerLoginPassword: 密码
 settingsServerManageAccount: 管理账户
 settingsServerGroupSupport: 支持
 settingsServerGroupEndpoints: 端点
+settingsServerFederationHost: 联邦地址
+detailsServer: 服务器
 settingsServerContacts: 联系方式
 settingsServerRoleAdmin: 管理员
 settingsServerRoleSecurity: 安全联系人

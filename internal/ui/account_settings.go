@@ -90,7 +90,7 @@ var settingsSections = []settingsSection{
 	{key: "privacy", label: locales.SettingsTabPrivacy, icon: lucide.Shield, page: func(s *settingsState, cx *core.Scope) core.Node { return s.privacyPage(cx) }},
 	{key: "storage", label: locales.SettingsTabStorage, icon: lucide.HardDrive, page: func(s *settingsState, cx *core.Scope) core.Node { return s.storagePage(cx) }},
 	{key: "devices", label: locales.SettingsTabDevices, icon: lucide.Laptop, page: func(s *settingsState, cx *core.Scope) core.Node { return s.devicesPage(cx) }},
-	{key: "server", label: locales.SettingsTabServer, icon: lucide.Server, page: func(s *settingsState, cx *core.Scope) core.Node { return s.app.serverSettingsPage(cx, s.serverView) }, developer: true},
+	{key: "server", label: locales.SettingsTabServer, icon: lucide.Server, page: func(s *settingsState, cx *core.Scope) core.Node { return s.app.serverInfoPage(cx, s.serverView) }, developer: true},
 	{key: "development", label: locales.SettingsTabDevelopment, icon: lucide.Code, page: func(s *settingsState, cx *core.Scope) core.Node { return s.developmentPage(cx) }, developer: true},
 	{key: "about", label: locales.SettingsTabAbout, icon: lucide.Info, page: func(s *settingsState, cx *core.Scope) core.Node { return s.aboutPage(cx) }},
 }
