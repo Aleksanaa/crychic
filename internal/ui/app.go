@@ -129,8 +129,9 @@ type App struct {
 
 	chatView *chatView
 
-	ownDevices      ownDevicesState
-	getOwnDevicesFn func(ctx context.Context) ([]matrix.OwnDeviceInfo, error)
+	ownDevices        ownDevicesState
+	getOwnDevicesFn   func(ctx context.Context) ([]matrix.OwnDeviceInfo, error)
+	renameOwnDeviceFn func(ctx context.Context, deviceID id.DeviceID, name string) error
 
 	// Optional hook used in tests to supply MSC2545 custom emoji packs without a live DB.
 	customEmojiPacksFn func(id.RoomID) []state.CustomEmojiPack

@@ -4,6 +4,9 @@
 package ui
 
 import (
+	"context"
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -37,14 +40,18 @@ func (a *App) deviceDetailsDialog(cx *core.Scope) core.Node {
 		},
 		Width: 420,
 		Body: []core.Node{
+			// Rebuild only when another device opens, so a list refresh keeps the name draft.
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				dev := device.Get()
-				if dev == nil {
+				var dev matrix.OwnDeviceInfo
+				var ok bool
+				deviceID := d.detailsID.Get()
+				cx.Untrack(func() { dev, ok = d.ownDevice(deviceID) })
+				if !ok {
 					return nil
 				}
 				return core.View{
 					Style:    core.Style{Padding: core.Edges{Left: 20, Right: 20, Top: 12, Bottom: 20}, Gap: 14},
-					Children: a.deviceDetailsGroups(cx, *dev),
+					Children: a.deviceDetailsGroups(cx, dev),
 				}
 			}),
 		},
@@ -53,6 +60,39 @@ func (a *App) deviceDetailsDialog(cx *core.Scope) core.Node {
 
 func (a *App) deviceDetailsGroups(cx *core.Scope, dev matrix.OwnDeviceInfo) []core.Node {
 	deviceID := string(dev.DeviceID)
+	nameInput := core.NewSignal(cx, dev.DisplayName)
+	savedName := core.NewSignal(cx, dev.DisplayName)
+	saving := core.NewSignal(cx, false)
+	hasNameChanges := func() bool {
+		name := strings.TrimSpace(nameInput.Get())
+		return name != "" && name != savedName.Get()
+	}
+	saveName := func() {
+		if saving.Get() || !hasNameChanges() {
+			return
+		}
+		name := strings.TrimSpace(nameInput.Get())
+		saving.Set(true)
+		go func() {
+			err := a.renameOwnDevice(context.Background(), dev.DeviceID, name)
+			cx.Post(func() {
+				saving.Set(false)
+				if err != nil {
+					a.showToast(locales.DeviceRenameFailed(cx, formatMatrixError(locales.For(cx), err)))
+					return
+				}
+				savedName.Set(name)
+				nameInput.Set(name)
+				a.ownDevices.setOwnDeviceName(dev.DeviceID, name)
+			})
+		}()
+	}
+	nameRow := a.adwEntryRowWithSuffixFunc(cx,
+		func() string { return locales.DeviceName(cx) },
+		nil,
+		nameInput, false, saveName,
+		a.adwEntrySaveSuffix("device-save-name", hasNameChanges, saving.Get, saveName),
+	)
 	rows := []core.Node{
 		a.adwMonoActionRowFunc(cx,
 			func() string { return locales.DeviceSessionID(cx) },
@@ -85,7 +125,10 @@ func (a *App) deviceDetailsGroups(cx *core.Scope, dev matrix.OwnDeviceInfo) []co
 			nil, nil,
 		))
 	}
-	return []core.Node{a.adwPreferencesGroupFunc(cx, nil, nil, rows...)}
+	return []core.Node{
+		a.adwPreferencesGroupFunc(cx, nil, nil, nameRow),
+		a.adwPreferencesGroupFunc(cx, nil, nil, rows...),
+	}
 }
 
 func deviceShieldIcon(a *App, verified bool) core.Node {

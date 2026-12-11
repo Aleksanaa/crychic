@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -65,6 +66,31 @@ func (a *App) refreshOwnDevices(cx *core.Scope) {
 			d.list.Set(&list)
 		})
 	}()
+}
+
+func (a *App) renameOwnDevice(ctx context.Context, deviceID id.DeviceID, name string) error {
+	if a.renameOwnDeviceFn != nil {
+		return a.renameOwnDeviceFn(ctx, deviceID, name)
+	}
+	if a.matrix == nil {
+		return matrix.ErrClientUnavailable
+	}
+	return a.matrix.RenameOwnDevice(ctx, deviceID, name)
+}
+
+// setOwnDeviceName updates a listed device's name after a rename succeeded.
+func (d ownDevicesState) setOwnDeviceName(deviceID id.DeviceID, name string) {
+	p := d.list.GetUntracked()
+	if p == nil {
+		return
+	}
+	list := slices.Clone(*p)
+	for i := range list {
+		if list[i].DeviceID == deviceID {
+			list[i].DisplayName = name
+		}
+	}
+	d.list.Set(&list)
 }
 
 // ownDevice returns the listed device with the given ID.

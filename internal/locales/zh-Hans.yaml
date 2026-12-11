@@ -380,6 +380,8 @@ deviceCopiedSessionID: 已复制会话 ID
 deviceVerification: 验证状态
 deviceLastActivity: 最近活动
 deviceLastIP: IP 地址
+deviceName: 名称
+deviceRenameFailed: "无法重命名设备：{err}"
 settingsServerRefresh: 刷新服务器信息
 settingsServerGroupOverview: 概览
 settingsServerName: 服务器名

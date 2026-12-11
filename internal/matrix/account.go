@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
+	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
@@ -222,6 +223,14 @@ func (s *Service) GetOwnDevices(ctx context.Context) ([]OwnDeviceInfo, error) {
 		return strings.Compare(string(a.DeviceID), string(b.DeviceID))
 	})
 	return out, nil
+}
+
+// RenameOwnDevice sets the display name of one of the current account's devices.
+func (s *Service) RenameOwnDevice(ctx context.Context, deviceID id.DeviceID, name string) error {
+	if s.client == nil || s.client.Client == nil {
+		return ErrClientUnavailable
+	}
+	return s.client.Client.SetDeviceInfo(ctx, deviceID, &mautrix.ReqDeviceInfo{DisplayName: strings.TrimSpace(name)})
 }
 
 // GetUserEncryptionInfo returns a user's cross-signing trust, master key, and device list.

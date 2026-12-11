@@ -450,6 +450,8 @@ deviceCopiedSessionID: Copied session ID
 deviceVerification: Verification
 deviceLastActivity: Last Activity
 deviceLastIP: IP Address
+deviceName: Name
+deviceRenameFailed: "Could not rename device: {err}"
 settingsServerRefresh: Refresh server details
 settingsServerGroupOverview: Overview
 settingsServerName: Server Name

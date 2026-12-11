@@ -81,3 +81,25 @@ func TestDeviceDetailsDialogOpensFromRow(t *testing.T) {
 	app.Settle()
 	requireTexts(t, app, "Session ID", "PHONE", "Verification", "Unverified", "IP Address", "192.0.2.1")
 }
+
+func TestDeviceDetailsRename(t *testing.T) {
+	a, app := newDevicesTestApp(t)
+	var gotID id.DeviceID
+	var gotName string
+	a.renameOwnDeviceFn = func(_ context.Context, deviceID id.DeviceID, name string) error {
+		gotID, gotName = deviceID, name
+		return nil
+	}
+	app.Press("label:Phone")
+	app.Settle()
+	app.Type("role:dialog Phone >> role:textbox", " 2 ")
+	app.Press("id:device-save-name")
+	waitUntil(t, app, "device renamed", func() bool { return gotName != "" })
+	app.Settle()
+	if gotID != "PHONE" || gotName != "Phone 2" {
+		t.Fatalf("rename(%q, %q)", gotID, gotName)
+	}
+	if dev, _ := a.ownDevices.ownDevice("PHONE"); dev.DisplayName != "Phone 2" {
+		t.Fatalf("listed name = %q", dev.DisplayName)
+	}
+}
