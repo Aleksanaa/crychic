@@ -348,9 +348,9 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 				headTS = cur.Timestamp
 				headIdx = rowIdx
 				groupHead = rowIdx
-				// An emote head shows no sender header, so follow-ups start
+				// An emote head that names its sender shows no header, so follow-ups start
 				// their own group to keep the sender name visible.
-				if isEmoteMessage(cur) {
+				if emoteReplacesHeader(cur) {
 					headSender = ""
 				}
 			}
@@ -658,6 +658,9 @@ func messageSnapshotsEqual(a, b *state.Message) bool {
 		a.StatusValue != b.StatusValue ||
 		a.StatusPrevValue != b.StatusPrevValue ||
 		a.StatusReason != b.StatusReason {
+		return false
+	}
+	if (a.Forward == nil) != (b.Forward == nil) || (a.Forward != nil && *a.Forward != *b.Forward) {
 		return false
 	}
 	if (a.ReplyTo == nil) != (b.ReplyTo == nil) {

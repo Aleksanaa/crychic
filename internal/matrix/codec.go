@@ -196,6 +196,18 @@ func collapsePreviewSpaces(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// previewUserName is name, else uid's localpart, for a preview line.
+func previewUserName(name string, uid id.UserID) string {
+	name = strings.TrimSpace(name)
+	if name == "" && uid != "" {
+		name = strings.TrimPrefix(string(uid), "@")
+		if colon := strings.IndexByte(name, ':'); colon > 0 {
+			name = name[:colon]
+		}
+	}
+	return name
+}
+
 // BuildMessagePreview builds a locale-independent structured preview for a
 // message. The UI formats it in the active locale.
 func BuildMessagePreview(msg *state.Message, selfUser id.UserID, isDM bool) state.MessagePreview {
@@ -208,14 +220,8 @@ func BuildMessagePreview(msg *state.Message, selfUser id.UserID, isDM bool) stat
 			Status: msg,
 		}
 	}
-	senderName := strings.TrimSpace(msg.SenderName)
-	if senderName == "" && msg.Sender != "" {
-		senderName = strings.TrimPrefix(string(msg.Sender), "@")
-		if colon := strings.IndexByte(senderName, ':'); colon > 0 {
-			senderName = senderName[:colon]
-		}
-	}
-	var p state.MessagePreview
+	senderName := previewUserName(msg.SenderName, msg.Sender)
+	p := state.MessagePreview{Forwarded: msg.Forward != nil}
 	switch {
 	case selfUser != "" && msg.Sender == selfUser:
 		p.SenderSelf = true
@@ -242,6 +248,12 @@ func BuildMessagePreview(msg *state.Message, selfUser id.UserID, isDM bool) stat
 	case msg.Location != nil:
 		p.Kind = state.PreviewLocation
 		p.Text = collapsePreviewSpaces(msg.Location.Description)
+	case msg.MsgType == string(event.MsgEmote) && msg.Forward != nil:
+		// A forwarded emote acts out its original sender, under whoever
+		// forwarded it.
+		p.Kind = state.PreviewEmote
+		p.Text = collapsePreviewSpaces(msg.Body)
+		p.EmoteActorName = previewUserName(msg.Forward.SenderName, msg.Forward.Sender)
 	case msg.MsgType == string(event.MsgEmote):
 		p.Kind = state.PreviewEmote
 		p.Text = collapsePreviewSpaces(msg.Body)

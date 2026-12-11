@@ -367,6 +367,17 @@ func formatMessagePreview(msgs locales.Messages, p state.MessagePreview) (sender
 		}
 		return sender, msgs.PreviewFile()
 	case state.PreviewEmote:
+		if p.Forwarded {
+			// The emote acts out the original sender, under the forwarder.
+			who := p.EmoteActorName
+			if who == "" {
+				who = msgs.MsgForwardGenericActor()
+			}
+			if p.Text == "" {
+				return sender, ""
+			}
+			return sender, msgs.PreviewEmote(who, p.Text)
+		}
 		who := sender
 		if who == "" {
 			who = p.EmoteActorName

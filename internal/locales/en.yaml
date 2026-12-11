@@ -1118,6 +1118,7 @@ msgLocationCopiedCoordinates: Copied coordinates
 msgOpenHostURL: "Open {host}\n{url}"
 msgMentionLabel: "Mention {name}"
 msgEmote: "* {actor} {action}"
+msgForwardGenericActor: Sender
 msgCopyLink: Copy Link
 msgCopiedLink: Copied link
 msgReactionUpdateFailed: "Failed to update reaction: {err}"

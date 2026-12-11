@@ -114,7 +114,7 @@ func estimateChatRowHeight(r chatRow, width core.Points) core.Points {
 	case r.Compact:
 		minH = chatMinCompactHeight
 		baseH = 4
-	case isEmoteMessage(m):
+	case emoteReplacesHeader(m):
 		baseH = messageRowPadTop + messageRowPadBottom
 	}
 	if m == nil {

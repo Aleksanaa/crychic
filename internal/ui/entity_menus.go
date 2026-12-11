@@ -118,6 +118,14 @@ func (a *App) adwRoomToggleMenuItem(cx *core.Scope, roomID func() id.RoomID, t r
 	}
 }
 
+// joinedRoomOr is roomID when the user has joined it, else fallback.
+func (a *App) joinedRoomOr(roomID, fallback id.RoomID) id.RoomID {
+	if a.roomFlag(roomID, func(*state.Room) bool { return true }) {
+		return roomID
+	}
+	return fallback
+}
+
 func (a *App) isServerNoticeRoom(roomID id.RoomID) bool {
 	return a.roomFlag(roomID, func(r *state.Room) bool { return r.IsServerNotice })
 }
@@ -1043,12 +1051,16 @@ func (a *App) linkCustomSpan(cx *core.Scope, c textview.Custom, msgAt func() *st
 	if c.Name == "mx_emote_actor" {
 		uid := id.UserID(c.Attributes["user_id"])
 		fallbackLabel := c.Text
+		actorRoomFn := roomIDFn
+		if from := id.RoomID(c.Attributes["room_id"]); from != "" {
+			actorRoomFn = func() id.RoomID { return a.joinedRoomOr(from, roomIDFn()) }
+		}
 		return core.Span{
 			Content: fallbackLabel,
 			Style:   core.Style{VerticalAlign: core.VerticalAlignMiddle},
 			Attachment: a.adwUserPill(cx, adwUserPillOptions{
 				UserID:       func() id.UserID { return uid },
-				RoomID:       roomIDFn,
+				RoomID:       actorRoomFn,
 				FallbackName: func() string { return fallbackLabel },
 			}),
 		}

@@ -690,6 +690,13 @@ func isEmoteMessage(m *state.Message) bool {
 	return m != nil && m.MsgType == string(event.MsgEmote)
 }
 
+// emoteReplacesHeader reports whether m's row drops the sender header
+// because its emote names the sender. A forwarded emote names the original
+// sender instead, so its row keeps the header naming who forwarded it.
+func emoteReplacesHeader(m *state.Message) bool {
+	return isEmoteMessage(m) && m.Forward == nil
+}
+
 func noticeFontStyle(m *state.Message) core.FontStyle {
 	if m != nil && !m.IsRedacted && m.DecryptionError == "" && m.MsgType == string(event.MsgNotice) {
 		return core.FontStyleItalic
@@ -699,12 +706,38 @@ func noticeFontStyle(m *state.Message) core.FontStyle {
 
 const emoteActionToken = "\uE003"
 
+// emoteActor is who an m.emote acts out. An empty UserID is a generic label
+// that links to no one.
+type emoteActor struct {
+	UserID id.UserID
+	Name   string
+	// RoomID is where UserID's name is looked up; empty for the message's
+	// own room.
+	RoomID id.RoomID
+}
+
+// messageEmoteActor is m's sender, or for a forward the original sender, or
+// the generic label when the forward does not name one (MSC4553).
+func messageEmoteActor(msgs locales.Messages, m *state.Message) emoteActor {
+	fw := m.Forward
+	switch {
+	case fw == nil:
+		return emoteActor{UserID: m.Sender, Name: statusActorFallback(m)}
+	case fw.Sender == "":
+		return emoteActor{Name: msgs.MsgForwardGenericActor()}
+	case fw.SenderName != "":
+		return emoteActor{UserID: fw.Sender, Name: fw.SenderName, RoomID: fw.RoomID}
+	default:
+		return emoteActor{UserID: fw.Sender, Name: string(fw.Sender), RoomID: fw.RoomID}
+	}
+}
+
 // emoteDocument wraps an m.emote body in the localized emote template, with
-// the sender as an "mx_emote_actor" pill so any word order works.
-func emoteDocument(template string, m *state.Message, doc textview.Document) textview.Document {
+// the actor as an "mx_emote_actor" pill so any word order works.
+func emoteDocument(template string, actor emoteActor, doc textview.Document) textview.Document {
 	before, after, _ := strings.Cut(template, emoteActionToken)
-	prefix := emoteTemplateInlines(before, m)
-	suffix := emoteTemplateInlines(after, m)
+	prefix := emoteTemplateInlines(before, actor)
+	suffix := emoteTemplateInlines(after, actor)
 	blocks := slices.Clone(doc.Blocks)
 	if len(prefix) > 0 {
 		if p, ok := firstParagraph(blocks); ok {
@@ -743,21 +776,30 @@ func lastParagraph(blocks []textview.Block) (textview.Paragraph, bool) {
 	return p, ok
 }
 
-func emoteTemplateInlines(s string, m *state.Message) []textview.Inline {
+func emoteTemplateInlines(s string, actor emoteActor) []textview.Inline {
 	var out []textview.Inline
 	before, after, found := strings.Cut(s, pillTokenA)
 	if before != "" {
 		out = append(out, textview.Text{Text: before})
 	}
-	if found {
+	if !found {
+		return out
+	}
+	if actor.UserID == "" {
+		out = append(out, textview.Text{Text: actor.Name})
+	} else {
+		attrs := map[string]string{"user_id": string(actor.UserID)}
+		if actor.RoomID != "" {
+			attrs["room_id"] = string(actor.RoomID)
+		}
 		out = append(out, textview.Custom{
 			Name:       "mx_emote_actor",
-			Text:       statusActorFallback(m),
-			Attributes: map[string]string{"user_id": string(m.Sender)},
+			Text:       actor.Name,
+			Attributes: attrs,
 		})
-		if after != "" {
-			out = append(out, textview.Text{Text: after})
-		}
+	}
+	if after != "" {
+		out = append(out, textview.Text{Text: after})
 	}
 	return out
 }

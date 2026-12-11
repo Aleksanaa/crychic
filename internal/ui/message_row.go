@@ -412,7 +412,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 	}
 	showInsecureDevice := func(inBody bool) bool {
 		m := msgAt()
-		return m != nil && m.SenderDeviceInsecure && !m.IsRedacted && (isCompact() || isEmoteMessage(m)) == inBody
+		return m != nil && m.SenderDeviceInsecure && !m.IsRedacted && (isCompact() || emoteReplacesHeader(m)) == inBody
 	}
 
 	replyAction := func() { a.startReplyToMessage(cs, msgAt()) }
@@ -1794,7 +1794,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						PointerEvents: a.messageContentPointerEvents(),
 					}
 					// A headerless emote head row still holds its avatar.
-					if !isCompact() && isEmoteMessage(msgAt()) {
+					if !isCompact() && emoteReplacesHeader(msgAt()) {
 						s.MinHeight = core.Pt(messageAvatarMarginTop + messageAvatarSize)
 					}
 					return s
@@ -1811,7 +1811,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 						Children: []core.Node{
 							// Header: Sender + Timestamp (only for the first message in a group)
 							core.Show{
-								When: func() bool { return !isCompact() && !isEmoteMessage(msgAt()) },
+								When: func() bool { return !isCompact() && !emoteReplacesHeader(msgAt()) },
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{
@@ -1954,6 +1954,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 													var cachedDocFormatted bool
 													var cachedDocSrc string
 													var cachedDocEmote string
+													var cachedDocActor emoteActor
 													var cachedDoc textview.Document
 													return textview.TextView{
 														DocumentFunc: func() textview.Document {
@@ -1967,10 +1968,12 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 																src = m.FormattedBody
 															}
 															emote := ""
+															var actor emoteActor
 															if isEmoteMessage(m) {
 																emote = locales.MsgEmote(cx, pillTokenA, emoteActionToken)
+																actor = messageEmoteActor(locales.For(cx), m)
 															}
-															if cachedDocReady && cachedDocFormatted == formatted && cachedDocSrc == src && cachedDocEmote == emote {
+															if cachedDocReady && cachedDocFormatted == formatted && cachedDocSrc == src && cachedDocEmote == emote && cachedDocActor == actor {
 																return cachedDoc
 															}
 															if formatted {
@@ -1979,12 +1982,13 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 																cachedDoc = rewriteDocumentLinks(plainTextLinksDocument(src))
 															}
 															if emote != "" {
-																cachedDoc = emoteDocument(emote, m, cachedDoc)
+																cachedDoc = emoteDocument(emote, actor, cachedDoc)
 															}
 															cachedDocReady = true
 															cachedDocFormatted = formatted
 															cachedDocSrc = src
 															cachedDocEmote = emote
+															cachedDocActor = actor
 															return cachedDoc
 														},
 														CustomSpan: func(c textview.Custom) core.Span {

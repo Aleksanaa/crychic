@@ -262,6 +262,9 @@ type MessagePreview struct {
 	EmoteActorName string // actor name for m.emote previews (when SenderSelf is false)
 	Text           string // plain text body, filename, or emote body
 	Status         *Message
+	// Forwarded marks a preview of an MSC4553 forward. Its emote is the
+	// original sender's: EmoteActorName, or a generic actor when empty.
+	Forwarded bool
 }
 
 // HasContent reports whether the preview represents a non-empty summary.

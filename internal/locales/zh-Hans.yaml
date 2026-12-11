@@ -1048,6 +1048,7 @@ msgLocationCopiedCoordinates: 已复制坐标
 msgOpenHostURL: "打开 {host}\n{url}"
 msgMentionLabel: "提及 {name}"
 msgEmote: "* {actor} {action}"
+msgForwardGenericActor: 发送者
 msgCopyLink: 复制链接
 msgCopiedLink: 已复制链接
 msgReactionUpdateFailed: "无法更新回应：{err}"
