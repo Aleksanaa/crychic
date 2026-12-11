@@ -5,6 +5,7 @@ package ui
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -144,10 +145,63 @@ func TestTimelineShowsForwardAttribution(t *testing.T) {
 	if n := len(app.Query("id:forward-room-pill")); n != 1 {
 		t.Fatalf("room pills = %d, want one for the forward that names its room", n)
 	}
+	if n := len(app.Query("id:forward-jump")); n != 1 {
+		t.Fatalf("jump buttons = %d, want one for the forward that names its event", n)
+	}
 	app.Press("id:forward-sender-pill")
 	app.Advance(0)
 	if got := a.userDetailsID.Get(); got != "@alice:example.org" {
 		t.Fatalf("forward sender pill opened details for %q", got)
+	}
+}
+
+func TestTimelineSameRoomForwardHidesRoomPill(t *testing.T) {
+	t0 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	_, app := newUserPillTimelineApp(t,
+		&state.Message{
+			EventID: "$self", Sender: "@me:example.org", SenderName: "Me", Timestamp: t0,
+			MsgType: string(event.MsgText), Body: "Back again.",
+			Forward: &state.Forward{
+				Sender: "@me:example.org", SenderName: "Me",
+				RoomID: "!pills:example.org", RoomName: "Pills", EventID: "$here-orig",
+				OriginTS: t0.Add(-time.Hour),
+			},
+		},
+		&state.Message{
+			EventID: "$cross", Sender: "@bob:example.org", SenderName: "Bob", Timestamp: t0.Add(time.Hour),
+			MsgType: string(event.MsgText), Body: "Seen elsewhere.",
+			Forward: &state.Forward{
+				Sender: "@alice:example.org", SenderName: "Alice",
+				RoomID: "!source:example.org", RoomName: "Announcements", EventID: "$there-orig",
+			},
+		},
+		&state.Message{
+			EventID: "$nosender", Sender: "@bob:example.org", SenderName: "Bob", Timestamp: t0.Add(2 * time.Hour),
+			MsgType: string(event.MsgText), Body: "Uncredited.",
+			Forward: &state.Forward{
+				RoomID: "!pills:example.org", RoomName: "Pills", EventID: "$anon-orig",
+			},
+		},
+	)
+	requireTexts(t, app, "Forwarded from", "Forwarded message", "Back again.", "Seen elsewhere.", "Uncredited.")
+	if n := len(app.Query("id:forward-attribution")); n != 3 {
+		t.Fatalf("attribution lines = %d, want one per forward", n)
+	}
+	if n := len(app.Query("id:forward-room-pill")); n != 1 {
+		t.Fatalf("room pills = %d, want one only for the cross-room forward", n)
+	}
+	if n := len(app.Query("id:forward-jump")); n != 3 {
+		t.Fatalf("jump buttons = %d, want one per forward that names its event", n)
+	}
+	if slices.Contains(app.Texts(), "in") && slices.Contains(app.Texts(), "Pills") {
+		// header shows the current room name regardless; only the
+		// attribution line segments matter, checked via Texts below
+	}
+	texts := app.Texts()
+	for i, s := range texts {
+		if s == "in" && i+1 < len(texts) && texts[i+1] == "Pills" {
+			t.Fatalf("same-room forward must not name the source room, texts = %v", texts)
+		}
 	}
 }
 

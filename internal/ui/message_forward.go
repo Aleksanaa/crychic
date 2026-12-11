@@ -20,9 +20,11 @@ import (
 const forwardRowHeight = 22
 
 // forwardAttribution is the line above a forward's content that names its
-// original sender and room (MSC4553). The room pill jumps to the original
-// message when the forward names it. Everything on the line is the
-// forwarding user's claim, so nothing marks it as verified.
+// original sender and room (MSC4553). When the original room differs from
+// this room the room pill opens it (jumping to the original message); a
+// separate trailing symbol always jumps to the original message when the
+// forward names it. Everything on the line is the forwarding user's claim,
+// so nothing marks it as verified.
 func (a *App) forwardAttribution(msgAt func() *state.Message) core.Node {
 	forwardAt := func() state.Forward {
 		if m := msgAt(); m != nil && m.Forward != nil {
@@ -76,12 +78,11 @@ func (a *App) forwardAttribution(msgAt func() *state.Message) core.Node {
 					},
 				})
 			}
-			// A DM's display name is its other member, so when the
-			// original sender is that member the room pill only
-			// repeats the sender pill.
-			roomIsSenderDM := fw.RoomID != "" && fw.Sender != "" && a.roomDMUser(fw.RoomID) == fw.Sender
+			// Only name the source room when it differs from this
+			// room; the header already names the current room.
+			sameRoom := fw.RoomID != "" && fw.RoomID == m.RoomID
 			var roomPill core.Node
-			if fw.RoomID != "" && !roomIsSenderDM {
+			if fw.RoomID != "" && !sameRoom {
 				roomPill = a.adwRoomPill(cx, adwRoomPillOptions{
 					TestID:        "forward-room-pill",
 					Target:        func() string { return string(fw.RoomID) },
@@ -123,15 +124,46 @@ func (a *App) forwardAttribution(msgAt func() *state.Message) core.Node {
 				}
 			}
 			switch {
-			case fw.Sender != "" && fw.RoomID != "" && !roomIsSenderDM:
+			case fw.Sender != "" && fw.RoomID != "" && !sameRoom:
 				appendSegments(locales.MsgForwardedFromRoom(cx, pillTokenA, pillTokenB))
 			case fw.Sender != "":
 				appendSegments(locales.MsgForwardedFrom(cx, pillTokenA))
-			case fw.RoomID != "":
+			case fw.RoomID != "" && !sameRoom:
 				appendSegments(locales.MsgForwardedFromRoom(cx, pillTokenA, pillTokenB))
 				children = append(children, text(func() string { return locales.MsgForwardedMessage(cx) }))
 			default:
 				appendSegment(locales.MsgForwardedMessage(cx))
+			}
+			if fw.RoomID != "" && fw.EventID != "" {
+				children = append(children, core.View{
+					TestID:    "forward-jump",
+					LabelFunc: func() string { return locales.MsgJumpToMessage(cx) },
+					Tooltip:   a.tooltipFunc(func() string { return locales.MsgJumpToMessage(cx) }),
+					OnPress: func(core.PressEvent) {
+						a.jumpToMessage(fw.RoomID, fw.EventID)
+					},
+					StyleFunc: func() core.Style {
+						p := a.palette()
+						return core.Style{
+							Width:          core.Pt(22),
+							Height:         core.Pt(22),
+							FlexShrink:     core.NoShrink,
+							CornerRadius:   6,
+							Cursor:         core.CursorPointer,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							Hover:          &core.Style{Background: p.HoverBG},
+						}
+					},
+					Children: []core.Node{
+						core.Icon{
+							SVG: lucide.ArrowUpRight(),
+							StyleFunc: func() core.Style {
+								return core.Style{FontSize: 12.5, Color: a.palette().Subtext0}
+							},
+						},
+					},
+				})
 			}
 			var tooltip core.Node
 			if !fw.OriginTS.IsZero() {
