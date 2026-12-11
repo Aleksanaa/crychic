@@ -580,6 +580,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.modActionTarget = core.NewSignal[*moderationTarget](cx, nil)
 	a.bannedRoomTarget = core.NewSignal[id.RoomID](cx, "")
 	a.reportTarget = core.NewSignal[*reportTarget](cx, nil)
+	a.roomKeysAction = core.NewSignal[*roomKeysAction](cx, nil)
 	a.ignoreTarget = core.NewSignal[id.UserID](cx, "")
 	a.unignoringUser = core.NewSignal[id.UserID](cx, "")
 	a.dismissedPin = make(map[id.RoomID]id.EventID)
@@ -681,6 +682,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.joinRoomDialog(cx),
 					a.searchDialog(cx),
 					a.settingsDialog(cx),
+					a.roomKeysDialog(cx),
 					a.membersDialog(cx),
 					a.downloadsDialog(cx),
 					a.attachmentsDialog(cx),

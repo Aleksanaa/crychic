@@ -325,6 +325,7 @@ settingsTabProfile: Profile
 settingsTabAppearance: Appearance
 settingsTabNotifications: Notifications
 settingsTabPrivacy: Privacy
+settingsTabSecurity: Security
 settingsTabStorage: Storage
 settingsTabDevices: Devices
 settingsTabServer: Server
@@ -762,6 +763,9 @@ errNotifyRulesNotLoaded: Notification settings have not loaded yet
 errInvalidTimeZone: Invalid time zone
 errTimeZoneUnsupported: Your homeserver does not support profile time zones
 errIgnoreSelf: You cannot ignore yourself
+errNoRoomKeys: There are no room keys to export
+errKeyFileInvalid: This is not a valid key file
+errKeyFilePassphrase: Wrong passphrase, or the key file is damaged
 errCannotLeaveServerNoticeRoom: Your homeserver does not allow leaving the server notices room
 errJumpDateNoMessages: No messages around this date
 errJumpDateUnsupported: Your homeserver does not support jumping to a date
@@ -1327,3 +1331,23 @@ authCallbackMissingToken: Missing login token.
 lastExitToast: Crychic closed unexpectedly last time
 lastExitSave: Save Report…
 lastExitSaveFailed: "Could not save report: {err}"
+settingsSecurityGroupRoomKeys: Room Keys
+settingsSecurityRoomKeysDesc: A key file lets another device read your encrypted message history
+settingsSecurityExportKeys: Export Room Keys
+settingsSecurityImportKeys: Import Room Keys
+settingsSecurityChooseKeyFile: Choose Key File
+roomKeysExportDesc: Anyone with this file and its passphrase can read your encrypted messages.
+roomKeysImportDesc:
+  message: "Enter the passphrase for {file}."
+  description: Body of the import room keys dialog; file is the chosen key file name.
+roomKeysPassphrase: Passphrase
+roomKeysConfirmPassphrase: Confirm Passphrase
+roomKeysPassphraseEmpty: Enter a passphrase
+roomKeysPassphraseMismatch: Passphrases do not match
+roomKeysExport: Export
+roomKeysExporting: Exporting…
+roomKeysImport: Import
+roomKeysImporting: Importing…
+roomKeysImported:
+  message: "{imported} of {total, plural, one {# room key} other {# room keys}} imported"
+  description: Toast after importing a key file; imported counts keys accepted out of total in the file.

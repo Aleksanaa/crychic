@@ -261,6 +261,7 @@ settingsTabProfile: 个人资料
 settingsTabAppearance: 外观
 settingsTabNotifications: 通知
 settingsTabPrivacy: 隐私
+settingsTabSecurity: 安全
 settingsTabStorage: 存储
 settingsTabDevices: 设备
 settingsTabServer: 服务器
@@ -688,6 +689,9 @@ errInviteBlocked: 该用户已屏蔽房间邀请
 errInvalidTimeZone: 无效的时区
 errTimeZoneUnsupported: 你的主服务器不支持个人资料时区
 errIgnoreSelf: 你不能屏蔽自己
+errNoRoomKeys: 没有可导出的房间密钥
+errKeyFileInvalid: 这不是有效的密钥文件
+errKeyFilePassphrase: 口令错误，或密钥文件已损坏
 errCannotLeaveServerNoticeRoom: 你的主服务器不允许退出服务器通知房间
 errJumpDateNoMessages: 此日期前后没有消息
 errJumpDateUnsupported: 你的主服务器不支持跳转到日期
@@ -1251,3 +1255,19 @@ authCallbackMissingToken: 缺少登录令牌。
 lastExitToast: Crychic 上次意外退出
 lastExitSave: 保存报告…
 lastExitSaveFailed: "无法保存报告：{err}"
+settingsSecurityGroupRoomKeys: 房间密钥
+settingsSecurityRoomKeysDesc: 密钥文件可让其他设备读取你的加密消息历史
+settingsSecurityExportKeys: 导出房间密钥
+settingsSecurityImportKeys: 导入房间密钥
+settingsSecurityChooseKeyFile: 选择密钥文件
+roomKeysExportDesc: 任何人拿到此文件和口令，都能读取你的加密消息。
+roomKeysImportDesc: "输入 {file} 的口令。"
+roomKeysPassphrase: 口令
+roomKeysConfirmPassphrase: 确认口令
+roomKeysPassphraseEmpty: 请输入口令
+roomKeysPassphraseMismatch: 两次输入的口令不一致
+roomKeysExport: 导出
+roomKeysExporting: 正在导出…
+roomKeysImport: 导入
+roomKeysImporting: 正在导入…
+roomKeysImported: "已导入 {imported}/{total} 个房间密钥"

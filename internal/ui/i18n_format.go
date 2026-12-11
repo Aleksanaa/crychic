@@ -880,6 +880,12 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 		return msgs.ErrCannotForward()
 	case errors.Is(err, matrix.ErrForwardTooLarge):
 		return msgs.ErrForwardTooLarge()
+	case errors.Is(err, matrix.ErrNoRoomKeys):
+		return msgs.ErrNoRoomKeys()
+	case errors.Is(err, matrix.ErrKeyFileInvalid):
+		return msgs.ErrKeyFileInvalid()
+	case errors.Is(err, matrix.ErrKeyFilePassphrase):
+		return msgs.ErrKeyFilePassphrase()
 	default:
 		return err.Error()
 	}
