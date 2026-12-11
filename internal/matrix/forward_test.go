@@ -10,6 +10,7 @@ import (
 
 	"github.com/tidwall/gjson"
 	"go.mau.fi/gomuks/pkg/hicli/database"
+	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -248,5 +249,66 @@ func TestForwardVia(t *testing.T) {
 		if got := ForwardVia(tc.m); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: via = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+const forwardEditJSON = `{"msgtype":"m.text","body":"* after","m.new_content":{"msgtype":"m.text","body":"after"},"m.relates_to":{"rel_type":"m.replace","event_id":"$fwd"}}`
+
+func forwardEvent(rid id.RoomID) *database.Event {
+	return &database.Event{
+		RowID: 1, ID: "$fwd", RoomID: rid, Sender: "@bob:x.org", Type: event.EventMessage.Type,
+		Content: []byte(`{"msgtype":"m.text","body":"Forwarded message\nhi","m.forwarded":{"content":{"msgtype":"m.text","body":"hi"}}}`),
+	}
+}
+
+func TestForwardIgnoresEditsOnLoad(t *testing.T) {
+	rid := id.RoomID("!fwd:x.org")
+	s := newForwardTestService(rid)
+	s.eventCache.Put(2, &database.Event{
+		RowID: 2, ID: "$edit", RoomID: rid, Sender: "@bob:x.org", Type: event.EventMessage.Type,
+		RelatesTo: "$fwd", RelationType: event.RelReplace, Content: []byte(forwardEditJSON),
+	})
+	fwd := forwardEvent(rid)
+	fwd.LastEditRowID = 2
+	s.eventCache.Put(1, fwd)
+
+	msg := s.convertEvent(fwd)
+	if msg == nil || msg.Body != "hi" || msg.IsEdited {
+		t.Fatalf("convertEvent = %+v, want the unedited forward", msg)
+	}
+	reply := s.convertEvent(&database.Event{
+		RowID: 3, ID: "$re", RoomID: rid, Sender: "@alice:x.org", Type: event.EventMessage.Type,
+		Content: []byte(`{"msgtype":"m.text","body":"re","m.relates_to":{"m.in_reply_to":{"event_id":"$fwd"}}}`),
+	})
+	if reply == nil || reply.ReplyTo == nil || reply.ReplyTo.Snippet != "hi" {
+		t.Fatalf("reply = %+v, want the unedited forward quoted", reply)
+	}
+}
+
+func TestForwardIgnoresLiveEdits(t *testing.T) {
+	rid := id.RoomID("!fwd-sync:x.org")
+	st := state.NewStore()
+	svc := &Service{
+		store:        st,
+		memberNames:  make(map[id.RoomID]map[id.UserID]memberMeta),
+		powerLevels:  make(map[id.RoomID]*event.PowerLevelsEventContent),
+		createEvents: make(map[id.RoomID]*event.Event),
+		eventCache:   newEventLRU(64),
+		loadedRooms:  make(map[id.RoomID]bool),
+		roomLRU:      newRoomLRU(16),
+	}
+	fwd := svc.convertEvent(forwardEvent(rid))
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[rid] = &state.Room{ID: rid, Name: "Test"}
+		s.UpsertMessageLocked(rid, fwd)
+	})
+	svc.applySyncComplete(&jsoncmd.SyncComplete{Rooms: map[id.RoomID]*jsoncmd.SyncRoom{rid: {Events: []*database.Event{{
+		RowID: 2, ID: "$edit", RoomID: rid, Sender: "@bob:x.org", Type: event.EventMessage.Type,
+		RelatesTo: "$fwd", RelationType: event.RelReplace, Content: []byte(forwardEditJSON),
+	}}}}})
+	var got state.Message
+	st.WithRLock(func(s *state.Store) { got = *s.Timelines[rid][0] })
+	if got.Body != "hi" || got.IsEdited {
+		t.Fatalf("forward after a live edit = %q edited=%v, want it unchanged", got.Body, got.IsEdited)
 	}
 }

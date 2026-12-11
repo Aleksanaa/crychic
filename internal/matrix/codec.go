@@ -716,7 +716,7 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	// Pre-aggregated reaction counts
 	msg.Reactions = convertEventReactions(ev)
 
-	if ev.LastEditRowID != 0 {
+	if ev.LastEditRowID != 0 && msg.AcceptsEdits() {
 		msg.IsEdited = true
 		editEv := s.lastEditOf(ev)
 		if body, fmtBody, msgType, ok := extractEditNewContent(editEv); ok {
@@ -776,12 +776,13 @@ func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {
 		evtType = ev.DecryptedType
 		raw = ev.Decrypted
 	}
-	_, raw, _ = messageContent(evtType, raw)
+	fw, raw, _ := messageContent(evtType, raw)
 	senderName := s.resolveMemberName(ev.RoomID, ev.Sender)
 	msgType := gjson.GetBytes(raw, "msgtype").Str
 	body := gjson.GetBytes(raw, "body").Str
 	loc := parseLocation(raw, msgType, body)
-	if newBody, _, newType, ok := extractEditNewContent(s.lastEditOf(ev)); ok {
+	// Edits never apply to forwards, as in convertEvent.
+	if newBody, _, newType, ok := extractEditNewContent(s.lastEditOf(ev)); ok && fw == nil {
 		body = newBody
 		if newType != "" {
 			msgType = newType

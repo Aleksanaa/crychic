@@ -435,6 +435,12 @@ type Forward struct {
 	OriginTS   time.Time
 }
 
+// AcceptsEdits reports whether m.replace edits apply to m. MSC4553 forwards
+// cannot be edited.
+func (m *Message) AcceptsEdits() bool {
+	return !m.IsRedacted && m.Forward == nil
+}
+
 // MarkRedacted applies a redaction by sender (shown as senderName) to m,
 // dropping what the redaction removed from the event.
 func (m *Message) MarkRedacted(sender id.UserID, senderName, reason string) {

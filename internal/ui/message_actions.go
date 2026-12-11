@@ -42,7 +42,7 @@ func (a *App) canEditMessage(m *state.Message) bool {
 }
 
 func messageEditableBy(m *state.Message, uid id.UserID) bool {
-	if m == nil || m.IsStatus || m.IsRedacted || m.IsPending || m.EventID == "" {
+	if m == nil || m.IsStatus || !m.AcceptsEdits() || m.IsPending || m.EventID == "" {
 		return false
 	}
 	if isImageMessage(m) || isVideoMessage(m) || isAttachmentMessage(m) || isLocationMessage(m) {

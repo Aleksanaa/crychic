@@ -354,7 +354,7 @@ func (s *Service) EditMessage(ctx context.Context, roomID id.RoomID, targetEvent
 		st.ForEachRoomTimelineLocked(roomID, func(msgs []*state.Message) bool {
 			changed := false
 			for _, msg := range msgs {
-				if msg != nil && msg.EventID == targetEventID && !msg.IsRedacted {
+				if msg != nil && msg.EventID == targetEventID && msg.AcceptsEdits() {
 					msg.Body = content.Body
 					msg.FormattedBody = content.FormattedBody
 					msg.IsEdited = true

@@ -385,7 +385,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 							continue
 						}
 						for _, msg := range msgs {
-							if msg != nil && msg.EventID == targetID && !msg.IsRedacted {
+							if msg != nil && msg.EventID == targetID && msg.AcceptsEdits() {
 								msg.Body = body
 								msg.FormattedBody = fmtBody
 								if msgType != "" {
