@@ -79,10 +79,15 @@ func (a *App) linkPreviewCard(cx *core.Scope, msgAt func() *state.Message) core.
 		if !ok {
 			return nil
 		}
-		if p, ok := fetched.Get(); ok && p != nil && p.URL == k.url {
-			return p
+		if p, ok := fetched.Get(); ok {
+			if p != nil && p.URL == k.url {
+				return p
+			}
+			return nil
 		}
-		return nil
+		// The fetch has not reported yet; a cached preview shows on the first
+		// frame instead of growing the row a frame later.
+		return a.matrix.PeekURLPreview(m)
 	}
 	return core.Show{
 		When: func() bool { return previewAt() != nil },

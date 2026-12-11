@@ -71,6 +71,10 @@ type chatLayout struct {
 
 	winFirst int
 	winLast  int
+
+	// peekLinkPreview reports a cached homeserver preview for a message, so
+	// unmeasured rows reserve the card's height. Nil in local-only mode.
+	peekLinkPreview func(*state.Message) bool
 }
 
 func newChatLayout() *chatLayout {
@@ -270,6 +274,9 @@ func (l *chatLayout) rebuildTree() {
 		h := l.heights[row.Key]
 		if h <= 0 {
 			h = estimateChatRowHeight(row, l.viewportW)
+			if l.peekLinkPreview != nil && row.Kind == chatRowMessage && l.peekLinkPreview(row.Msg) {
+				h += linkPreviewRowHeight
+			}
 		}
 		l.rowH[i] = h
 		l.bit[i+1] = float64(h)

@@ -5,6 +5,7 @@ package matrix
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -22,8 +23,8 @@ import (
 )
 
 const (
-	linkPreviewCacheMax = 512
-	linkPreviewCacheTTL = time.Hour
+	linkPreviewCacheMax = 2048
+	linkPreviewCacheTTL = 7 * 24 * time.Hour
 	linkPreviewTimeout  = 15 * time.Second
 )
 
@@ -54,10 +55,27 @@ func urlPreviewsAllowed(caps ServerCapabilities, prefs config.Preferences, encry
 	return !encrypted || prefs.URLPreviewsInEncrypted
 }
 
+// PeekURLPreview returns a cached homeserver preview for m without
+// fetching, so the timeline can reserve its height before the row mounts.
+// It skips the room's encryption check to stay off the store lock; a wrong
+// guess only costs one re-measure.
+func (s *Service) PeekURLPreview(m *state.Message) *state.LinkPreview {
+	if m == nil || m.IsRedacted || m.LinkPreview != nil || m.PreviewURL == "" {
+		return nil
+	}
+	if !s.ServerCapabilities().PreviewURLEnabled || (s.prefs != nil && s.prefs.Get().DisableURLPreviews) {
+		return nil
+	}
+	s.mu.Lock()
+	p, _ := s.linkPreviewCacheLocked().peek(m.PreviewURL)
+	s.mu.Unlock()
+	return p
+}
+
 // URLPreview returns the homeserver's preview of rawURL as posted in
 // roomID, or nil when the page has none or previews are not allowed there.
-// Results, including misses, are cached so rows scrolling back into view
-// do not refetch.
+// Results, including misses, are cached and persisted so rows keep their
+// height across restarts.
 func (s *Service) URLPreview(ctx context.Context, roomID id.RoomID, rawURL string) (*state.LinkPreview, error) {
 	if rawURL == "" || !s.URLPreviewsAllowed(roomID) {
 		return nil, nil
@@ -93,8 +111,100 @@ func (s *Service) fetchURLPreview(ctx context.Context, rawURL string) (*state.Li
 	}
 	s.mu.Lock()
 	s.linkPreviewCacheLocked().put(rawURL, preview, 0)
+	db := s.sqlDB
 	s.mu.Unlock()
+	if err := saveURLPreviewDB(ctx, db, rawURL, preview, time.Now()); err != nil {
+		s.log.Warn().Err(err).Msg("Failed to persist link preview")
+	}
 	return preview, nil
+}
+
+func ensureURLPreviewSchema(ctx context.Context, db *sql.DB) error {
+	if db == nil {
+		return nil
+	}
+	// preview is NULL for URLs known to have no preview.
+	_, err := db.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS crychic_url_previews (
+			url        TEXT PRIMARY KEY,
+			preview    TEXT,
+			fetched_at INTEGER NOT NULL
+		);
+	`)
+	return err
+}
+
+func saveURLPreviewDB(ctx context.Context, db *sql.DB, rawURL string, p *state.LinkPreview, at time.Time) error {
+	if db == nil {
+		return nil
+	}
+	var data sql.NullString
+	if p != nil {
+		raw, err := json.Marshal(p)
+		if err != nil {
+			return err
+		}
+		data = sql.NullString{String: string(raw), Valid: true}
+	}
+	_, err := db.ExecContext(ctx,
+		`INSERT INTO crychic_url_previews (url, preview, fetched_at) VALUES (?, ?, ?)
+		 ON CONFLICT(url) DO UPDATE SET preview = excluded.preview, fetched_at = excluded.fetched_at`,
+		rawURL, data, at.UnixMilli(),
+	)
+	return err
+}
+
+// loadURLPreviewsDB drops expired rows and returns the newest ones that fit
+// the memory cache, oldest first so the newest end up most recently used.
+func loadURLPreviewsDB(ctx context.Context, db *sql.DB, now time.Time) ([]string, []*state.LinkPreview, error) {
+	if db == nil {
+		return nil, nil, nil
+	}
+	cutoff := now.Add(-linkPreviewCacheTTL).UnixMilli()
+	if _, err := db.ExecContext(ctx, `DELETE FROM crychic_url_previews WHERE fetched_at < ?`, cutoff); err != nil {
+		return nil, nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT url, preview FROM (
+			SELECT url, preview, fetched_at FROM crychic_url_previews ORDER BY fetched_at DESC LIMIT ?
+		) ORDER BY fetched_at ASC`, linkPreviewCacheMax)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var urls []string
+	var previews []*state.LinkPreview
+	for rows.Next() {
+		var u string
+		var data sql.NullString
+		if err := rows.Scan(&u, &data); err != nil {
+			return nil, nil, err
+		}
+		var p *state.LinkPreview
+		if data.Valid {
+			p = new(state.LinkPreview)
+			if json.Unmarshal([]byte(data.String), p) != nil {
+				continue
+			}
+		}
+		urls = append(urls, u)
+		previews = append(previews, p)
+	}
+	return urls, previews, rows.Err()
+}
+
+func (s *Service) loadURLPreviews(ctx context.Context) {
+	urls, previews, err := loadURLPreviewsDB(ctx, s.sqlDB, time.Now())
+	if err != nil {
+		s.log.Warn().Err(err).Msg("Failed to load link previews")
+		return
+	}
+	s.mu.Lock()
+	c := s.linkPreviewCacheLocked()
+	for i, u := range urls {
+		c.put(u, previews[i], 0)
+	}
+	s.mu.Unlock()
 }
 
 func (s *Service) linkPreviewCacheLocked() *lruCache[string, *state.LinkPreview] {

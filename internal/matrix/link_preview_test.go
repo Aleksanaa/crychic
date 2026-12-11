@@ -4,11 +4,14 @@
 package matrix
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"reflect"
 	"testing"
+	"time"
 
+	"github.com/liustack/sqlite"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 
@@ -64,6 +67,48 @@ func TestIsPreviewMiss(t *testing.T) {
 				t.Fatalf("isPreviewMiss = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestURLPreviewsPersist(t *testing.T) {
+	ctx := context.Background()
+	db, err := sqlite.Open("file:" + t.TempDir() + "/matrix.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := ensureURLPreviewSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	hit := &state.LinkPreview{URL: "https://example.org/hit", Title: "Hit", ImageMXC: "mxc://s/x", ImageWidth: 4}
+	for _, row := range []struct {
+		url string
+		p   *state.LinkPreview
+		at  time.Time
+	}{
+		{"https://example.org/old", hit, now.Add(-linkPreviewCacheTTL - time.Minute)},
+		{"https://example.org/miss", nil, now.Add(-time.Hour)},
+		{"https://example.org/hit", hit, now},
+	} {
+		if err := saveURLPreviewDB(ctx, db, row.url, row.p, row.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	urls, previews, err := loadURLPreviewsDB(ctx, db, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"https://example.org/miss", "https://example.org/hit"}; !reflect.DeepEqual(urls, want) {
+		t.Fatalf("urls = %v, want %v", urls, want)
+	}
+	if previews[0] != nil || !reflect.DeepEqual(previews[1], hit) {
+		t.Fatalf("previews = %+v, want [nil %+v]", previews, hit)
+	}
+	var n int
+	if err := db.QueryRow("SELECT COUNT(*) FROM crychic_url_previews").Scan(&n); err != nil || n != 2 {
+		t.Fatalf("rows after load = %d (%v), want expired row deleted", n, err)
 	}
 }
 

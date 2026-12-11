@@ -305,3 +305,25 @@ func BenchmarkBuildChatTimelineModel(b *testing.B) {
 		_ = buildChatTimelineModel(src)
 	}
 }
+
+func TestChatLayoutReservesPeekedLinkPreview(t *testing.T) {
+	rid := id.RoomID("!peek:example.org")
+	t0 := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	raw := []*state.Message{
+		{EventID: "$a", RoomID: rid, Sender: "@a:example.org", Timestamp: t0, Body: "https://example.org", PreviewURL: "https://example.org"},
+		{EventID: "$b", RoomID: rid, Sender: "@b:example.org", Timestamp: t0.Add(time.Hour), Body: "https://example.org", PreviewURL: "https://example.org"},
+	}
+	m := buildChatTimelineModel(chatTimelineSource{RoomID: rid, Raw: raw})
+	plain := newChatLayout()
+	plain.SetViewport(800, 600)
+	plain.SetModel(m, true)
+
+	peeked := newChatLayout()
+	peeked.peekLinkPreview = func(m *state.Message) bool { return m.EventID == "$b" }
+	peeked.SetViewport(800, 600)
+	peeked.SetModel(m, true)
+
+	if got := peeked.totalH - plain.totalH; got != linkPreviewRowHeight {
+		t.Fatalf("height difference = %v, want one card %v", got, linkPreviewRowHeight)
+	}
+}

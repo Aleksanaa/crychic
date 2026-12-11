@@ -230,6 +230,11 @@ func (s *Service) openClient(ctx context.Context) error {
 		s.sqlDB = nil
 		return fmt.Errorf("init revealed media table: %w", err)
 	}
+	if err := ensureURLPreviewSchema(ctx, s.sqlDB); err != nil {
+		_ = sqlDB.Close()
+		s.sqlDB = nil
+		return fmt.Errorf("init link preview table: %w", err)
+	}
 	// The search index's triggers sit on gomuks' event table, so they must
 	// exist before the first sync.
 	if err := s.client.DB.Upgrade(ctx); err != nil {
