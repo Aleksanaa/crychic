@@ -785,6 +785,7 @@ errCmdUnknown: "Unknown command /{cmd} (use // to send a literal slash)"
 errCmdRawMsgJSON: "/rawmsg expects a JSON object"
 errCmdRawMsgJSONDetail: "/rawmsg expects a JSON object: {err}"
 errClientUnavailable: Client unavailable
+errDirectoryTimeout: The server's room directory did not respond
 errNoRoomSelected: No room selected
 errCryptoStoreUnavailable: Encryption store unavailable
 errAuthUnreachable: "Could not reach {server}: {err}"

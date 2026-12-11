@@ -705,6 +705,7 @@ errCmdUnknown: "未知命令 /{cmd}（使用 // 发送普通斜杠）"
 errCmdRawMsgJSON: "/rawmsg 需要一个 JSON 对象"
 errCmdRawMsgJSONDetail: "/rawmsg 需要一个 JSON 对象：{err}"
 errClientUnavailable: 客户端不可用
+errDirectoryTimeout: 该服务器的房间目录没有响应
 errNoRoomSelected: 未选择房间
 errCryptoStoreUnavailable: 加密存储不可用
 errAuthUnreachable: "无法连接到 {server}：{err}"

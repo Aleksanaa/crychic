@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/id"
@@ -87,6 +88,22 @@ func TestSearchRoomDirectoryPassesServerErrors(t *testing.T) {
 	_, err := svc.SearchRoomDirectory(context.Background(), "x", "other.org", DirectoryNetworkFilter{}, "")
 	if !errors.Is(err, mautrix.MForbidden) {
 		t.Fatalf("err = %v, want M_FORBIDDEN", err)
+	}
+}
+
+func TestSearchRoomDirectoryTimeout(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	svc := newMutualRoomsTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}, nil, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := svc.SearchRoomDirectory(ctx, "", "slow.example", DirectoryNetworkFilter{}, ""); !errors.Is(err, ErrDirectoryTimeout) {
+		t.Fatalf("err = %v, want ErrDirectoryTimeout", err)
 	}
 }
 

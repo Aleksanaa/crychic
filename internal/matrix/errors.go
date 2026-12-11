@@ -33,6 +33,7 @@ var (
 	ErrMediaTooLarge          = errors.New("file is larger than the media cache allows")
 	ErrImageTooLarge          = errors.New("picture has too many pixels to show")
 	ErrIgnoreSelf             = errors.New("you cannot ignore yourself")
+	ErrDirectoryTimeout       = errors.New("the room directory did not respond")
 	// ErrCannotLeaveServerNoticeRoom maps M_CANNOT_LEAVE_SERVER_NOTICE_ROOM.
 	ErrCannotLeaveServerNoticeRoom = errors.New("the server notices room cannot be left")
 	ErrJumpDateNoMessages          = errors.New("no messages found around this date")

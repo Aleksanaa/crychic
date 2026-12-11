@@ -838,6 +838,8 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 		return msgs.ErrAuthDeviceUnsupported()
 	case errors.Is(err, matrix.ErrClientUnavailable):
 		return msgs.ErrClientUnavailable()
+	case errors.Is(err, matrix.ErrDirectoryTimeout):
+		return msgs.ErrDirectoryTimeout()
 	case errors.Is(err, matrix.ErrNoRoomSelected):
 		return msgs.ErrNoRoomSelected()
 	case errors.Is(err, matrix.ErrCryptoStoreUnavailable):

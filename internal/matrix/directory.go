@@ -5,7 +5,9 @@ package matrix
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"time"
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
@@ -16,7 +18,11 @@ import (
 
 const (
 	roomDirectoryPageSize = 30
-	userDirectoryLimit    = 20
+	// roomDirectoryTimeout bounds a directory search: the homeserver relays
+	// one of another server over federation and may wait long on a server
+	// that does not answer.
+	roomDirectoryTimeout = 30 * time.Second
+	userDirectoryLimit   = 20
 )
 
 // DirectoryRoom is one public room listed by a room directory.
@@ -61,7 +67,12 @@ func (s *Service) SearchRoomDirectory(ctx context.Context, query, server string,
 	if q := strings.TrimSpace(query); q != "" {
 		req.Filter = &mautrix.PublicRoomsFilter{GenericSearchTerm: q}
 	}
+	ctx, cancel := context.WithTimeout(ctx, roomDirectoryTimeout)
+	defer cancel()
 	resp, err := s.client.Client.PublicRooms(ctx, req)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, ErrDirectoryTimeout
+	}
 	if err != nil {
 		return nil, err
 	}
