@@ -37,6 +37,10 @@ var (
 	ErrCannotLeaveServerNoticeRoom = errors.New("the server notices room cannot be left")
 	ErrJumpDateNoMessages          = errors.New("no messages found around this date")
 	ErrJumpDateUnsupported         = errors.New("this homeserver does not support jumping to a date")
+	// ErrCannotForward means a message is not one MSC4553 can forward: not
+	// a message or sticker, still sending, redacted, undecryptable, or with
+	// content invalid for its type.
+	ErrCannotForward = errors.New("this message cannot be forwarded")
 )
 
 // isEndpointUnsupported reports whether err means the homeserver does not
