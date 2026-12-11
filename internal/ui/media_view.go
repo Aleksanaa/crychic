@@ -237,7 +237,7 @@ func mediaImageSource(mi *matrix.MediaImage) core.ImageSource {
 	case len(mi.Animated) > 0:
 		return core.ImageSource{Data: mi.Animated}
 	case mi.RGBA != nil:
-		return core.ImageSource{Pixels: mi.RGBA, Version: 1}
+		return core.ImageSource{Pixels: mi.RGBA, Version: 1, Frozen: true}
 	}
 	return core.ImageSource{}
 }

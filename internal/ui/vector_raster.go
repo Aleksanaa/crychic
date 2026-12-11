@@ -156,11 +156,11 @@ func (a *App) vectorPixelsView(cx *core.Scope, current func() *matrix.MediaImage
 		// A bitmap drawn before shows at once, with no frame of empty box.
 		if k, ok := key(); ok {
 			if img := a.rasters.peek(k); img != nil {
-				return core.ImageSource{Pixels: img, Version: 1}
+				return core.ImageSource{Pixels: img, Version: 1, Frozen: true}
 			}
 		}
 		if img, ok := pixels.Get(); ok && img != nil {
-			return core.ImageSource{Pixels: img, Version: 1}
+			return core.ImageSource{Pixels: img, Version: 1, Frozen: true}
 		}
 		return core.ImageSource{}
 	}
