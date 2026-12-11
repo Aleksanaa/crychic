@@ -5,9 +5,12 @@ package matrix
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/tidwall/gjson"
+	"go.mau.fi/gomuks/pkg/hicli/database"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -228,4 +231,161 @@ func marshalVerbatim(v any) (json.RawMessage, error) {
 		return nil, err
 	}
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
+// ForwardMessage forwards the message eventID in room from to room to, as
+// MSC4553 describes, and shows its local echo. It returns ErrCannotForward
+// when the message cannot be forwarded and ErrForwardTooLarge when the
+// forward would not fit in an event.
+func (s *Service) ForwardMessage(ctx context.Context, to, from id.RoomID, eventID id.EventID) error {
+	fwd, err := s.prepareForward(ctx, to, from, eventID)
+	if err != nil {
+		return err
+	}
+	return s.sendForward(ctx, to, fwd)
+}
+
+// preparedForward is a forward ready to send.
+type preparedForward struct {
+	evtType event.Type
+	content map[string]json.RawMessage
+}
+
+// prepareForward builds the forward of the message eventID in room from for
+// room to, with its fallback, and checks that it fits in an event.
+func (s *Service) prepareForward(ctx context.Context, to, from id.RoomID, eventID id.EventID) (preparedForward, error) {
+	if s == nil || s.client == nil {
+		return preparedForward{}, ErrClientUnavailable
+	}
+	src, err := s.loadForwardSource(ctx, from, eventID)
+	if err != nil {
+		return preparedForward{}, err
+	}
+	built, err := buildForward(src)
+	if err != nil {
+		return preparedForward{}, err
+	}
+	labels := forwardLabels{ActorName: s.forwardSenderName(to, built.Attribution)}
+	if built.Copied {
+		// The forward was sent by src.Sender, so its room is reachable
+		// through the servers of those who saw it.
+		labels.Via = forwardVia(built.Attribution, src.Sender)
+	} else {
+		labels.Via = roomVia(s.selfUserID(), src.Sender, s.roomMembersSnapshot(from))
+	}
+	if err := applyForwardFallback(built.EvtType, built.Top, built.Inner, built.Attribution, labels); err != nil {
+		return preparedForward{}, err
+	}
+	evtType := event.Type{Type: built.EvtType, Class: event.MessageEventType}
+	if err := checkForwardSize(s.IsRoomEncrypted(ctx, to), to, evtType, built.Top); err != nil {
+		return preparedForward{}, err
+	}
+	return preparedForward{evtType: evtType, content: built.Top}, nil
+}
+
+// sendForward sends fwd to room to and shows its local echo.
+func (s *Service) sendForward(ctx context.Context, to id.RoomID, fwd preparedForward) error {
+	ev, err := s.client.Send(ctx, to, fwd.evtType, fwd.content, false, false)
+	if err != nil {
+		return err
+	}
+	if ev != nil {
+		s.ingestSingleEvent(to, ev)
+		s.notify()
+	}
+	return nil
+}
+
+// loadForwardSource reads what a forward of the message eventID in roomID
+// is built from: the event, its latest edit and the room it is in.
+func (s *Service) loadForwardSource(ctx context.Context, roomID id.RoomID, eventID id.EventID) (forwardSource, error) {
+	s.mu.Lock()
+	ev := s.eventCache.GetByID(eventID)
+	s.mu.Unlock()
+	if ev == nil && s.client != nil && s.client.DB != nil {
+		ev, _ = s.client.DB.Event.GetByID(ctx, roomID, eventID)
+	}
+	if ev == nil || ev.RoomID != roomID {
+		return forwardSource{}, ErrCannotForward
+	}
+	var room *database.Room
+	if s.client != nil && s.client.DB != nil {
+		room, _ = s.client.DB.Room.Get(ctx, roomID)
+	}
+	return forwardSourceOf(ev, s.lastEditOf(ev), room)
+}
+
+// forwardSourceOf is what a forward of ev is built from, with edit its
+// latest edit and room the room it is in, each nil when unknown.
+func forwardSourceOf(ev, edit *database.Event, room *database.Room) (forwardSource, error) {
+	if strings.HasPrefix(string(ev.ID), "~") || ev.RedactedBy != "" || ev.StateKey != nil ||
+		(ev.DecryptionError != "" && len(ev.Decrypted) == 0) {
+		return forwardSource{}, ErrCannotForward
+	}
+	src := forwardSource{
+		EvtType: ev.Type,
+		Content: json.RawMessage(ev.Content),
+		IsReply: ev.GetReplyTo() != "",
+		EventID: ev.ID,
+		RoomID:  ev.RoomID,
+		Sender:  ev.Sender,
+	}
+	if !ev.Timestamp.IsZero() {
+		src.OriginTS = ev.Timestamp.UnixMilli()
+	}
+	if ev.DecryptedType != "" {
+		src.EvtType, src.Content = ev.DecryptedType, json.RawMessage(ev.Decrypted)
+	}
+	if src.EvtType != event.EventMessage.Type && src.EvtType != event.EventSticker.Type {
+		return forwardSource{}, ErrCannotForward
+	}
+	if edit != nil {
+		content := edit.Content
+		if edit.DecryptedType != "" {
+			content = edit.Decrypted
+		}
+		// An edit that cannot be decrypted shows the original, as on screen.
+		var c struct {
+			NewContent json.RawMessage `json:"m.new_content"`
+		}
+		if len(content) > 0 && json.Unmarshal(content, &c) == nil && len(c.NewContent) > 0 && string(c.NewContent) != "null" {
+			src.NewContent = c.NewContent
+		}
+	}
+	if room != nil {
+		if room.NameQuality == database.NameQualityExplicit && room.Name != nil {
+			src.RoomName = *room.Name
+		}
+		if room.ExplicitAvatar && room.Avatar != nil && !room.Avatar.IsEmpty() {
+			src.RoomAvatar = room.Avatar.CUString()
+		}
+	}
+	return src, nil
+}
+
+// CanSendEvent reports whether the logged-in user has power level to send
+// message events of type evtType in roomID.
+func (s *Service) CanSendEvent(ctx context.Context, roomID id.RoomID, evtType string) bool {
+	if s == nil || s.client == nil || s.client.ClientStore == nil || roomID == "" {
+		return false
+	}
+	self := s.selfUserID()
+	if self == "" {
+		return false
+	}
+	pl, err := s.client.ClientStore.GetPowerLevels(ctx, roomID)
+	if err != nil || pl == nil {
+		return false
+	}
+	return pl.GetUserLevel(self) >= pl.GetEventLevel(event.Type{Type: evtType, Class: event.MessageEventType})
+}
+
+// IsRoomReplaced reports whether roomID was upgraded or shut down with a
+// tombstone, so new messages belong elsewhere.
+func (s *Service) IsRoomReplaced(ctx context.Context, roomID id.RoomID) bool {
+	if s == nil || s.client == nil || s.client.DB == nil || roomID == "" {
+		return false
+	}
+	room, err := s.client.DB.Room.Get(ctx, roomID)
+	return err == nil && room != nil && room.Tombstone != nil
 }

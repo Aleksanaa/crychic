@@ -4,11 +4,16 @@
 package matrix
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
+	"go.mau.fi/gomuks/pkg/hicli/database"
+	"go.mau.fi/util/jsontime"
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 )
 
 func mustBuildForward(t *testing.T, src forwardSource) builtForward {
@@ -225,4 +230,71 @@ func jsonEqual(t *testing.T, got json.RawMessage, want string) bool {
 	ga, _ := json.Marshal(a)
 	gb, _ := json.Marshal(b)
 	return string(ga) == string(gb)
+}
+
+func TestForwardSourceOf(t *testing.T) {
+	name, avatar := "Meeting Announcements", id.MustParseContentURI("mxc://x.org/avatar")
+	room := &database.Room{Name: &name, NameQuality: database.NameQualityExplicit, Avatar: &avatar, ExplicitAvatar: true}
+	ev := &database.Event{
+		ID: "$orig:x.org", RoomID: "!src:x.org", Sender: "@alice:x.org", Type: event.EventEncrypted.Type,
+		Timestamp:     jsontime.UM(time.UnixMilli(1722451200000)),
+		Content:       []byte(`{"algorithm":"m.megolm.v1.aes-sha2"}`),
+		DecryptedType: event.EventMessage.Type,
+		Decrypted:     []byte(`{"msgtype":"m.text","body":"hi","m.relates_to":{"m.in_reply_to":{"event_id":"$q:x.org"}}}`),
+	}
+	edit := &database.Event{Type: event.EventEncrypted.Type, DecryptedType: event.EventMessage.Type,
+		Decrypted: []byte(`{"m.new_content":{"msgtype":"m.text","body":"hi!"}}`)}
+	src, err := forwardSourceOf(ev, edit, room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.EvtType != event.EventMessage.Type || string(src.Content) != string(ev.Decrypted) {
+		t.Errorf("type = %q, content = %s, want the decrypted ones", src.EvtType, src.Content)
+	}
+	if !src.IsReply || string(src.NewContent) != `{"msgtype":"m.text","body":"hi!"}` {
+		t.Errorf("reply = %v, new content = %s", src.IsReply, src.NewContent)
+	}
+	if src.RoomName != name || src.RoomAvatar != "mxc://x.org/avatar" || src.OriginTS != 1722451200000 || src.Sender != "@alice:x.org" {
+		t.Errorf("source = %+v", src)
+	}
+
+	// A computed name and avatar describe the user's view, not the room.
+	room.NameQuality, room.ExplicitAvatar = database.NameQualityParticipants, false
+	if src, _ := forwardSourceOf(ev, &database.Event{DecryptionError: "no session"}, room); src.RoomName != "" || src.RoomAvatar != "" || src.NewContent != nil {
+		t.Errorf("source = %+v, want no room name, avatar or undecryptable edit", src)
+	}
+}
+
+func TestForwardSourceOfRejects(t *testing.T) {
+	sk := ""
+	msg := func(f func(*database.Event)) *database.Event {
+		ev := &database.Event{ID: "$e", RoomID: "!r", Type: event.EventMessage.Type, Content: []byte(`{"msgtype":"m.text","body":"x"}`)}
+		f(ev)
+		return ev
+	}
+	for name, ev := range map[string]*database.Event{
+		"local echo":    msg(func(ev *database.Event) { ev.ID = "~txn" }),
+		"redacted":      msg(func(ev *database.Event) { ev.RedactedBy = "$r" }),
+		"state":         msg(func(ev *database.Event) { ev.StateKey = &sk }),
+		"undecryptable": msg(func(ev *database.Event) { ev.Type, ev.DecryptionError = event.EventEncrypted.Type, "no session" }),
+		"reaction":      msg(func(ev *database.Event) { ev.Type = event.EventReaction.Type }),
+	} {
+		if _, err := forwardSourceOf(ev, nil, nil); !errors.Is(err, ErrCannotForward) {
+			t.Errorf("%s: err = %v, want ErrCannotForward", name, err)
+		}
+	}
+}
+
+func TestLoadForwardSourceFromCache(t *testing.T) {
+	rid := id.RoomID("!fwd:x.org")
+	s := newForwardTestService(rid)
+	s.eventCache.Put(1, &database.Event{RowID: 1, ID: "$e", RoomID: rid, Sender: "@alice:x.org", Type: event.EventSticker.Type,
+		Content: []byte(`{"body":"cat","info":{},"url":"mxc://x.org/cat"}`)})
+	src, err := s.loadForwardSource(context.Background(), rid, "$e")
+	if err != nil || src.EvtType != event.EventSticker.Type || src.EventID != "$e" {
+		t.Fatalf("source = %+v, err = %v", src, err)
+	}
+	if _, err := s.loadForwardSource(context.Background(), "!other:x.org", "$e"); !errors.Is(err, ErrCannotForward) {
+		t.Fatalf("event from another room: err = %v, want ErrCannotForward", err)
+	}
 }

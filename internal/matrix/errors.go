@@ -41,6 +41,8 @@ var (
 	// a message or sticker, still sending, redacted, undecryptable, or with
 	// content invalid for its type.
 	ErrCannotForward = errors.New("this message cannot be forwarded")
+	// ErrForwardTooLarge means a forward would exceed the event size limit.
+	ErrForwardTooLarge = errors.New("the forwarded message is too large to send")
 )
 
 // isEndpointUnsupported reports whether err means the homeserver does not
