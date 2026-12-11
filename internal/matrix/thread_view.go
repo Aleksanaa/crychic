@@ -24,11 +24,6 @@ type Relation struct {
 	Thread id.EventID
 }
 
-// ReplyRelation is a reply to ref in the main timeline.
-func ReplyRelation(ref *state.ReplyRef) Relation {
-	return Relation{ReplyTo: ref}
-}
-
 // relatesTo builds the m.relates_to and m.mentions content of rel. The
 // replied-to sender is mentioned so they get notified in group rooms; hicli
 // drops the own user from mentions. A thread
