@@ -53,6 +53,22 @@ func TestGlobalSearchRows(t *testing.T) {
 	}
 }
 
+func TestJoinedRoomsMatching(t *testing.T) {
+	var rooms []state.Room
+	for _, name := range []string{"Lobby", "Lounge", "Dev", "L1", "L2", "L3", "L4", "L5", "L6", "L7"} {
+		rooms = append(rooms, state.Room{ID: id.RoomID("!" + name + ":x.org"), Name: name})
+	}
+	if got := joinedRoomsMatching(rooms, "  "); len(got) != 0 {
+		t.Fatalf("an empty query must list no joined room, got %d", len(got))
+	}
+	if got := joinedRoomsMatching(rooms, "l"); len(got) != globalSearchJoinedLimit {
+		t.Fatalf("matches = %d, want the cap %d", len(got), globalSearchJoinedLimit)
+	}
+	if got := joinedRoomsMatching(rooms, "dev"); len(got) != 1 || got[0].Name != "Dev" {
+		t.Fatalf("matches = %+v, want Dev", got)
+	}
+}
+
 func TestNetworkMenuEntries(t *testing.T) {
 	got := networkMenuEntries([]matrix.DirectoryNetwork{
 		{Protocol: "gitter", InstanceID: "g"},

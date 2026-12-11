@@ -136,6 +136,20 @@ func (r globalSearchRow) colorIndex() int {
 	return state.ColorIndexFor(string(r.user.UserID))
 }
 
+// joinedRoomsMatching lists the joined rooms query matches, none without a
+// query: the sidebar already lists them, and the directory is what an empty
+// search browses.
+func joinedRoomsMatching(rooms []state.Room, query string) []state.Room {
+	if strings.TrimSpace(query) == "" {
+		return nil
+	}
+	joined := roomsMatching(rooms, query, func(id.RoomID) bool { return true })
+	if len(joined) > globalSearchJoinedLimit {
+		joined = joined[:globalSearchJoinedLimit]
+	}
+	return joined
+}
+
 // roomAddress returns query as a room address (#alias:server) or room ID
 // (!id), or "" when it is neither.
 func roomAddress(query string) string {
@@ -472,10 +486,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 				}
 			}
 		})
-		joined := roomsMatching(rooms, query.Get(), func(id.RoomID) bool { return true })
-		if len(joined) > globalSearchJoinedLimit {
-			joined = joined[:globalSearchJoinedLimit]
-		}
+		joined := joinedRoomsMatching(rooms, query.Get())
 		var public []matrix.DirectoryRoom
 		if p := page.Get(); p != nil {
 			public = p.rooms

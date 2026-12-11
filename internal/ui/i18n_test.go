@@ -695,7 +695,6 @@ func TestStage4ModalsAndPanesLocalized(t *testing.T) {
 	// Global search dialog, room scope.
 	a.openGlobalSearch()
 	app.Advance(0)
-	requireText("已加入")
 	requireText("公开房间")
 	a.globalSearchOpen.Set(false)
 	app.Advance(0)
