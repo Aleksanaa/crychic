@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"maunium.net/go/mautrix/id"
+
 	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
@@ -38,5 +40,59 @@ func TestGlobalSearchRows(t *testing.T) {
 	want = []string{"header-joined", "joined:!a:x.org", "header-public", "status"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("rows without other public rooms = %v, want %v", got, want)
+	}
+}
+
+func searchRowKeys(rows []globalSearchRow) []string {
+	var out []string
+	for _, r := range rows {
+		out = append(out, r.key())
+	}
+	return out
+}
+
+func TestGlobalSearchPeopleRows(t *testing.T) {
+	alice := matrix.DirectoryUser{UserID: "@alice:x.org", DisplayName: "Alice"}
+	bob := matrix.DirectoryUser{UserID: "@bob:x.org"}
+
+	rows := globalSearchPeopleRows("@bob:x.org", []matrix.DirectoryUser{alice}, []matrix.DirectoryUser{alice, bob}, false)
+	if got, want := searchRowKeys(rows), []string{"user:@bob:x.org", "user:@alice:x.org"}; !slices.Equal(got, want) {
+		t.Fatalf("typed user ID rows = %v, want %v", got, want)
+	}
+
+	rows = globalSearchPeopleRows("@new:y.org", nil, nil, true)
+	if got, want := searchRowKeys(rows), []string{"user:@new:y.org", "status"}; !slices.Equal(got, want) {
+		t.Fatalf("unknown user ID rows = %v, want %v", got, want)
+	}
+
+	if rows := globalSearchPeopleRows("nobody", nil, nil, false); !slices.Equal(searchRowKeys(rows), []string{"status"}) {
+		t.Fatalf("no match rows = %v", searchRowKeys(rows))
+	}
+	if rows := globalSearchPeopleRows("", nil, nil, false); len(rows) != 0 {
+		t.Fatalf("empty query rows = %v", searchRowKeys(rows))
+	}
+}
+
+func TestLocalPeopleMatching(t *testing.T) {
+	st := state.NewStore()
+	st.Account.UserID = "@me:x.org"
+	st.Members["!a:x.org"] = []state.Member{
+		{UserID: "@me:x.org", DisplayName: "Ali Me"},
+		{UserID: "@zed:x.org", DisplayName: "Zed Ali"},
+		{UserID: "@alice:x.org", DisplayName: "Alice"},
+	}
+	st.Members["!b:x.org"] = []state.Member{{UserID: "@alice:x.org", DisplayName: "Alice"}, {UserID: "@carol:x.org"}}
+
+	got := localPeopleMatching(st, " ali ", 10)
+	want := []id.UserID{"@alice:x.org", "@zed:x.org"}
+	var ids []id.UserID
+	for _, u := range got {
+		ids = append(ids, u.UserID)
+	}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("matches = %v, want %v", ids, want)
+	}
+	if got := localPeopleMatching(st, "ali", 1); len(got) != 1 {
+		t.Fatalf("limit not applied: %v", got)
 	}
 }

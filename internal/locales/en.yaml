@@ -1331,6 +1331,11 @@ modalForwardTitle: Forward Message
 globalSearchTitle: Search
 globalSearchPlaceholder: Search rooms
 globalSearchJoined: Joined
+globalSearchScopeRooms: Rooms
+globalSearchScopePeople: People
+globalSearchPeoplePlaceholder: Search people or enter a user ID
+globalSearchNoPeople: No people found
+globalSearchPeopleFailed: "Couldn't search people: {err}"
 globalSearchPublic: Public rooms
 globalSearchNoPublic: No public rooms found
 globalSearchPublicFailed: "Couldn't load public rooms: {err}"

@@ -33,9 +33,17 @@ const (
 	globalSearchHeader globalSearchRowKind = iota
 	globalSearchJoined
 	globalSearchPublic
-	// globalSearchStatus closes the public rooms while they load, fail or
-	// match nothing.
+	globalSearchUser
+	// globalSearchStatus closes the directory results while they load, fail
+	// or match nothing.
 	globalSearchStatus
+)
+
+type globalSearchScope int
+
+const (
+	globalSearchScopeRooms globalSearchScope = iota
+	globalSearchScopePeople
 )
 
 type globalSearchSection int
@@ -50,6 +58,7 @@ type globalSearchRow struct {
 	section globalSearchSection
 	room    state.Room
 	public  matrix.DirectoryRoom
+	user    matrix.DirectoryUser
 }
 
 func (r globalSearchRow) key() string {
@@ -63,12 +72,56 @@ func (r globalSearchRow) key() string {
 		return "joined:" + string(r.room.ID)
 	case globalSearchPublic:
 		return "public:" + string(r.public.RoomID)
+	case globalSearchUser:
+		return "user:" + string(r.user.UserID)
 	}
 	return "status"
 }
 
 func (r globalSearchRow) selectable() bool {
-	return r.kind == globalSearchJoined || r.kind == globalSearchPublic
+	return r.kind == globalSearchJoined || r.kind == globalSearchPublic || r.kind == globalSearchUser
+}
+
+func (r globalSearchRow) title() string {
+	switch r.kind {
+	case globalSearchJoined:
+		return r.room.Name
+	case globalSearchPublic:
+		return publicRoomName(r.public)
+	case globalSearchUser:
+		if r.user.DisplayName != "" {
+			return r.user.DisplayName
+		}
+		return string(r.user.UserID)
+	}
+	return ""
+}
+
+func (r globalSearchRow) avatarMXC() id.ContentURIString {
+	switch r.kind {
+	case globalSearchJoined:
+		return r.room.AvatarMXC
+	case globalSearchPublic:
+		return r.public.AvatarMXC
+	}
+	return r.user.AvatarMXC
+}
+
+func (r globalSearchRow) abbr() string {
+	if r.kind == globalSearchJoined && r.room.Abbr != "" {
+		return r.room.Abbr
+	}
+	return state.AbbrFor(r.title())
+}
+
+func (r globalSearchRow) colorIndex() int {
+	switch r.kind {
+	case globalSearchJoined:
+		return r.room.ColorIndex
+	case globalSearchPublic:
+		return state.ColorIndexFor(string(r.public.RoomID))
+	}
+	return state.ColorIndexFor(string(r.user.UserID))
 }
 
 // globalSearchRows lists the joined rooms, then the public rooms not already
@@ -100,6 +153,84 @@ func globalSearchRows(joined []state.Room, public []matrix.DirectoryRoom, status
 	return rows
 }
 
+// globalSearchPeopleRows lists the user typed as a full user ID, then the
+// local members matching query, then the directory's users not already
+// listed, then a status row when status is set or a query found no one.
+func globalSearchPeopleRows(query string, local []matrix.DirectoryUser, found []matrix.DirectoryUser, status bool) []globalSearchRow {
+	var rows []globalSearchRow
+	listed := make(map[id.UserID]bool)
+	add := func(u matrix.DirectoryUser) {
+		if u.UserID == "" || listed[u.UserID] {
+			return
+		}
+		listed[u.UserID] = true
+		rows = append(rows, globalSearchRow{kind: globalSearchUser, user: u})
+	}
+	q := strings.TrimSpace(query)
+	typed := id.UserID(q)
+	if _, _, err := typed.ParseAndValidateRelaxed(); err == nil && strings.HasPrefix(q, "@") {
+		all := slices.Concat(local, found)
+		u := matrix.DirectoryUser{UserID: typed}
+		if i := slices.IndexFunc(all, func(u matrix.DirectoryUser) bool { return u.UserID == typed }); i >= 0 {
+			u = all[i]
+		}
+		add(u)
+	}
+	for _, u := range local {
+		add(u)
+	}
+	for _, u := range found {
+		add(u)
+	}
+	if status || (q != "" && len(rows) == 0) {
+		rows = append(rows, globalSearchRow{kind: globalSearchStatus})
+	}
+	return rows
+}
+
+// localPeopleMatching lists the members of joined rooms other than self whose
+// name or user ID contains query, those starting with it first.
+func localPeopleMatching(st *state.Store, query string, limit int) []matrix.DirectoryUser {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return nil
+	}
+	seen := make(map[id.UserID]bool)
+	var prefix, other []matrix.DirectoryUser
+	for _, members := range st.Members {
+		for _, m := range members {
+			if m.UserID == "" || m.UserID == st.Account.UserID || seen[m.UserID] {
+				continue
+			}
+			name := strings.ToLower(m.DisplayName)
+			uid := strings.ToLower(string(m.UserID))
+			u := matrix.DirectoryUser{UserID: m.UserID, DisplayName: m.DisplayName, AvatarMXC: m.AvatarMXC}
+			switch {
+			case strings.HasPrefix(name, q), strings.HasPrefix(uid, q), strings.HasPrefix(strings.TrimPrefix(uid, "@"), q):
+				prefix = append(prefix, u)
+			case strings.Contains(name, q), strings.Contains(uid, q):
+				other = append(other, u)
+			default:
+				continue
+			}
+			seen[m.UserID] = true
+		}
+	}
+	byName := func(x, y matrix.DirectoryUser) int {
+		if c := strings.Compare(strings.ToLower(x.DisplayName), strings.ToLower(y.DisplayName)); c != 0 {
+			return c
+		}
+		return strings.Compare(string(x.UserID), string(y.UserID))
+	}
+	slices.SortFunc(prefix, byName)
+	slices.SortFunc(other, byName)
+	out := append(prefix, other...)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
 func publicRoomName(d matrix.DirectoryRoom) string {
 	switch {
 	case d.Name != "":
@@ -124,7 +255,10 @@ func (a *App) openGlobalSearch() {
 
 func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	open := a.globalSearchOpen
+	scope := core.NewSignal(cx, globalSearchScopeRooms)
 	query := core.NewSignal(cx, "")
+	// people is nil until the user directory answers the current query.
+	people := core.NewSignal[*[]matrix.DirectoryUser](cx, nil)
 	selected := core.NewSignal(cx, "")
 	page := core.NewSignal[*globalSearchPage](cx, nil)
 	loading := core.NewSignal(cx, false)
@@ -142,7 +276,27 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		}
 	})
 
-	fetch := func(q, since string, myGen uint64) {
+	fetchPeople := func(q string, myGen uint64) {
+		if a.matrix == nil || q == "" {
+			loading.Set(false)
+			return
+		}
+		go func() {
+			res, err := a.matrix.SearchUserDirectory(context.Background(), q)
+			cx.Post(func() {
+				if gen != myGen {
+					return
+				}
+				loading.Set(false)
+				if err != nil {
+					errText.Set(locales.GlobalSearchPeopleFailed(cx, formatMatrixError(locales.For(cx), err)))
+					return
+				}
+				people.Set(&res.Users)
+			})
+		}()
+	}
+	fetchRooms := func(q, since string, myGen uint64) {
 		if a.matrix == nil {
 			loading.Set(false)
 			return
@@ -174,6 +328,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	// one arrive, so the list does not empty and refill on every key.
 	cx.Effect(func() {
 		isOpen := open.Get()
+		sc := scope.Get()
 		q := strings.TrimSpace(query.Get())
 		cx.Untrack(func() {
 			if stopTimer != nil {
@@ -181,15 +336,26 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 				stopTimer = nil
 			}
 			gen++
+			errText.Set("")
 			if !isOpen {
 				page.Set(nil)
+				people.Set(nil)
 				loading.Set(false)
-				errText.Set("")
+				return
+			}
+			myGen := gen
+			if sc == globalSearchScopePeople {
+				if q == "" {
+					people.Set(nil)
+					loading.Set(false)
+					return
+				}
+				loading.Set(true)
+				stopTimer = cx.AfterFunc(globalSearchDebounce, func() { fetchPeople(q, myGen) })
 				return
 			}
 			loading.Set(true)
-			myGen := gen
-			stopTimer = cx.AfterFunc(globalSearchDebounce, func() { fetch(q, "", myGen) })
+			stopTimer = cx.AfterFunc(globalSearchDebounce, func() { fetchRooms(q, "", myGen) })
 		})
 	})
 	cx.Cleanup(func() {
@@ -202,6 +368,18 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		_ = a.rev.Get()
 		if !open.Get() {
 			return nil
+		}
+		status := loading.Get() || errText.Get() != ""
+		if scope.Get() == globalSearchScopePeople {
+			var local []matrix.DirectoryUser
+			a.store.WithRLock(func(st *state.Store) {
+				local = localPeopleMatching(st, query.Get(), globalSearchJoinedLimit)
+			})
+			var found []matrix.DirectoryUser
+			if p := people.Get(); p != nil {
+				found = *p
+			}
+			return globalSearchPeopleRows(query.Get(), local, found, status)
 		}
 		var rooms []state.Room
 		a.store.WithRLock(func(st *state.Store) {
@@ -219,7 +397,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		if p := page.Get(); p != nil {
 			public = p.rooms
 		}
-		return globalSearchRows(joined, public, loading.Get() || errText.Get() != "")
+		return globalSearchRows(joined, public, status)
 	}, nil)
 	rowAt := func(i int) (globalSearchRow, bool) {
 		rows := rowsMemo.Get()
@@ -231,12 +409,16 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 
 	closeDialog := func() {
 		open.Set(false)
+		scope.Set(globalSearchScopeRooms)
 		query.Set("")
 		selected.Set("")
 		joining.Set("")
 	}
 	activate := func(r globalSearchRow) {
 		switch r.kind {
+		case globalSearchUser:
+			closeDialog()
+			a.openUserDetails(cx, r.user.UserID, "")
 		case globalSearchJoined:
 			closeDialog()
 			a.navigateRoom(r.room.ID)
@@ -312,10 +494,10 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	}
 	loadMore := func() {
 		p := page.GetUntracked()
-		if p == nil || p.next == "" || loading.GetUntracked() || errText.GetUntracked() != "" {
+		if scope.GetUntracked() != globalSearchScopeRooms || p == nil || p.next == "" || loading.GetUntracked() || errText.GetUntracked() != "" {
 			return
 		}
-		fetch(strings.TrimSpace(query.GetUntracked()), p.next, gen)
+		fetchRooms(strings.TrimSpace(query.GetUntracked()), p.next, gen)
 	}
 
 	// The selection stays only while its row is listed.
@@ -351,12 +533,17 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 				},
 			},
 			core.Input{
-				Ref:             searchRef,
-				AutoFocus:       true,
-				TestID:          "global-search-input",
-				Value:           query.Get,
-				PlaceholderFunc: func() string { return locales.GlobalSearchPlaceholder(cx) },
-				OnChange:        func(s string) { query.Set(s) },
+				Ref:       searchRef,
+				AutoFocus: true,
+				TestID:    "global-search-input",
+				Value:     query.Get,
+				PlaceholderFunc: func() string {
+					if scope.Get() == globalSearchScopePeople {
+						return locales.GlobalSearchPeoplePlaceholder(cx)
+					}
+					return locales.GlobalSearchPlaceholder(cx)
+				},
+				OnChange: func(s string) { query.Set(s) },
 				StyleFunc: func() core.Style {
 					return core.Style{FlexGrow: 1, FontSize: 13.5, Color: a.palette().Text}
 				},
@@ -400,9 +587,14 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 			case globalSearchHeader:
 				return a.globalSearchHeaderRow(cx, item)
 			case globalSearchStatus:
-				return a.globalSearchStatusRow(cx, loading.Get, errText.Get)
+				return a.globalSearchStatusRow(cx, loading.Get, errText.Get, func() string {
+					if scope.Get() == globalSearchScopePeople {
+						return locales.GlobalSearchNoPeople(cx)
+					}
+					return locales.GlobalSearchNoPublic(cx)
+				})
 			}
-			return a.globalSearchRoomRow(cx, item, selected.Get, joining.Get, activate)
+			return a.globalSearchEntryRow(cx, item, selected.Get, joining.Get, activate)
 		},
 	}
 
@@ -418,8 +610,18 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		Height:    560,
 		Body: []core.Node{
 			core.View{
-				Style:    core.Style{FlexShrink: core.NoShrink, Padding: core.Edges{Left: 16, Top: 12, Right: 16, Bottom: 8}},
-				Children: []core.Node{searchBox, keys},
+				Style: core.Style{FlexShrink: core.NoShrink, Gap: 8, Padding: core.Edges{Left: 16, Top: 12, Right: 16, Bottom: 8}},
+				Children: []core.Node{
+					searchBox,
+					core.View{
+						Style: core.Style{Direction: core.Row, Gap: 4},
+						Children: []core.Node{
+							a.globalSearchScopeTab(cx, scope, globalSearchScopeRooms, func() string { return locales.GlobalSearchScopeRooms(cx) }),
+							a.globalSearchScopeTab(cx, scope, globalSearchScopePeople, func() string { return locales.GlobalSearchScopePeople(cx) }),
+						},
+					},
+					keys,
+				},
 			},
 			list,
 		},
@@ -446,7 +648,40 @@ func (a *App) globalSearchHeaderRow(cx *core.Scope, item func() globalSearchRow)
 	}
 }
 
-func (a *App) globalSearchStatusRow(cx *core.Scope, loading func() bool, errText func() string) core.Node {
+func (a *App) globalSearchScopeTab(cx *core.Scope, scope *core.Signal[globalSearchScope], value globalSearchScope, label func() string) core.Node {
+	return core.View{
+		LabelFunc: label,
+		Selected:  func() bool { return scope.Get() == value },
+		OnPress:   func(core.PressEvent) { scope.Set(value) },
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				FlexGrow:       1,
+				Height:         core.Pt(28),
+				CornerRadius:   7,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Cursor:         core.CursorPointer,
+				Hover:          &core.Style{Background: p.HoverBG},
+				Selected:       &core.Style{Background: p.ActiveBG, Hover: &core.Style{Background: p.ActiveBG}},
+			}
+		},
+		Children: []core.Node{
+			core.Text{
+				ContentFunc: label,
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					if scope.Get() == value {
+						return core.Style{FontSize: 12.5, FontWeight: core.FontWeightBold, Color: p.Text}
+					}
+					return core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, Color: p.Subtext0}
+				},
+			},
+		},
+	}
+}
+
+func (a *App) globalSearchStatusRow(cx *core.Scope, loading func() bool, errText func() string, empty func() string) core.Node {
 	return core.View{
 		Style: core.Style{Height: core.Pt(56), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: edgesXY(8, 0)},
 		Children: []core.Node{
@@ -466,7 +701,7 @@ func (a *App) globalSearchStatusRow(cx *core.Scope, loading func() bool, errText
 							if e := errText(); e != "" {
 								return e
 							}
-							return locales.GlobalSearchNoPublic(cx)
+							return empty()
 						},
 						MaxLines: 2,
 						StyleFunc: func() core.Style {
@@ -483,23 +718,24 @@ func (a *App) globalSearchStatusRow(cx *core.Scope, loading func() bool, errText
 	}
 }
 
-func (a *App) globalSearchRoomRow(
+func (a *App) globalSearchEntryRow(
 	cx *core.Scope,
 	item func() globalSearchRow,
 	selected func() string,
 	joining func() id.RoomID,
 	activate func(globalSearchRow),
 ) core.Node {
-	name := func() string {
-		if r := item(); r.kind == globalSearchJoined {
-			return r.room.Name
-		}
-		return publicRoomName(item().public)
-	}
+	name := func() string { return item().title() }
 	subtitle := func() string {
 		r := item()
-		if r.kind == globalSearchJoined {
+		switch r.kind {
+		case globalSearchJoined:
 			return forwardRoomSubtitle(r.room)
+		case globalSearchUser:
+			if r.user.DisplayName == "" {
+				return ""
+			}
+			return string(r.user.UserID)
 		}
 		members := locales.MembersCount(cx, r.public.Members)
 		if r.public.Alias != "" {
@@ -507,24 +743,9 @@ func (a *App) globalSearchRoomRow(
 		}
 		return members
 	}
-	avatarMXC := func() id.ContentURIString {
-		if r := item(); r.kind == globalSearchJoined {
-			return r.room.AvatarMXC
-		}
-		return item().public.AvatarMXC
-	}
-	abbr := func() string {
-		if r := item(); r.kind == globalSearchJoined {
-			return r.room.Abbr
-		}
-		return state.AbbrFor(name())
-	}
-	color := func() int {
-		if r := item(); r.kind == globalSearchJoined {
-			return r.room.ColorIndex
-		}
-		return state.ColorIndexFor(string(item().public.RoomID))
-	}
+	avatarMXC := func() id.ContentURIString { return item().avatarMXC() }
+	abbr := func() string { return item().abbr() }
+	color := func() int { return item().colorIndex() }
 	isJoining := func() bool {
 		r := item()
 		return r.kind == globalSearchPublic && r.public.RoomID == joining()

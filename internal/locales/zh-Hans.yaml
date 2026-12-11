@@ -1249,6 +1249,11 @@ modalForwardTitle: 转发消息
 globalSearchTitle: 搜索
 globalSearchPlaceholder: 搜索房间
 globalSearchJoined: 已加入
+globalSearchScopeRooms: 房间
+globalSearchScopePeople: 用户
+globalSearchPeoplePlaceholder: 搜索用户或输入用户 ID
+globalSearchNoPeople: 没有找到用户
+globalSearchPeopleFailed: "无法搜索用户：{err}"
 globalSearchPublic: 公开房间
 globalSearchNoPublic: 没有找到公开房间
 globalSearchPublicFailed: "无法加载公开房间：{err}"
