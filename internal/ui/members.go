@@ -191,6 +191,7 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 	}
 
 	listNode := core.List{
+		TestID:        "member-list",
 		Style:         core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: edgesXY(10, 8)},
 		EstimatedSize: 40,
 		Count:         func() int { return len(itemsFn()) },
@@ -204,6 +205,10 @@ func (a *App) memberListChildren(cx *core.Scope, inPopup bool) []core.Node {
 				return memberRoleKey(it.roleTier)
 			}
 			return string(it.member.UserID)
+		},
+		RowType: func(i int) any {
+			list := itemsFn()
+			return i >= 0 && i < len(list) && list[i].isHeader
 		},
 		Row: func(cx *core.Scope, row core.ListRow) core.Node {
 			itemAt := func() (memberListItem, bool) {
