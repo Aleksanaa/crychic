@@ -1291,12 +1291,12 @@ func (a *App) imageLightboxDialog(cx *core.Scope) core.Node {
 									},
 									OnWheel: func(ev core.WheelEvent) {
 										if ev.Modifiers.Control || !ev.Touchpad {
-											factor := float32(math.Exp(float64(-ev.Delta.Y) * 0.004))
+											factor := float32(math.Exp(float64(ev.Delta.Y) * 0.004))
 											zoomAround(zoomScale.Get(), panX.Get(), panY.Get(), zoomScale.Get()*factor, ev.Position, false)
 											return
 										}
 										if s := zoomScale.Get(); s > 1.0 {
-											nx, ny := clampPan(s, panX.Get()-ev.Delta.X, panY.Get()-ev.Delta.Y)
+											nx, ny := clampPan(s, panX.Get()+ev.Delta.X, panY.Get()+ev.Delta.Y)
 											applyTransform(s, nx, ny, false)
 										}
 									},
