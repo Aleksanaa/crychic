@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -97,6 +98,7 @@ func (a *App) serverSettingsPage(cx *core.Scope, v *serverInfoView) core.Node {
 						a.serverCapabilitiesGroup(cx, info.Capabilities),
 						a.serverAuthGroup(cx, info.Auth),
 						a.serverSupportGroup(cx, info.Support),
+						a.serverEndpointsGroup(cx, info.Endpoints),
 					},
 				}
 			}),
@@ -366,4 +368,40 @@ func (a *App) serverSupportGroup(cx *core.Scope, support *matrix.ServerSupport) 
 		))
 	}
 	return a.adwPreferencesGroupFunc(cx, title, nil, rows...)
+}
+
+// serverEndpointsGroup lists the responses behind the page. Each row opens
+// the body as received, or the error when nothing came back.
+func (a *App) serverEndpointsGroup(cx *core.Scope, endpoints []matrix.ServerEndpoint) core.Node {
+	rows := make([]core.Node, 0, len(endpoints))
+	for _, e := range endpoints {
+		status := serverEndpointStatus(e)
+		source := e.Body
+		if source == "" {
+			source = e.Err
+		}
+		var suffix core.Node
+		var onPress func()
+		if source != "" {
+			suffix = adwRowTrailingIcon(core.Icon{
+				SVG: lucide.ChevronRight(),
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 15, Color: a.palette().Subtext1}
+				},
+			})
+			onPress = func() { a.openSource(e.Path, source) }
+		}
+		rows = append(rows, a.adwMonoActionRowFunc(cx, func() string { return e.Path }, func() string { return status }, suffix, onPress))
+	}
+	return a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsServerGroupEndpoints(cx) }, nil, rows...)
+}
+
+func serverEndpointStatus(e matrix.ServerEndpoint) string {
+	switch {
+	case e.Status == 0:
+		return e.Err
+	case e.Err == "":
+		return strconv.Itoa(e.Status)
+	}
+	return strconv.Itoa(e.Status) + " · " + e.Err
 }

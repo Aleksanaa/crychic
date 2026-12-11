@@ -401,6 +401,7 @@ settingsServerLoginSSO: 单点登录
 settingsServerLoginPassword: 密码
 settingsServerManageAccount: 管理账户
 settingsServerGroupSupport: 支持
+settingsServerGroupEndpoints: 端点
 settingsServerContacts: 联系方式
 settingsServerRoleAdmin: 管理员
 settingsServerRoleSecurity: 安全联系人
@@ -1204,6 +1205,7 @@ modalEventSource: 事件源码
 modalTabDecrypted: 已解密
 modalCopySource: 复制源码
 modalCopiedSource: 已复制事件源码
+sourceCopied: 已复制源码
 modalShortcodeEmpty: 请输入短代码。
 modalNotConnected: 未连接。
 modalSavedStickerPack: 已将贴纸保存到个人表情包

@@ -62,6 +62,11 @@ func TestServerSettingsShowsDetails(t *testing.T) {
 				Contacts:    []matrix.ServerContact{{MatrixID: "@admin:example.org", Role: matrix.ServerContactRoleAdmin}, {Email: "abuse@example.org", Role: "org.example.abuse"}},
 				SupportPage: "https://example.org/help",
 			},
+			Endpoints: []matrix.ServerEndpoint{
+				{Path: "/_matrix/client/versions", Status: 200, Body: "{\n  \"versions\": [\"v1.12\"]\n}"},
+				{Path: "/_matrix/client/v3/capabilities", Status: 500, Body: "{\n  \"errcode\": \"M_UNKNOWN\"\n}", Err: "M_UNKNOWN (HTTP 500)"},
+				{Path: "/_matrix/federation/v1/version", Err: "connection refused"},
+			},
 		}, nil
 	})
 
@@ -98,6 +103,20 @@ func TestServerSettingsShowsDetails(t *testing.T) {
 	app.Press("text:Unstable Features")
 	app.Settle()
 	requireTexts(t, app, featureList)
+
+	requireTexts(t, app, "/_matrix/client/versions", "200", "500 · M_UNKNOWN (HTTP 500)", "connection refused")
+	app.Press(`text:"/_matrix/client/versions"`)
+	app.Settle()
+	requireTexts(t, app, "{\n  \"versions\": [\"v1.12\"]\n}")
+	a.sourceDoc.Set(nil)
+	app.Settle()
+	app.Press(`text:"/_matrix/federation/v1/version"`)
+	app.Settle()
+	if d := a.sourceDoc.Get(); d == nil || d.Body != "connection refused" {
+		t.Fatalf("source dialog = %+v, want the error of a request without a response", d)
+	}
+	a.sourceDoc.Set(nil)
+	app.Settle()
 
 	// A refresh keeps the expanded list and refetches.
 	app.Press("label:Refresh server details")

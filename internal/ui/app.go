@@ -558,6 +558,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.leaveRoomTarget = core.NewSignal[id.RoomID](cx, "")
 	a.blockInviteRoom = core.NewSignal[id.RoomID](cx, "")
 	a.msgPropsData = core.NewSignal[*matrix.MessageSource](cx, nil)
+	a.sourceDoc = core.NewSignal[*sourceDoc](cx, nil)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
 	a.exportJob = core.NewSignal[*messageExportJob](cx, nil)
 	a.fileDragOver = core.NewSignal(cx, false)
@@ -687,6 +688,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.reportDialog(cx),
 					a.deleteMessageDialog(cx),
 					a.messagePropertiesDialog(cx),
+					a.sourceDialog(cx),
 					a.saveCustomEmojiDialog(cx),
 					a.userDetailsDialog(cx),
 					a.verificationDialog(cx),

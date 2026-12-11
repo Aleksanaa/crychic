@@ -471,6 +471,7 @@ settingsServerLoginSSO: Single Sign-On
 settingsServerLoginPassword: Password
 settingsServerManageAccount: Manage Account
 settingsServerGroupSupport: Support
+settingsServerGroupEndpoints: Endpoints
 settingsServerContacts: Contacts
 settingsServerRoleAdmin: Administrator
 settingsServerRoleSecurity: Security Contact
@@ -1276,6 +1277,7 @@ modalEventSource: Event Source
 modalTabDecrypted: Decrypted
 modalCopySource: Copy Source
 modalCopiedSource: Copied event source
+sourceCopied: Copied source
 modalShortcodeEmpty: Enter a shortcode.
 modalNotConnected: Not connected.
 modalSavedStickerPack: Saved sticker to Personal Pack

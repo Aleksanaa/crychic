@@ -23,6 +23,7 @@ type modalState struct {
 	leaveRoomTarget  *core.Signal[id.RoomID]
 	blockInviteRoom  *core.Signal[id.RoomID]
 	msgPropsData     *core.Signal[*matrix.MessageSource]
+	sourceDoc        *core.Signal[*sourceDoc]
 	lightbox         *core.Signal[*lightboxTarget]
 	detailsRoom      *core.Signal[id.RoomID]
 	detailsData      *core.Signal[*matrix.RoomDetails]

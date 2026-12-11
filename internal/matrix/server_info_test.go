@@ -5,9 +5,13 @@ package matrix
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,10 +20,12 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/gomuks/pkg/hicli"
 	"maunium.net/go/mautrix"
-	"maunium.net/go/mautrix/federation"
 )
 
-func newServerInfoTestService(t *testing.T, routes map[string]string, fedVersion func(context.Context, string) (*federation.RespServerVersion, error)) (*Service, serverInfoEndpoints) {
+// newServerInfoTestService serves routes for the client, well-known and
+// federation requests alike. fedErr makes every federation request fail
+// without a response.
+func newServerInfoTestService(t *testing.T, routes map[string]string, fedErr error) (*Service, serverInfoEndpoints) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
@@ -53,7 +59,28 @@ func newServerInfoTestService(t *testing.T, routes map[string]string, fedVersion
 			}
 			return srv.URL + "/.well-known/matrix/" + name
 		},
-		federationVersion: fedVersion,
+		federationGet: func(_ context.Context, serverName string, path mautrix.PrefixableURLPath, dst any) ([]byte, *http.Response, error) {
+			if serverName != "example.org" {
+				t.Errorf("federation request for %q, want example.org", serverName)
+			}
+			if fedErr != nil {
+				return nil, nil, fedErr
+			}
+			base, _ := url.Parse(srv.URL)
+			resp, err := srv.Client().Get(mautrix.BuildURL(base, path.FullPath()...).String())
+			if err != nil {
+				return nil, nil, err
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err == nil && resp.StatusCode != http.StatusOK {
+				err = fmt.Errorf("HTTP %d", resp.StatusCode)
+			}
+			if err == nil && dst != nil {
+				err = json.Unmarshal(body, dst)
+			}
+			return body, resp, err
+		},
 	}
 	return &Service{log: zerolog.Nop(), client: &hicli.HiClient{Client: cli}}, ep
 }
@@ -73,13 +100,11 @@ func TestFetchServerInfoComplete(t *testing.T) {
 			{"matrix_id":"@admin:example.org","role":"m.role.admin"},
 			{"email_address":"security@example.org","role":"m.role.security"},
 			{"role":"m.role.admin"}],"support_page":"https://example.org/support"}`,
+		"/.well-known/matrix/server":     `{"m.server":"matrix.example.org:443"}`,
+		"/_matrix/federation/v1/version": `{"server":{"name":"Synapse","version":"1.120.0"}}`,
+		"/_matrix/key/v2/server":         `{"server_name":"example.org","verify_keys":{}}`,
 	}
-	svc, ep := newServerInfoTestService(t, routes, func(_ context.Context, serverName string) (*federation.RespServerVersion, error) {
-		if serverName != "example.org" {
-			t.Errorf("federation version requested for %q", serverName)
-		}
-		return &federation.RespServerVersion{Server: federation.ServerVersion{Name: "Synapse", Version: "1.120.0"}}, nil
-	})
+	svc, ep := newServerInfoTestService(t, routes, nil)
 
 	info, err := svc.fetchServerInfo(context.Background(), ep)
 	if err != nil {
@@ -129,6 +154,25 @@ func TestFetchServerInfoComplete(t *testing.T) {
 	if !reflect.DeepEqual(info.Support, wantSupport) {
 		t.Fatalf("support = %+v, want %+v", info.Support, wantSupport)
 	}
+	var paths []string
+	for _, e := range info.Endpoints {
+		paths = append(paths, e.Path)
+		if e.Status != http.StatusOK || e.Err != "" || e.Body == "" {
+			t.Errorf("endpoint %s = %d %q, body %q", e.Path, e.Status, e.Err, e.Body)
+		}
+	}
+	wantPaths := []string{
+		"/_matrix/client/versions", "/_matrix/client/v3/capabilities", "/_matrix/client/v1/media/config",
+		"/_matrix/client/v3/login", "/_matrix/client/v1/auth_metadata",
+		"/.well-known/matrix/client", "/.well-known/matrix/support", "/.well-known/matrix/server",
+		"/_matrix/federation/v1/version", "/_matrix/key/v2/server",
+	}
+	if !slices.Equal(paths, wantPaths) {
+		t.Fatalf("endpoint paths = %v, want %v", paths, wantPaths)
+	}
+	if got, want := info.Endpoints[7].Body, "{\n  \"m.server\": \"matrix.example.org:443\"\n}"; got != want {
+		t.Fatalf("well-known server body = %q, want %q", got, want)
+	}
 }
 
 // A failing endpoint leaves only its own part unknown (nil), while a missing
@@ -139,9 +183,7 @@ func TestFetchServerInfoPartialFailure(t *testing.T) {
 		"/_matrix/client/v3/capabilities": "500",
 		"/_matrix/client/v3/login":        `{"flows":[{"type":"m.login.password"}]}`,
 	}
-	svc, ep := newServerInfoTestService(t, routes, func(context.Context, string) (*federation.RespServerVersion, error) {
-		return nil, errors.New("connection refused")
-	})
+	svc, ep := newServerInfoTestService(t, routes, errors.New("connection refused"))
 
 	info, err := svc.fetchServerInfo(context.Background(), ep)
 	if err != nil {
@@ -164,6 +206,19 @@ func TestFetchServerInfoPartialFailure(t *testing.T) {
 	}
 	if !reflect.DeepEqual(info.Support, &ServerSupport{}) {
 		t.Errorf("support = %+v, want empty", info.Support)
+	}
+	byPath := make(map[string]ServerEndpoint, len(info.Endpoints))
+	for _, e := range info.Endpoints {
+		byPath[e.Path] = e
+	}
+	if e := byPath["/_matrix/client/v3/capabilities"]; e.Status != http.StatusInternalServerError || e.Err == "" || !strings.Contains(e.Body, `"errcode": "M_UNKNOWN"`) {
+		t.Errorf("capabilities endpoint = %+v, want the 500 error body", e)
+	}
+	if e := byPath["/.well-known/matrix/client"]; e.Status != http.StatusNotFound || e.Err != "" {
+		t.Errorf("well-known client endpoint = %+v, want 404 without error", e)
+	}
+	if e := byPath["/_matrix/federation/v1/version"]; e.Status != 0 || e.Err != "connection refused" {
+		t.Errorf("federation version endpoint = %+v, want no response", e)
 	}
 }
 
