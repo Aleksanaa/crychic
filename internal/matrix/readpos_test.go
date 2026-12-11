@@ -180,7 +180,8 @@ func TestMarkReadUsesConfiguredReceiptType(t *testing.T) {
 
 	ps := config.NewPrefsStore("", config.DefaultPreferences())
 	svc := &Service{
-		prefs: ps,
+		prefs:        ps,
+		sentReceipts: make(map[receiptKey]id.EventID),
 		client: &hicli.HiClient{
 			Client:  cli,
 			DB:      hicliDB,
@@ -209,6 +210,14 @@ func TestMarkReadUsesConfiguredReceiptType(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for private read marker request")
+	}
+
+	// Re-entering an already read room sends nothing.
+	svc.MarkRead(ctx, roomID, eventID)
+	select {
+	case got := <-reqs:
+		t.Fatalf("repeated receipt sent again: %v", got)
+	case <-time.After(300 * time.Millisecond):
 	}
 }
 

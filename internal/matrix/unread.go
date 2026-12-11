@@ -148,16 +148,35 @@ func (s *Service) threadedReceipts() bool {
 		s.client.Client.SpecVersions.ContainsGreaterOrEqual(mautrix.SpecV14)
 }
 
+type receiptKey struct {
+	room   id.RoomID
+	thread string
+	typ    event.ReceiptType
+}
+
 // sendReceipt sends the user's read receipt for eventID in threadID ("" for
-// an unthreaded receipt) in the background.
+// an unthreaded receipt) in the background. Re-entering a read room would
+// otherwise resend the same receipt every time, so a repeat is skipped.
 func (s *Service) sendReceipt(ctx context.Context, roomID id.RoomID, eventID id.EventID, threadID string) {
 	if s == nil || roomID == "" || eventID == "" || s.client == nil || !s.client.IsLoggedIn() {
 		return
 	}
-	receiptType := s.readReceiptType()
+	key := receiptKey{roomID, threadID, s.readReceiptType()}
+	s.mu.Lock()
+	if s.sentReceipts[key] == eventID {
+		s.mu.Unlock()
+		return
+	}
+	s.sentReceipts[key] = eventID
+	s.mu.Unlock()
 	go func() {
-		if err := s.client.MarkRead(ctx, roomID, eventID, receiptType, threadID); err != nil {
+		if err := s.client.MarkRead(ctx, roomID, eventID, key.typ, threadID); err != nil {
 			s.log.Warn().Err(err).Stringer("room_id", roomID).Msg("Failed to send read receipt")
+			s.mu.Lock()
+			if s.sentReceipts[key] == eventID {
+				delete(s.sentReceipts, key)
+			}
+			s.mu.Unlock()
 		}
 	}()
 }

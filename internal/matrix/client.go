@@ -81,28 +81,30 @@ type Service struct {
 	typingRoom  id.RoomID
 	typingUntil time.Time
 
-	mu                     sync.Mutex
-	initialLoaded          bool
-	preferredSpace         id.RoomID
-	preferredRoom          id.RoomID
-	activeSpace            id.RoomID
-	activeRoom             id.RoomID
-	loadedRooms            map[id.RoomID]bool
-	paginating             map[id.RoomID]bool
-	focusedPaginating      map[focusedPaginateKey]bool
-	roomLRU                *roomLRU
-	memberNames            map[id.RoomID]map[id.UserID]memberMeta
-	powerLevels            map[id.RoomID]*event.PowerLevelsEventContent
-	createEvents           map[id.RoomID]*event.Event
-	joinRules              map[id.RoomID]event.JoinRule
-	roomJoinRules          map[id.RoomID]event.JoinRule
-	roomMediaPreview       map[id.RoomID]state.MediaPreviewConfig
-	revealedMedia          map[id.EventID]struct{}
-	canonicalAliases       map[id.RoomID]event.CanonicalAliasEventContent
-	eventCache             *eventLRU
-	replyFetching          map[id.EventID]bool
-	replyMisses            map[id.EventID]bool
-	presenceFetched        map[id.UserID]time.Time
+	mu                sync.Mutex
+	initialLoaded     bool
+	preferredSpace    id.RoomID
+	preferredRoom     id.RoomID
+	activeSpace       id.RoomID
+	activeRoom        id.RoomID
+	loadedRooms       map[id.RoomID]bool
+	paginating        map[id.RoomID]bool
+	focusedPaginating map[focusedPaginateKey]bool
+	roomLRU           *roomLRU
+	memberNames       map[id.RoomID]map[id.UserID]memberMeta
+	powerLevels       map[id.RoomID]*event.PowerLevelsEventContent
+	createEvents      map[id.RoomID]*event.Event
+	joinRules         map[id.RoomID]event.JoinRule
+	roomJoinRules     map[id.RoomID]event.JoinRule
+	roomMediaPreview  map[id.RoomID]state.MediaPreviewConfig
+	revealedMedia     map[id.EventID]struct{}
+	canonicalAliases  map[id.RoomID]event.CanonicalAliasEventContent
+	eventCache        *eventLRU
+	replyFetching     map[id.EventID]bool
+	replyMisses       map[id.EventID]bool
+	presenceFetched   map[id.UserID]time.Time
+	// sentReceipts holds the last receipt sent per room, thread and type.
+	sentReceipts           map[receiptKey]id.EventID
 	presenceInflight       map[id.UserID]bool
 	presenceUnsupported    bool
 	spaceHierarchyFetched  map[id.RoomID]time.Time
@@ -134,6 +136,7 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		replyFetching:          make(map[id.EventID]bool),
 		replyMisses:            make(map[id.EventID]bool),
 		presenceFetched:        make(map[id.UserID]time.Time),
+		sentReceipts:           make(map[receiptKey]id.EventID),
 		presenceInflight:       make(map[id.UserID]bool),
 		spaceHierarchyFetched:  make(map[id.RoomID]time.Time),
 		spaceHierarchyInflight: make(map[id.RoomID]bool),

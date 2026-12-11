@@ -122,6 +122,7 @@ func (s *Service) clearMemoryCaches() {
 	clear(s.replyFetching)
 	clear(s.replyMisses)
 	clear(s.presenceFetched)
+	clear(s.sentReceipts)
 	clear(s.presenceInflight)
 	s.presenceUnsupported = false
 	clear(s.senderInsecure)
