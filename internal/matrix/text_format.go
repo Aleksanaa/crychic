@@ -18,21 +18,6 @@ import (
 	"crychic/internal/state"
 )
 
-// SendText sends a text/markdown message with optimistic UI insertion.
-// BuildTextContent constructs a Matrix m.text message payload, rendering
-// Markdown to org.matrix.custom.html when formatted is true (and leaving plain
-// messages unformatted if no Markdown syntax was present).
-func BuildTextContent(text string, formatted bool) *event.MessageEventContent {
-	return BuildTextContentWithEmotes(text, formatted, nil)
-}
-
-// BuildTextContentWithEmotes constructs a Matrix m.text message payload,
-// rendering Markdown and expanding MSC2545 :shortcode: custom emojis into
-// <img data-mx-emoticon .../> tags when formatted is true.
-func BuildTextContentWithEmotes(text string, formatted bool, packs []state.CustomEmojiPack) *event.MessageEventContent {
-	return BuildTextContentFull(text, formatted, packs, nil)
-}
-
 // BuildTextContentFull constructs a Matrix m.text message payload, rendering
 // Markdown, expanding MSC2545 :shortcode: custom emojis, and converting
 // @user:server mentions into matrix.to HTML pills + m.mentions.user_ids.
@@ -107,19 +92,6 @@ type rawImagePack struct {
 
 type rawImagePackRooms struct {
 	Rooms map[id.RoomID]map[string]json.RawMessage `json:"rooms"`
-}
-
-// ParseImagePack parses a Matrix MSC2545 image pack JSON payload into a
-// CustomEmojiPack containing its emoticon entries. Returns nil if the payload
-// is invalid or contains no usable custom emojis.
-func ParseImagePack(raw json.RawMessage, packID, fallbackName string) *state.CustomEmojiPack {
-	return ParseImagePackForUsage(raw, packID, fallbackName, "emoticon")
-}
-
-// ParseStickerPack parses a Matrix MSC2545 image pack JSON payload into a
-// CustomEmojiPack containing its sticker entries.
-func ParseStickerPack(raw json.RawMessage, packID, fallbackName string) *state.CustomEmojiPack {
-	return ParseImagePackForUsage(raw, packID, fallbackName, "sticker")
 }
 
 // ParseImagePackForUsage parses an MSC2545 image pack JSON payload filtered to
@@ -360,87 +332,6 @@ func restoreCustomEmotePlaceholders(htmlStr string, reps []emotePlaceholder) str
 		out = strings.ReplaceAll(out, r.token, r.imgHTML)
 	}
 	return out
-}
-
-// ExpandCustomEmotesHTML replaces :shortcode: tokens in an HTML fragment with
-// MSC2545 <img data-mx-emoticon .../> tags, skipping HTML tags and <code>/<pre>
-// sections. Returns the updated HTML and whether any replacement occurred.
-func ExpandCustomEmotesHTML(htmlStr string, emotes map[string]state.CustomEmoji) (string, bool) {
-	if len(emotes) == 0 || !strings.Contains(htmlStr, ":") {
-		return htmlStr, false
-	}
-	var b strings.Builder
-	b.Grow(len(htmlStr) + 64)
-
-	changed := false
-	codeDepth := 0
-	n := len(htmlStr)
-	for i := 0; i < n; {
-		if htmlStr[i] == '<' {
-			end := strings.IndexByte(htmlStr[i:], '>')
-			if end < 0 {
-				b.WriteString(htmlStr[i:])
-				break
-			}
-			tag := htmlStr[i : i+end+1]
-			b.WriteString(tag)
-			i += end + 1
-
-			lower := strings.ToLower(strings.TrimSpace(tag[1 : len(tag)-1]))
-			isClosing := strings.HasPrefix(lower, "/")
-			if isClosing {
-				lower = strings.TrimSpace(lower[1:])
-			}
-			tagName := lower
-			if sp := strings.IndexAny(lower, " \t\r\n/"); sp >= 0 {
-				tagName = lower[:sp]
-			}
-			if tagName == "code" || tagName == "pre" {
-				if isClosing {
-					if codeDepth > 0 {
-						codeDepth--
-					}
-				} else if !strings.HasSuffix(strings.TrimSpace(tag), "/>") {
-					codeDepth++
-				}
-			}
-			continue
-		}
-
-		if codeDepth == 0 && htmlStr[i] == ':' {
-			// Scan candidate shortcode up to next ':', '<', or whitespace.
-			j := i + 1
-			for j < n && htmlStr[j] != ':' && htmlStr[j] != '<' && htmlStr[j] != ' ' && htmlStr[j] != '\t' && htmlStr[j] != '\n' && htmlStr[j] != '\r' {
-				j++
-			}
-			if j < n && htmlStr[j] == ':' && j > i+1 {
-				sc := htmlStr[i+1 : j]
-				if em, ok := emotes[sc]; ok {
-					title := em.Body
-					if title == "" {
-						title = sc
-					}
-					b.WriteString(`<img data-mx-emoticon height="32" src="`)
-					b.WriteString(html.EscapeString(string(em.URL)))
-					b.WriteString(`" alt=":`)
-					b.WriteString(html.EscapeString(sc))
-					b.WriteString(`:" title="`)
-					b.WriteString(html.EscapeString(title))
-					b.WriteString(`"/>`)
-					changed = true
-					i = j + 1
-					continue
-				}
-			}
-		}
-
-		b.WriteByte(htmlStr[i])
-		i++
-	}
-	if !changed {
-		return htmlStr, false
-	}
-	return b.String(), true
 }
 
 // ImageSourcePackRef is an MSC4459 image pack reference linking an mxc:// URI

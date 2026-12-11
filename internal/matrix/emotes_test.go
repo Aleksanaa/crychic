@@ -40,7 +40,7 @@ func TestParseImagePack(t *testing.T) {
 		}
 	}`)
 
-	pack := ParseImagePack(raw, "room:test", "Fallback")
+	pack := ParseImagePackForUsage(raw, "room:test", "Fallback", "emoticon")
 	if pack == nil {
 		t.Fatal("expected parsed pack, got nil")
 	}
@@ -62,10 +62,10 @@ func TestParseImagePack(t *testing.T) {
 }
 
 func TestParseImagePackFallbackNameAndEmpty(t *testing.T) {
-	if p := ParseImagePack(json.RawMessage(`{"images":{}}`), "id", "Fallback"); p != nil {
+	if p := ParseImagePackForUsage(json.RawMessage(`{"images":{}}`), "id", "Fallback", "emoticon"); p != nil {
 		t.Fatalf("expected nil for empty pack, got %+v", p)
 	}
-	if p := ParseImagePack(json.RawMessage(`not json`), "id", "Fallback"); p != nil {
+	if p := ParseImagePackForUsage(json.RawMessage(`not json`), "id", "Fallback", "emoticon"); p != nil {
 		t.Fatalf("expected nil for invalid JSON, got %+v", p)
 	}
 	raw := json.RawMessage(`{
@@ -73,7 +73,7 @@ func TestParseImagePackFallbackNameAndEmpty(t *testing.T) {
 			"smile": {"url": "mxc://example.org/smile"}
 		}
 	}`)
-	pack := ParseImagePack(raw, "user", "Personal")
+	pack := ParseImagePackForUsage(raw, "user", "Personal", "emoticon")
 	if pack == nil || pack.Name != "Personal" || len(pack.Emojis) != 1 {
 		t.Fatalf("unexpected pack: %+v", pack)
 	}
@@ -110,7 +110,7 @@ func TestBuildTextContentWithEmotes(t *testing.T) {
 	}
 
 	// Plain text containing a custom emoji becomes org.matrix.custom.html with data-mx-emoticon.
-	c := BuildTextContentWithEmotes("hello :blobcat:!", true, packs)
+	c := BuildTextContentFull("hello :blobcat:!", true, packs, nil)
 	if c.Format != event.FormatHTML {
 		t.Fatalf("expected HTML format, got %q", c.Format)
 	}
@@ -122,7 +122,7 @@ func TestBuildTextContentWithEmotes(t *testing.T) {
 	}
 
 	// Multiple shortcodes containing underscores must NOT be mangled into <em> by Markdown.
-	multi := BuildTextContentWithEmotes(":szm_loser: :szm_winner:", true, packs)
+	multi := BuildTextContentFull(":szm_loser: :szm_winner:", true, packs, nil)
 	if multi.Format != event.FormatHTML || strings.Contains(multi.FormattedBody, "<em>") {
 		t.Fatalf("underscore shortcodes were mangled by Markdown: %q", multi.FormattedBody)
 	}
@@ -131,7 +131,7 @@ func TestBuildTextContentWithEmotes(t *testing.T) {
 	}
 
 	// Inline code must NOT expand shortcodes.
-	code := BuildTextContentWithEmotes("use `:blobcat:` and :blobcat:", true, packs)
+	code := BuildTextContentFull("use `:blobcat:` and :blobcat:", true, packs, nil)
 	if !strings.Contains(code.FormattedBody, "<code>:blobcat:</code>") {
 		t.Fatalf("expected inline code untouched, got %q", code.FormattedBody)
 	}
@@ -140,7 +140,7 @@ func TestBuildTextContentWithEmotes(t *testing.T) {
 	}
 
 	// Unformatted send (Ctrl+Enter) must NOT expand shortcodes.
-	raw := BuildTextContentWithEmotes(":blobcat:", false, packs)
+	raw := BuildTextContentFull(":blobcat:", false, packs, nil)
 	if raw.Format != "" || raw.FormattedBody != "" || raw.Body != ":blobcat:" {
 		t.Fatalf("expected unformatted send untouched, got %+v", raw)
 	}
@@ -168,7 +168,7 @@ func TestBuildTextContentWithEmotes(t *testing.T) {
 	if got := QualifiedEmojiShortcode(dupPacks[1], "suzume_11"); got != "suzume_11" {
 		t.Fatalf("QualifiedEmojiShortcode should not double-prefix, got %q", got)
 	}
-	disambig := BuildTextContentWithEmotes(":cats_11: :suzume_11:", true, dupPacks)
+	disambig := BuildTextContentFull(":cats_11: :suzume_11:", true, dupPacks, nil)
 	if !strings.Contains(disambig.FormattedBody, `src="mxc://example.org/cats11"`) ||
 		!strings.Contains(disambig.FormattedBody, `src="mxc://example.org/suzume11"`) {
 		t.Fatalf("expected pack-qualified shortcodes to resolve independently, got %q", disambig.FormattedBody)
@@ -226,14 +226,14 @@ func TestParseStickerPack(t *testing.T) {
 			}
 		}
 	}`)
-	sp := ParseStickerPack(raw, "pack:cats", "Fallback")
+	sp := ParseImagePackForUsage(raw, "pack:cats", "Fallback", "sticker")
 	if sp == nil || sp.Name != "Cat Stickers" || len(sp.Emojis) != 1 {
 		t.Fatalf("unexpected sticker pack: %+v", sp)
 	}
 	if sp.Emojis[0].Shortcode != "wave" || sp.Emojis[0].MIME != "image/webp" || sp.Emojis[0].Width != 512 {
 		t.Fatalf("unexpected sticker metadata: %+v", sp.Emojis[0])
 	}
-	if ep := ParseImagePack(raw, "pack:cats", "Fallback"); ep == nil || len(ep.Emojis) != 1 || ep.Emojis[0].Shortcode != "emote_only" {
+	if ep := ParseImagePackForUsage(raw, "pack:cats", "Fallback", "emoticon"); ep == nil || len(ep.Emojis) != 1 || ep.Emojis[0].Shortcode != "emote_only" {
 		t.Fatalf("expected ParseImagePack to only include emoticon-usage entries, got %+v", ep)
 	}
 	if all := ParseImagePackForUsage(raw, "pack:cats", "Fallback", ""); all == nil || len(all.Emojis) != 2 {

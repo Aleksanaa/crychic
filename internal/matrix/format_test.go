@@ -12,7 +12,7 @@ import (
 
 func TestBuildTextContent(t *testing.T) {
 	// Formatted Markdown produces org.matrix.custom.html + raw body.
-	md := BuildTextContent("**bold** and `code`", true)
+	md := BuildTextContentFull("**bold** and `code`", true, nil, nil)
 	if md.MsgType != event.MsgText {
 		t.Fatalf("MsgType = %q, want %q", md.MsgType, event.MsgText)
 	}
@@ -27,7 +27,7 @@ func TestBuildTextContent(t *testing.T) {
 	}
 
 	// Send without format (Ctrl+Enter) sends raw plain text only.
-	raw := BuildTextContent("**bold** and `code`", false)
+	raw := BuildTextContentFull("**bold** and `code`", false, nil, nil)
 	if raw.Format != "" || raw.FormattedBody != "" {
 		t.Fatalf("expected unformatted payload when formatted=false, got Format=%q FormattedBody=%q", raw.Format, raw.FormattedBody)
 	}
@@ -36,13 +36,13 @@ func TestBuildTextContent(t *testing.T) {
 	}
 
 	// Plain text without Markdown syntax stays unformatted even when formatted=true.
-	plain := BuildTextContent("hello world", true)
+	plain := BuildTextContentFull("hello world", true, nil, nil)
 	if plain.Format != "" || plain.FormattedBody != "" {
 		t.Fatalf("expected plain text to stay unformatted, got Format=%q FormattedBody=%q", plain.Format, plain.FormattedBody)
 	}
 
 	// Raw HTML in user input is not interpreted (allowHTML=false).
-	htmlIn := BuildTextContent("<script>alert(1)</script>", true)
+	htmlIn := BuildTextContentFull("<script>alert(1)</script>", true, nil, nil)
 	if strings.Contains(htmlIn.FormattedBody, "<script>") {
 		t.Fatalf("raw HTML should not pass through unescaped: %q", htmlIn.FormattedBody)
 	}
