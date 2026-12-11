@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+	"mvdan.cc/xurls/v2"
 
 	"crychic/internal/config"
 	"crychic/internal/locales"
@@ -665,7 +666,17 @@ func inlineImageBoxSize(w, h int, isSticker bool) (core.Points, core.Points) {
 	return core.Points(outW), core.Points(outH)
 }
 
-var plainURLRe = regexp.MustCompile(`https?://[^\s<>]+`)
+// plainURLRe matches http(s) URLs in plain text. xurls handles trailing
+// sentence punctuation and unbalanced brackets, which the previous
+// hand-written regex plus trimming loop got wrong for cases like
+// "(see https://example.org/a_(b))".
+var plainURLRe = func() *regexp.Regexp {
+	re, err := xurls.StrictMatchingScheme(`https?`)
+	if err != nil {
+		panic(err)
+	}
+	return re
+}()
 
 func isFormattedMessage(m *state.Message) bool {
 	return m != nil && !m.IsRedacted && m.DecryptionError == "" && m.FormattedBody != ""
@@ -824,15 +835,6 @@ func plainTextLinksDocument(body string) textview.Document {
 		pos := 0
 		for _, loc := range matches {
 			start, end := loc[0], loc[1]
-			// Trim trailing sentence punctuation that is not part of the URL.
-			for end > start {
-				ch := line[end-1]
-				if ch == '.' || ch == ',' || ch == ';' || ch == ':' || ch == '!' || ch == '?' || ch == ')' || ch == ']' {
-					end--
-				} else {
-					break
-				}
-			}
 			if start > pos {
 				inlines = append(inlines, textview.Text{Text: line[pos:start]})
 			}

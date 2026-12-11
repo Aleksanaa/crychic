@@ -14,6 +14,7 @@ require (
 	golang.org/x/image v0.48.0
 	golang.org/x/sync v0.25.0
 	maunium.net/go/mautrix v0.33.1-0.20261205133411-249f13e18955
+	mvdan.cc/xurls/v2 v2.7.0
 )
 
 require (
@@ -56,7 +57,6 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
-	mvdan.cc/xurls/v2 v2.7.0 // indirect
 	rsc.io/qr v0.2.0 // indirect
 )
 
