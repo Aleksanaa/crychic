@@ -70,6 +70,10 @@ func (a *App) chatComposer(cx *core.Scope, cs *composerState, currentRoom func()
 		}
 		if cs.replyTo.Get() != nil {
 			cs.replyTo.Set(nil)
+			return
+		}
+		if cs.isMain() {
+			a.escapeChat()
 		}
 	})
 	return core.View{

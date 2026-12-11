@@ -370,6 +370,29 @@ func (a *App) setNotJoinedCollapsed(c bool) {
 	a.prefsStore.Save(func(p *config.Preferences) { p.NotJoinedExpanded = !c })
 }
 
+// deselectRoom leaves the open room, keeping its draft, so the main pane is blank.
+func (a *App) deselectRoom() {
+	prev := a.selectedRoom.Get()
+	if prev == "" {
+		return
+	}
+	a.prof.Record(uiprof.ActorUser, "user.deselect_room", string(prev), nil)
+	a.closeThread()
+	a.drafts[prev] = a.composer.text.Get()
+	a.chatView.SnapshotAndLeaveRoom(prev, "")
+	a.selectedRoom.Set("")
+	a.composer.text.Set("")
+	a.composer.replyTo.Set(nil)
+	a.composer.editing.Set(nil)
+	if a.rightPopup != nil && a.rightPopup.Get() != "" {
+		a.rightPopup.Set("")
+	}
+	a.rev.Update(func(n uint64) uint64 { return n + 1 })
+	if a.matrix != nil {
+		a.matrix.SetActiveRoom("")
+	}
+}
+
 func (a *App) selectRoom(roomID id.RoomID) {
 	if roomID == "" {
 		return

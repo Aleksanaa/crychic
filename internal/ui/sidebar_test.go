@@ -9,6 +9,7 @@ import (
 
 	"maunium.net/go/mautrix/id"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"crychic/internal/config"
@@ -266,4 +267,75 @@ func TestHomeTimelineDividerAfterFavourites(t *testing.T) {
 		t.Fatal("favourites should have no section header")
 	}
 	app.Find("text:Fav")
+}
+
+func TestLeaveOpenRoom(t *testing.T) {
+	const lobby = id.RoomID("!lobby:example.org")
+	newApp := func(w core.Points) (*App, *nsgotest.App) {
+		st := state.NewStore()
+		st.WithLock(func(s *state.Store) {
+			s.Account.LoggedIn = true
+			s.Account.Verified = true
+			s.Account.UserID = "@me:example.org"
+			s.Rooms[lobby] = &state.Room{ID: lobby, Name: "Lobby"}
+			s.RebuildSpacesLocked()
+		})
+		a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
+		app := nsgotest.Start(t, a.Root, nsgotest.Size(w, 720))
+		app.Advance(0)
+		return a, app
+	}
+
+	t.Run("blank sidebar space", func(t *testing.T) {
+		a, app := newApp(1200)
+		app.Press("text:Lobby")
+		app.Advance(0)
+		if a.selectedRoom.Get() != lobby {
+			t.Fatalf("pressing the row should open it, got %q", a.selectedRoom.Get())
+		}
+		list := app.Find("id:room-sidebar-list")
+		app.PressAt("id:room-sidebar-list", core.Point{X: list.Frame.Size.Width / 2, Y: list.Frame.Size.Height - 20})
+		app.Advance(0)
+		if got := a.selectedRoom.Get(); got != "" {
+			t.Fatalf("selectedRoom = %q after pressing blank space, want none", got)
+		}
+	})
+
+	t.Run("escape", func(t *testing.T) {
+		a, app := newApp(1200)
+		a.selectRoom(lobby)
+		app.Advance(0)
+		app.Focus("text:Message Lobby")
+		a.composer.text.Set("draft")
+		a.composer.replyTo.Set(&state.ReplyRef{EventID: "$m"})
+		app.Advance(0)
+
+		// Escape cancels the reply first, then leaves the room.
+		app.Key("escape")
+		app.Advance(0)
+		if a.composer.replyTo.Get() != nil || a.selectedRoom.Get() != lobby {
+			t.Fatalf("first escape: reply=%v room=%q, want reply cancelled in the room", a.composer.replyTo.Get(), a.selectedRoom.Get())
+		}
+		app.Key("escape")
+		app.Advance(0)
+		if got := a.selectedRoom.Get(); got != "" {
+			t.Fatalf("selectedRoom = %q after escape, want none", got)
+		}
+		a.selectRoom(lobby)
+		app.Advance(0)
+		if got := a.composer.text.Get(); got != "draft" {
+			t.Fatalf("draft = %q after reopening, want kept", got)
+		}
+	})
+
+	t.Run("mobile back", func(t *testing.T) {
+		a, app := newApp(480)
+		a.selectRoom(lobby)
+		app.Advance(0)
+		app.Press("label:Back to rooms")
+		app.Advance(0)
+		if got := a.selectedRoom.Get(); got != "" {
+			t.Fatalf("selectedRoom = %q after back, want none", got)
+		}
+	})
 }

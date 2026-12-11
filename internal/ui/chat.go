@@ -485,7 +485,7 @@ func (a *App) chatHeaderBar(cx *core.Scope, currentRoom func() state.Room) core.
 						When: a.isCompact,
 						Then: func(cx *core.Scope) core.Node {
 							return a.adwIconButtonFunc(cx, lucide.ArrowLeft, func() string { return locales.ChatBackToRooms(cx) }, nil, func() {
-								a.mobilePane.Set("rooms")
+								a.escapeChat()
 							})
 						},
 					},
@@ -640,6 +640,8 @@ func (a *App) chatTimeline(
 	newMsgSenders func() []newMsgSender,
 ) core.Node {
 	highlighter := highlight.New(cx)
+	// Back comes after open menus, popovers and dialogs, which take it first.
+	cx.OnBackPress(a.escapeChat)
 	cx.OnKeyWith("pageup", core.KeyOptions{Repeat: true}, func() { a.chatView.PageScroll(cx, -1) })
 	cx.OnKeyWith("pagedown", core.KeyOptions{Repeat: true}, func() { a.chatView.PageScroll(cx, 1) })
 	var timelineH core.Points

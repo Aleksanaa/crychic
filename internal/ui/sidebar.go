@@ -139,175 +139,183 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 				},
 			},
 
-			// Scrollable quick actions + room sections
-			core.Scroll{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+			// Scrollable quick actions + room sections. A press on the blank space
+			// below them leaves the open room.
+			core.View{
+				TestID:  "room-sidebar-list",
+				Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				OnPress: func(core.PressEvent) { a.deselectRoom() },
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Padding: core.Edges{Left: 10, Top: 6, Right: 10, Bottom: 12}, Gap: 2},
+					core.Scroll{
+						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 						Children: []core.Node{
-							a.quickNavRow(cx, lucide.Plus, func() string { return locales.SidebarJoinRoom(cx) }, func() { a.joinOpen.Set(true) }),
-							a.quickNavRow(cx, lucide.Search, func() string { return locales.SidebarSearchMessages(cx) }, func() { a.openRightPane("search") }),
+							core.View{
+								Style: core.Style{Padding: core.Edges{Left: 10, Top: 6, Right: 10, Bottom: 12}, Gap: 2},
+								Children: []core.Node{
+									a.quickNavRow(cx, lucide.Plus, func() string { return locales.SidebarJoinRoom(cx) }, func() { a.joinOpen.Set(true) }),
+									a.quickNavRow(cx, lucide.Search, func() string { return locales.SidebarSearchMessages(cx) }, func() { a.openRightPane("search") }),
 
-							a.inviteSidebarSection(cx),
+									a.inviteSidebarSection(cx),
 
-							// Pinned rows: server notices, then favourites. They stay visible, so they have no header to collapse.
-							core.Each(noticesFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
-								return a.roomRow(cx, item)
-							}),
-							core.Each(favsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
-								return a.roomRow(cx, item)
-							}),
+									// Pinned rows: server notices, then favourites. They stay visible, so they have no header to collapse.
+									core.Each(noticesFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+										return a.roomRow(cx, item)
+									}),
+									core.Each(favsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+										return a.roomRow(cx, item)
+									}),
 
-							// Rooms section, left out when every room of the space sits in a sub-space group.
-							// Home lists them as one timeline without a header.
-							core.Show{
-								When: func() bool { return len(roomsFn()) > 0 || len(subSpacesFn()) == 0 },
-								Then: func(cx *core.Scope) core.Node {
-									isHome := func() bool { return a.selectedSpace.Get() == state.SpaceIDHome }
-									return core.View{
-										Style: core.Style{Gap: 2},
-										Children: []core.Node{
-											core.Show{
-												When: func() bool { return !isHome() },
-												Then: func(cx *core.Scope) core.Node {
-													return a.sectionHeader(cx, func() string { return locales.SidebarRooms(cx) }, a.roomCollapsed.Get, a.setRoomsCollapsed)
-												},
-											},
-											// Without a header, a divider ends the sections above.
-											core.Show{
-												When: func() bool {
-													if !isHome() || len(roomsFn()) == 0 {
-														return false
-													}
-													_ = a.rev.Get()
-													return len(favsFn()) > 0 || len(noticesFn()) > 0 || len(a.store.InvitesForSpace(state.SpaceIDHome)) > 0
-												},
-												Then: func(cx *core.Scope) core.Node {
-													return core.View{
-														TestID: "home-timeline-divider",
-														StyleFunc: func() core.Style {
-															return core.Style{
-																Height:     core.Pt(1),
-																Background: a.palette().Hairline,
-																Margin:     edgesXY(6, 6),
-															}
-														},
-													}
-												},
-											},
-											core.Show{
-												When: func() bool { return isHome() || !a.roomCollapsed.Get() },
-												Then: func(cx *core.Scope) core.Node {
-													return core.Each(roomsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
-														return a.roomRow(cx, item)
-													})
-												},
-											},
-										},
-									}
-								},
-							},
-
-							// One section per first-level sub-space
-							core.Each(subSpacesFn, func(g sidebarSubSpace) id.RoomID { return g.space.ID }, func(cx *core.Scope, item func() sidebarSubSpace, _ func() int) core.Node {
-								collapsed := func() bool { return slices.Contains(a.collapsedSubSpaces.Get(), string(item().space.ID)) }
-								return core.View{
-									Style: core.Style{Gap: 2},
-									Children: []core.Node{
-										a.sectionHeader(cx, func() string { return item().space.Name }, collapsed, func(c bool) { a.setSubSpaceCollapsed(item().space.ID, c) }),
-										core.Show{
-											When: func() bool { return !collapsed() },
-											Then: func(cx *core.Scope) core.Node {
-												return core.Each(func() []state.Room { return item().rooms }, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
-													return a.roomRow(cx, item)
-												})
-											},
-										},
-									},
-								}
-							}),
-
-							// Not Joined section (always visible in Matrix spaces; hierarchy loads lazily on expand)
-							core.Show{
-								When: func() bool { return isMatrixSpace() && !a.onlyUnread.Get() },
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Gap: 2},
-										Children: []core.Node{
-											a.sectionHeader(cx, func() string { return locales.SidebarNotJoined(cx) }, a.unjoinedCollapsed.Get, a.setNotJoinedCollapsed),
-											core.Show{
-												When: func() bool { return !a.unjoinedCollapsed.Get() },
-												Then: func(cx *core.Scope) core.Node {
-													return core.Show{
-														When: func() bool { return len(unjoinedFn()) > 0 },
+									// Rooms section, left out when every room of the space sits in a sub-space group.
+									// Home lists them as one timeline without a header.
+									core.Show{
+										When: func() bool { return len(roomsFn()) > 0 || len(subSpacesFn()) == 0 },
+										Then: func(cx *core.Scope) core.Node {
+											isHome := func() bool { return a.selectedSpace.Get() == state.SpaceIDHome }
+											return core.View{
+												Style: core.Style{Gap: 2},
+												Children: []core.Node{
+													core.Show{
+														When: func() bool { return !isHome() },
 														Then: func(cx *core.Scope) core.Node {
-															return core.Each(unjoinedFn, func(r state.SpaceChildRoom) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.SpaceChildRoom, _ func() int) core.Node {
-																return a.unjoinedRoomRow(cx, item)
-															})
+															return a.sectionHeader(cx, func() string { return locales.SidebarRooms(cx) }, a.roomCollapsed.Get, a.setRoomsCollapsed)
 														},
-														Else: func(cx *core.Scope) core.Node {
-															return core.Show{
-																When: func() bool { return !hierarchyLoadedFn() && a.matrix != nil },
-																Then: func(cx *core.Scope) core.Node {
-																	return core.View{
-																		Style: core.Style{
-																			Direction:  core.Row,
-																			AlignItems: core.AlignCenter,
-																			Gap:        8,
-																			Padding:    edgesXY(10, 6),
-																		},
-																		Children: []core.Node{
-																			nsui.Spinner{Size: 13, LineWidth: 1.8, Tint: func() core.Color { return a.palette().Subtext0 }},
-																			core.Text{
-																				ContentFunc: func() string { return locales.ModalLoading(cx) },
-																				StyleFunc: func() core.Style {
-																					return core.Style{FontSize: 12.5, Color: a.palette().Overlay1}
-																				},
-																			},
-																		},
+													},
+													// Without a header, a divider ends the sections above.
+													core.Show{
+														When: func() bool {
+															if !isHome() || len(roomsFn()) == 0 {
+																return false
+															}
+															_ = a.rev.Get()
+															return len(favsFn()) > 0 || len(noticesFn()) > 0 || len(a.store.InvitesForSpace(state.SpaceIDHome)) > 0
+														},
+														Then: func(cx *core.Scope) core.Node {
+															return core.View{
+																TestID: "home-timeline-divider",
+																StyleFunc: func() core.Style {
+																	return core.Style{
+																		Height:     core.Pt(1),
+																		Background: a.palette().Hairline,
+																		Margin:     edgesXY(6, 6),
 																	}
 																},
+															}
+														},
+													},
+													core.Show{
+														When: func() bool { return isHome() || !a.roomCollapsed.Get() },
+														Then: func(cx *core.Scope) core.Node {
+															return core.Each(roomsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+																return a.roomRow(cx, item)
+															})
+														},
+													},
+												},
+											}
+										},
+									},
+
+									// One section per first-level sub-space
+									core.Each(subSpacesFn, func(g sidebarSubSpace) id.RoomID { return g.space.ID }, func(cx *core.Scope, item func() sidebarSubSpace, _ func() int) core.Node {
+										collapsed := func() bool { return slices.Contains(a.collapsedSubSpaces.Get(), string(item().space.ID)) }
+										return core.View{
+											Style: core.Style{Gap: 2},
+											Children: []core.Node{
+												a.sectionHeader(cx, func() string { return item().space.Name }, collapsed, func(c bool) { a.setSubSpaceCollapsed(item().space.ID, c) }),
+												core.Show{
+													When: func() bool { return !collapsed() },
+													Then: func(cx *core.Scope) core.Node {
+														return core.Each(func() []state.Room { return item().rooms }, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+															return a.roomRow(cx, item)
+														})
+													},
+												},
+											},
+										}
+									}),
+
+									// Not Joined section (always visible in Matrix spaces; hierarchy loads lazily on expand)
+									core.Show{
+										When: func() bool { return isMatrixSpace() && !a.onlyUnread.Get() },
+										Then: func(cx *core.Scope) core.Node {
+											return core.View{
+												Style: core.Style{Gap: 2},
+												Children: []core.Node{
+													a.sectionHeader(cx, func() string { return locales.SidebarNotJoined(cx) }, a.unjoinedCollapsed.Get, a.setNotJoinedCollapsed),
+													core.Show{
+														When: func() bool { return !a.unjoinedCollapsed.Get() },
+														Then: func(cx *core.Scope) core.Node {
+															return core.Show{
+																When: func() bool { return len(unjoinedFn()) > 0 },
+																Then: func(cx *core.Scope) core.Node {
+																	return core.Each(unjoinedFn, func(r state.SpaceChildRoom) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.SpaceChildRoom, _ func() int) core.Node {
+																		return a.unjoinedRoomRow(cx, item)
+																	})
+																},
 																Else: func(cx *core.Scope) core.Node {
-																	return core.Text{
-																		ContentFunc: func() string { return locales.SidebarNotJoinedEmpty(cx) },
-																		StyleFunc: func() core.Style {
-																			return core.Style{
-																				Padding:  edgesXY(10, 6),
-																				FontSize: 12.5,
-																				Color:    a.palette().Overlay1,
+																	return core.Show{
+																		When: func() bool { return !hierarchyLoadedFn() && a.matrix != nil },
+																		Then: func(cx *core.Scope) core.Node {
+																			return core.View{
+																				Style: core.Style{
+																					Direction:  core.Row,
+																					AlignItems: core.AlignCenter,
+																					Gap:        8,
+																					Padding:    edgesXY(10, 6),
+																				},
+																				Children: []core.Node{
+																					nsui.Spinner{Size: 13, LineWidth: 1.8, Tint: func() core.Color { return a.palette().Subtext0 }},
+																					core.Text{
+																						ContentFunc: func() string { return locales.ModalLoading(cx) },
+																						StyleFunc: func() core.Style {
+																							return core.Style{FontSize: 12.5, Color: a.palette().Overlay1}
+																						},
+																					},
+																				},
+																			}
+																		},
+																		Else: func(cx *core.Scope) core.Node {
+																			return core.Text{
+																				ContentFunc: func() string { return locales.SidebarNotJoinedEmpty(cx) },
+																				StyleFunc: func() core.Style {
+																					return core.Style{
+																						Padding:  edgesXY(10, 6),
+																						FontSize: 12.5,
+																						Color:    a.palette().Overlay1,
+																					}
+																				},
 																			}
 																		},
 																	}
 																},
 															}
 														},
-													}
+													},
 												},
-											},
+											}
 										},
-									}
-								},
-							},
+									},
 
-							// Low Priority section
-							core.Show{
-								When: func() bool { return len(lowPrioFn()) > 0 },
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Gap: 2},
-										Children: []core.Node{
-											a.sectionHeader(cx, func() string { return locales.SidebarLowPriority(cx) }, a.lowPrioCollapsed.Get, a.setLowPriorityCollapsed),
-											core.Show{
-												When: func() bool { return !a.lowPrioCollapsed.Get() },
-												Then: func(cx *core.Scope) core.Node {
-													return core.Each(lowPrioFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
-														return a.roomRow(cx, item)
-													})
+									// Low Priority section
+									core.Show{
+										When: func() bool { return len(lowPrioFn()) > 0 },
+										Then: func(cx *core.Scope) core.Node {
+											return core.View{
+												Style: core.Style{Gap: 2},
+												Children: []core.Node{
+													a.sectionHeader(cx, func() string { return locales.SidebarLowPriority(cx) }, a.lowPrioCollapsed.Get, a.setLowPriorityCollapsed),
+													core.Show{
+														When: func() bool { return !a.lowPrioCollapsed.Get() },
+														Then: func(cx *core.Scope) core.Node {
+															return core.Each(lowPrioFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+																return a.roomRow(cx, item)
+															})
+														},
+													},
 												},
-											},
+											}
 										},
-									}
+									},
 								},
 							},
 						},
