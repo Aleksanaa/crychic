@@ -4,7 +4,8 @@
 package matrix
 
 import (
-	"math"
+	"bytes"
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -17,11 +18,41 @@ import (
 )
 
 // forwardKeys are the keys an MSC4553 forward is read from, in order of
-// precedence. The MSC2723 key is only ever read, and carries no content.
-var forwardKeys = []string{
-	"m\\.forwarded",
-	"org\\.matrix\\.msc4553\\.forwarded",
-	"com\\.famedly\\.app\\.forwarded",
+// precedence. Each field is raw so that a key whose value is not an object
+// is skipped without failing the others.
+type forwardKeys struct {
+	Stable   json.RawMessage `json:"m.forwarded"`
+	Unstable json.RawMessage `json:"org.matrix.msc4553.forwarded"`
+	// Famedly is the MSC2723 key, which is only ever read and carries no
+	// content, only attribution.
+	Famedly json.RawMessage `json:"com.famedly.app.forwarded"`
+}
+
+// forwardCandidate is one forward key's value and whether it may carry the
+// original content.
+type forwardCandidate struct {
+	value      json.RawMessage
+	hasContent bool
+}
+
+func (k forwardKeys) candidates() []forwardCandidate {
+	return []forwardCandidate{
+		{k.Stable, true},
+		{k.Unstable, true},
+		{k.Famedly, false},
+	}
+}
+
+// forwardEnvelope is an MSC4553 forward object. Every field is optional and
+// kept raw, so one of the wrong type is dropped on its own instead of
+// failing the whole forward.
+type forwardEnvelope struct {
+	Content        json.RawMessage `json:"content"`
+	EventID        json.RawMessage `json:"event_id"`
+	RoomID         json.RawMessage `json:"room_id"`
+	RoomName       json.RawMessage `json:"room_name"`
+	Sender         json.RawMessage `json:"sender"`
+	OriginServerTS json.RawMessage `json:"origin_server_ts"`
 }
 
 // parseForward reads the MSC4553 forward in message event content raw of type
@@ -29,21 +60,32 @@ var forwardKeys = []string{
 // message's content, nil unless the forward carries a valid copy of it, in
 // which case clients render it instead of raw.
 func parseForward(evtType string, raw []byte) (fw *state.Forward, content []byte) {
-	var obj gjson.Result
-	for _, key := range forwardKeys {
-		if res := gjson.GetBytes(raw, key); res.IsObject() {
-			obj = res
-			break
-		}
-	}
-	if !obj.Exists() {
+	var keys forwardKeys
+	if json.Unmarshal(raw, &keys) != nil {
 		return nil, nil
 	}
-	fw = forwardAttribution(obj)
-	if c := obj.Get("content"); validForwardContent(evtType, c) {
-		content = []byte(c.Raw)
+	for _, c := range keys.candidates() {
+		env, ok := decodeForwardEnvelope(c.value)
+		if !ok {
+			continue
+		}
+		fw = env.attribution()
+		if c.hasContent && validForwardContent(evtType, gjson.ParseBytes(env.Content)) {
+			content = env.Content
+		}
+		return fw, content
 	}
-	return fw, content
+	return nil, nil
+}
+
+// decodeForwardEnvelope decodes value, a forward key's value, ok only when it
+// is a JSON object.
+func decodeForwardEnvelope(value json.RawMessage) (env forwardEnvelope, ok bool) {
+	value = bytes.TrimSpace(value)
+	if len(value) == 0 || value[0] != '{' {
+		return env, false
+	}
+	return env, json.Unmarshal(value, &env) == nil
 }
 
 // messageContent is the content a message event renders, with its forward
@@ -57,27 +99,38 @@ func messageContent(evtType string, raw []byte) (fw *state.Forward, src []byte, 
 	return fw, raw, false
 }
 
-// forwardAttribution reads the attribution fields of a forward object. Each
-// field is optional, so one of the wrong type is dropped on its own.
-func forwardAttribution(obj gjson.Result) *state.Forward {
+// forwardString decodes v as a JSON string, ok only when it is one; null is
+// not.
+func forwardString(v json.RawMessage) (string, bool) {
+	var s string
+	if len(v) == 0 || v[0] != '"' || json.Unmarshal(v, &s) != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// attribution reads the forward's attribution fields, each validated on its
+// own.
+func (env forwardEnvelope) attribution() *state.Forward {
 	fw := &state.Forward{}
-	if v := obj.Get("event_id"); v.Type == gjson.String && strings.HasPrefix(v.Str, "$") {
-		fw.EventID = id.EventID(v.Str)
+	if v, ok := forwardString(env.EventID); ok && strings.HasPrefix(v, "$") {
+		fw.EventID = id.EventID(v)
 	}
 	// Room IDs from room version 12 have no server part.
-	if v := obj.Get("room_id"); v.Type == gjson.String && strings.HasPrefix(v.Str, "!") {
-		fw.RoomID = id.RoomID(v.Str)
+	if v, ok := forwardString(env.RoomID); ok && strings.HasPrefix(v, "!") {
+		fw.RoomID = id.RoomID(v)
 	}
-	if v := obj.Get("room_name"); v.Type == gjson.String {
-		fw.RoomName = collapsePreviewSpaces(v.Str)
+	if v, ok := forwardString(env.RoomName); ok {
+		fw.RoomName = collapsePreviewSpaces(v)
 	}
-	if v := obj.Get("sender"); v.Type == gjson.String {
-		if _, _, err := id.UserID(v.Str).Parse(); err == nil {
-			fw.Sender = id.UserID(v.Str)
+	if v, ok := forwardString(env.Sender); ok {
+		if _, _, err := id.UserID(v).Parse(); err == nil {
+			fw.Sender = id.UserID(v)
 		}
 	}
-	if v := obj.Get("origin_server_ts"); v.Type == gjson.Number && v.Num > 0 && v.Num == math.Trunc(v.Num) {
-		fw.OriginTS = time.UnixMilli(v.Int())
+	var ts int64
+	if len(env.OriginServerTS) > 0 && json.Unmarshal(env.OriginServerTS, &ts) == nil && ts > 0 {
+		fw.OriginTS = time.UnixMilli(ts)
 	}
 	return fw
 }

@@ -64,9 +64,22 @@ func TestParseForwardAttribution(t *testing.T) {
 	if fw == nil || *fw != (state.Forward{}) {
 		t.Fatalf("forward = %+v, want only the forward itself", fw)
 	}
+	fw, _ = parseForward(event.EventMessage.Type, []byte(`{"m.forwarded":{
+		"event_id":null,"room_id":null,"room_name":null,"sender":null,"origin_server_ts":null}}`))
+	if fw == nil || *fw != (state.Forward{}) {
+		t.Fatalf("forward = %+v, want null fields dropped", fw)
+	}
 	fw, _ = parseForward(event.EventMessage.Type, []byte(`{"m.forwarded":{"sender":"@alice:x.org","origin_server_ts":-1}}`))
 	if fw == nil || fw.Sender != "@alice:x.org" || !fw.OriginTS.IsZero() {
 		t.Fatalf("forward = %+v, want the sender without the bad timestamp", fw)
+	}
+}
+
+func TestParseForwardFamedlyCarriesNoContent(t *testing.T) {
+	fw, content := parseForward(event.EventMessage.Type, []byte(`{"msgtype":"m.text","body":"fallback",
+		"com.famedly.app.forwarded":{"sender":"@a:x.org","content":{"msgtype":"m.text","body":"original"}}}`))
+	if fw == nil || fw.Sender != "@a:x.org" || content != nil {
+		t.Fatalf("forward = %+v, content = %s, want attribution without content", fw, content)
 	}
 }
 
