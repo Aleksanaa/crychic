@@ -451,6 +451,8 @@ deviceVerification: Verification
 deviceLastActivity: Last Activity
 deviceLastIP: IP Address
 deviceName: Name
+deviceVerify: Verify Device
+deviceVerifyFailed: "Could not start verification: {err}"
 deviceRenameFailed: "Could not rename device: {err}"
 settingsServerRefresh: Refresh server details
 settingsServerGroupOverview: Overview

@@ -78,6 +78,22 @@ func (a *App) renameOwnDevice(ctx context.Context, deviceID id.DeviceID, name st
 	return a.matrix.RenameOwnDevice(ctx, deviceID, name)
 }
 
+func (a *App) startDeviceVerification(ctx context.Context) error {
+	if a.startDeviceVerificationFn != nil {
+		return a.startDeviceVerificationFn(ctx)
+	}
+	if a.matrix == nil {
+		return matrix.ErrClientUnavailable
+	}
+	return a.matrix.StartSelfVerification(ctx)
+}
+
+// canVerifyOwnDevice reports whether this device can verify dev. Devices
+// without encryption keys cannot take part in verification.
+func canVerifyOwnDevice(dev matrix.OwnDeviceInfo) bool {
+	return !dev.IsCurrent && !dev.Verified && dev.Fingerprint != ""
+}
+
 // setOwnDeviceName updates a listed device's name after a rename succeeded.
 func (d ownDevicesState) setOwnDeviceName(deviceID id.DeviceID, name string) {
 	p := d.list.GetUntracked()

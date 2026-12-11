@@ -25,6 +25,16 @@ func (a *App) deviceDetailsDialog(cx *core.Scope) core.Node {
 		}
 		return &dev
 	})
+	// A finished verification changes some device's trust, so reload the list.
+	verification := a.verificationMemo(cx)
+	wasActive := false
+	cx.Effect(func() {
+		active := verification.Get().Active()
+		if wasActive && !active && d.list.GetUntracked() != nil {
+			cx.Untrack(func() { a.refreshOwnDevices(cx) })
+		}
+		wasActive = active
+	})
 	return a.adwPopup(cx, adwPopupSpec{
 		Open: func() bool { return device.Get() != nil },
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -125,10 +135,26 @@ func (a *App) deviceDetailsGroups(cx *core.Scope, dev matrix.OwnDeviceInfo) []co
 			nil, nil,
 		))
 	}
-	return []core.Node{
+	groups := []core.Node{
 		a.adwPreferencesGroupFunc(cx, nil, nil, nameRow),
 		a.adwPreferencesGroupFunc(cx, nil, nil, rows...),
 	}
+	if canVerifyOwnDevice(dev) {
+		groups = append(groups, core.View{
+			Style: core.Style{AlignItems: core.AlignCenter},
+			Children: []core.Node{
+				a.adwPillButton(cx, func() string { return locales.DeviceVerify(cx) }, adwButtonSuggested, func() {
+					a.ownDevices.detailsID.Set("")
+					go func() {
+						if err := a.startDeviceVerification(context.Background()); err != nil {
+							cx.Post(func() { a.showToast(locales.DeviceVerifyFailed(cx, formatMatrixError(locales.For(cx), err))) })
+						}
+					}()
+				}),
+			},
+		})
+	}
+	return groups
 }
 
 func deviceShieldIcon(a *App, verified bool) core.Node {

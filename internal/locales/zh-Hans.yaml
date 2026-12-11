@@ -381,6 +381,8 @@ deviceVerification: 验证状态
 deviceLastActivity: 最近活动
 deviceLastIP: IP 地址
 deviceName: 名称
+deviceVerify: 验证设备
+deviceVerifyFailed: "无法开始验证：{err}"
 deviceRenameFailed: "无法重命名设备：{err}"
 settingsServerRefresh: 刷新服务器信息
 settingsServerGroupOverview: 概览

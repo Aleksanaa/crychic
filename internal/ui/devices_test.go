@@ -22,7 +22,7 @@ var devicesTestNow = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 func devicesTestList() []matrix.OwnDeviceInfo {
 	return []matrix.OwnDeviceInfo{
 		{DeviceID: "CUR", DisplayName: "Laptop", IsCurrent: true, Verified: true, TrustState: id.TrustStateCrossSignedVerified, LastSeen: devicesTestNow},
-		{DeviceID: "PHONE", DisplayName: "Phone", LastSeen: devicesTestNow.Add(-time.Hour), LastSeenIP: "192.0.2.1"},
+		{DeviceID: "PHONE", DisplayName: "Phone", LastSeen: devicesTestNow.Add(-time.Hour), LastSeenIP: "192.0.2.1", Fingerprint: "AAAA"},
 		{DeviceID: "NOSEEN", DisplayName: "Unknown"},
 		{DeviceID: "OLD", DisplayName: "Old Tablet", LastSeen: devicesTestNow.Add(-91 * 24 * time.Hour)},
 	}
@@ -101,5 +101,38 @@ func TestDeviceDetailsRename(t *testing.T) {
 	}
 	if dev, _ := a.ownDevices.ownDevice("PHONE"); dev.DisplayName != "Phone 2" {
 		t.Fatalf("listed name = %q", dev.DisplayName)
+	}
+}
+
+func TestDeviceDetailsVerify(t *testing.T) {
+	a, app := newDevicesTestApp(t)
+	started := make(chan struct{}, 1)
+	a.startDeviceVerificationFn = func(context.Context) error {
+		started <- struct{}{}
+		return nil
+	}
+
+	app.Press("label:Laptop")
+	app.Settle()
+	if slices.Contains(app.Texts(), "Verify Device") {
+		t.Fatal("this device should not offer verification")
+	}
+	a.ownDevices.detailsID.Set("")
+	app.Settle()
+
+	app.Press("label:Unknown")
+	app.Settle()
+	if slices.Contains(app.Texts(), "Verify Device") {
+		t.Fatal("a device without encryption keys should not offer verification")
+	}
+	a.ownDevices.detailsID.Set("")
+	app.Settle()
+
+	app.Press("label:Phone")
+	app.Settle()
+	app.Press("text:Verify Device")
+	waitUntil(t, app, "verification started", func() bool { return len(started) == 1 })
+	if a.ownDevices.detailsID.Get() != "" {
+		t.Fatal("device details should close when verification starts")
 	}
 }
