@@ -725,6 +725,10 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		}
 	}
 
+	if msg.LinkPreview == nil {
+		msg.PreviewURL = previewCandidateURL(msg.MsgType, msg.Body)
+	}
+
 	// Pre-aggregated reaction counts
 	msg.Reactions = convertEventReactions(ev)
 

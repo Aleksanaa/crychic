@@ -2173,6 +2173,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 									},
 								},
 							},
+							a.linkPreviewCard(cx, msgAt),
 							sendErrorBar,
 							reactionsRow,
 							a.threadSummaryRow(cx, threadAt, threadUnreadAt, msgAt),

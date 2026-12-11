@@ -176,6 +176,9 @@ func estimateChatRowHeight(r chatRow, width core.Points) core.Points {
 		}
 		h += core.Points(max(1, lines)) * 21
 	}
+	if linkPreviewOf(m) != nil {
+		h += linkPreviewRowHeight
+	}
 	if len(m.Reactions) > 0 {
 		h += 30
 	}

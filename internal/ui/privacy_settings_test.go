@@ -138,3 +138,45 @@ func TestPrivacySettingsBlockInvitesToggleAndSync(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkPreviewSettingsFollowServerAndMasterSwitch(t *testing.T) {
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account = state.AccountState{Initialized: true, LoggedIn: true, Verified: true, UserID: "@me:example.org", SyncStatus: "ok"}
+	})
+	prefs := config.NewPrefsStore("", config.DefaultPreferences())
+	a := NewApp(config.Dirs{}, prefs, st)
+	caps := matrix.ServerCapabilities{Loaded: true, PreviewURLEnabled: true}
+	a.serverCapsFn = func() matrix.ServerCapabilities { return caps }
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 700))
+	app.Advance(0)
+	a.openSettingsTab("privacy")
+	app.Settle()
+
+	const main, enc = "label:Link Previews", "label:Previews in Encrypted Rooms"
+	if sw := app.Find(main); !sw.Props.Checked || sw.Props.Disabled {
+		t.Fatalf("link previews switch = checked %v disabled %v, want on and enabled", sw.Props.Checked, sw.Props.Disabled)
+	}
+	if sw := app.Find(enc); sw.Props.Checked || sw.Props.Disabled {
+		t.Fatal("encrypted previews should default off and be enabled")
+	}
+
+	app.Press(main)
+	app.Settle()
+	if !prefs.Get().DisableURLPreviews {
+		t.Fatal("turning link previews off did not save")
+	}
+	if !app.Find(enc).Props.Disabled {
+		t.Fatal("encrypted previews switch stays enabled with link previews off")
+	}
+
+	caps.PreviewURLEnabled = false
+	a.NotifyStateChanged()
+	app.Settle()
+	if sw := app.Find(main); sw.Props.Checked || !sw.Props.Disabled {
+		t.Fatal("link previews switch should be off and disabled when the server has them off")
+	}
+	if !slices.Contains(app.Texts(), "Your server does not provide link previews") {
+		t.Fatal("missing server-disabled explanation")
+	}
+}

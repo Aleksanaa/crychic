@@ -390,6 +390,10 @@ type Message struct {
 	// MediaAnimated is info.is_animated; nil when the sender left it unset.
 	MediaAnimated *bool
 	Location      *Location
+	LinkPreview   *LinkPreview
+	// PreviewURL is the link the homeserver may preview when the sender
+	// bundled no LinkPreview.
+	PreviewURL string
 	// MediaThumbMXC, MediaThumbFile and MediaThumbMime name the thumbnail
 	// a video carries, when it has one.
 	MediaThumbMXC  id.ContentURIString
@@ -465,6 +469,8 @@ func (m *Message) MarkRedacted(sender id.UserID, senderName, reason string) {
 	m.MediaFile = nil
 	m.MediaThumbMXC = ""
 	m.MediaThumbFile = nil
+	m.LinkPreview = nil
+	m.PreviewURL = ""
 	m.Forward = nil
 	m.Reactions = nil
 }
@@ -481,6 +487,20 @@ type ServerNotice struct {
 	Type         string
 	AdminContact string
 	LimitType    string
+}
+
+// LinkPreview is a page summary for a URL, bundled by the sender (MSC4095)
+// or from the homeserver's preview_url endpoint.
+type LinkPreview struct {
+	URL         string
+	Title       string
+	Description string
+	SiteName    string
+	ImageMXC    id.ContentURIString
+	ImageFile   *event.EncryptedFileInfo
+	ImageMime   string
+	ImageWidth  int
+	ImageHeight int
 }
 
 // Location is a WGS-84 point from an m.location message.

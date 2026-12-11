@@ -114,6 +114,9 @@ func (s *Service) clearMemoryCaches() {
 	if s.userProfiles != nil {
 		s.userProfiles.clear()
 	}
+	if s.linkPreviews != nil {
+		s.linkPreviews.clear()
+	}
 	s.mu.Unlock()
 }
 

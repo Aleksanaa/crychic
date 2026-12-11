@@ -208,6 +208,10 @@ type Preferences struct {
 	AutoAwayMinutes            int          `json:"auto_away_minutes"`
 	PrivateReadReceipts        bool         `json:"private_read_receipts,omitempty"`
 	DisableTypingNotifications bool         `json:"disable_typing_notifications,omitempty"`
+	// DisableURLPreviews stops asking the homeserver to preview links;
+	// URLPreviewsInEncrypted also asks for links from encrypted rooms.
+	DisableURLPreviews     bool `json:"disable_url_previews,omitempty"`
+	URLPreviewsInEncrypted bool `json:"url_previews_in_encrypted,omitempty"`
 }
 
 // Clone returns a deep copy of p safe to pass to background goroutines.

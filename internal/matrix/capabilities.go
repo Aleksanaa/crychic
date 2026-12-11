@@ -30,10 +30,13 @@ type ServerCapabilities struct {
 	StableRoomVersions []id.RoomVersion
 	// UploadSizeLimit is the server's m.upload.size in bytes, or 0 when unknown.
 	UploadSizeLimit int64
+	// PreviewURLEnabled is MSC4452's m.preview_url; servers that do not
+	// advertise it are assumed to serve previews.
+	PreviewURLEnabled bool
 }
 
 func defaultServerCapabilities() ServerCapabilities {
-	return ServerCapabilities{CanSetDisplayName: true, CanSetAvatar: true}
+	return ServerCapabilities{CanSetDisplayName: true, CanSetAvatar: true, PreviewURLEnabled: true}
 }
 
 // RoomUpgradeTarget returns the room version to offer when upgrading a room
@@ -97,6 +100,15 @@ func parseServerCapabilities(caps *mautrix.RespCapabilities, media *mautrix.Resp
 		// supported if /versions advertises v1.16+ or MSC4133.
 		out.CanSetTimeZone = versions.Supports(mautrix.FeatureArbitraryProfileFields) ||
 			versions.Supports(mautrix.FeatureUnstableProfileFields)
+	}
+	rawPreview := c.Custom["m.preview_url"]
+	if rawPreview == nil {
+		rawPreview = c.Custom["io.element.msc4452.preview_url"]
+	}
+	if preview, ok := rawPreview.(map[string]any); ok {
+		if enabled, ok := preview["enabled"].(bool); ok {
+			out.PreviewURLEnabled = enabled
+		}
 	}
 	if rv := c.RoomVersions; rv != nil && rv.Default != "" {
 		out.DefaultRoomVersion = id.RoomVersion(rv.Default)

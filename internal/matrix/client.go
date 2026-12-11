@@ -15,6 +15,7 @@ import (
 	"github.com/liustack/sqlite"
 	"github.com/rs/zerolog"
 	"go.mau.fi/util/dbutil"
+	"golang.org/x/sync/singleflight"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -111,6 +112,9 @@ type Service struct {
 	serverCaps             ServerCapabilities
 	senderInsecure         senderTrustCache
 	userProfiles           *lruCache[id.UserID, string]
+	// linkPreviews holds nil for URLs known to have no preview.
+	linkPreviews     *lruCache[string, *state.LinkPreview]
+	linkPreviewGroup singleflight.Group
 }
 
 // NewService opens the local database and initializes the Matrix client.
@@ -142,6 +146,7 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		serverCaps:             defaultServerCapabilities(),
 		senderInsecure:         make(senderTrustCache),
 		userProfiles:           newTTLCache[id.UserID, string](userProfileCacheMax, userProfileCacheTTL),
+		linkPreviews:           newTTLCache[string, *state.LinkPreview](linkPreviewCacheMax, linkPreviewCacheTTL),
 	}
 	svc.readSaveDebouncer = newDebouncer(&svc.readSaveMu)
 	svc.recentEmojiDebouncer = newDebouncer(&svc.recentEmojiMu)

@@ -55,6 +55,8 @@ type App struct {
 	autoAwayMinutes            *core.Signal[int]
 	privateReadReceipts        *core.Signal[bool]
 	disableTypingNotifications *core.Signal[bool]
+	disableURLPreviews         *core.Signal[bool]
+	urlPreviewsInEncrypted     *core.Signal[bool]
 	activity                   inputActivity
 	rev                        *core.Signal[uint64]
 	rawWidth                   *core.Signal[float32]
@@ -479,6 +481,8 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.autoAwayMinutes = core.NewSignal(cx, prefs.AutoAwayMinutes)
 	a.privateReadReceipts = core.NewSignal(cx, prefs.PrivateReadReceipts)
 	a.disableTypingNotifications = core.NewSignal(cx, prefs.DisableTypingNotifications)
+	a.disableURLPreviews = core.NewSignal(cx, prefs.DisableURLPreviews)
+	a.urlPreviewsInEncrypted = core.NewSignal(cx, prefs.URLPreviewsInEncrypted)
 	a.rev = core.NewSignal(cx, uint64(1))
 	a.rawWidth = core.NewSignal(cx, float32(prefs.WindowWidth))
 	a.mobilePane = core.NewSignal(cx, "rooms")

@@ -35,6 +35,31 @@ func (s *settingsState) privacyPage(pageCx *core.Scope) core.Node {
 			s.app.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsPrivacyGroupMedia(pageCx) }, nil,
 				s.app.mediaPreviewSettingRows(pageCx, s.accountSnapshot)...,
 			),
+			s.app.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsPrivacyGroupLinks(pageCx) }, nil,
+				s.app.adwSwitchRowFunc(
+					pageCx,
+					func() string { return locales.SettingsPrivacyURLPreviews(pageCx) },
+					func() string {
+						if !s.serverCaps().PreviewURLEnabled {
+							return locales.SettingsPrivacyURLPreviewsUnavailable(pageCx)
+						}
+						return locales.SettingsPrivacyURLPreviewsDesc(pageCx)
+					},
+					func() bool { return s.serverCaps().PreviewURLEnabled && !s.app.disableURLPreviews.Get() },
+					func() bool { return !s.serverCaps().PreviewURLEnabled },
+					s.app.setURLPreviews,
+				),
+				s.app.adwSwitchRowFunc(
+					pageCx,
+					func() string { return locales.SettingsPrivacyURLPreviewsEncrypted(pageCx) },
+					func() string { return locales.SettingsPrivacyURLPreviewsEncryptedDesc(pageCx) },
+					func() bool {
+						return s.serverCaps().PreviewURLEnabled && !s.app.disableURLPreviews.Get() && s.app.urlPreviewsInEncrypted.Get()
+					},
+					func() bool { return !s.serverCaps().PreviewURLEnabled || s.app.disableURLPreviews.Get() },
+					s.app.setURLPreviewsInEncrypted,
+				),
+			),
 			s.app.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsPrivacyGroupInvites(pageCx) }, nil,
 				s.app.adwActionRowFunc(
 					pageCx,

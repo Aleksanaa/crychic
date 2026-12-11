@@ -55,6 +55,28 @@ func (a *App) setSendTypingNotifications(on bool) {
 	})
 }
 
+func (a *App) setURLPreviews(on bool) {
+	if a.disableURLPreviews == nil {
+		return
+	}
+	a.disableURLPreviews.Set(!on)
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.DisableURLPreviews = !on
+	})
+	a.rev.Update(func(n uint64) uint64 { return n + 1 })
+}
+
+func (a *App) setURLPreviewsInEncrypted(on bool) {
+	if a.urlPreviewsInEncrypted == nil {
+		return
+	}
+	a.urlPreviewsInEncrypted.Set(on)
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.URLPreviewsInEncrypted = on
+	})
+	a.rev.Update(func(n uint64) uint64 { return n + 1 })
+}
+
 func (a *App) openSettingsTab(tab string) {
 	switch tab {
 	case "", "profile":

@@ -430,6 +430,12 @@ settingsPrivacyBlockInvitesFailed: "Could not update invite setting: {err}"
 settingsPrivacyGroupIgnored: Ignored Users
 settingsPrivacyNoIgnored: No ignored users
 settingsPrivacyGroupMedia: Media
+settingsPrivacyGroupLinks: Links
+settingsPrivacyURLPreviews: Link Previews
+settingsPrivacyURLPreviewsDesc: Your server fetches a summary of links in messages
+settingsPrivacyURLPreviewsUnavailable: Your server does not provide link previews
+settingsPrivacyURLPreviewsEncrypted: Previews in Encrypted Rooms
+settingsPrivacyURLPreviewsEncryptedDesc: Your server will see links from encrypted messages
 settingsMediaPreviews: Show Media Previews
 settingsMediaPreviewOn: Always
 settingsMediaPreviewPrivate: Private Rooms
