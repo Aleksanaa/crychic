@@ -245,6 +245,26 @@ func (s *Service) ForwardMessage(ctx context.Context, to, from id.RoomID, eventI
 	return s.sendForward(ctx, to, fwd)
 }
 
+// ForwardMessages forwards the messages events in room from to room to, in
+// the order given. Every forward is built and checked before the first is
+// sent, so a message that cannot be forwarded keeps all of them back.
+func (s *Service) ForwardMessages(ctx context.Context, to, from id.RoomID, events []id.EventID) error {
+	fwds := make([]preparedForward, 0, len(events))
+	for _, eventID := range events {
+		fwd, err := s.prepareForward(ctx, to, from, eventID)
+		if err != nil {
+			return err
+		}
+		fwds = append(fwds, fwd)
+	}
+	for _, fwd := range fwds {
+		if err := s.sendForward(ctx, to, fwd); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // preparedForward is a forward ready to send.
 type preparedForward struct {
 	evtType event.Type

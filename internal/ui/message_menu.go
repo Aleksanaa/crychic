@@ -324,6 +324,15 @@ func (a *App) adwMessageContextMenu(
 									closeMenu()
 									a.startExportSelectedMessagesImage(selCx)
 								}),
+								core.Show{
+									When: a.canForwardSelectedMessages,
+									Then: func(fwdCx *core.Scope) core.Node {
+										return a.adwContextMenuItemFunc(lucide.Forward, func() string { return locales.MsgForward(fwdCx) }, func() {
+											closeMenu()
+											a.forwardSelectedMessages()
+										})
+									},
+								},
 								a.adwContextMenuSeparator(),
 								a.adwContextMenuItemFunc(lucide.X, func() string { return locales.MsgSelectCancel(selCx) }, func() {
 									closeMenu()

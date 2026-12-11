@@ -74,6 +74,28 @@ func (a *App) openForward(m *state.Message) {
 	}
 }
 
+// selectedForwardRequest is the forward of the selected messages, or nil
+// unless every one of them can be forwarded.
+func (a *App) selectedForwardRequest() *forwardRequest {
+	if a.selectedMsgs == nil || a.store == nil || len(a.selectedMsgs.Get()) == 0 {
+		return nil
+	}
+	return newForwardRequest(a.selectedMessagesChronological(a.selectedRoom.Get()))
+}
+
+func (a *App) canForwardSelectedMessages() bool { return a.selectedForwardRequest() != nil }
+
+// forwardSelectedMessages leaves selection and opens the forward dialog for
+// what was selected.
+func (a *App) forwardSelectedMessages() {
+	req := a.selectedForwardRequest()
+	if req == nil || a.forwardTarget == nil {
+		return
+	}
+	a.clearMessageSelection()
+	a.forwardTarget.Set(req)
+}
+
 // forwardTargetRooms lists the rooms a forward can go to: rooms that are not
 // spaces and that sendable accepts, matching query by name, address, direct
 // chat partner or room ID. Without a query they come in the sidebar's
@@ -153,7 +175,7 @@ func (a *App) sendForward(ctx context.Context, to id.RoomID, req *forwardRequest
 	if a.matrix == nil {
 		return nil
 	}
-	return a.matrix.ForwardMessage(ctx, to, req.From, req.Events[0])
+	return a.matrix.ForwardMessages(ctx, to, req.From, req.Events)
 }
 
 func (a *App) forwardDialog(cx *core.Scope) core.Node {

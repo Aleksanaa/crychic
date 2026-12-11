@@ -601,6 +601,12 @@ func (a *App) messageSelectionBar(cx *core.Scope) core.Node {
 							barActionButton(lucide.Image, func() string { return locales.MsgSelectExportImage(cx) }, func() {
 								a.startExportSelectedMessagesImage(cx)
 							}),
+							core.Show{
+								When: a.canForwardSelectedMessages,
+								Then: func(fwdCx *core.Scope) core.Node {
+									return barActionButton(lucide.Forward, func() string { return locales.MsgForward(fwdCx) }, a.forwardSelectedMessages)
+								},
+							},
 							barActionButton(lucide.Copy, func() string { return locales.MsgSelectCopy(cx) }, func() {
 								a.copySelectedConversation(cx)
 							}),

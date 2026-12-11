@@ -266,3 +266,59 @@ func TestForwardDialogKeyboardAndSearch(t *testing.T) {
 		t.Fatal("escape must close the dialog")
 	}
 }
+
+func TestForwardSelectedMessages(t *testing.T) {
+	a, app := newForwardTestApp(t)
+	calls := make(chan []id.EventID, 1)
+	a.forwardMessagesFn = func(_ context.Context, _, _ id.RoomID, events []id.EventID) error {
+		calls <- events
+		return nil
+	}
+	// Selected out of order, forwarded in the order they were sent.
+	a.toggleMessageSelection("$loc")
+	a.toggleMessageSelection("$text")
+	app.Advance(0)
+	app.Find("id:message-selection-bar >> label:Forward")
+
+	app.RightClick("text:Hello there")
+	app.Advance(0)
+	app.Press("role:menu >> label:Forward")
+	waitUntil(t, app, "room list", func() bool { return app.Exists("id:forward-room-list >> text:There") })
+	if a.hasSelectedMessages() {
+		t.Fatal("opening the dialog must leave selection")
+	}
+	requireTexts(t, app, "Forward 2 Messages")
+	if app.Exists("id:forward-sender-pill") {
+		t.Fatal("several messages get no preview")
+	}
+	app.Press("id:forward-room-list >> label:There")
+	app.Advance(0)
+	app.Press("label:Forward")
+	if got := <-calls; !slices.Equal(got, []id.EventID{"$text", "$loc"}) {
+		t.Fatalf("forwarded %v, want the messages in timeline order", got)
+	}
+	waitUntil(t, app, "toast", func() bool { return app.Exists("text:Forwarded to There") })
+
+	// One message that cannot be forwarded hides both ways in.
+	a.store.WithLock(func(s *state.Store) {
+		s.UpsertMessageLocked("!here:example.org", &state.Message{
+			EventID: "$gone", RoomID: "!here:example.org", Sender: "@alice:example.org",
+			Timestamp: time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC), IsRedacted: true,
+		})
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+	a.toggleMessageSelection("$text")
+	a.toggleMessageSelection("$gone")
+	app.Advance(0)
+	app.Find("id:message-selection-bar")
+	if app.Exists("id:message-selection-bar >> label:Forward") {
+		t.Fatal("Forward must be hidden when a selected message cannot be forwarded")
+	}
+	app.RightClick("text:Hello there")
+	app.Advance(0)
+	app.Find("role:menu >> label:Generate Image")
+	if app.Exists("role:menu >> label:Forward") {
+		t.Fatal("the selection menu must not offer Forward when a selected message cannot be forwarded")
+	}
+}
