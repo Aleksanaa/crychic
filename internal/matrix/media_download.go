@@ -474,8 +474,7 @@ func (m *MediaManager) Clear() {
 		return
 	}
 	m.mu.Lock()
-	m.smallMem.reset()
-	m.largeMem.reset()
+	m.mem.reset()
 	clear(m.failed)
 	m.mu.Unlock()
 }

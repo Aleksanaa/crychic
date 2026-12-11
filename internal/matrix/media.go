@@ -22,10 +22,8 @@ const (
 	maxAnimatedImageBytes      = 4 * 1024 * 1024  // 4 MiB cap for in-memory animated GIF/WebP playback
 	maxAttachmentDownloadBytes = 64 * 1024 * 1024 // 64 MiB safety cap per file attachment download
 	maxAttachmentCacheBytes    = 16 * 1024 * 1024 // Only cache attachments <= 16 MiB in cache.db
-	maxMemorySmallItems        = 512              // L1 avatar, emoji and sticker entry cap
-	maxMemorySmallBytes        = 20 * 1024 * 1024 // L1 small-pool pixel cap (20 MiB)
-	maxMemoryLargeItems        = 512              // L1 timeline picture entry cap
-	maxMemoryLargeBytes        = 32 * 1024 * 1024 // L1 large-pool pixel cap (32 MiB)
+	maxMemoryItems             = 512              // L1 media entry cap
+	maxMemoryBytes             = 32 * 1024 * 1024 // L1 media byte cap (32 MiB)
 	maxFailedEntries           = 1024             // Bounded negative cache cap
 	maxConcurrentFetches       = 8
 	// maxDecodePixels bounds a picture's area before it decodes, as
@@ -86,9 +84,8 @@ type MediaManager struct {
 	largeDecodeSem chan struct{}
 
 	mu sync.Mutex
-	// smallMem and largeMem split L1 by entry size (smallMemEntryBytes).
-	smallMem memPool
-	largeMem memPool
+	// mem is L1: media in memory, least recently used first out.
+	mem memPool
 	// group deduplicates concurrent fetches of the same key.
 	group singleflight.Group
 
@@ -114,8 +111,7 @@ func NewMediaManager(client mediaSession, cacheStore *cache.Store) *MediaManager
 		sem:            make(chan struct{}, maxConcurrentFetches),
 		decodeSem:      make(chan struct{}, 4),
 		largeDecodeSem: make(chan struct{}, 1),
-		smallMem:       newMemPool(maxMemorySmallItems, maxMemorySmallBytes),
-		largeMem:       newMemPool(maxMemoryLargeItems, maxMemoryLargeBytes),
+		mem:            newMemPool(maxMemoryItems, maxMemoryBytes),
 		failed:         make(map[string]failedFetch),
 	}
 }
