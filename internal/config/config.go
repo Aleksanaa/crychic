@@ -149,6 +149,8 @@ type Preferences struct {
 	RightSidebarWidth int    `json:"right_sidebar_width,omitempty"`
 	LastHomeserver    string `json:"last_homeserver,omitempty"`
 	LastSpace         string `json:"last_space,omitempty"`
+	// HomeHideSpaceRooms leaves rooms that belong to a space out of Home.
+	HomeHideSpaceRooms bool `json:"home_hide_space_rooms,omitempty"`
 	// CollapsedSubSpaces lists the sub-spaces whose room sidebar group is collapsed.
 	CollapsedSubSpaces []string `json:"collapsed_sub_spaces,omitempty"`
 	LastEmojiCategory  string   `json:"last_emoji_category,omitempty"`

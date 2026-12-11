@@ -268,7 +268,7 @@ func TestInvitesForSpace(t *testing.T) {
 		return out
 	}
 
-	if got, want := ids(state.SpaceIDHome), []id.RoomID{"!new:example.org", "!old:example.org"}; !slices.Equal(got, want) {
+	if got, want := ids(state.SpaceIDHome), []id.RoomID{"!dm:example.org", "!new:example.org", "!old:example.org"}; !slices.Equal(got, want) {
 		t.Fatalf("Home invites = %v, want %v", got, want)
 	}
 	if got, want := ids(state.SpaceIDDMs), []id.RoomID{"!dm:example.org"}; !slices.Equal(got, want) {
@@ -375,8 +375,12 @@ func TestNestedSpaces(t *testing.T) {
 	if got, want := roomIDs(sub), []id.RoomID{deep, deeper}; !slices.Equal(got, want) {
 		t.Fatalf("sub-space rooms = %v, want %v", got, want)
 	}
-	if got, want := roomIDs(state.SpaceIDHome), []id.RoomID{loner}; !slices.Equal(got, want) {
+	if got, want := roomIDs(state.SpaceIDHome), []id.RoomID{deep, deeper, direct, loner}; !slices.Equal(got, want) {
 		t.Fatalf("home rooms = %v, want %v", got, want)
+	}
+	st.SetHomeHidesSpaceRooms(true)
+	if got, want := roomIDs(state.SpaceIDHome), []id.RoomID{loner}; !slices.Equal(got, want) {
+		t.Fatalf("home rooms hiding space rooms = %v, want %v", got, want)
 	}
 
 	// A sub-space whose parent was left, while stale edges remain, is top level again
@@ -509,7 +513,7 @@ func TestServerNoticeRoomGrouping(t *testing.T) {
 	if len(home.ServerNotices) != 1 || home.ServerNotices[0].ID != notices {
 		t.Fatalf("server notices = %+v", home.ServerNotices)
 	}
-	if len(home.Favourites) != 0 || len(home.Rooms) != 1 || home.Rooms[0].ID != lobby {
+	if len(home.Favourites) != 0 || len(home.Rooms) != 2 || !slices.ContainsFunc(home.Rooms, func(r *state.Room) bool { return r.ID == dm }) {
 		t.Fatalf("favourites = %+v, rooms = %+v", home.Favourites, home.Rooms)
 	}
 	dms := st.RoomGroupsForSpace(state.SpaceIDDMs, false)

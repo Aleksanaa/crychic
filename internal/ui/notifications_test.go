@@ -218,11 +218,11 @@ func TestInviteSystemNotifications(t *testing.T) {
 		t.Fatalf("unexpected notification: %+v", got)
 	}
 
-	// Pressing the notification switches to Direct Messages, opens the invite preview, and closes the notification.
+	// Pressing the notification stays in Home, which lists the invite, opens the invite preview, and closes the notification.
 	app.PressNotification(roomNotificationID(dmInv))
 	app.Advance(0)
-	if a.selectedSpace.Get() != state.SpaceIDDMs {
-		t.Fatalf("selectedSpace = %q, want %q", a.selectedSpace.Get(), state.SpaceIDDMs)
+	if a.selectedSpace.Get() != state.SpaceIDHome {
+		t.Fatalf("selectedSpace = %q, want %q", a.selectedSpace.Get(), state.SpaceIDHome)
 	}
 	if a.selectedInvite.Get() != dmInv {
 		t.Fatalf("selectedInvite = %q, want %q", a.selectedInvite.Get(), dmInv)

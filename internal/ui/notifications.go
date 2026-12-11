@@ -199,12 +199,9 @@ func (a *App) handleNotificationPresses(cx *core.Scope) {
 			})
 			if isInvite {
 				if !inv.IsSpace {
-					targetSpace := state.SpaceIDHome
-					if inv.IsDirect {
-						targetSpace = state.SpaceIDDMs
-					}
-					if a.selectedSpace.Get() != targetSpace {
-						a.navigateSpace(targetSpace)
+					cur := a.selectedSpace.Get()
+					if cur != state.SpaceIDHome && (cur != state.SpaceIDDMs || !inv.IsDirect) {
+						a.navigateSpace(state.SpaceIDHome)
 					}
 				}
 				a.navigateInvite(roomID)

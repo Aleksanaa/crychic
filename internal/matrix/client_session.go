@@ -169,12 +169,28 @@ func (s *Service) Start(ctx context.Context) error {
 func (s *Service) SetPrefsStore(ps *config.PrefsStore) {
 	s.prefs = ps
 	s.seedInitialPresence()
+	if s.store != nil {
+		s.store.SetHomeHidesSpaceRooms(ps.Get().HomeHideSpaceRooms)
+	}
 	ps.Subscribe(func(p config.Preferences) {
+		s.applyHomeHidesSpaceRooms(p.HomeHideSpaceRooms)
 		s.refreshPresence()
 		if p.DisableTypingNotifications {
 			s.clearActiveTyping()
 		}
 	})
+}
+
+func (s *Service) applyHomeHidesSpaceRooms(hide bool) {
+	if s.store == nil {
+		return
+	}
+	var changed bool
+	s.store.WithRLock(func(st *state.Store) { changed = st.HomeHidesSpaceRooms != hide })
+	if changed {
+		s.store.SetHomeHidesSpaceRooms(hide)
+		s.notify()
+	}
 }
 
 // MediaCacheStats summarizes disk media cache usage.

@@ -61,6 +61,9 @@ type Store struct {
 	ThreadsRev map[id.RoomID]uint64
 	// Per-room unread counts of threads with unread replies, keyed by root.
 	ThreadUnread map[id.RoomID]map[id.EventID]UnreadCounts
+
+	// HomeHidesSpaceRooms leaves rooms listed in a joined space out of Home.
+	HomeHidesSpaceRooms bool
 }
 
 // NewStore creates an initialized empty state store.
@@ -158,6 +161,14 @@ func (s *Store) RebuildSpaces() {
 	s.RebuildSpacesLocked()
 }
 
+// SetHomeHidesSpaceRooms sets whether Home leaves out rooms listed in a joined space.
+func (s *Store) SetHomeHidesSpaceRooms(hide bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.HomeHidesSpaceRooms = hide
+	s.RebuildSpacesLocked()
+}
+
 // RebuildSpacesLocked recomputes Space Rail entries while the caller holds s.mu.
 func (s *Store) RebuildSpacesLocked() {
 	var spaces []Space
@@ -167,22 +178,14 @@ func (s *Store) RebuildSpacesLocked() {
 	inAnySpace := s.roomsInAnySpaceLocked()
 
 	for _, r := range s.Rooms {
-		if r.IsSpace {
+		if r.IsSpace || !r.IsUnread() {
 			continue
 		}
-		unread := r.IsUnread()
-		if r.IsServerNotice {
-			if _, ok := inAnySpace[r.ID]; !ok && unread {
-				homeUnread = true
-			}
-		} else if r.DMUserID != "" {
-			if unread {
-				dmUnread = true
-			}
-		} else if _, ok := inAnySpace[r.ID]; !ok {
-			if unread {
-				homeUnread = true
-			}
+		if s.inHomeLocked(r, inAnySpace) {
+			homeUnread = true
+		}
+		if isDMsRoom(r) {
+			dmUnread = true
 		}
 	}
 
@@ -190,10 +193,9 @@ func (s *Store) RebuildSpacesLocked() {
 		if inv.IsSpace {
 			continue
 		}
+		homeUnread = true
 		if inv.IsDirect {
 			dmUnread = true
-		} else {
-			homeUnread = true
 		}
 	}
 
@@ -222,6 +224,20 @@ func (s *Store) RebuildSpacesLocked() {
 	}
 
 	s.Spaces = spaces
+}
+
+// inHomeLocked reports whether the non-space room r is listed in Home.
+func (s *Store) inHomeLocked(r *Room, inAnySpace map[id.RoomID]struct{}) bool {
+	if !s.HomeHidesSpaceRooms {
+		return true
+	}
+	_, inSpace := inAnySpace[r.ID]
+	return !inSpace
+}
+
+// isDMsRoom reports whether r is listed under Direct Messages.
+func isDMsRoom(r *Room) bool {
+	return r.DMUserID != "" && !r.IsServerNotice
 }
 
 // joinedSpaceLocked reports whether roomID is a space the user has joined.
@@ -488,14 +504,11 @@ func (s *Store) roomsForSpaceLocked(spaceID id.RoomID, onlyUnread bool) (favouri
 		}
 		switch spaceID {
 		case SpaceIDHome:
-			if r.DMUserID != "" && !r.IsServerNotice {
-				continue
-			}
-			if _, ok := inAnySpace[r.ID]; ok {
+			if !s.inHomeLocked(r, inAnySpace) {
 				continue
 			}
 		case SpaceIDDMs:
-			if r.DMUserID == "" || r.IsServerNotice {
+			if !isDMsRoom(r) {
 				continue
 			}
 		default:
@@ -528,8 +541,8 @@ func compareRoomsByActivity(a, b *Room) int {
 
 // InvitesForSpace returns the pending room invites listed under spaceID,
 // newest first. An invite does not say which space the room belongs to, so
-// direct chat invites go to Direct Messages and the rest to Home. Space
-// invites are left out.
+// Home lists every room invite and Direct Messages the direct chat ones.
+// Space invites are left out.
 func (s *Store) InvitesForSpace(spaceID id.RoomID) []Invite {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -544,9 +557,6 @@ func (s *Store) InvitesForSpace(spaceID id.RoomID) []Invite {
 		}
 		switch spaceID {
 		case SpaceIDHome:
-			if inv.IsDirect {
-				continue
-			}
 		case SpaceIDDMs:
 			if !inv.IsDirect {
 				continue

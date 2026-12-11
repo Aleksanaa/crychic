@@ -99,7 +99,7 @@ func TestInviteSidebarSectionsAndCollapse(t *testing.T) {
 		}
 	})
 
-	// Home shows group invites newest-first, hides DM and space invites.
+	// Home shows room invites newest-first, including DM invites, and hides space invites.
 	if len(app.Query("text:Invites")) != 1 {
 		t.Fatalf("expected Invites section header in Home")
 	}
@@ -108,8 +108,8 @@ func TestInviteSidebarSectionsAndCollapse(t *testing.T) {
 	if newRow.Frame.Origin.Y >= oldRow.Frame.Origin.Y {
 		t.Fatalf("expected newest invite first: new.Y=%v old.Y=%v", newRow.Frame.Origin.Y, oldRow.Frame.Origin.Y)
 	}
-	if len(app.Query("label:Invite to Carol")) != 0 {
-		t.Fatalf("DM invite should not appear in Home")
+	if len(app.Query("label:Invite to Carol")) != 1 {
+		t.Fatalf("DM invite should appear in Home")
 	}
 	if len(app.Query("label:Invite to Secret Space")) != 0 {
 		t.Fatalf("space invite should not appear in room list")
