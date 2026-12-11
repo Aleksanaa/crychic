@@ -169,6 +169,11 @@ inviteIgnoreBody: "You will no longer see messages or invites from {user}."
 inviteIgnoring: Ignoring...
 sidebarNoMessagesYet: No messages yet
 sidebarUnreadOnly: Unread rooms only
+sidebarMentionsOnly: Mentions only
+sidebarHideMuted: Hide muted rooms
+sidebarKindAll: All chats
+sidebarKindDirect: Direct chats only
+sidebarKindGroup: Group rooms only
 sidebarDownloads: Downloads
 sidebarAccountSettings: Account & Settings
 sidebarEditProfileTooltip: Edit profile & account

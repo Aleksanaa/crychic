@@ -92,6 +92,23 @@ const (
 	RoomSortName        RoomSort = "name"
 )
 
+// RoomKind limits Home to direct chats or group rooms.
+type RoomKind string
+
+const (
+	RoomKindAll    RoomKind = ""
+	RoomKindDirect RoomKind = "direct"
+	RoomKindGroup  RoomKind = "group"
+)
+
+// RoomFilter narrows the rooms listed in the room sidebar.
+type RoomFilter struct {
+	UnreadOnly   bool     `json:"unread_only,omitempty"`
+	MentionsOnly bool     `json:"mentions_only,omitempty"`
+	HideMuted    bool     `json:"hide_muted,omitempty"`
+	Kind         RoomKind `json:"kind,omitempty"`
+}
+
 // AutoAwayChoices are the offered AutoAwayMinutes values; 0 never turns away.
 var AutoAwayChoices = []int{0, 3, 5, 10, 30}
 
@@ -159,8 +176,9 @@ type Preferences struct {
 	LastHomeserver    string `json:"last_homeserver,omitempty"`
 	LastSpace         string `json:"last_space,omitempty"`
 	// HomeHideSpaceRooms leaves rooms that belong to a space out of Home.
-	HomeHideSpaceRooms bool     `json:"home_hide_space_rooms,omitempty"`
-	RoomSort           RoomSort `json:"room_sort,omitempty"`
+	HomeHideSpaceRooms bool       `json:"home_hide_space_rooms,omitempty"`
+	RoomSort           RoomSort   `json:"room_sort,omitempty"`
+	RoomFilter         RoomFilter `json:"room_filter,omitzero"`
 	// RoomsCollapsed, LowPriorityCollapsed and NotJoinedExpanded keep room sidebar sections folded or unfolded.
 	RoomsCollapsed       bool `json:"rooms_collapsed,omitempty"`
 	LowPriorityCollapsed bool `json:"low_priority_collapsed,omitempty"`

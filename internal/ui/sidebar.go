@@ -59,7 +59,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 	groups := core.NewMemoFunc(cx, func() sidebarGroups {
 		_ = a.rev.Get()
 		_ = a.selectedSpace.Get()
-		g := a.store.RoomGroupsForSpace(a.selectedSpace.Get(), a.onlyUnread.Get(), roomOrder(a.roomSort.Get()))
+		g := a.store.RoomGroupsForSpace(a.selectedSpace.Get(), stateRoomFilter(a.roomFilter.Get()), roomOrder(a.roomSort.Get()))
 		out := sidebarGroups{
 			serverNotices:   sidebarRoomList(g.ServerNotices),
 			favourites:      sidebarRoomList(g.Favourites),
@@ -187,7 +187,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 																return false
 															}
 															_ = a.rev.Get()
-															return len(favsFn()) > 0 || len(noticesFn()) > 0 || len(a.store.InvitesForSpace(state.SpaceIDHome)) > 0
+															return len(favsFn()) > 0 || len(noticesFn()) > 0 || len(a.store.InvitesForSpace(state.SpaceIDHome, stateRoomFilter(a.roomFilter.Get()).Kind)) > 0
 														},
 														Then: func(cx *core.Scope) core.Node {
 															return core.View{
@@ -236,7 +236,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 
 									// Not Joined section (always visible in Matrix spaces; hierarchy loads lazily on expand)
 									core.Show{
-										When: func() bool { return isMatrixSpace() && !a.onlyUnread.Get() },
+										When: func() bool { f := a.roomFilter.Get(); return isMatrixSpace() && !f.UnreadOnly && !f.MentionsOnly },
 										Then: func(cx *core.Scope) core.Node {
 											return core.View{
 												Style: core.Style{Gap: 2},
@@ -380,11 +380,49 @@ func (a *App) sidebarFilterMenu(cx *core.Scope) core.Node {
 		_ = a.rev.Get()
 		return a.prefsStore.Get().HomeHideSpaceRooms
 	}, nil)
-	filtering := func() bool { return a.onlyUnread.Get() || (inHome() && hideSpaceRooms.Get()) }
+	// Unread only and the Home space rooms option are everyday views, so only
+	// the rarer filters mark the button.
+	filtering := func() bool {
+		f := a.roomFilter.Get()
+		return f.MentionsOnly || f.HideMuted || (inHome() && f.Kind != config.RoomKindAll)
+	}
+	check := func(label func() string, get func(config.RoomFilter) bool, set func(*config.RoomFilter, bool)) core.Node {
+		return a.adwContextMenuCheckItemFunc(label, func() bool { return get(a.roomFilter.Get()) }, func() {
+			f := a.roomFilter.Get()
+			set(&f, !get(f))
+			a.setRoomFilter(f)
+		})
+	}
+	kind := func(k config.RoomKind, label func() string) core.Node {
+		return core.Show{
+			When: inHome,
+			Then: func(cx *core.Scope) core.Node {
+				return a.adwContextMenuRadioItemFunc(nil, label, func() bool { return a.roomFilter.Get().Kind == k }, func() {
+					f := a.roomFilter.Get()
+					f.Kind = k
+					a.setRoomFilter(f)
+				})
+			},
+		}
+	}
 	return a.adwDropdownMenu(core.Style{}, core.AlignEnd, label, "sidebar-filter", a.sidebarMenuTrigger(lucide.ListFilter, label, filtering),
-		a.adwContextMenuCheckItemFunc(func() string { return locales.SidebarUnreadOnly(cx) }, a.onlyUnread.Get, func() {
-			a.onlyUnread.Set(!a.onlyUnread.Get())
-		}),
+		check(func() string { return locales.SidebarUnreadOnly(cx) },
+			func(f config.RoomFilter) bool { return f.UnreadOnly }, func(f *config.RoomFilter, v bool) { f.UnreadOnly = v }),
+		check(func() string { return locales.SidebarMentionsOnly(cx) },
+			func(f config.RoomFilter) bool { return f.MentionsOnly }, func(f *config.RoomFilter, v bool) { f.MentionsOnly = v }),
+		check(func() string { return locales.SidebarHideMuted(cx) },
+			func(f config.RoomFilter) bool { return f.HideMuted }, func(f *config.RoomFilter, v bool) { f.HideMuted = v }),
+		core.Show{
+			When: inHome,
+			Then: func(cx *core.Scope) core.Node { return a.adwContextMenuSeparator() },
+		},
+		kind(config.RoomKindAll, func() string { return locales.SidebarKindAll(cx) }),
+		kind(config.RoomKindDirect, func() string { return locales.SidebarKindDirect(cx) }),
+		kind(config.RoomKindGroup, func() string { return locales.SidebarKindGroup(cx) }),
+		core.Show{
+			When: inHome,
+			Then: func(cx *core.Scope) core.Node { return a.adwContextMenuSeparator() },
+		},
 		core.Show{
 			When: inHome,
 			Then: func(cx *core.Scope) core.Node {
@@ -454,6 +492,22 @@ func (a *App) roomSortItem(cx *core.Scope, sort config.RoomSort, label func() st
 		a.roomSort.Set(sort)
 		a.prefsStore.Save(func(p *config.Preferences) { p.RoomSort = sort })
 	})
+}
+
+func (a *App) setRoomFilter(f config.RoomFilter) {
+	a.roomFilter.Set(f)
+	a.prefsStore.Save(func(p *config.Preferences) { p.RoomFilter = f })
+}
+
+func stateRoomFilter(f config.RoomFilter) state.RoomFilter {
+	out := state.RoomFilter{UnreadOnly: f.UnreadOnly, MentionsOnly: f.MentionsOnly, HideMuted: f.HideMuted}
+	switch f.Kind {
+	case config.RoomKindDirect:
+		out.Kind = state.RoomKindDirect
+	case config.RoomKindGroup:
+		out.Kind = state.RoomKindGroup
+	}
+	return out
 }
 
 func roomOrder(sort config.RoomSort) state.RoomOrder {

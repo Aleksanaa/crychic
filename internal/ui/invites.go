@@ -184,7 +184,7 @@ func (a *App) inviteSidebarSection(cx *core.Scope) core.Node {
 	invitesFn := func() []state.Invite {
 		_ = a.rev.Get()
 		_ = a.selectedSpace.Get()
-		return a.store.InvitesForSpace(a.selectedSpace.Get())
+		return a.store.InvitesForSpace(a.selectedSpace.Get(), stateRoomFilter(a.roomFilter.Get()).Kind)
 	}
 	return core.Show{
 		When: func() bool { return len(invitesFn()) > 0 },

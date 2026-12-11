@@ -119,7 +119,7 @@ func (s *Service) prewarmVisibleAvatars(ctx context.Context) {
 			}
 		})
 	}
-	favs, rooms := s.store.RoomsForSpace(s.ActiveSpace(), false)
+	favs, rooms := s.store.RoomsForSpace(s.ActiveSpace())
 	for _, r := range favs {
 		if r.AvatarMXC != "" {
 			mxcs = append(mxcs, r.AvatarMXC)

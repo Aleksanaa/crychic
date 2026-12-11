@@ -29,7 +29,7 @@ func TestRoomsAndTimelineOrdering(t *testing.T) {
 		s.UpsertMessageLocked(rid, &state.Message{EventID: "$2", Timestamp: now.Add(2 * time.Second), Body: "second-edited"})
 	})
 
-	favs, rooms := st.RoomsForSpace(state.SpaceIDHome, false)
+	favs, rooms := st.RoomsForSpace(state.SpaceIDHome)
 	if len(favs) != 1 || len(rooms) != 1 {
 		t.Fatalf("expected 1 favourite and 1 room, got favs=%d rooms=%d", len(favs), len(rooms))
 	}
@@ -262,7 +262,7 @@ func TestInvitesForSpace(t *testing.T) {
 	})
 	ids := func(space id.RoomID) []id.RoomID {
 		var out []id.RoomID
-		for _, inv := range st.InvitesForSpace(space) {
+		for _, inv := range st.InvitesForSpace(space, state.RoomKindAll) {
 			out = append(out, inv.RoomID)
 		}
 		return out
@@ -353,7 +353,7 @@ func TestNestedSpaces(t *testing.T) {
 		return ids, unread
 	}
 	roomIDs := func(space id.RoomID) []id.RoomID {
-		favs, rooms := st.RoomsForSpace(space, false)
+		favs, rooms := st.RoomsForSpace(space)
 		var out []id.RoomID
 		for _, r := range append(favs, rooms...) {
 			out = append(out, r.ID)
@@ -423,7 +423,7 @@ func TestSpaceCycleStaysReachable(t *testing.T) {
 	if !slices.Equal(ids, []id.RoomID{a}) {
 		t.Fatalf("rail spaces = %v, want exactly one entry for the cycle", ids)
 	}
-	if _, rooms := st.RoomsForSpace(a, false); len(rooms) != 1 || rooms[0].ID != room {
+	if _, rooms := st.RoomsForSpace(a); len(rooms) != 1 || rooms[0].ID != room {
 		t.Fatalf("rooms in cyclic space = %v, want [%s]", rooms, room)
 	}
 }
@@ -469,7 +469,7 @@ func TestRoomGroupsForSpace(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	g := st.RoomGroupsForSpace(parent, false, state.RoomOrderActivity)
+	g := st.RoomGroupsForSpace(parent, state.RoomFilter{}, state.RoomOrderActivity)
 	if got := ids(g.Favourites); !slices.Equal(got, []id.RoomID{saved}) {
 		t.Fatalf("favourites = %v", got)
 	}
@@ -489,7 +489,7 @@ func TestRoomGroupsForSpace(t *testing.T) {
 		t.Fatalf("Beta rooms = %v, want [%s]", got, shared)
 	}
 
-	if g := st.RoomGroupsForSpace(state.SpaceIDHome, false, state.RoomOrderActivity); len(g.SubSpaces) != 0 {
+	if g := st.RoomGroupsForSpace(state.SpaceIDHome, state.RoomFilter{}, state.RoomOrderActivity); len(g.SubSpaces) != 0 {
 		t.Fatalf("Home should have no sub-space groups, got %+v", g.SubSpaces)
 	}
 }
@@ -509,14 +509,14 @@ func TestServerNoticeRoomGrouping(t *testing.T) {
 		s.RebuildSpacesLocked()
 	})
 
-	home := st.RoomGroupsForSpace(state.SpaceIDHome, false, state.RoomOrderActivity)
+	home := st.RoomGroupsForSpace(state.SpaceIDHome, state.RoomFilter{}, state.RoomOrderActivity)
 	if len(home.ServerNotices) != 1 || home.ServerNotices[0].ID != notices {
 		t.Fatalf("server notices = %+v", home.ServerNotices)
 	}
 	if len(home.Favourites) != 0 || len(home.Rooms) != 2 || !slices.ContainsFunc(home.Rooms, func(r *state.Room) bool { return r.ID == dm }) {
 		t.Fatalf("favourites = %+v, rooms = %+v", home.Favourites, home.Rooms)
 	}
-	dms := st.RoomGroupsForSpace(state.SpaceIDDMs, false, state.RoomOrderActivity)
+	dms := st.RoomGroupsForSpace(state.SpaceIDDMs, state.RoomFilter{}, state.RoomOrderActivity)
 	if len(dms.ServerNotices) != 0 || len(dms.Rooms) != 1 || dms.Rooms[0].ID != dm {
 		t.Fatalf("DMs = %+v", dms)
 	}
@@ -605,11 +605,50 @@ func TestRoomGroupsOrder(t *testing.T) {
 		{state.RoomOrderName, []id.RoomID{"!a:example.org", "!b:example.org", "!d:example.org", "!c:example.org"}},
 	} {
 		var got []id.RoomID
-		for _, r := range st.RoomGroupsForSpace(state.SpaceIDHome, false, tc.order).Rooms {
+		for _, r := range st.RoomGroupsForSpace(state.SpaceIDHome, state.RoomFilter{}, tc.order).Rooms {
 			got = append(got, r.ID)
 		}
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("order %d = %v, want %v", tc.order, got, tc.want)
+		}
+	}
+}
+
+func TestRoomGroupsFilter(t *testing.T) {
+	const space = id.RoomID("!space:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Rooms[space] = &state.Room{ID: space, Name: "Space", IsSpace: true}
+		s.Rooms["!quiet:example.org"] = &state.Room{ID: "!quiet:example.org", Name: "Quiet"}
+		s.Rooms["!unread:example.org"] = &state.Room{ID: "!unread:example.org", Name: "Unread", UnreadMessages: 2}
+		s.Rooms["!ping:example.org"] = &state.Room{ID: "!ping:example.org", Name: "Ping", UnreadMessages: 1, UnreadHighlights: 1}
+		s.Rooms["!muted:example.org"] = &state.Room{ID: "!muted:example.org", Name: "Muted", NotifyLevel: state.RoomNotifyMute}
+		s.Rooms["!dm:example.org"] = &state.Room{ID: "!dm:example.org", Name: "Bob", DMUserID: "@bob:example.org"}
+		s.SpaceEdges[space] = []id.RoomID{"!quiet:example.org", "!dm:example.org"}
+		s.RebuildSpacesLocked()
+	})
+	ids := func(space id.RoomID, f state.RoomFilter) []id.RoomID {
+		var out []id.RoomID
+		for _, r := range st.RoomGroupsForSpace(space, f, state.RoomOrderName).Rooms {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name   string
+		space  id.RoomID
+		filter state.RoomFilter
+		want   []id.RoomID
+	}{
+		{"unread", state.SpaceIDHome, state.RoomFilter{UnreadOnly: true}, []id.RoomID{"!ping:example.org", "!unread:example.org"}},
+		{"mentions", state.SpaceIDHome, state.RoomFilter{MentionsOnly: true}, []id.RoomID{"!ping:example.org"}},
+		{"hide muted", state.SpaceIDHome, state.RoomFilter{HideMuted: true}, []id.RoomID{"!dm:example.org", "!ping:example.org", "!quiet:example.org", "!unread:example.org"}},
+		{"direct", state.SpaceIDHome, state.RoomFilter{Kind: state.RoomKindDirect}, []id.RoomID{"!dm:example.org"}},
+		{"group", state.SpaceIDHome, state.RoomFilter{Kind: state.RoomKindGroup}, []id.RoomID{"!muted:example.org", "!ping:example.org", "!quiet:example.org", "!unread:example.org"}},
+		{"kind ignored in spaces", space, state.RoomFilter{Kind: state.RoomKindGroup}, []id.RoomID{"!dm:example.org", "!quiet:example.org"}},
+	} {
+		if got := ids(tc.space, tc.filter); !slices.Equal(got, tc.want) {
+			t.Errorf("%s = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

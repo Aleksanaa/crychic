@@ -66,7 +66,7 @@ type App struct {
 	rightPopup                 *core.Signal[string]    // explicit narrow-window popup: "", "search", "members", "attachments"
 	leftRoomWidth              *core.Signal[core.Points]
 	rightSidebarWidth          *core.Signal[core.Points]
-	onlyUnread                 *core.Signal[bool]
+	roomFilter                 *core.Signal[config.RoomFilter]
 	roomSort                   *core.Signal[config.RoomSort]
 	roomCollapsed              *core.Signal[bool]
 	unjoinedCollapsed          *core.Signal[bool]
@@ -493,7 +493,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.rightPopup = core.NewSignal(cx, "")
 	a.leftRoomWidth = core.NewSignal(cx, core.Points(prefs.LeftSidebarWidth))
 	a.rightSidebarWidth = core.NewSignal(cx, core.Points(prefs.RightSidebarWidth))
-	a.onlyUnread = core.NewSignal(cx, false)
+	a.roomFilter = core.NewSignal(cx, prefs.RoomFilter)
 	a.roomSort = core.NewSignal(cx, prefs.RoomSort)
 	a.roomCollapsed = core.NewSignal(cx, prefs.RoomsCollapsed)
 	a.unjoinedCollapsed = core.NewSignal(cx, !prefs.NotJoinedExpanded)

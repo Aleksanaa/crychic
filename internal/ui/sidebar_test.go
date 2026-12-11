@@ -235,7 +235,7 @@ func TestHomeListOptions(t *testing.T) {
 	}
 	app.Press("text:Unread rooms only")
 	app.Advance(0)
-	if !a.onlyUnread.Get() {
+	if !a.roomFilter.Get().UnreadOnly {
 		t.Fatal("expected the unread filter on")
 	}
 }
@@ -338,4 +338,39 @@ func TestLeaveOpenRoom(t *testing.T) {
 			t.Fatalf("selectedRoom = %q after back, want none", got)
 		}
 	})
+}
+
+func TestFilterButtonMarksRareFilters(t *testing.T) {
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms["!lobby:example.org"] = &state.Room{ID: "!lobby:example.org", Name: "Lobby"}
+		s.RebuildSpacesLocked()
+	})
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1200, 720))
+	app.Advance(0)
+	marked := func() bool { return app.Find("id:sidebar-filter").Children[0].Style.Background == a.palette().ActiveBG }
+
+	pick := func(label string) {
+		t.Helper()
+		app.Press("id:sidebar-filter")
+		app.Advance(0)
+		app.Press("text:" + label)
+		app.Advance(0)
+	}
+	pick("Unread rooms only")
+	pick("Show rooms from spaces")
+	if marked() {
+		t.Fatal("unread only and hiding space rooms should not mark the filter button")
+	}
+	pick("Direct chats only")
+	if !marked() {
+		t.Fatal("a room kind filter should mark the filter button")
+	}
+	if got := a.prefsStore.Get().RoomFilter; !got.UnreadOnly || got.Kind != config.RoomKindDirect {
+		t.Fatalf("saved RoomFilter = %+v", got)
+	}
 }

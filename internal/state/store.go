@@ -379,7 +379,7 @@ type SubSpaceGroup struct {
 
 // RoomGroupsForSpace returns the rooms under spaceID grouped for the room
 // sidebar. A room listed in several groups appears in each.
-func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool, order RoomOrder) RoomGroups {
+func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, filter RoomFilter, order RoomOrder) RoomGroups {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -387,7 +387,7 @@ func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool, order Roo
 	if selected == "" {
 		selected = SpaceIDHome
 	}
-	favourites, rooms := s.roomsForSpaceLocked(selected, onlyUnread, order)
+	favourites, rooms := s.roomsForSpaceLocked(selected, filter, order)
 	var g RoomGroups
 	for _, r := range favourites {
 		if r.IsServerNotice {
@@ -442,7 +442,7 @@ func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool, order Roo
 			g.SubSpaces = append(g.SubSpaces, group)
 		}
 	}
-	if !onlyUnread {
+	if !filter.narrowsToActivity() {
 		list, loaded := s.SpaceHierarchy[selected]
 		g.HierarchyLoaded = loaded
 		for _, ch := range list {
@@ -483,16 +483,64 @@ func (s *Store) FindSpaceChildRoom(target string) (SpaceChildRoom, bool) {
 
 // RoomsForSpace returns favourites and regular rooms under spaceID sorted by
 // latest activity. In a Matrix space it includes the rooms of all its sub-spaces.
-func (s *Store) RoomsForSpace(spaceID id.RoomID, onlyUnread bool) (favourites []*Room, rooms []*Room) {
+func (s *Store) RoomsForSpace(spaceID id.RoomID) (favourites []*Room, rooms []*Room) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if spaceID == "" {
 		spaceID = SpaceIDHome
 	}
-	return s.roomsForSpaceLocked(spaceID, onlyUnread, RoomOrderActivity)
+	return s.roomsForSpaceLocked(spaceID, RoomFilter{}, RoomOrderActivity)
 }
 
-func (s *Store) roomsForSpaceLocked(spaceID id.RoomID, onlyUnread bool, order RoomOrder) (favourites []*Room, rooms []*Room) {
+// RoomKind tells direct chats from group rooms.
+type RoomKind uint8
+
+const (
+	RoomKindAll RoomKind = iota
+	RoomKindDirect
+	RoomKindGroup
+)
+
+func (k RoomKind) matches(direct bool) bool {
+	switch k {
+	case RoomKindDirect:
+		return direct
+	case RoomKindGroup:
+		return !direct
+	}
+	return true
+}
+
+// RoomFilter narrows the rooms listed in the room sidebar. Kind applies in
+// Home only.
+type RoomFilter struct {
+	UnreadOnly   bool
+	MentionsOnly bool
+	HideMuted    bool
+	Kind         RoomKind
+}
+
+// narrowsToActivity reports whether only rooms with something new are kept,
+// which leaves out rooms the user has not joined.
+func (f RoomFilter) narrowsToActivity() bool {
+	return f.UnreadOnly || f.MentionsOnly
+}
+
+func (f RoomFilter) keeps(r *Room, spaceID id.RoomID) bool {
+	switch {
+	case f.UnreadOnly && !r.IsUnread():
+		return false
+	case f.MentionsOnly && r.UnreadHighlights == 0:
+		return false
+	case f.HideMuted && r.NotifyLevel == RoomNotifyMute:
+		return false
+	case spaceID == SpaceIDHome && !f.Kind.matches(isDMsRoom(r)):
+		return false
+	}
+	return true
+}
+
+func (s *Store) roomsForSpaceLocked(spaceID id.RoomID, filter RoomFilter, order RoomOrder) (favourites []*Room, rooms []*Room) {
 	inAnySpace := s.roomsInAnySpaceLocked()
 
 	var allowed map[id.RoomID]struct{}
@@ -504,7 +552,7 @@ func (s *Store) roomsForSpaceLocked(spaceID id.RoomID, onlyUnread bool, order Ro
 		if r.IsSpace {
 			continue
 		}
-		if onlyUnread && !r.IsUnread() {
+		if !filter.keeps(r, spaceID) {
 			continue
 		}
 		switch spaceID {
@@ -580,7 +628,7 @@ func compareRoomsByActivity(a, b *Room) int {
 // newest first. An invite does not say which space the room belongs to, so
 // Home lists every room invite and Direct Messages the direct chat ones.
 // Space invites are left out.
-func (s *Store) InvitesForSpace(spaceID id.RoomID) []Invite {
+func (s *Store) InvitesForSpace(spaceID id.RoomID, kind RoomKind) []Invite {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -594,6 +642,9 @@ func (s *Store) InvitesForSpace(spaceID id.RoomID) []Invite {
 		}
 		switch spaceID {
 		case SpaceIDHome:
+			if !kind.matches(inv.IsDirect) {
+				continue
+			}
 		case SpaceIDDMs:
 			if !inv.IsDirect {
 				continue
