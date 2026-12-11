@@ -408,7 +408,8 @@ settingsServerSupportPage: 支持页面
 settingsAboutVersion: 版本
 settingsAboutCommit: 提交
 settingsDevGroupTools: 开发者工具
-settingsDevShowMessageProperties: 在右键菜单中显示消息属性
+settingsDevMode: 开发者模式
+settingsDevModeDesc: 显示服务器和开发页面，以及消息属性
 settingsDevDiagnosticEnter: 重启到诊断模式
 settingsDevDiagnosticLeave: 重启到正常模式
 settingsDevDiagnosticDesc: 重启并记录详细日志和性能数据，显示帧率

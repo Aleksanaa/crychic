@@ -478,7 +478,8 @@ settingsServerSupportPage: Support Page
 settingsAboutVersion: Version
 settingsAboutCommit: Commit
 settingsDevGroupTools: Developer Tools
-settingsDevShowMessageProperties: Show message properties in right-click menu
+settingsDevMode: Developer Mode
+settingsDevModeDesc: Show the Server and Development tabs and message properties
 settingsDevDiagnosticEnter: Restart in Diagnostic Mode
 settingsDevDiagnosticLeave: Restart in Normal Mode
 settingsDevDiagnosticDesc: Restart with detailed logs, performance recording, and a frame rate overlay

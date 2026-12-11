@@ -24,13 +24,13 @@ import (
 // at 11.5pt, and stays fixed so errors replacing the preview never resize the input.
 const timeZoneStatusWidth = 140
 
-func (a *App) setShowMessageProperties(on bool) {
-	if a.showMessageProperties == nil {
+func (a *App) setDeveloperMode(on bool) {
+	if a.developerMode == nil {
 		return
 	}
-	a.showMessageProperties.Set(on)
+	a.developerMode.Set(on)
 	a.prefsStore.Save(func(p *config.Preferences) {
-		p.ShowMessageProperties = on
+		p.DeveloperMode = on
 	})
 }
 
@@ -79,6 +79,8 @@ type settingsSection struct {
 	label func(*core.Scope) string
 	icon  func() *core.SVG
 	page  func(*settingsState, *core.Scope) core.Node
+	// developer sections are listed only in developer mode.
+	developer bool
 }
 
 var settingsSections = []settingsSection{
@@ -88,8 +90,8 @@ var settingsSections = []settingsSection{
 	{key: "privacy", label: locales.SettingsTabPrivacy, icon: lucide.Shield, page: func(s *settingsState, cx *core.Scope) core.Node { return s.privacyPage(cx) }},
 	{key: "storage", label: locales.SettingsTabStorage, icon: lucide.HardDrive, page: func(s *settingsState, cx *core.Scope) core.Node { return s.storagePage(cx) }},
 	{key: "devices", label: locales.SettingsTabDevices, icon: lucide.Laptop, page: func(s *settingsState, cx *core.Scope) core.Node { return s.devicesPage(cx) }},
-	{key: "server", label: locales.SettingsTabServer, icon: lucide.Server, page: func(s *settingsState, cx *core.Scope) core.Node { return s.app.serverSettingsPage(cx, s.serverView) }},
-	{key: "development", label: locales.SettingsTabDevelopment, icon: lucide.Code, page: func(s *settingsState, cx *core.Scope) core.Node { return s.developmentPage(cx) }},
+	{key: "server", label: locales.SettingsTabServer, icon: lucide.Server, page: func(s *settingsState, cx *core.Scope) core.Node { return s.app.serverSettingsPage(cx, s.serverView) }, developer: true},
+	{key: "development", label: locales.SettingsTabDevelopment, icon: lucide.Code, page: func(s *settingsState, cx *core.Scope) core.Node { return s.developmentPage(cx) }, developer: true},
 	{key: "about", label: locales.SettingsTabAbout, icon: lucide.Info, page: func(s *settingsState, cx *core.Scope) core.Node { return s.aboutPage(cx) }},
 }
 
@@ -206,14 +208,15 @@ func (s *settingsState) serverCaps() matrix.ServerCapabilities {
 
 func (s *settingsState) activeSection() string {
 	sec := s.app.settingsTab.Get()
-	switch sec {
-	case "profile", "appearance", "notifications", "privacy", "storage", "devices", "server", "development", "about":
-		return sec
-	case "general":
-		return "appearance"
-	default:
-		return "profile"
+	if sec == "general" {
+		sec = "appearance"
 	}
+	for _, def := range settingsSections {
+		if def.key == sec && (!def.developer || s.app.developerMode.Get()) {
+			return sec
+		}
+	}
+	return "profile"
 }
 
 func (s *settingsState) refreshStats() {
@@ -529,7 +532,7 @@ func (s *settingsState) buildSidebar(cx *core.Scope, compact bool) core.Node {
 	navNodes := make([]core.Node, 0, len(settingsSections))
 	for _, it := range settingsSections {
 		item := it
-		navNodes = append(navNodes, core.View{
+		var nav core.Node = core.View{
 			OnPress: func(core.PressEvent) { s.selectSection(item.key) },
 			StyleFunc: func() core.Style {
 				p := s.app.palette()
@@ -598,7 +601,12 @@ func (s *settingsState) buildSidebar(cx *core.Scope, compact bool) core.Node {
 					},
 				},
 			},
-		})
+		}
+		if item.developer {
+			row := nav
+			nav = core.Show{When: s.app.developerMode.Get, Then: func(*core.Scope) core.Node { return row }}
+		}
+		navNodes = append(navNodes, nav)
 	}
 
 	var w core.Length

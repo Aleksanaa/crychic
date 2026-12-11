@@ -40,6 +40,14 @@ func (s *settingsState) aboutPage(pageCx *core.Scope) core.Node {
 					nil,
 				),
 				commitRow,
+				s.app.adwSwitchRowFunc(
+					pageCx,
+					func() string { return locales.SettingsDevMode(pageCx) },
+					func() string { return locales.SettingsDevModeDesc(pageCx) },
+					s.app.developerMode.Get,
+					nil,
+					s.app.setDeveloperMode,
+				),
 			),
 		},
 	}

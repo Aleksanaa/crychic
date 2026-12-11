@@ -51,7 +51,7 @@ type App struct {
 	mediaCacheMB               *core.Signal[int]
 	notifyPrefs                *core.Signal[config.NotificationPrefs]
 	recentReactions            *core.Signal[[]string]
-	showMessageProperties      *core.Signal[bool]
+	developerMode              *core.Signal[bool]
 	presenceMode               *core.Signal[config.PresenceMode]
 	autoAwayMinutes            *core.Signal[int]
 	privateReadReceipts        *core.Signal[bool]
@@ -493,7 +493,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.notifyPrefs = core.NewSignalFunc(cx, prefs.Notifications, nil)
 	a.roomNotifyRev = core.NewSignal(cx, uint64(0))
 	a.recentReactions = core.NewSignalFunc(cx, prefs.RecentReactions, nil)
-	a.showMessageProperties = core.NewSignal(cx, prefs.ShowMessageProperties)
+	a.developerMode = core.NewSignal(cx, prefs.DeveloperMode)
 	a.presenceMode = core.NewSignal(cx, prefs.PresenceMode)
 	a.autoAwayMinutes = core.NewSignal(cx, prefs.AutoAwayMinutes)
 	a.privateReadReceipts = core.NewSignal(cx, prefs.PrivateReadReceipts)
@@ -542,6 +542,10 @@ func (a *App) Root(cx *core.Scope) core.Node {
 		initialDiagnostic = diagnosticOn
 	}
 	a.diagnosticState = core.NewSignal(cx, initialDiagnostic)
+	// Diagnostic mode is a developer tool; its banner leads to the Development tab.
+	if initialDiagnostic == diagnosticOn && !a.developerMode.GetUntracked() {
+		a.setDeveloperMode(true)
+	}
 	a.dlRev = core.NewSignal(cx, uint64(0))
 	a.ulRev = core.NewSignal(cx, uint64(0))
 

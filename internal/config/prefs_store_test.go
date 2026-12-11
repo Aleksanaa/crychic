@@ -97,6 +97,17 @@ func TestPrefsStoreWriteKeepsNewestSnapshot(t *testing.T) {
 	}
 }
 
+func TestLoadPreferencesLegacyMessagePropertiesMigration(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "preferences.json"), []byte(`{"show_message_properties":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := LoadPreferences(dir)
+	if !got.DeveloperMode || got.ShowMessageProperties {
+		t.Fatalf("DeveloperMode = %v, ShowMessageProperties = %v, want true, false", got.DeveloperMode, got.ShowMessageProperties)
+	}
+}
+
 func TestLoadPreferencesLegacyThemeMigration(t *testing.T) {
 	for _, tc := range []struct {
 		raw  string

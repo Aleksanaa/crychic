@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"crychic/internal/config"
+	"crychic/internal/matrix"
 	"crychic/internal/state"
 )
 
@@ -41,5 +42,34 @@ func TestSwitchingSettingsTabsSkipsProfileRefetch(t *testing.T) {
 
 	if n := fetches.Load(); n != 1 {
 		t.Fatalf("time zone fetched %d times, want once on open", n)
+	}
+}
+
+func TestDeveloperTabsFollowDeveloperMode(t *testing.T) {
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	var fetches atomic.Int32
+	a.fetchServerInfoFn = func(context.Context) (matrix.ServerInfo, error) {
+		fetches.Add(1)
+		return matrix.ServerInfo{ServerName: "example.org"}, nil
+	}
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 900))
+
+	a.openSettingsTab("server")
+	app.Settle()
+	if app.Exists(`role:dialog >> text:"Server"`) || app.Exists(`role:dialog >> text:"Development"`) {
+		t.Fatal("developer tabs listed with developer mode off")
+	}
+	if n := fetches.Load(); n != 0 {
+		t.Fatalf("hidden Server tab fetched server info %d times", n)
+	}
+
+	a.openSettingsTab("about")
+	app.Settle()
+	app.Press("role:dialog >> role:switch")
+	app.Settle()
+	app.Find(`role:dialog >> text:"Server"`)
+	app.Find(`role:dialog >> text:"Development"`)
+	if !a.prefsStore.Get().DeveloperMode {
+		t.Fatal("developer mode switch was not saved")
 	}
 }

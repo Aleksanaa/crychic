@@ -196,7 +196,7 @@ func (a *App) statusLineNode(cx *core.Scope, m *state.Message, roomIDFn func() i
 		},
 		core.Show{
 			When: func() bool {
-				return a.showMessageProperties != nil && a.showMessageProperties.Get() && msgCopy.EventID != ""
+				return a.developerMode != nil && a.developerMode.Get() && msgCopy.EventID != ""
 			},
 			Then: func(menuCx *core.Scope) core.Node {
 				return a.adwContextMenuItemFunc(lucide.Info, func() string { return locales.MsgProperties(menuCx) }, func() {

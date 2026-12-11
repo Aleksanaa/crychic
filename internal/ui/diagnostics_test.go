@@ -58,7 +58,7 @@ func TestAboutExportDiagnosticsIncludesInfoLogsTracesAndStartupCrashes(t *testin
 	}
 	t.Cleanup(func() { _ = prof.Close() })
 
-	prefs := config.DefaultPreferences()
+	prefs := developerPrefs()
 	prefs.Language = "en"
 	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir, Cache: cacheDir}, config.NewPrefsStore("", prefs), loggedInStoreForI18nTest())
 	a.SetProfiler(prof)
@@ -165,7 +165,7 @@ func TestAboutExportDiagnosticsIncludesInfoLogsTracesAndStartupCrashes(t *testin
 }
 
 func TestAboutCopyEnvironmentInfo(t *testing.T) {
-	a := NewApp(config.Dirs{Config: t.TempDir()}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	a := NewApp(config.Dirs{Config: t.TempDir()}, config.NewPrefsStore("", developerPrefs()), loggedInStoreForI18nTest())
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 
 	a.openSettingsTab("development")
@@ -187,7 +187,7 @@ func TestAboutCopyEnvironmentInfo(t *testing.T) {
 
 func TestAboutOpenLogsFolder(t *testing.T) {
 	logsDir := t.TempDir()
-	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir}, config.NewPrefsStore("", developerPrefs()), loggedInStoreForI18nTest())
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{OS: core.OSLinux}))
 
 	a.openSettingsTab("development")
@@ -208,7 +208,7 @@ var linuxDesktop = nsgotest.Environment(core.Environment{OS: core.OSLinux, Local
 
 func TestDiagnosticModeRestartRequestsDiagnosticLaunch(t *testing.T) {
 	dataDir := t.TempDir()
-	a := NewApp(config.Dirs{Config: t.TempDir(), Data: dataDir}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	a := NewApp(config.Dirs{Config: t.TempDir(), Data: dataDir}, config.NewPrefsStore("", developerPrefs()), loggedInStoreForI18nTest())
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), linuxDesktop)
 
 	a.openSettingsTab("development")
@@ -224,7 +224,7 @@ func TestDiagnosticModeRestartRequestsDiagnosticLaunch(t *testing.T) {
 }
 
 func TestDiagnosticModeUnavailable(t *testing.T) {
-	a := NewApp(config.Dirs{Config: t.TempDir()}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	a := NewApp(config.Dirs{Config: t.TempDir()}, config.NewPrefsStore("", developerPrefs()), loggedInStoreForI18nTest())
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
 
 	a.openSettingsTab("development")
@@ -247,6 +247,9 @@ func TestDiagnosticModeLeaveExportsThenRestarts(t *testing.T) {
 	a.SetDiagnosticMode(rec)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), linuxDesktop)
 	app.Find("text:Diagnostic mode")
+	if !a.developerMode.GetUntracked() || !a.prefsStore.Get().DeveloperMode {
+		t.Fatal("diagnostic mode launch did not turn on developer mode")
+	}
 
 	out := filepath.Join(t.TempDir(), "diag.zip")
 	app.SaveFile = func(nsgotest.FileSave) string { return out }
@@ -276,7 +279,7 @@ func TestDiagnosticModeLeaveExportsThenRestarts(t *testing.T) {
 }
 
 func TestAboutOpenLogsFolderUnavailable(t *testing.T) {
-	a := NewApp(config.Dirs{Config: t.TempDir()}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	a := NewApp(config.Dirs{Config: t.TempDir()}, config.NewPrefsStore("", developerPrefs()), loggedInStoreForI18nTest())
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
 
 	a.openSettingsTab("development")

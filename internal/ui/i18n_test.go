@@ -596,7 +596,7 @@ func TestStage4ChatTimelineAndMenusLocalized(t *testing.T) {
 	app.Find("text:" + enMsgs.TimeShort(ts))
 
 	// Right-click message header timestamp to open message context menu in English.
-	a.setShowMessageProperties(true)
+	a.setDeveloperMode(true)
 	app.Advance(0)
 	app.RightClick("text:" + enMsgs.TimeShort(ts))
 	app.Advance(0)

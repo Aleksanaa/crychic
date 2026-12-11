@@ -157,16 +157,18 @@ type Preferences struct {
 	LastStickerPack    string   `json:"last_sticker_pack,omitempty"`
 	LastInlinePack     string   `json:"last_inline_pack,omitempty"`
 	// LastPickerTab is the emoji picker tab last chosen: "emoji", "sticker" or "inline".
-	LastPickerTab              string             `json:"last_picker_tab,omitempty"`
-	RecentStickers             []RecentCustomItem `json:"recent_stickers,omitempty"`
-	RecentInlineEmoji          []RecentCustomItem `json:"recent_inline_emoji,omitempty"`
-	RecentReactions            []string           `json:"recent_reactions,omitempty"`
-	Notifications              NotificationPrefs  `json:"notifications"`
-	ShowMessageProperties      bool               `json:"show_message_properties,omitempty"`
-	PresenceMode               PresenceMode       `json:"presence_mode,omitempty"`
-	AutoAwayMinutes            int                `json:"auto_away_minutes"`
-	PrivateReadReceipts        bool               `json:"private_read_receipts,omitempty"`
-	DisableTypingNotifications bool               `json:"disable_typing_notifications,omitempty"`
+	LastPickerTab     string             `json:"last_picker_tab,omitempty"`
+	RecentStickers    []RecentCustomItem `json:"recent_stickers,omitempty"`
+	RecentInlineEmoji []RecentCustomItem `json:"recent_inline_emoji,omitempty"`
+	RecentReactions   []string           `json:"recent_reactions,omitempty"`
+	Notifications     NotificationPrefs  `json:"notifications"`
+	DeveloperMode     bool               `json:"developer_mode,omitempty"`
+	// ShowMessageProperties is the setting DeveloperMode replaced, read only to migrate it.
+	ShowMessageProperties      bool         `json:"show_message_properties,omitempty"`
+	PresenceMode               PresenceMode `json:"presence_mode,omitempty"`
+	AutoAwayMinutes            int          `json:"auto_away_minutes"`
+	PrivateReadReceipts        bool         `json:"private_read_receipts,omitempty"`
+	DisableTypingNotifications bool         `json:"disable_typing_notifications,omitempty"`
 }
 
 // Clone returns a deep copy of p safe to pass to background goroutines.
@@ -316,6 +318,10 @@ func LoadPreferences(configDir string) Preferences {
 	case AccentDefault, AccentBlue, AccentLavender, AccentMauve, AccentPink, AccentRed, AccentPeach, AccentYellow, AccentGreen, AccentTeal:
 	default:
 		prefs.Accent = AccentDefault
+	}
+	if prefs.ShowMessageProperties {
+		prefs.DeveloperMode = true
+		prefs.ShowMessageProperties = false
 	}
 	prefs.Language = strings.TrimSpace(prefs.Language)
 	if prefs.MediaCacheMB < 128 || prefs.MediaCacheMB > 8192 {

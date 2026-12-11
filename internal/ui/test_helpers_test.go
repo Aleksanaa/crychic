@@ -8,7 +8,17 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
+
+	"crychic/internal/config"
 )
+
+// developerPrefs returns the default preferences with developer mode on,
+// which lists the Server and Development settings tabs.
+func developerPrefs() config.Preferences {
+	p := config.DefaultPreferences()
+	p.DeveloperMode = true
+	return p
+}
 
 // requireTexts fails unless every wanted string matches a rendered text node exactly.
 func requireTexts(t *testing.T, app *nsgotest.App, want ...string) {

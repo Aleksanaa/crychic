@@ -292,7 +292,7 @@ func (a *App) adwReplySnippetContextMenu(
 		},
 		core.Show{
 			When: func() bool {
-				if a.showMessageProperties == nil || !a.showMessageProperties.Get() {
+				if a.developerMode == nil || !a.developerMode.Get() {
 					return false
 				}
 				m := targetMsgAt()

@@ -610,8 +610,8 @@ func TestCopyMessageLinkAndPropertiesDialog(t *testing.T) {
 	app.Key("escape")
 	app.Advance(0)
 
-	// Enable "Show message properties in right-click menu" via Development settings.
-	a.openSettingsTab("development")
+	// Enable developer mode from the About settings tab.
+	a.openSettingsTab("about")
 	app.Advance(0)
 	app.Press("role:switch")
 	app.Advance(0)
@@ -962,7 +962,7 @@ func TestReplySnippetContextMenuTargetsRepliedMessage(t *testing.T) {
 	}
 
 	// Clicking Properties in the replied snippet context menu opens properties for $orig when enabled.
-	a.setShowMessageProperties(true)
+	a.setDeveloperMode(true)
 	app.Advance(0)
 	app.RightClick("id:chat-timeline-scroll >> label:Jump to replied message")
 	app.Advance(0)
