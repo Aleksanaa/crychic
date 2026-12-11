@@ -53,6 +53,22 @@ func TestGlobalSearchRows(t *testing.T) {
 	}
 }
 
+func TestNetworkMenuEntries(t *testing.T) {
+	got := networkMenuEntries([]matrix.DirectoryNetwork{
+		{Protocol: "gitter", InstanceID: "g"},
+		{Protocol: "irc", InstanceID: "libera"},
+		{Protocol: "irc", InstanceID: "oftc"},
+	})
+	var keys []string
+	for _, e := range got {
+		keys = append(keys, e.key())
+	}
+	want := []string{"heading:gitter", "network:g", "heading:irc", "network:libera", "network:oftc"}
+	if !slices.Equal(keys, want) {
+		t.Fatalf("entries = %v, want %v", keys, want)
+	}
+}
+
 func TestRoomAddress(t *testing.T) {
 	for q, want := range map[string]string{
 		" #room:x.org ": "#room:x.org",

@@ -1329,6 +1329,9 @@ globalSearchPlaceholder: Search rooms or enter an address
 globalSearchJoined: Joined
 globalSearchJoinAddress: Join by address
 globalSearchOtherServer: Other server
+globalSearchNetwork: Network
+globalSearchNetworkMatrix: Matrix
+globalSearchNetworkAll: All networks
 globalSearchScopeRooms: Rooms
 globalSearchScopePeople: People
 globalSearchScopeMessages: Messages

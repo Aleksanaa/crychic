@@ -1247,6 +1247,9 @@ globalSearchPlaceholder: 搜索房间或输入地址
 globalSearchJoined: 已加入
 globalSearchJoinAddress: 按地址加入
 globalSearchOtherServer: 其他服务器
+globalSearchNetwork: 网络
+globalSearchNetworkMatrix: Matrix
+globalSearchNetworkAll: 全部网络
 globalSearchScopeRooms: 房间
 globalSearchScopePeople: 用户
 globalSearchScopeMessages: 消息

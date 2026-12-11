@@ -294,6 +294,10 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	// user's own.
 	server := core.NewSignal(cx, "")
 	serverDraft := core.NewSignal(cx, "")
+	network := core.NewSignal(cx, matrix.DirectoryNetworkFilter{})
+	// networks are those bridged into the user's homeserver, loaded once
+	// per opening.
+	networks := core.NewSignalFunc[[]matrix.DirectoryNetwork](cx, nil, nil)
 	recentServers := core.NewSignalFunc(cx, a.prefsStore.Get().RecentDirectoryServers, nil)
 	query := core.NewSignal(cx, "")
 	// people is nil until the user directory answers the current query.
@@ -345,7 +349,30 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		})
 		recentServers.Set(p.RecentDirectoryServers)
 	}
-	fetchRooms := func(q, server, since string, myGen uint64) {
+	// A bridged network belongs to the user's own server, so another
+	// server starts again from Matrix rooms.
+	cx.Effect(func() {
+		_ = server.Get()
+		cx.Untrack(func() { network.Set(matrix.DirectoryNetworkFilter{}) })
+	})
+	cx.Effect(func() {
+		if !open.Get() || a.matrix == nil {
+			return
+		}
+		cx.Untrack(func() {
+			go func() {
+				// The menu shows only Matrix and every network when the
+				// list fails, as when none is bridged.
+				list, _ := a.matrix.DirectoryNetworks(context.Background())
+				cx.Post(func() {
+					if open.GetUntracked() {
+						networks.Set(list)
+					}
+				})
+			}()
+		})
+	})
+	fetchRooms := func(q, server string, network matrix.DirectoryNetworkFilter, since string, myGen uint64) {
 		if a.matrix == nil {
 			loading.Set(false)
 			return
@@ -353,7 +380,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		loading.Set(true)
 		errText.Set("")
 		go func() {
-			res, err := a.matrix.SearchRoomDirectory(context.Background(), q, server, matrix.DirectoryNetworkFilter{}, since)
+			res, err := a.matrix.SearchRoomDirectory(context.Background(), q, server, network, since)
 			cx.Post(func() {
 				if gen != myGen {
 					return
@@ -380,6 +407,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		isOpen := open.Get()
 		sc := scope.Get()
 		srv := server.Get()
+		net := network.Get()
 		q := strings.TrimSpace(query.Get())
 		cx.Untrack(func() {
 			if stopTimer != nil {
@@ -410,7 +438,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 				return
 			}
 			loading.Set(true)
-			stopTimer = cx.AfterFunc(globalSearchDebounce, func() { fetchRooms(q, srv, "", myGen) })
+			stopTimer = cx.AfterFunc(globalSearchDebounce, func() { fetchRooms(q, srv, net, "", myGen) })
 		})
 	})
 	cx.Cleanup(func() {
@@ -466,6 +494,8 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		open.Set(false)
 		server.Set("")
 		serverDraft.Set("")
+		network.Set(matrix.DirectoryNetworkFilter{})
+		networks.Set(nil)
 		query.Set("")
 		selected.Set("")
 		joining.Set("")
@@ -563,7 +593,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		if scope.GetUntracked() != globalSearchScopeRooms || p == nil || p.next == "" || loading.GetUntracked() || errText.GetUntracked() != "" {
 			return
 		}
-		fetchRooms(strings.TrimSpace(query.GetUntracked()), server.GetUntracked(), p.next, gen)
+		fetchRooms(strings.TrimSpace(query.GetUntracked()), server.GetUntracked(), network.GetUntracked(), p.next, gen)
 	}
 
 	// The selection stays only while its row is listed.
@@ -695,7 +725,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 					core.Show{
 						When: func() bool { return scope.Get() == globalSearchScopeRooms },
 						Then: func(cx *core.Scope) core.Node {
-							return a.globalSearchServerBar(cx, server, serverDraft, recentServers.Get)
+							return a.globalSearchServerBar(cx, server, serverDraft, recentServers.Get, network, networks.Get)
 						},
 					},
 					keys,
@@ -745,7 +775,13 @@ func (a *App) ownServerName() string {
 
 // globalSearchServerBar picks whose room directory is searched: the user's
 // own server, a recent one, or one typed in.
-func (a *App) globalSearchServerBar(cx *core.Scope, server, draft *core.Signal[string], recent func() []string) core.Node {
+func (a *App) globalSearchServerBar(
+	cx *core.Scope,
+	server, draft *core.Signal[string],
+	recent func() []string,
+	network *core.Signal[matrix.DirectoryNetworkFilter],
+	networks func() []matrix.DirectoryNetwork,
+) core.Node {
 	own := a.ownServerName()
 	chip := func(name string) core.Node {
 		value := name
@@ -851,8 +887,115 @@ func (a *App) globalSearchServerBar(cx *core.Scope, server, draft *core.Signal[s
 					},
 				},
 			},
+			core.Show{
+				// Another server's directory can list every network, but
+				// only the user's own names its bridged networks.
+				When: func() bool { return server.Get() != "" || len(networks()) > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return a.globalSearchNetworkMenu(cx, network, func() []matrix.DirectoryNetwork {
+						if server.Get() != "" {
+							return nil
+						}
+						return networks()
+					})
+				},
+			},
 		},
 	}
+}
+
+// networkMenuEntry is one row of the network menu: a protocol heading, or a
+// network to pick when heading is empty.
+type networkMenuEntry struct {
+	heading string
+	network matrix.DirectoryNetwork
+}
+
+// networkMenuEntries groups networks, which come sorted by protocol, under
+// a heading per protocol.
+func networkMenuEntries(networks []matrix.DirectoryNetwork) []networkMenuEntry {
+	var out []networkMenuEntry
+	for i, n := range networks {
+		if i == 0 || networks[i-1].Protocol != n.Protocol {
+			out = append(out, networkMenuEntry{heading: n.Protocol})
+		}
+		out = append(out, networkMenuEntry{network: n})
+	}
+	return out
+}
+
+func (e networkMenuEntry) key() string {
+	if e.heading != "" {
+		return "heading:" + e.heading
+	}
+	return "network:" + e.network.InstanceID
+}
+
+// globalSearchNetworkMenu picks the networks whose rooms the directory
+// lists: Matrix rooms, every network, or one of networks.
+func (a *App) globalSearchNetworkMenu(cx *core.Scope, network *core.Signal[matrix.DirectoryNetworkFilter], networks func() []matrix.DirectoryNetwork) core.Node {
+	label := func() string {
+		n := network.Get()
+		switch {
+		case n.All:
+			return locales.GlobalSearchNetworkAll(cx)
+		case n.InstanceID != "":
+			for _, d := range networks() {
+				if d.InstanceID == n.InstanceID {
+					return d.Desc
+				}
+			}
+		}
+		return locales.GlobalSearchNetworkMatrix(cx)
+	}
+	pick := func(f matrix.DirectoryNetworkFilter) func() { return func() { network.Set(f) } }
+	trigger := core.View{
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Height:       core.Pt(26),
+				Padding:      core.Edges{Left: 10, Right: 6},
+				CornerRadius: 13,
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          4,
+				Hover:        &core.Style{Background: p.HoverBG},
+			}
+		},
+		Children: []core.Node{
+			core.Text{
+				ContentFunc: label,
+				MaxLines:    1,
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 12.5, Color: a.palette().Text}
+				},
+			},
+			core.Icon{
+				SVG: lucide.ChevronDown(),
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 13, Color: a.palette().Subtext0}
+				},
+			},
+		},
+	}
+	return a.adwDropdownMenu(core.Style{}, core.AlignStart, func() string { return locales.GlobalSearchNetwork(cx) }, "global-search-network", trigger,
+		a.adwContextMenuRadioItemFunc(nil, func() string { return locales.GlobalSearchNetworkMatrix(cx) },
+			func() bool { return network.Get() == matrix.DirectoryNetworkFilter{} }, pick(matrix.DirectoryNetworkFilter{})),
+		a.adwContextMenuRadioItemFunc(nil, func() string { return locales.GlobalSearchNetworkAll(cx) },
+			func() bool { return network.Get() == matrix.DirectoryNetworkFilter{All: true} }, pick(matrix.DirectoryNetworkFilter{All: true})),
+		core.Each(func() []networkMenuEntry { return networkMenuEntries(networks()) }, networkMenuEntry.key,
+			func(cx *core.Scope, item func() networkMenuEntry, _ func() int) core.Node {
+				if e := item(); e.heading != "" {
+					return core.View{Children: []core.Node{
+						a.adwContextMenuSeparator(),
+						a.adwContextMenuHeading(func() string { return item().heading }),
+					}}
+				}
+				return a.adwContextMenuRadioItemFunc(nil, func() string { return item().network.Desc },
+					func() bool { return network.Get().InstanceID == item().network.InstanceID },
+					func() { network.Set(matrix.DirectoryNetworkFilter{InstanceID: item().network.InstanceID}) })
+			}),
+	)
 }
 
 func (a *App) globalSearchScopeTab(cx *core.Scope, scope *core.Signal[globalSearchScope], value globalSearchScope, label func() string) core.Node {
