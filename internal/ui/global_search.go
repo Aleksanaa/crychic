@@ -15,6 +15,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/config"
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
 	"crychic/internal/state"
@@ -25,6 +26,7 @@ const (
 	// rooms, so the directory stays in view.
 	globalSearchJoinedLimit = 8
 	globalSearchDebounce    = 300 * time.Millisecond
+	maxRecentServers        = 5
 )
 
 type globalSearchRowKind int
@@ -256,6 +258,11 @@ func (a *App) openGlobalSearch() {
 func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	open := a.globalSearchOpen
 	scope := core.NewSignal(cx, globalSearchScopeRooms)
+	// server is the other server whose directory is searched, "" for the
+	// user's own.
+	server := core.NewSignal(cx, "")
+	serverDraft := core.NewSignal(cx, "")
+	recentServers := core.NewSignalFunc(cx, a.prefsStore.Get().RecentDirectoryServers, nil)
 	query := core.NewSignal(cx, "")
 	// people is nil until the user directory answers the current query.
 	people := core.NewSignal[*[]matrix.DirectoryUser](cx, nil)
@@ -296,7 +303,16 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 			})
 		}()
 	}
-	fetchRooms := func(q, since string, myGen uint64) {
+	recordServer := func(name string) {
+		if recent := recentServers.GetUntracked(); name == "" || len(recent) > 0 && recent[0] == name {
+			return
+		}
+		p := a.prefsStore.Save(func(p *config.Preferences) {
+			p.RecentDirectoryServers = upsertRecentReaction(p.RecentDirectoryServers, name, maxRecentServers)
+		})
+		recentServers.Set(p.RecentDirectoryServers)
+	}
+	fetchRooms := func(q, server, since string, myGen uint64) {
 		if a.matrix == nil {
 			loading.Set(false)
 			return
@@ -304,7 +320,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		loading.Set(true)
 		errText.Set("")
 		go func() {
-			res, err := a.matrix.SearchRoomDirectory(context.Background(), q, "", since)
+			res, err := a.matrix.SearchRoomDirectory(context.Background(), q, server, since)
 			cx.Post(func() {
 				if gen != myGen {
 					return
@@ -314,6 +330,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 					errText.Set(locales.GlobalSearchPublicFailed(cx, formatMatrixError(locales.For(cx), err)))
 					return
 				}
+				recordServer(server)
 				next := &globalSearchPage{next: res.NextBatch}
 				if prev := page.GetUntracked(); since != "" && prev != nil {
 					next.rooms = slices.Clone(prev.rooms)
@@ -329,6 +346,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		isOpen := open.Get()
 		sc := scope.Get()
+		srv := server.Get()
 		q := strings.TrimSpace(query.Get())
 		cx.Untrack(func() {
 			if stopTimer != nil {
@@ -355,7 +373,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 				return
 			}
 			loading.Set(true)
-			stopTimer = cx.AfterFunc(globalSearchDebounce, func() { fetchRooms(q, "", myGen) })
+			stopTimer = cx.AfterFunc(globalSearchDebounce, func() { fetchRooms(q, srv, "", myGen) })
 		})
 	})
 	cx.Cleanup(func() {
@@ -410,6 +428,8 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	closeDialog := func() {
 		open.Set(false)
 		scope.Set(globalSearchScopeRooms)
+		server.Set("")
+		serverDraft.Set("")
 		query.Set("")
 		selected.Set("")
 		joining.Set("")
@@ -437,13 +457,17 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 				return
 			}
 			joining.Set(d.RoomID)
+			var via []string
+			if srv := server.GetUntracked(); srv != "" {
+				via = []string{srv}
+			}
 			target := string(d.RoomID)
 			if d.Alias != "" {
 				target = string(d.Alias)
 			}
 			name := publicRoomName(d)
 			go func() {
-				rid, err := a.matrix.JoinRoom(context.Background(), target, nil)
+				rid, err := a.matrix.JoinRoom(context.Background(), target, via)
 				cx.Post(func() {
 					if joining.GetUntracked() != d.RoomID {
 						return
@@ -497,7 +521,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		if scope.GetUntracked() != globalSearchScopeRooms || p == nil || p.next == "" || loading.GetUntracked() || errText.GetUntracked() != "" {
 			return
 		}
-		fetchRooms(strings.TrimSpace(query.GetUntracked()), p.next, gen)
+		fetchRooms(strings.TrimSpace(query.GetUntracked()), server.GetUntracked(), p.next, gen)
 	}
 
 	// The selection stays only while its row is listed.
@@ -554,9 +578,11 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	keys := core.Show{
 		When: open.Get,
 		Then: func(cx *core.Scope) core.Node {
-			cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() { step(1) })
-			cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() { step(-1) })
-			cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways}, submit)
+			// Bound to the search field, so Enter in the server field
+			// picks that server instead.
+			cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways, FocusWithin: searchRef, Repeat: true}, func() { step(1) })
+			cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways, FocusWithin: searchRef, Repeat: true}, func() { step(-1) })
+			cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways, FocusWithin: searchRef}, submit)
 			return core.View{}
 		},
 	}
@@ -620,6 +646,12 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 							a.globalSearchScopeTab(cx, scope, globalSearchScopePeople, func() string { return locales.GlobalSearchScopePeople(cx) }),
 						},
 					},
+					core.Show{
+						When: func() bool { return scope.Get() == globalSearchScopeRooms },
+						Then: func(cx *core.Scope) core.Node {
+							return a.globalSearchServerBar(cx, server, serverDraft, recentServers.Get)
+						},
+					},
 					keys,
 				},
 			},
@@ -644,6 +676,126 @@ func (a *App) globalSearchHeaderRow(cx *core.Scope, item func() globalSearchRow)
 				FontWeight: core.FontWeightBold,
 				Color:      a.palette().Subtext0,
 			}
+		},
+	}
+}
+
+// ownServerName is the server part of the user's ID.
+func (a *App) ownServerName() string {
+	var uid id.UserID
+	a.store.WithRLock(func(st *state.Store) { uid = st.Account.UserID })
+	_, srv, _ := uid.Parse()
+	return srv
+}
+
+// globalSearchServerBar picks whose room directory is searched: the user's
+// own server, a recent one, or one typed in.
+func (a *App) globalSearchServerBar(cx *core.Scope, server, draft *core.Signal[string], recent func() []string) core.Node {
+	own := a.ownServerName()
+	chip := func(name string) core.Node {
+		value := name
+		if strings.EqualFold(name, own) {
+			value = ""
+		}
+		return core.View{
+			Label:    name,
+			Selected: func() bool { return server.Get() == value },
+			OnPress:  func(core.PressEvent) { server.Set(value) },
+			StyleFunc: func() core.Style {
+				p := a.palette()
+				return core.Style{
+					Height:         core.Pt(26),
+					Padding:        edgesXY(10, 0),
+					CornerRadius:   13,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					Cursor:         core.CursorPointer,
+					Hover:          &core.Style{Background: p.HoverBG},
+					Selected:       &core.Style{Background: p.ActiveBG, Hover: &core.Style{Background: p.ActiveBG}},
+				}
+			},
+			Children: []core.Node{
+				core.Text{
+					Content:  name,
+					MaxLines: 1,
+					StyleFunc: func() core.Style {
+						return core.Style{FontSize: 12.5, Color: a.palette().Text}
+					},
+				},
+			},
+		}
+	}
+	submit := func(s string) {
+		name := strings.TrimSpace(s)
+		name = strings.TrimPrefix(strings.TrimPrefix(name, "https://"), "http://")
+		name = strings.TrimSuffix(name, "/")
+		if name == "" {
+			return
+		}
+		if strings.EqualFold(name, own) {
+			name = ""
+		}
+		server.Set(name)
+		draft.Set("")
+	}
+	draftRef := new(core.Ref)
+	return core.View{
+		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 4},
+		Children: []core.Node{
+			core.Icon{
+				SVG: lucide.Server(),
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 14, Color: a.palette().Subtext0, Margin: core.Edges{Right: 4}}
+				},
+			},
+			chip(own),
+			core.Each(func() []string {
+				var out []string
+				for _, s := range recent() {
+					if !strings.EqualFold(s, own) {
+						out = append(out, s)
+					}
+				}
+				// A server picked by typing shows as a chip before its first
+				// page arrives.
+				if cur := server.Get(); cur != "" && !slices.Contains(out, cur) {
+					out = append([]string{cur}, out...)
+				}
+				return out
+			}, func(s string) string { return s }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+				return chip(item())
+			}),
+			core.View{
+				NoFocus: true,
+				OnPress: func(core.PressEvent) { draftRef.Focus() },
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						Width:        core.Pt(150),
+						Height:       core.Pt(26),
+						Padding:      edgesXY(8, 0),
+						CornerRadius: 13,
+						Direction:    core.Row,
+						AlignItems:   core.AlignCenter,
+						Background:   p.EntryBG,
+						BorderWidth:  1,
+						BorderColor:  p.Hairline,
+					}
+				},
+				Children: []core.Node{
+					core.Input{
+						Ref:             draftRef,
+						TestID:          "global-search-server",
+						Value:           draft.Get,
+						PlaceholderFunc: func() string { return locales.GlobalSearchOtherServer(cx) },
+						OnChange:        func(s string) { draft.Set(s) },
+						OnSubmit:        submit,
+						StyleFunc: func() core.Style {
+							return core.Style{FlexGrow: 1, FontSize: 12.5, Color: a.palette().Text}
+						},
+					},
+				},
+			},
 		},
 	}
 }

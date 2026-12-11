@@ -1331,6 +1331,7 @@ modalForwardTitle: Forward Message
 globalSearchTitle: Search
 globalSearchPlaceholder: Search rooms
 globalSearchJoined: Joined
+globalSearchOtherServer: Other server
 globalSearchScopeRooms: Rooms
 globalSearchScopePeople: People
 globalSearchPeoplePlaceholder: Search people or enter a user ID

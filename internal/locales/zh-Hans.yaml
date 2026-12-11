@@ -1249,6 +1249,7 @@ modalForwardTitle: 转发消息
 globalSearchTitle: 搜索
 globalSearchPlaceholder: 搜索房间
 globalSearchJoined: 已加入
+globalSearchOtherServer: 其他服务器
 globalSearchScopeRooms: 房间
 globalSearchScopePeople: 用户
 globalSearchPeoplePlaceholder: 搜索用户或输入用户 ID
