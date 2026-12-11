@@ -37,9 +37,7 @@ func (m *MediaManager) fetch(ctx context.Context, req mediaRequest) (*MediaImage
 		return nil, errNoMedia
 	}
 	m.mu.Lock()
-	if el, ok := m.mem[req.memKey]; ok {
-		m.lru.MoveToFront(el)
-		mi := el.Value.(*memEntry).media
+	if mi := m.memGetLocked(req.memKey); mi != nil {
 		m.mu.Unlock()
 		return mi, nil
 	}

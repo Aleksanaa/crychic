@@ -167,46 +167,6 @@ func areaScale(src *image.RGBA, dw, dh int) *image.RGBA {
 	return dst
 }
 
-func (m *MediaManager) storeMem(key string, mi *MediaImage) {
-	size := mi.memBytes()
-	if size <= 0 {
-		return
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	delete(m.failed, key)
-
-	if el, ok := m.mem[key]; ok {
-		entry := el.Value.(*memEntry)
-		m.memBytes -= entry.bytes
-		entry.media = mi
-		entry.bytes = size
-		m.memBytes += size
-		m.lru.MoveToFront(el)
-	} else {
-		el := m.lru.PushFront(&memEntry{key: key, media: mi, bytes: size})
-		m.mem[key] = el
-		m.memBytes += size
-	}
-
-	m.evictMemLocked()
-}
-
-func (m *MediaManager) evictMemLocked() {
-	for (m.lru.Len() > m.maxItems || m.memBytes > m.maxBytes) && m.lru.Len() > 1 {
-		tail := m.lru.Back()
-		if tail == nil {
-			break
-		}
-		evicted := tail.Value.(*memEntry)
-		m.lru.Remove(tail)
-		delete(m.mem, evicted.key)
-		m.memBytes -= evicted.bytes
-	}
-}
-
 func (m *MediaManager) markFailed(key string, backoff time.Duration) {
 	if backoff <= 0 {
 		backoff = transientBackoff

@@ -6,6 +6,7 @@ package matrix
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -26,8 +27,7 @@ import (
 
 func TestMediaManagerLRUAndByteBound(t *testing.T) {
 	mm := NewMediaManager(nil, nil)
-	mm.maxItems = 3
-	mm.maxBytes = 1024
+	mm.smallMem = newMemPool(3, 1024)
 
 	img1 := image.NewRGBA(image.Rect(0, 0, 10, 10)) // 400 bytes
 	img2 := image.NewRGBA(image.Rect(0, 0, 10, 10)) // 400 bytes
@@ -59,6 +59,23 @@ func TestMediaManagerLRUAndByteBound(t *testing.T) {
 	mm.Clear()
 	if mm.Peek(MediaRef{MXC: u1, Use: MediaAvatar, Size: 96}) != nil || mm.Peek(MediaRef{MXC: u3, Use: MediaAvatar, Size: 96}) != nil {
 		t.Fatal("expected Clear() to empty L1 memory cache")
+	}
+}
+
+func TestTimelinePicturesDoNotEvictAvatars(t *testing.T) {
+	mm := NewMediaManager(nil, nil)
+	avatar := id.ContentURIString("mxc://example.org/avatar")
+	mm.storeMem(avatarCacheKey(avatar, 96), &MediaImage{RGBA: image.NewRGBA(image.Rect(0, 0, 96, 96))})
+	// Far more 720px pictures than the large pool's byte cap holds.
+	for i := range 40 {
+		uri := id.ContentURIString(fmt.Sprintf("mxc://example.org/pic%d", i))
+		mm.storeMem(imageMemKey(uri, 720), &MediaImage{RGBA: image.NewRGBA(image.Rect(0, 0, 720, 720))})
+	}
+	if mm.Peek(MediaRef{MXC: avatar, Use: MediaAvatar, Size: 96}) == nil {
+		t.Fatal("timeline pictures evicted an avatar")
+	}
+	if mm.largeMem.bytes > maxMemoryLargeBytes {
+		t.Fatalf("large pool holds %d bytes, over its %d cap", mm.largeMem.bytes, maxMemoryLargeBytes)
 	}
 }
 
@@ -114,8 +131,8 @@ func TestLightboxImagesStayOutOfMemoryCache(t *testing.T) {
 	if mi, err := mm.Fetch(ctx, MediaRef{MXC: uri, Use: MediaOriginal}); err != nil || mi.RGBA.Bounds().Dx() != maxOriginalEdge {
 		t.Fatalf("original = %v, %v; want it bounded to %dpx", mi, err, maxOriginalEdge)
 	}
-	if mm.memBytes != 0 {
-		t.Fatalf("L1 holds %d bytes after lightbox loads, want 0", mm.memBytes)
+	if b := mm.smallMem.bytes + mm.largeMem.bytes; b != 0 {
+		t.Fatalf("L1 holds %d bytes after lightbox loads, want 0", b)
 	}
 
 	inline := MediaRef{MXC: uri, MIME: "image/png", Use: MediaInline, Size: 720}

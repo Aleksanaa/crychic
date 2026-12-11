@@ -556,9 +556,8 @@ func (m *MediaManager) Clear() {
 		return
 	}
 	m.mu.Lock()
-	m.lru.Init()
-	clear(m.mem)
-	m.memBytes = 0
+	m.smallMem.reset()
+	m.largeMem.reset()
 	clear(m.failed)
 	m.mu.Unlock()
 }

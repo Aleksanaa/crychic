@@ -189,12 +189,7 @@ func (m *MediaManager) peek(key string) *MediaImage {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	el, ok := m.mem[key]
-	if !ok {
-		return nil
-	}
-	m.lru.MoveToFront(el)
-	return el.Value.(*memEntry).media
+	return m.memGetLocked(key)
 }
 
 // MediaUse is what a picture is shown as. It decides where the picture is

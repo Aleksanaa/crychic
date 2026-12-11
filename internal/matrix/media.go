@@ -4,7 +4,6 @@
 package matrix
 
 import (
-	"container/list"
 	"context"
 	"image"
 	"net/http"
@@ -23,8 +22,10 @@ const (
 	maxAnimatedImageBytes      = 4 * 1024 * 1024  // 4 MiB cap for in-memory animated GIF/WebP playback
 	maxAttachmentDownloadBytes = 64 * 1024 * 1024 // 64 MiB safety cap per file attachment download
 	maxAttachmentCacheBytes    = 16 * 1024 * 1024 // Only cache attachments <= 16 MiB in cache.db
-	maxMemoryAvatars           = 512              // L1 decoded image/avatar entry cap
-	maxMemoryAvatarBytes       = 32 * 1024 * 1024 // L1 decoded RGBA pixel cap (32 MiB)
+	maxMemorySmallItems        = 512              // L1 avatar, emoji and sticker entry cap
+	maxMemorySmallBytes        = 20 * 1024 * 1024 // L1 small-pool pixel cap (20 MiB)
+	maxMemoryLargeItems        = 512              // L1 timeline picture entry cap
+	maxMemoryLargeBytes        = 32 * 1024 * 1024 // L1 large-pool pixel cap (32 MiB)
 	maxFailedEntries           = 1024             // Bounded negative cache cap
 	maxConcurrentFetches       = 8
 	// maxDecodePixels bounds a picture's area before it decodes, as
@@ -77,12 +78,6 @@ func (c *inflightFetch) wait(ctx context.Context) (*MediaImage, error) {
 	}
 }
 
-type memEntry struct {
-	key   string
-	media *MediaImage
-	bytes int64
-}
-
 type failedFetch struct {
 	retryAfter time.Time
 }
@@ -105,10 +100,10 @@ type MediaManager struct {
 	// largeDecodeSem admits one decode of largeDecodePixels or more.
 	largeDecodeSem chan struct{}
 
-	mu       sync.Mutex
-	lru      *list.List
-	mem      map[string]*list.Element
-	memBytes int64
+	mu sync.Mutex
+	// smallMem and largeMem split L1 by entry size (smallMemEntryBytes).
+	smallMem memPool
+	largeMem memPool
 	inFlight map[string]*inflightFetch
 
 	uploadSizeLimit atomic.Int64
@@ -116,8 +111,6 @@ type MediaManager struct {
 	// range requests (servesRanges).
 	rangeSupport sync.Map
 	failed       map[string]failedFetch
-	maxItems     int
-	maxBytes     int64
 }
 
 // NewMediaManager creates a MediaManager with bounded L1/L2 caches.
@@ -135,11 +128,9 @@ func NewMediaManager(client mediaSession, cacheStore *cache.Store) *MediaManager
 		sem:            make(chan struct{}, maxConcurrentFetches),
 		decodeSem:      make(chan struct{}, 4),
 		largeDecodeSem: make(chan struct{}, 1),
-		lru:            list.New(),
-		mem:            make(map[string]*list.Element),
+		smallMem:       newMemPool(maxMemorySmallItems, maxMemorySmallBytes),
+		largeMem:       newMemPool(maxMemoryLargeItems, maxMemoryLargeBytes),
 		inFlight:       make(map[string]*inflightFetch),
 		failed:         make(map[string]failedFetch),
-		maxItems:       maxMemoryAvatars,
-		maxBytes:       maxMemoryAvatarBytes,
 	}
 }
