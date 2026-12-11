@@ -5,12 +5,14 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"maunium.net/go/mautrix/id"
+	"maunium.net/go/mautrix/oauth"
 
 	"crychic/internal/config"
 	"crychic/internal/matrix"
@@ -48,7 +50,8 @@ func TestGroupOwnDevices(t *testing.T) {
 	}
 }
 
-func newDevicesTestApp(t *testing.T) (*App, *nsgotest.App) {
+// newDevicesTestApp opens the Devices tab. setup installs hooks before the list loads.
+func newDevicesTestApp(t *testing.T, setup ...func(*App)) (*App, *nsgotest.App) {
 	t.Helper()
 	st := state.NewStore()
 	st.WithLock(func(s *state.Store) {
@@ -57,6 +60,10 @@ func newDevicesTestApp(t *testing.T) (*App, *nsgotest.App) {
 	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	a.nowFn = func() time.Time { return devicesTestNow }
 	a.getOwnDevicesFn = func(context.Context) ([]matrix.OwnDeviceInfo, error) { return devicesTestList(), nil }
+	a.accountManagementFn = func(context.Context) (*matrix.AccountManagement, error) { return nil, nil }
+	for _, fn := range setup {
+		fn(a)
+	}
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1000, 700))
 	app.Advance(0)
 	a.openSettingsTab("devices")
@@ -134,5 +141,106 @@ func TestDeviceDetailsVerify(t *testing.T) {
 	waitUntil(t, app, "verification started", func() bool { return len(started) == 1 })
 	if a.ownDevices.detailsID.Get() != "" {
 		t.Fatal("device details should close when verification starts")
+	}
+}
+
+func TestDeviceSignOutWithPassword(t *testing.T) {
+	var calls []*matrix.DeviceAuth
+	var gotIDs []id.DeviceID
+	a, app := newDevicesTestApp(t, func(a *App) {
+		a.deleteOwnDevicesFn = func(_ context.Context, deviceIDs []id.DeviceID, auth *matrix.DeviceAuth) error {
+			calls = append(calls, auth)
+			gotIDs = deviceIDs
+			switch {
+			case auth == nil:
+				return &matrix.UIARequiredError{Session: "S", PasswordFlow: true}
+			case auth.Password != "pw":
+				return &matrix.UIARequiredError{Session: "S", PasswordFlow: true, Rejected: true}
+			}
+			return nil
+		}
+	})
+	app.Press("label:Phone")
+	app.Settle()
+	app.Press("id:device-sign-out")
+	app.Settle()
+	requireTexts(t, app, "Phone will be signed out.")
+
+	confirm := "id:device-sign-out-confirm"
+	app.Press(confirm)
+	waitUntil(t, app, "password asked", func() bool { return slices.Contains(app.Texts(), "Password") })
+
+	app.Type("role:dialog Sign Out Devices? >> role:textbox", "bad")
+	app.Press(confirm)
+	waitUntil(t, app, "rejected", func() bool { return slices.Contains(app.Texts(), "Authentication failed") })
+
+	app.Type("role:dialog Sign Out Devices? >> role:textbox", "pw")
+	app.Press(confirm)
+	waitUntil(t, app, "signed out", func() bool { return a.ownDevices.signOut.Get() == nil })
+	if len(calls) != 3 || calls[2].Session != "S" || calls[2].Password != "pw" || !slices.Equal(gotIDs, []id.DeviceID{"PHONE"}) {
+		t.Fatalf("calls = %+v, ids = %v", calls, gotIDs)
+	}
+	if a.ownDevices.detailsID.Get() != "" {
+		t.Fatal("device details should close after sign-out")
+	}
+	if got := a.toastText.Get(); got != "Signed out 1 device" {
+		t.Fatalf("toast = %q", got)
+	}
+}
+
+func TestDeviceSignOutOthers(t *testing.T) {
+	var gotIDs []id.DeviceID
+	_, app := newDevicesTestApp(t, func(a *App) {
+		a.deleteOwnDevicesFn = func(_ context.Context, deviceIDs []id.DeviceID, _ *matrix.DeviceAuth) error {
+			gotIDs = deviceIDs
+			return nil
+		}
+	})
+	app.Press("text:Sign Out of Other Devices")
+	app.Settle()
+	requireTexts(t, app, "3 devices will be signed out.")
+	app.Press("id:device-sign-out-confirm")
+	waitUntil(t, app, "signed out", func() bool { return gotIDs != nil })
+	if !slices.Equal(gotIDs, []id.DeviceID{"PHONE", "NOSEEN", "OLD"}) {
+		t.Fatalf("ids = %v", gotIDs)
+	}
+}
+
+func TestDeviceSignOutOpensAccountManagement(t *testing.T) {
+	_, app := newDevicesTestApp(t, func(a *App) {
+		a.accountManagementFn = func(context.Context) (*matrix.AccountManagement, error) {
+			return &matrix.AccountManagement{
+				URI:     "https://auth.example.org/account",
+				Actions: []oauth.AccountManagementAction{oauth.AccountManagementActionDeviceDelete, oauth.AccountManagementActionDeviceList},
+			}, nil
+		}
+		a.deleteOwnDevicesFn = func(context.Context, []id.DeviceID, *matrix.DeviceAuth) error {
+			t.Fatal("OAuth 2.0 servers must not get delete requests")
+			return nil
+		}
+	})
+	app.Press("text:Sign Out of Other Devices")
+	app.Settle()
+	app.Press("label:Phone")
+	app.Settle()
+	app.Press("id:device-sign-out")
+	app.Settle()
+	want := []string{
+		"https://auth.example.org/account?action=org.matrix.devices_list",
+		"https://auth.example.org/account?action=org.matrix.device_delete&device_id=PHONE",
+	}
+	if !slices.Equal(app.OpenedURLs, want) {
+		t.Fatalf("opened = %v", app.OpenedURLs)
+	}
+}
+
+func TestDeviceSignOutHiddenWhenUnknown(t *testing.T) {
+	_, app := newDevicesTestApp(t, func(a *App) {
+		a.accountManagementFn = func(context.Context) (*matrix.AccountManagement, error) {
+			return nil, errors.New("network down")
+		}
+	})
+	if slices.Contains(app.Texts(), "Sign Out of Other Devices") {
+		t.Fatal("sign-out must stay hidden until the server's OAuth 2.0 support is known")
 	}
 }

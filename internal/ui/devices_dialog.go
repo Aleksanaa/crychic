@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
@@ -139,19 +140,31 @@ func (a *App) deviceDetailsGroups(cx *core.Scope, dev matrix.OwnDeviceInfo) []co
 		a.adwPreferencesGroupFunc(cx, nil, nil, nameRow),
 		a.adwPreferencesGroupFunc(cx, nil, nil, rows...),
 	}
+	var actions []core.Node
 	if canVerifyOwnDevice(dev) {
-		groups = append(groups, core.View{
-			Style: core.Style{AlignItems: core.AlignCenter},
-			Children: []core.Node{
-				a.adwPillButton(cx, func() string { return locales.DeviceVerify(cx) }, adwButtonSuggested, func() {
-					a.ownDevices.detailsID.Set("")
-					go func() {
-						if err := a.startDeviceVerification(context.Background()); err != nil {
-							cx.Post(func() { a.showToast(locales.DeviceVerifyFailed(cx, formatMatrixError(locales.For(cx), err))) })
-						}
-					}()
-				}),
+		actions = append(actions, a.adwPillButton(cx, func() string { return locales.DeviceVerify(cx) }, adwButtonSuggested, func() {
+			a.ownDevices.detailsID.Set("")
+			go func() {
+				if err := a.startDeviceVerification(context.Background()); err != nil {
+					cx.Post(func() { a.showToast(locales.DeviceVerifyFailed(cx, formatMatrixError(locales.For(cx), err))) })
+				}
+			}()
+		}))
+	}
+	if !dev.IsCurrent {
+		actions = append(actions, core.Show{
+			When: func() bool { return a.ownDevices.signOutVia.Get().available() },
+			Then: func(cx *core.Scope) core.Node {
+				return withTestID(a.adwPillButton(cx, func() string { return locales.DeviceSignOut(cx) }, adwButtonDestructive, func() {
+					a.beginDeviceSignOut(cx, []id.DeviceID{dev.DeviceID})
+				}), "device-sign-out")
 			},
+		})
+	}
+	if len(actions) > 0 {
+		groups = append(groups, core.View{
+			Style:    core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, Gap: 12},
+			Children: actions,
 		})
 	}
 	return groups

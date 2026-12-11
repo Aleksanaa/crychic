@@ -26,6 +26,21 @@ type ownDevicesState struct {
 	err              *core.Signal[string]
 	detailsID        *core.Signal[id.DeviceID]
 	inactiveExpanded *core.Signal[bool]
+	// signOut lists the devices the sign-out dialog is open for.
+	signOut *core.Signal[*[]id.DeviceID]
+	// signOutVia says how devices are signed out; nil until checked.
+	signOutVia *core.Signal[*deviceSignOutVia]
+}
+
+// deviceSignOutVia is how this server signs devices out. A nil mgmt means
+// the client-server API; otherwise the account management page does it.
+type deviceSignOutVia struct {
+	mgmt *matrix.AccountManagement
+}
+
+// available reports whether Crychic can offer signing devices out.
+func (v *deviceSignOutVia) available() bool {
+	return v != nil && (v.mgmt == nil || v.mgmt.URI != "")
 }
 
 func newOwnDevicesState(cx *core.Scope) ownDevicesState {
@@ -35,6 +50,8 @@ func newOwnDevicesState(cx *core.Scope) ownDevicesState {
 		err:              core.NewSignal(cx, ""),
 		detailsID:        core.NewSignal[id.DeviceID](cx, ""),
 		inactiveExpanded: core.NewSignal(cx, false),
+		signOut:          core.NewSignal[*[]id.DeviceID](cx, nil),
+		signOutVia:       core.NewSignal[*deviceSignOutVia](cx, nil),
 	}
 }
 
@@ -56,9 +73,22 @@ func (a *App) refreshOwnDevices(cx *core.Scope) {
 	d.loading.Set(true)
 	d.err.Set("")
 	go func() {
-		list, err := a.getOwnDevices(context.Background())
+		ctx := context.Background()
+		mgmtDone := make(chan struct{})
+		var mgmt *matrix.AccountManagement
+		var mgmtErr error
+		go func() {
+			defer close(mgmtDone)
+			mgmt, mgmtErr = a.accountManagement(ctx)
+		}()
+		list, err := a.getOwnDevices(ctx)
+		<-mgmtDone
 		cx.Post(func() {
 			d.loading.Set(false)
+			// Without knowing whether the server uses OAuth 2.0, no sign-out is offered.
+			if mgmtErr == nil {
+				d.signOutVia.Set(&deviceSignOutVia{mgmt: mgmt})
+			}
 			if err != nil {
 				d.err.Set(formatMatrixError(locales.For(cx), err))
 				return
@@ -66,6 +96,56 @@ func (a *App) refreshOwnDevices(cx *core.Scope) {
 			d.list.Set(&list)
 		})
 	}()
+}
+
+func (a *App) accountManagement(ctx context.Context) (*matrix.AccountManagement, error) {
+	if a.accountManagementFn != nil {
+		return a.accountManagementFn(ctx)
+	}
+	if a.matrix == nil {
+		return nil, matrix.ErrClientUnavailable
+	}
+	return a.matrix.AccountManagement(ctx)
+}
+
+func (a *App) deleteOwnDevices(ctx context.Context, deviceIDs []id.DeviceID, auth *matrix.DeviceAuth) error {
+	if a.deleteOwnDevicesFn != nil {
+		return a.deleteOwnDevicesFn(ctx, deviceIDs, auth)
+	}
+	if a.matrix == nil {
+		return matrix.ErrClientUnavailable
+	}
+	return a.matrix.DeleteOwnDevices(ctx, deviceIDs, auth)
+}
+
+// beginDeviceSignOut signs out deviceIDs, or every other device when
+// deviceIDs is nil. OAuth 2.0 servers do it on their account page.
+func (a *App) beginDeviceSignOut(cx *core.Scope, deviceIDs []id.DeviceID) {
+	d := a.ownDevices
+	via := d.signOutVia.GetUntracked()
+	if !via.available() {
+		return
+	}
+	if via.mgmt != nil {
+		var target id.DeviceID
+		if len(deviceIDs) == 1 {
+			target = deviceIDs[0]
+		}
+		cx.OpenURL(via.mgmt.DeviceURL(target), nil)
+		return
+	}
+	if deviceIDs == nil {
+		if p := d.list.GetUntracked(); p != nil {
+			for _, dev := range *p {
+				if !dev.IsCurrent {
+					deviceIDs = append(deviceIDs, dev.DeviceID)
+				}
+			}
+		}
+	}
+	if len(deviceIDs) > 0 {
+		d.signOut.Set(&deviceIDs)
+	}
 }
 
 func (a *App) renameOwnDevice(ctx context.Context, deviceID id.DeviceID, name string) error {
@@ -107,6 +187,13 @@ func (d ownDevicesState) setOwnDeviceName(deviceID id.DeviceID, name string) {
 		}
 	}
 	d.list.Set(&list)
+}
+
+func (d ownDevicesState) signOutIDs() []id.DeviceID {
+	if p := d.signOut.Get(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 // ownDevice returns the listed device with the given ID.

@@ -68,6 +68,21 @@ func (s *settingsState) devicesPage(cx *core.Scope) core.Node {
 				if len(groups.inactive) > 0 {
 					children = append(children, a.inactiveDevicesGroup(cx, groups.inactive))
 				}
+				if len(groups.active)+len(groups.inactive) > 0 {
+					children = append(children, core.Show{
+						When: func() bool { return d.signOutVia.Get().available() },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{AlignItems: core.AlignStart},
+								Children: []core.Node{
+									a.adwCompactButton(cx, func() string { return locales.DeviceSignOutOthers(cx) }, adwButtonDestructive, func() {
+										a.beginDeviceSignOut(cx, nil)
+									}),
+								},
+							}
+						},
+					})
+				}
 				return core.View{Style: core.Style{Gap: 14}, Children: children}
 			}),
 		},

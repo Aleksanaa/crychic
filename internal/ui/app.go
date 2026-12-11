@@ -134,6 +134,8 @@ type App struct {
 	renameOwnDeviceFn func(ctx context.Context, deviceID id.DeviceID, name string) error
 	// startDeviceVerificationFn replaces matrix.Service.StartSelfVerification in tests.
 	startDeviceVerificationFn func(ctx context.Context) error
+	accountManagementFn       func(ctx context.Context) (*matrix.AccountManagement, error)
+	deleteOwnDevicesFn        func(ctx context.Context, deviceIDs []id.DeviceID, auth *matrix.DeviceAuth) error
 
 	// Optional hook used in tests to supply MSC2545 custom emoji packs without a live DB.
 	customEmojiPacksFn func(id.RoomID) []state.CustomEmojiPack
@@ -691,6 +693,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.settingsDialog(cx),
 					a.roomKeysDialog(cx),
 					a.deviceDetailsDialog(cx),
+					a.deviceSignOutDialog(cx),
 					a.membersDialog(cx),
 					a.downloadsDialog(cx),
 					a.attachmentsDialog(cx),
