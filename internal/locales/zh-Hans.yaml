@@ -79,7 +79,8 @@ spaceLabel: "空间 {name}"
 spaceInviteLabel: "空间邀请：{name}"
 spaceInviteTooltip: "{name}（邀请）"
 spaceNameWithKind: "{name}（空间）"
-sidebarListOptions: 列表选项
+sidebarSort: 排序
+sidebarFilter: 筛选
 sidebarSortActivity: 按最近活跃排序
 sidebarSortUnreadFirst: 未读优先
 sidebarSortName: 按名称排序
@@ -109,8 +110,6 @@ inviteIgnoreBody: "你将不再看到来自 {user} 的消息和邀请。"
 inviteIgnoring: 正在屏蔽…
 sidebarNoMessagesYet: 暂无消息
 sidebarUnreadOnly: 仅显示未读房间
-sidebarShowingUnread: 仅显示未读房间
-sidebarShowingAll: 显示全部房间
 sidebarDownloads: 下载
 sidebarAccountSettings: 账号与设置
 sidebarEditProfileTooltip: 编辑资料与账号

@@ -138,7 +138,8 @@ spaceLabel: "Space {name}"
 spaceInviteLabel: "Space invite: {name}"
 spaceInviteTooltip: "{name} (Invite)"
 spaceNameWithKind: "{name} (Space)"
-sidebarListOptions: List options
+sidebarSort: Sort
+sidebarFilter: Filter
 sidebarSortActivity: Sort by activity
 sidebarSortUnreadFirst: Unread first
 sidebarSortName: Sort by name
@@ -168,8 +169,6 @@ inviteIgnoreBody: "You will no longer see messages or invites from {user}."
 inviteIgnoring: Ignoring...
 sidebarNoMessagesYet: No messages yet
 sidebarUnreadOnly: Unread rooms only
-sidebarShowingUnread: Showing unread rooms
-sidebarShowingAll: Showing all rooms
 sidebarDownloads: Downloads
 sidebarAccountSettings: Account & Settings
 sidebarEditProfileTooltip: Edit profile & account

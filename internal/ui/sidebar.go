@@ -121,7 +121,8 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 2},
 						Children: []core.Node{
-							a.sidebarListOptionsMenu(cx),
+							a.sidebarFilterMenu(cx),
+							a.sidebarSortMenu(cx),
 							core.Show{
 								When: func() bool {
 									sid := a.selectedSpace.Get()
@@ -352,45 +353,30 @@ func (a *App) quickNavRow(cx *core.Scope, svg func() *core.SVG, label func() str
 	}
 }
 
-// sidebarListOptionsMenu offers the room order and, in Home, whether rooms
-// from spaces are listed.
-func (a *App) sidebarListOptionsMenu(cx *core.Scope) core.Node {
-	label := func() string { return locales.SidebarListOptions(cx) }
+// sidebarSortMenu chooses the order of rooms within each section.
+func (a *App) sidebarSortMenu(cx *core.Scope) core.Node {
+	label := func() string { return locales.SidebarSort(cx) }
+	return a.adwDropdownMenu(core.Style{}, core.AlignEnd, label, "sidebar-sort", a.sidebarMenuTrigger(lucide.ArrowUpDown, label, nil),
+		a.roomSortItem(cx, config.RoomSortActivity, func() string { return locales.SidebarSortActivity(cx) }),
+		a.roomSortItem(cx, config.RoomSortUnreadFirst, func() string { return locales.SidebarSortUnreadFirst(cx) }),
+		a.roomSortItem(cx, config.RoomSortName, func() string { return locales.SidebarSortName(cx) }),
+	)
+}
+
+// sidebarFilterMenu chooses which rooms are listed. Its button looks active
+// while a filter hides rooms.
+func (a *App) sidebarFilterMenu(cx *core.Scope) core.Node {
+	label := func() string { return locales.SidebarFilter(cx) }
 	inHome := func() bool { return a.selectedSpace.Get() == state.SpaceIDHome }
 	hideSpaceRooms := core.NewMemoFunc(cx, func() bool {
 		_ = a.rev.Get()
 		return a.prefsStore.Get().HomeHideSpaceRooms
 	}, nil)
-	trigger := core.View{
-		Tooltip: a.tooltipFunc(label),
-		StyleFunc: func() core.Style {
-			p := a.palette()
-			return core.Style{
-				Width:          core.Pt(32),
-				Height:         core.Pt(32),
-				CornerRadius:   7,
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
-				Hover:          &core.Style{Background: p.HoverBG},
-			}
-		},
-		Children: []core.Node{
-			core.Icon{
-				SVG: lucide.ArrowUpDown(),
-				StyleFunc: func() core.Style {
-					return core.Style{FontSize: 16, Color: a.palette().Subtext1}
-				},
-			},
-		},
-	}
-	return a.adwDropdownMenu(core.Style{}, core.AlignEnd, label, "sidebar-list-options", trigger,
-		a.roomSortItem(cx, config.RoomSortActivity, func() string { return locales.SidebarSortActivity(cx) }),
-		a.roomSortItem(cx, config.RoomSortUnreadFirst, func() string { return locales.SidebarSortUnreadFirst(cx) }),
-		a.roomSortItem(cx, config.RoomSortName, func() string { return locales.SidebarSortName(cx) }),
-		core.Show{
-			When: inHome,
-			Then: func(cx *core.Scope) core.Node { return a.adwContextMenuSeparator() },
-		},
+	filtering := func() bool { return a.onlyUnread.Get() || (inHome() && hideSpaceRooms.Get()) }
+	return a.adwDropdownMenu(core.Style{}, core.AlignEnd, label, "sidebar-filter", a.sidebarMenuTrigger(lucide.ListFilter, label, filtering),
+		a.adwContextMenuCheckItemFunc(func() string { return locales.SidebarUnreadOnly(cx) }, a.onlyUnread.Get, func() {
+			a.onlyUnread.Set(!a.onlyUnread.Get())
+		}),
 		core.Show{
 			When: inHome,
 			Then: func(cx *core.Scope) core.Node {
@@ -401,6 +387,42 @@ func (a *App) sidebarListOptionsMenu(cx *core.Scope) core.Node {
 			},
 		},
 	)
+}
+
+// sidebarMenuTrigger is the icon button that opens a sidebar header menu.
+func (a *App) sidebarMenuTrigger(svg func() *core.SVG, label func() string, active func() bool) core.Node {
+	isActive := func() bool { return active != nil && active() }
+	return core.View{
+		Tooltip: a.tooltipFunc(label),
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			bg := core.Transparent
+			if isActive() {
+				bg = p.ActiveBG
+			}
+			return core.Style{
+				Width:          core.Pt(32),
+				Height:         core.Pt(32),
+				CornerRadius:   7,
+				Background:     bg,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Hover:          &core.Style{Background: p.HoverBG},
+			}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG: svg(),
+				StyleFunc: func() core.Style {
+					c := a.palette().Subtext1
+					if isActive() {
+						c = a.palette().Text
+					}
+					return core.Style{FontSize: 16, Color: c}
+				},
+			},
+		},
+	}
 }
 
 // sidebarGroups holds the room sidebar sections of the selected rail entry.
@@ -1019,19 +1041,10 @@ func (a *App) userBar(cx *core.Scope) core.Node {
 					}
 				}),
 			),
-			// Action buttons: Unread filter, Downloads manager, Settings
+			// Action buttons: Downloads manager, Settings
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
 				Children: []core.Node{
-					a.adwIconButtonFunc(cx, lucide.ListFilter, func() string { return locales.SidebarUnreadOnly(cx) }, a.onlyUnread.Get, func() {
-						next := !a.onlyUnread.Get()
-						a.onlyUnread.Set(next)
-						if next {
-							a.showToast(locales.SidebarShowingUnread(cx))
-						} else {
-							a.showToast(locales.SidebarShowingAll(cx))
-						}
-					}),
 					// Downloads manager button (shows live ProgressRing while downloading)
 					core.View{
 						LabelFunc: func() string { return locales.SidebarDownloads(cx) },

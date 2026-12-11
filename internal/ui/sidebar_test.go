@@ -199,7 +199,7 @@ func TestHomeListOptions(t *testing.T) {
 	}
 	app.Find("text:Lobby")
 
-	app.Press("id:sidebar-list-options")
+	app.Press("id:sidebar-sort")
 	app.Advance(0)
 	app.Press("text:Sort by name")
 	app.Advance(0)
@@ -207,7 +207,7 @@ func TestHomeListOptions(t *testing.T) {
 		t.Fatalf("RoomSort = %q, want %q", got, config.RoomSortName)
 	}
 
-	app.Press("id:sidebar-list-options")
+	app.Press("id:sidebar-filter")
 	app.Advance(0)
 	app.Press("text:Show rooms from spaces")
 	app.Advance(0)
@@ -227,10 +227,15 @@ func TestHomeListOptions(t *testing.T) {
 	a.selectSpace(space)
 	app.Advance(0)
 	app.Find("text:Rooms")
-	app.Press("id:sidebar-list-options")
+	app.Press("id:sidebar-filter")
 	app.Advance(0)
 	if app.Exists("text:Show rooms from spaces") {
 		t.Fatal("space rooms option should only show in Home")
+	}
+	app.Press("text:Unread rooms only")
+	app.Advance(0)
+	if !a.onlyUnread.Get() {
+		t.Fatal("expected the unread filter on")
 	}
 }
 
