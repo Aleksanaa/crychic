@@ -43,18 +43,15 @@ appearanceContrastMedium:
 appearanceContrastSoft:
   message: Soft
   description: Color scheme variant with the lowest background contrast (as in Gruvbox and Everforest "soft").
-appearanceFlavorWakairo:
-  message: Wakairo
-  description: Shigatsu variant with green accents.
-appearanceFlavorLean:
-  message: Lean
-  description: Shigatsu variant with lean accents.
 appearancePalette:
   message: Palette
   description: Title of the palette editor that previews and changes the active color scheme's colors for this session.
 appearancePaletteCopy:
   message: Copy colors
   description: Tooltip of the palette editor's button that copies every color of the active palette as text.
+appearancePaletteNoWindow:
+  message: The palette editor needs a desktop window
+  description: Toast shown when the palette editor cannot open because the platform gives the app no windows of its own.
 appearancePaletteCopied:
   message: Palette colors copied
   description: Toast shown after the palette editor copies the active palette.

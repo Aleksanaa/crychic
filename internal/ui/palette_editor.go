@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 
@@ -20,123 +21,179 @@ import (
 	"crychic/internal/locales"
 )
 
-// paletteEdit is a palette the editor wrote for one scheme, polarity and
-// accent. It lasts for the session: nothing here reaches preferences.json.
-type paletteEdit struct {
-	key     paletteKey
-	palette Palette
-}
-
+// The main window publishes the active theme; preview lookups never select an editing target.
 var paletteEdits struct {
-	mu   sync.Mutex
-	edit *paletteEdit
-	rev  *core.Signal[uint64]
-	open *core.Signal[bool]
+	mu       sync.Mutex
+	drafts   map[paletteKey]Palette
+	key      paletteKey
+	mainRev  *core.Signal[uint64]
+	pending  bool
+	winKey   *core.Signal[paletteKey]
+	winScope *core.Scope
+	win      *desktop.Window
 }
 
-// paletteEditorSetup creates the editor's signals and binds its shortcut. Root
-// calls it once per mount, before anything reads a palette.
 func (a *App) paletteEditorSetup(cx *core.Scope) {
+	rev := core.NewSignal(cx, uint64(0))
 	paletteEdits.mu.Lock()
-	first := paletteEdits.rev == nil
-	if first {
-		paletteEdits.rev = core.NewSignal(cx, uint64(0))
-		paletteEdits.open = core.NewSignal(cx, false)
-	}
-	open := paletteEdits.open
+	paletteEdits.mainRev = rev
+	paletteEdits.drafts = make(map[paletteKey]Palette)
+	paletteEdits.pending = false
 	paletteEdits.mu.Unlock()
-	if !first {
-		return
-	}
+	cx.Cleanup(func() {
+		paletteEdits.mu.Lock()
+		defer paletteEdits.mu.Unlock()
+		if paletteEdits.mainRev == rev {
+			paletteEdits.mainRev = nil
+			paletteEdits.drafts = nil
+			paletteEdits.win = nil
+			paletteEdits.winScope = nil
+			paletteEdits.winKey = nil
+		}
+	})
+
 	cx.OnKeyWith("ctrl+shift+y", core.KeyOptions{When: core.KeyAlways, OverModals: true}, func() {
-		open.Set(!open.GetUntracked())
+		a.togglePaletteEditor(cx)
+	})
+	cx.Effect(func() {
+		key := paletteKey{scheme: schemeInfoFor(a.colorScheme.Get()).ID, dark: a.isDark(), accent: a.accentColor.Get()}
+		paletteEdits.mu.Lock()
+		if paletteEdits.mainRev != rev || paletteEdits.key == key {
+			paletteEdits.mu.Unlock()
+			return
+		}
+		paletteEdits.key = key
+		scope, signal := paletteEdits.winScope, paletteEdits.winKey
+		paletteEdits.mu.Unlock()
+		if scope != nil {
+			scope.Post(func() { signal.Set(key) })
+		}
 	})
 }
 
-func paletteEditorOpen() bool {
+// togglePaletteEditor shows the editor in a window of its own, or closes that
+// window when it is open. A window keeps the app usable and lets the editor
+// move anywhere, the main window's own rectangle included.
+func (a *App) togglePaletteEditor(cx *core.Scope) {
 	paletteEdits.mu.Lock()
-	open := paletteEdits.open
+	win := paletteEdits.win
 	paletteEdits.mu.Unlock()
-	return open != nil && open.Get()
-}
+	if win != nil && !win.Closed() {
+		win.Close()
+		paletteEdits.mu.Lock()
+		paletteEdits.win = nil
+		paletteEdits.mu.Unlock()
+		return
+	}
 
-func paletteEditorSetOpen(open bool) {
+	w := desktop.OpenWindow(cx, desktop.WindowOptions{
+		Title:  locales.AppearancePalette(cx),
+		Width:  520,
+		Height: 780,
+		Key:    "palette-editor",
+	}, func(wcx *core.Scope) core.Node {
+		return a.paletteEditorPanel(wcx)
+	})
 	paletteEdits.mu.Lock()
-	sig := paletteEdits.open
+	paletteEdits.win = w
 	paletteEdits.mu.Unlock()
-	if sig != nil {
-		sig.Set(open)
+	if w == nil {
+		a.showToast(locales.AppearancePaletteNoWindow(cx))
 	}
 }
 
-// paletteOverride hands back the palette the editor wrote for the theme in
-// use, if any. It also keeps every caller subscribed to the editor's revision,
-// so an edit repaints whatever read a palette.
+// paletteOverride subscribes the caller to live edits without changing the editor's target.
 func paletteOverride(scheme config.ColorSchemeID, dark bool, accent config.AccentChoice) (Palette, bool) {
-	_ = paletteRev()
-
 	paletteEdits.mu.Lock()
-	edit := paletteEdits.edit
+	p, ok := paletteEdits.drafts[paletteKey{scheme: scheme, dark: dark, accent: accent}]
+	rev := paletteEdits.mainRev
 	paletteEdits.mu.Unlock()
-	if edit == nil || edit.key != (paletteKey{scheme: scheme, dark: dark, accent: accent}) {
-		return Palette{}, false
+	if rev != nil {
+		_ = rev.Get()
 	}
-	return edit.palette, true
+	return p, ok
 }
 
-// paletteLive is the palette the app shows now: the edited one, or the
-// scheme's own.
 func paletteLive(key paletteKey) Palette {
 	paletteEdits.mu.Lock()
-	edit := paletteEdits.edit
+	p, ok := paletteEdits.drafts[key]
 	paletteEdits.mu.Unlock()
-	if edit != nil && edit.key == key {
-		return edit.palette
+	if ok {
+		return p
 	}
 	return basePaletteFor(schemeInfoFor(key.scheme), key.dark, key.accent)
 }
 
-func paletteSetRole(cx *core.Scope, key paletteKey, name string, c core.Color) {
+func (a *App) paletteSetRole(key paletteKey, name string, c core.Color, linked bool) bool {
 	p := paletteLive(key)
-	if !paletteSetRoleColor(&p, name, c) {
+	old, ok := paletteRoleColor(&p, name)
+	if !ok || old == c {
+		return false
+	}
+	paletteSetRoleColor(&p, name, c)
+	if linked {
+		paletteApplyLinks(&p, name, old)
+	}
+	paletteEdits.mu.Lock()
+	if paletteEdits.drafts == nil {
+		paletteEdits.mu.Unlock()
+		return false
+	}
+	paletteEdits.drafts[key] = p
+	paletteEdits.mu.Unlock()
+	a.paletteRepaint()
+	return true
+}
+
+func (a *App) paletteReset(key paletteKey) bool {
+	paletteEdits.mu.Lock()
+	_, changed := paletteEdits.drafts[key]
+	delete(paletteEdits.drafts, key)
+	paletteEdits.mu.Unlock()
+	if changed {
+		a.paletteRepaint()
+	}
+	return changed
+}
+
+// paletteRepaint coalesces picker updates and resolves the active theme when the app receives them.
+func (a *App) paletteRepaint() {
+	a.scopeMu.RLock()
+	root := a.rootCx
+	a.scopeMu.RUnlock()
+	if root == nil {
 		return
 	}
 	paletteEdits.mu.Lock()
-	paletteEdits.edit = &paletteEdit{key: key, palette: p}
-	paletteEdits.mu.Unlock()
-
-	paletteBump()
-	// Widgets that read core.ColorsOf repaint with the theme, not the revision.
-	cx.SetTheme(BuildThemeFor(key.scheme, key.accent))
-}
-
-func paletteReset(cx *core.Scope, key paletteKey) {
-	paletteEdits.mu.Lock()
-	paletteEdits.edit = nil
-	paletteEdits.mu.Unlock()
-
-	paletteBump()
-	cx.SetTheme(BuildThemeFor(key.scheme, key.accent))
-}
-
-// paletteRev subscribes the running computation to the editor's revision.
-func paletteRev() uint64 {
-	paletteEdits.mu.Lock()
-	rev := paletteEdits.rev
-	paletteEdits.mu.Unlock()
-	if rev == nil {
-		return 0
+	rev := paletteEdits.mainRev
+	if rev == nil || paletteEdits.pending {
+		paletteEdits.mu.Unlock()
+		return
 	}
-	return rev.Get()
-}
-
-func paletteBump() {
-	paletteEdits.mu.Lock()
-	rev := paletteEdits.rev
+	paletteEdits.pending = true
 	paletteEdits.mu.Unlock()
-	if rev != nil {
+	root.Post(func() {
+		paletteEdits.mu.Lock()
+		if paletteEdits.mainRev != rev {
+			paletteEdits.mu.Unlock()
+			return
+		}
+		paletteEdits.pending = false
+		paletteEdits.mu.Unlock()
 		rev.Set(rev.GetUntracked() + 1)
+		root.SetTheme(BuildThemeFor(a.colorScheme.GetUntracked(), a.accentColor.GetUntracked()))
+	})
+}
+
+// paletteToast shows a toast in the app's window, from any goroutine.
+func (a *App) paletteToast(msg string) {
+	a.scopeMu.RLock()
+	root := a.rootCx
+	a.scopeMu.RUnlock()
+	if root == nil {
+		return
 	}
+	root.Post(func() { a.showToast(msg) })
 }
 
 var paletteColorType = reflect.TypeOf(core.Color(0))
@@ -201,6 +258,72 @@ func paletteSetRoleColor(p *Palette, name string, c core.Color) bool {
 	return true
 }
 
+// paletteBaseRoles are the roles an anchor supplies directly. The rest of the
+// palette is computed from them.
+var paletteBaseRoles = map[string]bool{
+	"Crust": true, "Mantle": true, "Base": true,
+	"Surface0": true, "Surface1": true, "Surface2": true,
+	"Overlay0": true, "Overlay1": true,
+	"Subtext0": true, "Subtext1": true, "Text": true,
+	"Blue": true, "Sapphire": true, "Sky": true, "Teal": true,
+	"Green": true, "Yellow": true, "Peach": true, "Maroon": true,
+	"Red": true, "Pink": true, "Mauve": true, "Lavender": true,
+}
+
+// paletteWithRGB returns keep's alpha on rgb's color.
+func paletteWithRGB(keep, rgb core.Color) core.Color {
+	_, _, _, alpha := keep.Components()
+	return core.RGBA(uint32(rgb)>>8, float32(alpha))
+}
+
+// paletteShiftWith returns c moved by how much newBase moved from oldBase.
+func paletteShiftWith(oldBase, newBase, c core.Color) core.Color {
+	or, og, ob, _ := oldBase.Components()
+	nr, ng, nb, _ := newBase.Components()
+	cr, cg, cb, ca := c.Components()
+	ch := func(v float64) uint32 { return uint32(math.Round(math.Min(math.Max(v, 0), 1) * 255)) }
+	return core.RGBA(ch(cr+nr-or)<<16|ch(cg+ng-og)<<8|ch(cb+nb-ob), float32(ca))
+}
+
+// paletteApplyLinks updates only the dependents of the role that changed.
+func paletteApplyLinks(p *Palette, name string, old core.Color) {
+	switch name {
+	case "Crust":
+		p.RailBG = p.Crust
+	case "Mantle":
+		p.SidebarBG = p.Mantle
+	case "Base":
+		p.ViewBG = p.Base
+		p.CardBG = paletteShiftWith(old, p.Base, p.CardBG)
+		p.PopoverBG = paletteShiftWith(old, p.Base, p.PopoverBG)
+		p.EntryBG = paletteShiftWith(old, p.Base, p.EntryBG)
+	case "Text":
+		p.HoverBG = paletteWithRGB(p.HoverBG, p.Text)
+		p.ActiveBG = paletteWithRGB(p.ActiveBG, p.Text)
+		p.Hairline = paletteWithRGB(p.Hairline, p.Text)
+		p.CardBorder = paletteWithRGB(p.CardBorder, p.Text)
+	case "Blue":
+		p.FocusRing = paletteWithRGB(p.FocusRing, p.Blue)
+		p.SelectionBG = paletteWithRGB(p.SelectionBG, p.Blue)
+	}
+	if name == "Blue" || name == "Text" || name == "Crust" {
+		p.AccentFG = pickContrastFG(p.Blue, p.Crust, p.Text)
+	}
+	if name == "Base" || name == "ViewBG" {
+		alpha := float32(0.14)
+		if p.ViewBG.Dark() {
+			alpha = 0.36
+		}
+		p.ShadowColor = core.RGBA(0x000000, alpha)
+	}
+	for i, source := range [...]string{"Blue", "Sapphire", "Teal", "Green", "Peach", "Maroon", "Pink", "Mauve", "Lavender", "Yellow"} {
+		if source == name {
+			p.Users[i], _ = paletteRoleColor(p, name)
+			break
+		}
+	}
+}
+
 func paletteHex(c core.Color) string {
 	r, g, b, a := c.Components()
 	out := fmt.Sprintf("#%02x%02x%02x",
@@ -223,38 +346,86 @@ func paletteRolesText(p *Palette) string {
 	return b.String()
 }
 
-// paletteEditorKey is the theme the app shows now.
-func (a *App) paletteEditorKey() paletteKey {
-	scheme := config.SchemeCatppuccin
-	if a.colorScheme != nil {
-		scheme = a.colorScheme.Get()
-	}
-	accent := config.AccentDefault
-	if a.accentColor != nil {
-		accent = a.accentColor.Get()
-	}
-	return paletteKey{scheme: scheme, dark: a.isDark(), accent: accent}
-}
+// paletteEditorPanel is the editor's window content. It styles itself from the
+// palette it edits, never from the app's signals, which belong to another
+// graph.
+func (a *App) paletteEditorPanel(wcx *core.Scope) core.Node {
+	winRev := core.NewSignal(wcx, uint64(0))
+	winLink := core.NewSignal(wcx, true)
+	paletteEdits.mu.Lock()
+	winKey := core.NewSignal(wcx, paletteEdits.key)
+	paletteEdits.winKey = winKey
+	paletteEdits.winScope = wcx
+	paletteEdits.mu.Unlock()
+	wcx.Cleanup(func() {
+		paletteEdits.mu.Lock()
+		defer paletteEdits.mu.Unlock()
+		if paletteEdits.winScope == wcx {
+			paletteEdits.winKey = nil
+			paletteEdits.winScope = nil
+		}
+	})
 
-func (a *App) paletteEditorDialog(cx *core.Scope) core.Node {
-	key := a.paletteEditorKey
-	live := func() Palette {
-		_ = paletteRev()
+	key := winKey.Get
+	live := core.NewMemo(wcx, func() Palette {
+		_ = winRev.Get()
 		return paletteLive(key())
+	}).Get
+	refresh := func() { winRev.Set(winRev.GetUntracked() + 1) }
+
+	tooltip := func(text string) core.Node {
+		return core.View{
+			StyleFunc: func() core.Style {
+				p := live()
+				return core.Style{
+					Background:   p.PopoverBG,
+					BorderWidth:  1,
+					BorderColor:  p.CardBorder,
+					CornerRadius: 6,
+					Padding:      core.Symmetric(4, 8),
+					MaxWidth:     core.Pt(280),
+				}
+			},
+			Children: []core.Node{core.Text{
+				Content:   text,
+				StyleFunc: func() core.Style { return core.Style{FontSize: 12, Color: live().Text} },
+			}},
+		}
 	}
 
 	iconButton := func(svg func() *core.SVG, tip string, onPress func()) core.Node {
-		return a.adwIconButtonFunc(cx, svg, func() string { return tip }, nil, onPress)
+		return core.View{
+			Label:   tip,
+			Tooltip: tooltip(tip),
+			OnPress: func(core.PressEvent) { onPress() },
+			StyleFunc: func() core.Style {
+				p := live()
+				return core.Style{
+					Width:          core.Pt(32),
+					Height:         core.Pt(32),
+					CornerRadius:   7,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					Cursor:         core.CursorPointer,
+					Hover:          &core.Style{Background: p.HoverBG},
+				}
+			},
+			Children: []core.Node{core.Icon{
+				SVG:       svg(),
+				StyleFunc: func() core.Style { return core.Style{FontSize: 16, Color: live().Subtext1} },
+			}},
+		}
 	}
 
 	header := core.View{
 		StyleFunc: func() core.Style {
+			p := live()
 			return core.Style{
 				Direction:   core.Row,
 				AlignItems:  core.AlignCenter,
 				Gap:         8,
 				Padding:     edgesXY(14, 10),
-				BorderColor: a.palette().Hairline,
+				BorderColor: p.Hairline,
 				Borders:     core.Edges{Bottom: 1},
 			}
 		},
@@ -278,17 +449,19 @@ func (a *App) paletteEditorDialog(cx *core.Scope) core.Node {
 						MinWidth:   core.Pt(0),
 						FontFamily: core.FontMonospace,
 						FontSize:   12,
-						Color:      a.palette().Subtext0,
+						Color:      live().Subtext0,
 					}
 				},
 			},
-			iconButton(lucide.Copy, locales.AppearancePaletteCopy(cx), func() {
+			iconButton(lucide.Copy, locales.AppearancePaletteCopy(wcx), func() {
 				p := live()
-				cx.SetClipboard(paletteRolesText(&p))
-				a.showToast(locales.AppearancePaletteCopied(cx))
+				wcx.SetClipboard(paletteRolesText(&p))
+				a.paletteToast(locales.AppearancePaletteCopied(wcx))
 			}),
-			iconButton(lucide.RotateCcw, locales.AppearancePaletteReset(cx), func() {
-				paletteReset(cx, key())
+			iconButton(lucide.RotateCcw, locales.AppearancePaletteReset(wcx), func() {
+				if a.paletteReset(key()) {
+					refresh()
+				}
 			}),
 		},
 	}
@@ -296,7 +469,7 @@ func (a *App) paletteEditorDialog(cx *core.Scope) core.Node {
 	row := func(name string) core.Node {
 		return core.View{
 			StyleFunc: func() core.Style {
-				p := a.palette()
+				p := live()
 				return core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -315,7 +488,7 @@ func (a *App) paletteEditorDialog(cx *core.Scope) core.Node {
 						core.Text{
 							Content: name,
 							StyleFunc: func() core.Style {
-								return core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: a.palette().Text}
+								return core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: live().Text}
 							},
 						},
 						core.Text{
@@ -328,7 +501,7 @@ func (a *App) paletteEditorDialog(cx *core.Scope) core.Node {
 							},
 							MaxLines: 1,
 							StyleFunc: func() core.Style {
-								return core.Style{FontFamily: core.FontMonospace, FontSize: 12, Color: a.palette().Subtext0}
+								return core.Style{FontFamily: core.FontMonospace, FontSize: 12, Color: live().Subtext0}
 							},
 						},
 					},
@@ -339,9 +512,14 @@ func (a *App) paletteEditorDialog(cx *core.Scope) core.Node {
 						c, _ := paletteRoleColor(&p, name)
 						return c
 					},
-					Picker: nsui.ColorPicker{Format: base.ColorFormatHex, NoAlpha: true},
+					// Roles such as HoverBG, ActiveBG, Hairline and FocusRing
+					// are translucent, so the opacity slider and field stay
+					// available.
+					Picker: nsui.ColorPicker{Format: base.ColorFormatHex},
 					OnChange: func(c core.Color) {
-						paletteSetRole(cx, key(), name, c)
+						if a.paletteSetRole(key(), name, c, winLink.Get()) {
+							refresh()
+						}
 					},
 					Label: name,
 				},
@@ -349,24 +527,118 @@ func (a *App) paletteEditorDialog(cx *core.Scope) core.Node {
 		}
 	}
 
-	names := paletteRoleNames(MochaPalette())
-	rows := make([]core.Node, 0, len(names))
-	for _, name := range names {
+	linkRow := core.View{
+		StyleFunc: func() core.Style {
+			p := live()
+			return core.Style{
+				Direction:   core.Row,
+				AlignItems:  core.AlignCenter,
+				Gap:         10,
+				Padding:     edgesXY(14, 8),
+				BorderColor: p.Hairline,
+				Borders:     core.Edges{Bottom: 1},
+			}
+		},
+		Children: []core.Node{
+			core.Text{
+				Content:   "Derive from base colors",
+				StyleFunc: func() core.Style { return core.Style{FlexGrow: 1, FontSize: 12, Color: live().Text} },
+			},
+			core.View{
+				Label:   "Derive from base colors",
+				Role:    core.RoleSwitch,
+				Checked: func() bool { return winLink.Get() },
+				OnPress: func(core.PressEvent) { winLink.Set(!winLink.GetUntracked()) },
+				StyleFunc: func() core.Style {
+					p := live()
+					bg := p.Surface2
+					if winLink.Get() {
+						bg = p.Blue
+					}
+					return core.Style{
+						Width:          core.Pt(38),
+						Height:         core.Pt(22),
+						CornerRadius:   999,
+						Background:     bg,
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						Padding:        core.All(3),
+						Cursor:         core.CursorPointer,
+						FlexShrink:     core.NoShrink,
+						JustifyContent: core.JustifyStart,
+					}
+				},
+				Children: []core.Node{core.View{
+					StyleFunc: func() core.Style {
+						x := core.Points(0)
+						if winLink.Get() {
+							x = 16
+						}
+						return core.Style{
+							Width:        core.Pt(16),
+							Height:       core.Pt(16),
+							CornerRadius: 999,
+							Background:   live().Base,
+							Transform:    core.Transform{TranslateX: x},
+						}
+					},
+				}},
+			},
+		},
+	}
+
+	section := func(title string) core.Node {
+		return core.View{
+			StyleFunc: func() core.Style {
+				return core.Style{
+					Padding:     edgesXY(14, 6),
+					BorderColor: live().Hairline,
+					Borders:     core.Edges{Bottom: 1},
+				}
+			},
+			Children: []core.Node{core.Text{
+				Content: title,
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: live().Subtext0}
+				},
+			}},
+		}
+	}
+
+	all := paletteRoleNames(MochaPalette())
+	base := make([]string, 0, len(all))
+	derived := make([]string, 0, len(all))
+	for _, name := range all {
+		if paletteBaseRoles[name] {
+			base = append(base, name)
+		} else {
+			derived = append(derived, name)
+		}
+	}
+
+	rows := make([]core.Node, 0, len(all)+4)
+	rows = append(rows, section("Colors"))
+	for _, name := range base {
+		rows = append(rows, row(name))
+	}
+	rows = append(rows, section("Derived"))
+	for _, name := range derived {
 		rows = append(rows, row(name))
 	}
 
-	return a.adwPopup(cx, adwPopupSpec{
-		Open: paletteEditorOpen,
-		OnOpenChange: func(open bool, _ base.Reason) {
-			if !open {
-				paletteEditorSetOpen(false)
+	return core.View{
+		StyleFunc: func() core.Style {
+			p := live()
+			return core.Style{
+				Direction:  core.Column,
+				FlexGrow:   1,
+				Background: p.SidebarBG,
+				Color:      p.Text,
 			}
 		},
-		TitleFunc: func() string { return locales.AppearancePalette(cx) },
-		Width:     520,
-		Height:    640,
-		Body: []core.Node{
+		Children: []core.Node{
 			header,
+			linkRow,
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
@@ -374,5 +646,5 @@ func (a *App) paletteEditorDialog(cx *core.Scope) core.Node {
 				},
 			},
 		},
-	})
+	}
 }

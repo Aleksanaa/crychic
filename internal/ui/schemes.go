@@ -60,10 +60,6 @@ func contrastHard(cx *core.Scope) string   { return locales.AppearanceContrastHa
 func contrastMedium(cx *core.Scope) string { return locales.AppearanceContrastMedium(cx) }
 func contrastSoft(cx *core.Scope) string   { return locales.AppearanceContrastSoft(cx) }
 
-// Shigatsu variants
-func wakairo(cx *core.Scope) string { return locales.AppearanceFlavorWakairo(cx) }
-func lean(cx *core.Scope) string    { return locales.AppearanceFlavorLean(cx) }
-
 // AccentInfo describes an accent override option and its preview swatch.
 type AccentInfo struct {
 	ID     config.AccentChoice
@@ -157,12 +153,8 @@ var AvailableSchemes = []SchemeInfo{
 		light: anchorSchemeFunc(everforestLightSoftAnchors), dark: anchorSchemeFunc(everforestDarkSoftAnchors),
 	},
 	{
-		ID: config.SchemeShigatsuWakairo, Label: "Shigatsu Wakairo", Family: "Shigatsu", flavorLabel: wakairo, Default: true,
-		light: anchorSchemeFunc(shigatsuWakairoLightAnchors), dark: anchorSchemeFunc(shigatsuWakairoDarkAnchors),
-	},
-	{
-		ID: config.SchemeShigatsuLean, Label: "Shigatsu Lean", Family: "Shigatsu", flavorLabel: lean,
-		light: anchorSchemeFunc(shigatsuLeanLightAnchors), dark: anchorSchemeFunc(shigatsuLeanDarkAnchors),
+		ID: config.SchemeShigatsu, Label: "Shigatsu",
+		light: anchorSchemeFunc(shigatsuLightAnchors), dark: anchorSchemeFunc(shigatsuDarkAnchors),
 	},
 }
 
@@ -440,46 +432,6 @@ var (
 		core.RGB(0x665c54), core.RGB(0x504945), core.RGB(0x3c3836), core.RGB(0x282828),
 		core.RGB(0x242424), core.RGB(0x1d2021),
 	}
-
-	shigatsuWakairoLightAnchors = []core.Color{
-		core.RGB(0x895a52), core.RGB(0x885848), core.RGB(0x855675), core.RGB(0x715781),
-		core.RGB(0x904947), core.RGB(0x865047), core.RGB(0x825436), core.RGB(0x705b25),
-		core.RGB(0x446333), core.RGB(0x326957), core.RGB(0x346871), core.RGB(0x3d6468),
-		core.RGB(0x465c2b), core.RGB(0x68603c), core.RGB(0x201f19), core.RGB(0x3b3a34),
-		core.RGB(0x4e5044), core.RGB(0x585b50), core.RGB(0x606356), core.RGB(0x77796d),
-		core.RGB(0x9a9c90), core.RGB(0xcacbc0), core.RGB(0xdadbd0), core.RGB(0xfafaf5),
-		core.RGB(0xf2f2ea), core.RGB(0xe9eadf),
-	}
-
-	shigatsuWakairoDarkAnchors = []core.Color{
-		core.RGB(0xd9bcaa), core.RGB(0xdcbaa1), core.RGB(0xd6acc3), core.RGB(0xbda8cc),
-		core.RGB(0xe6ada4), core.RGB(0xd8a69b), core.RGB(0xddb592), core.RGB(0xd5c07e),
-		core.RGB(0xb4ce9e), core.RGB(0x9bcaba), core.RGB(0xa1c8c6), core.RGB(0xa0beb9),
-		core.RGB(0xcadb93), core.RGB(0xc9c69f), core.RGB(0xe9e7dc), core.RGB(0xd0d1c4),
-		core.RGB(0xbdc0b1), core.RGB(0xb2b5a7), core.RGB(0xa9ac9c), core.RGB(0x8a8f80),
-		core.RGB(0x676c5f), core.RGB(0x474b40), core.RGB(0x393d32), core.RGB(0x181715),
-		core.RGB(0x201f1d), core.RGB(0x282923),
-	}
-
-	shigatsuLeanLightAnchors = []core.Color{
-		core.RGB(0x855e59), core.RGB(0x81594e), core.RGB(0x83566b), core.RGB(0x685971),
-		core.RGB(0x96615c), core.RGB(0x83534f), core.RGB(0x765943), core.RGB(0x705d38),
-		core.RGB(0x397a52), core.RGB(0x49645c), core.RGB(0x52626b), core.RGB(0x4a626b),
-		core.RGB(0x51504f), core.RGB(0x666564), core.RGB(0x171615), core.RGB(0x4f4e4d),
-		core.RGB(0x676665), core.RGB(0x6c6b6a), core.RGB(0x727170), core.RGB(0x848382),
-		core.RGB(0xdad9d7), core.RGB(0xe6e5e3), core.RGB(0xf0efed), core.RGB(0xfffefd),
-		core.RGB(0xf8f7f5), core.RGB(0xf0efee),
-	}
-
-	shigatsuLeanDarkAnchors = []core.Color{
-		core.RGB(0xd6b9b6), core.RGB(0xd4b7aa), core.RGB(0xdbbac5), core.RGB(0xc7bbce),
-		core.RGB(0xd9a7a1), core.RGB(0xd9aca7), core.RGB(0xd6bdab), core.RGB(0xd4c39e),
-		core.RGB(0x89c99e), core.RGB(0xacc8bd), core.RGB(0xabbeca), core.RGB(0xabc3ca),
-		core.RGB(0xcfcac0), core.RGB(0xcbc6bd), core.RGB(0xe4e1dc), core.RGB(0xc2beba),
-		core.RGB(0xa9a6a1), core.RGB(0xa09d98), core.RGB(0x928f8a), core.RGB(0x898681),
-		core.RGB(0x403e3b), core.RGB(0x312f2c), core.RGB(0x292725), core.RGB(0x181715),
-		core.RGB(0x1e1d1b), core.RGB(0x22211f),
-	}
 )
 
 // mixColor returns the opaque result of painting fg at alpha a over bg.
@@ -500,7 +452,7 @@ func toggleSelectedBG(p Palette) core.Color {
 	if !p.ViewBG.Dark() {
 		return mixColor(p.CardBG, core.RGB(0xffffff), 0.75)
 	}
-	for a := 0.2; a > 0.08; a -= 0.01 {
+	for a := 0.16; a > 0.08; a -= 0.01 {
 		if c := mixColor(track, p.Text, a); contrastRatio(c, p.Text) >= 4.5 {
 			return c
 		}
@@ -623,4 +575,27 @@ var (
 	everforestLightSoftAnchors = withTail(everforestLightAnchors,
 		core.RGB(0xb9c0ab), core.RGB(0xcbc6ae), core.RGB(0xd8d3ba), core.RGB(0xddd8be),
 		core.RGB(0xf3ead3), core.RGB(0xeae4ca), core.RGB(0xe5dfc5))
+)
+
+// Shigatsu uses the same 26 slots as mochaAnchors.
+var (
+	shigatsuLightAnchors = []core.Color{
+		core.RGB(0x7d6057), core.RGB(0x7f5855), core.RGB(0x7b586c), core.RGB(0x6a5773),
+		core.RGB(0x884f4a), core.RGB(0x744c52), core.RGB(0x7f5c3c), core.RGB(0x6e6035),
+		core.RGB(0x516842), core.RGB(0x446659), core.RGB(0x486871), core.RGB(0x485e76),
+		core.RGB(0x656862), core.RGB(0x615f7a), core.RGB(0x2b2c26), core.RGB(0x404239),
+		core.RGB(0x53564b), core.RGB(0x5b5e53), core.RGB(0x63665a), core.RGB(0x727669),
+		core.RGB(0xbfc2b5), core.RGB(0xd6d9ce), core.RGB(0xebece6), core.RGB(0xfafaf5),
+		core.RGB(0xf2f2ea), core.RGB(0xe9eadf),
+	}
+
+	shigatsuDarkAnchors = []core.Color{
+		core.RGB(0xc5aba8), core.RGB(0xc6a99b), core.RGB(0xcba8b8), core.RGB(0xbba5c3),
+		core.RGB(0xd79d97), core.RGB(0xc19a9c), core.RGB(0xcbaa91), core.RGB(0xc5b187),
+		core.RGB(0x96b59e), core.RGB(0x97b5aa), core.RGB(0x9eafba), core.RGB(0x99afc2),
+		core.RGB(0x938f89), core.RGB(0xb3afbf), core.RGB(0xe0ddda), core.RGB(0xc2bebb),
+		core.RGB(0xaaa7a4), core.RGB(0x9e9b98), core.RGB(0x93908d), core.RGB(0x898683),
+		core.RGB(0x41403e), core.RGB(0x343331), core.RGB(0x2b2a28), core.RGB(0x181715),
+		core.RGB(0x201f1d), core.RGB(0x242321),
+	}
 )

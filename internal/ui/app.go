@@ -685,7 +685,6 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.verificationDialog(cx),
 					a.imageLightboxDialog(cx),
 					a.messageExportOverlay(cx),
-					a.paletteEditorDialog(cx),
 					a.toastOverlay(cx),
 					a.diagnosticBanner(cx),
 				},
