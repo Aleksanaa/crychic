@@ -94,8 +94,7 @@ sidebarSortUnreadFirst: 未读优先
 sidebarSortName: 按名称排序
 sidebarShowSpaceRooms: 显示空间内的房间
 sidebarJoinRoom: 加入房间
-sidebarFindRooms: 查找房间
-sidebarSearchMessages: 搜索消息
+sidebarSearch: 搜索
 sidebarRooms: 房间
 sidebarNotJoined: 未加入
 sidebarNotJoinedEmpty: 没有其他房间
@@ -1056,7 +1055,7 @@ chatHidePinned: 隐藏置顶消息
 chatBackToRooms: 返回房间列表
 chatRoomDetails: 房间详情
 chatServerNoticesRoom: 来自你的主服务器的官方通知
-chatSearchMessages: 搜索消息
+chatSearchMessages: 搜索此房间
 chatJumpToDate: 跳转到日期
 chatJumpingToDate: 正在加载消息…
 chatNoMessagesTitle: 暂无消息
@@ -1185,7 +1184,7 @@ modalJoinDesc: 输入房间地址或 ID。
 modalJoinAddressLabel: 地址
 modalJoining: 正在加入…
 modalJoinButton: 加入
-modalSearchTitle: 搜索消息
+modalSearchTitle: 搜索此房间
 modalMentionsLoadFailed: "无法加载提及：{err}"
 modalSearchFailed: "搜索失败：{err}"
 modalSearchTabLocal: 本地
@@ -1252,6 +1251,7 @@ globalSearchJoined: 已加入
 globalSearchOtherServer: 其他服务器
 globalSearchScopeRooms: 房间
 globalSearchScopePeople: 用户
+globalSearchScopeMessages: 消息
 globalSearchPeoplePlaceholder: 搜索用户或输入用户 ID
 globalSearchNoPeople: 没有找到用户
 globalSearchPeopleFailed: "无法搜索用户：{err}"

@@ -155,8 +155,7 @@ sidebarSortUnreadFirst: Unread first
 sidebarSortName: Sort by name
 sidebarShowSpaceRooms: Show rooms from spaces
 sidebarJoinRoom: Join room
-sidebarFindRooms: Find rooms
-sidebarSearchMessages: Search messages
+sidebarSearch: Search
 sidebarRooms: Rooms
 sidebarNotJoined: Not Joined
 sidebarNotJoinedEmpty: No other rooms
@@ -1136,7 +1135,7 @@ chatHidePinned: Hide pinned message
 chatBackToRooms: Back to rooms
 chatRoomDetails: Room details
 chatServerNoticesRoom: Official notices from your homeserver
-chatSearchMessages: Search messages
+chatSearchMessages: Search this room
 chatJumpToDate: Jump to date
 chatJumpingToDate: Loading messages…
 chatNoMessagesTitle: No Messages
@@ -1267,7 +1266,7 @@ modalJoinDesc: Enter a room address or ID.
 modalJoinAddressLabel: Address
 modalJoining: Joining...
 modalJoinButton: Join
-modalSearchTitle: Search Messages
+modalSearchTitle: Search This Room
 modalMentionsLoadFailed: "Could not load mentions: {err}"
 modalSearchFailed: "Search failed: {err}"
 modalSearchTabLocal: Local
@@ -1334,6 +1333,7 @@ globalSearchJoined: Joined
 globalSearchOtherServer: Other server
 globalSearchScopeRooms: Rooms
 globalSearchScopePeople: People
+globalSearchScopeMessages: Messages
 globalSearchPeoplePlaceholder: Search people or enter a user ID
 globalSearchNoPeople: No people found
 globalSearchPeopleFailed: "Couldn't search people: {err}"

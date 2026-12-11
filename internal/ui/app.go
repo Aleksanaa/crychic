@@ -530,6 +530,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 
 	a.joinOpen = core.NewSignal(cx, false)
 	a.globalSearchOpen = core.NewSignal(cx, false)
+	a.globalSearchScope = core.NewSignal(cx, globalSearchScopeRooms)
 	a.joinTarget = core.NewSignal(cx, "")
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.settingsTab = core.NewSignal(cx, "profile")
@@ -1115,7 +1116,7 @@ func (a *App) rightSidebar(cx *core.Scope, activePane *core.Signal[string]) core
 				case "search":
 					return core.View{
 						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
-						Children: a.searchPaneBody(cx),
+						Children: a.searchPaneBody(cx, a.selectedRoom.Get),
 					}
 				case emojiRightPane:
 					return core.View{

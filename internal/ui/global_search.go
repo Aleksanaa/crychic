@@ -46,6 +46,7 @@ type globalSearchScope int
 const (
 	globalSearchScopeRooms globalSearchScope = iota
 	globalSearchScopePeople
+	globalSearchScopeMessages
 )
 
 type globalSearchSection int
@@ -249,15 +250,19 @@ type globalSearchPage struct {
 	next  string
 }
 
-func (a *App) openGlobalSearch() {
-	if a.globalSearchOpen != nil {
-		a.globalSearchOpen.Set(true)
+func (a *App) openGlobalSearch() { a.openGlobalSearchIn(globalSearchScopeRooms) }
+
+func (a *App) openGlobalSearchIn(scope globalSearchScope) {
+	if a.globalSearchOpen == nil {
+		return
 	}
+	a.globalSearchScope.Set(scope)
+	a.globalSearchOpen.Set(true)
 }
 
 func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	open := a.globalSearchOpen
-	scope := core.NewSignal(cx, globalSearchScopeRooms)
+	scope := a.globalSearchScope
 	// server is the other server whose directory is searched, "" for the
 	// user's own.
 	server := core.NewSignal(cx, "")
@@ -362,6 +367,10 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 				return
 			}
 			myGen := gen
+			if sc == globalSearchScopeMessages {
+				loading.Set(false)
+				return
+			}
 			if sc == globalSearchScopePeople {
 				if q == "" {
 					people.Set(nil)
@@ -427,7 +436,6 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 
 	closeDialog := func() {
 		open.Set(false)
-		scope.Set(globalSearchScopeRooms)
 		server.Set("")
 		serverDraft.Set("")
 		query.Set("")
@@ -638,13 +646,17 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 			core.View{
 				Style: core.Style{FlexShrink: core.NoShrink, Gap: 8, Padding: core.Edges{Left: 16, Top: 12, Right: 16, Bottom: 8}},
 				Children: []core.Node{
-					searchBox,
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 4},
 						Children: []core.Node{
 							a.globalSearchScopeTab(cx, scope, globalSearchScopeRooms, func() string { return locales.GlobalSearchScopeRooms(cx) }),
 							a.globalSearchScopeTab(cx, scope, globalSearchScopePeople, func() string { return locales.GlobalSearchScopePeople(cx) }),
+							a.globalSearchScopeTab(cx, scope, globalSearchScopeMessages, func() string { return locales.GlobalSearchScopeMessages(cx) }),
 						},
+					},
+					core.Show{
+						When: func() bool { return scope.Get() != globalSearchScopeMessages },
+						Then: func(cx *core.Scope) core.Node { return searchBox },
 					},
 					core.Show{
 						When: func() bool { return scope.Get() == globalSearchScopeRooms },
@@ -655,7 +667,16 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 					keys,
 				},
 			},
-			list,
+			core.Show{
+				When: func() bool { return scope.Get() == globalSearchScopeMessages },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+						Children: a.searchPaneBody(cx, nil),
+					}
+				},
+				Else: func(cx *core.Scope) core.Node { return list },
+			},
 		},
 	})
 }

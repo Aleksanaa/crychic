@@ -669,10 +669,20 @@ func TestStage4ModalsAndPanesLocalized(t *testing.T) {
 	// Search pane.
 	a.toggleRightPane("search")
 	app.Advance(0)
-	requireText("搜索消息")
+	requireText("搜索此房间")
 	requireText("本地")
 	requireText("服务器")
+
+	// Global search dialog, message scope.
+	a.openGlobalSearchIn(globalSearchScopeMessages)
+	app.Advance(0)
+	requireText("搜索")
+	requireText("房间")
+	requireText("用户")
+	requireText("消息")
 	requireText("提及")
+	a.globalSearchOpen.Set(false)
+	app.Advance(0)
 
 	// Downloads dialog.
 	a.downloadsOpen.Set(true)

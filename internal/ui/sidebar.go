@@ -147,6 +147,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 				Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				OnPress: func(core.PressEvent) { a.deselectRoom() },
 				Children: []core.Node{
+
 					core.Scroll{
 						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 						Children: []core.Node{
@@ -154,8 +155,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 								Style: core.Style{Padding: core.Edges{Left: 10, Top: 6, Right: 10, Bottom: 12}, Gap: 2},
 								Children: []core.Node{
 									a.quickNavRow(cx, lucide.Plus, func() string { return locales.SidebarJoinRoom(cx) }, func() { a.joinOpen.Set(true) }),
-									a.quickNavRow(cx, lucide.Compass, func() string { return locales.SidebarFindRooms(cx) }, a.openGlobalSearch),
-									a.quickNavRow(cx, lucide.Search, func() string { return locales.SidebarSearchMessages(cx) }, func() { a.openRightPane("search") }),
+									a.quickNavRow(cx, lucide.Search, func() string { return locales.SidebarSearch(cx) }, func() { a.globalSearchOpen.Set(true) }),
 
 									a.inviteSidebarSection(cx),
 

@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"maunium.net/go/mautrix/id"
 )
 
 func (a *App) searchDialog(cx *core.Scope) core.Node {
@@ -26,17 +27,32 @@ func (a *App) searchDialog(cx *core.Scope) core.Node {
 		TitleFunc: func() string { return locales.ModalSearchTitle(cx) },
 		Width:     460,
 		Height:    460,
-		Body:      a.searchPaneBody(cx),
+		Body:      a.searchPaneBody(cx, a.selectedRoom.Get),
 	})
 }
 
-// searchPaneBody renders the shared message search UI used in both the right
-// sidebar (wide windows) and the search popup (narrow windows).
-func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
+// searchPaneBody renders message search: of the room room returns in the
+// right sidebar (wide windows) and the search popup (narrow windows), or of
+// every room, with recent mentions, in the global search dialog when room is
+// nil.
+func (a *App) searchPaneBody(cx *core.Scope, room func() id.RoomID) []core.Node {
 	mode := core.NewSignal(cx, "local") // "local", "server", "mentions"
 	query := core.NewSignal(cx, "")
 	busy := core.NewSignal(cx, false)
 	hits := core.NewSignal[*[]state.SearchHit](cx, nil)
+	roomID := func() id.RoomID {
+		if room == nil {
+			return ""
+		}
+		return room()
+	}
+	// Results of one room do not stay when another is opened.
+	if room != nil {
+		cx.Effect(func() {
+			_ = room()
+			cx.Untrack(func() { hits.Set(nil) })
+		})
+	}
 	getHits := func() []state.SearchHit {
 		if ptr := hits.Get(); ptr != nil {
 			return *ptr
@@ -73,14 +89,15 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 			return
 		}
 		m := mode.Get()
+		rid := roomID()
 		busy.Set(true)
 		go func() {
 			var res []state.SearchHit
 			var err error
 			if m == "server" {
-				res, err = a.matrix.SearchServer(context.Background(), q, "")
+				res, err = a.matrix.SearchServer(context.Background(), q, rid)
 			} else {
-				res, err = a.matrix.SearchLocal(context.Background(), q, "")
+				res, err = a.matrix.SearchLocal(context.Background(), q, rid)
 			}
 			cx.Post(func() {
 				busy.Set(false)
@@ -159,7 +176,12 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 			Children: []core.Node{
 				modeTab("local", func() string { return locales.ModalSearchTabLocal(cx) }),
 				modeTab("server", func() string { return locales.ModalSearchTabServer(cx) }),
-				modeTab("mentions", func() string { return locales.ModalSearchTabMentions(cx) }),
+				core.Show{
+					When: func() bool { return room == nil },
+					Then: func(cx *core.Scope) core.Node {
+						return modeTab("mentions", func() string { return locales.ModalSearchTabMentions(cx) })
+					},
+				},
 			},
 		},
 		core.Show{
@@ -292,6 +314,9 @@ func (a *App) searchPaneBody(cx *core.Scope) []core.Node {
 									}
 									if a.rightPopup != nil && a.rightPopup.Get() != "" {
 										a.rightPopup.Set("")
+									}
+									if a.globalSearchOpen != nil {
+										a.globalSearchOpen.Set(false)
 									}
 								},
 								StyleFunc: func() core.Style {
