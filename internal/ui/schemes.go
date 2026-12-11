@@ -60,6 +60,10 @@ func contrastHard(cx *core.Scope) string   { return locales.AppearanceContrastHa
 func contrastMedium(cx *core.Scope) string { return locales.AppearanceContrastMedium(cx) }
 func contrastSoft(cx *core.Scope) string   { return locales.AppearanceContrastSoft(cx) }
 
+// Sy Colors varients
+func leaf(cx *core.Scope) string { return locales.AppearanceFlavorLeaf(cx) }
+func lean(cx *core.Scope) string { return locales.AppearanceFlavorLean(cx) }
+
 // AccentInfo describes an accent override option and its preview swatch.
 type AccentInfo struct {
 	ID     config.AccentChoice
@@ -151,6 +155,14 @@ var AvailableSchemes = []SchemeInfo{
 	{
 		ID: config.SchemeEverforestSoft, Label: "Everforest Soft", Family: "Everforest", flavorLabel: contrastSoft,
 		light: anchorSchemeFunc(everforestLightSoftAnchors), dark: anchorSchemeFunc(everforestDarkSoftAnchors),
+	},
+	{
+		ID: config.SchemeSyLeaf, Label: "Sy Leaf", Family: "Sy Colors", flavorLabel: leaf, Default: true,
+		light: anchorSchemeFunc(syLeafLightAnchors), dark: anchorSchemeFunc(syLeafDarkAnchors),
+	},
+	{
+		ID: config.SchemeSyLean, Label: "Sy Lean", Family: "Sy Colors", flavorLabel: lean,
+		light: anchorSchemeFunc(syLeanLightAnchors), dark: anchorSchemeFunc(syLeanDarkAnchors),
 	},
 }
 
@@ -418,6 +430,46 @@ var (
 		core.RGB(0xbdae93), core.RGB(0xa89984), core.RGB(0x928374), core.RGB(0x7c6f64),
 		core.RGB(0x665c54), core.RGB(0x504945), core.RGB(0x3c3836), core.RGB(0x282828),
 		core.RGB(0x242424), core.RGB(0x1d2021),
+	}
+
+	syLeafLightAnchors = []core.Color{
+		core.RGB(0x895a52), core.RGB(0x885848), core.RGB(0x855675), core.RGB(0x715781),
+		core.RGB(0x904947), core.RGB(0x865047), core.RGB(0x825436), core.RGB(0x705b25),
+		core.RGB(0x446333), core.RGB(0x326957), core.RGB(0x346871), core.RGB(0x3d6468),
+		core.RGB(0x465c2b), core.RGB(0x68603c), core.RGB(0x201f19), core.RGB(0x3b3a34),
+		core.RGB(0x4e5044), core.RGB(0x585b50), core.RGB(0x606356), core.RGB(0x77796d),
+		core.RGB(0x9a9c90), core.RGB(0xcacbc0), core.RGB(0xdadbd0), core.RGB(0xfafaf5),
+		core.RGB(0xf2f2ea), core.RGB(0xe9eadf),
+	}
+
+	syLeafDarkAnchors = []core.Color{
+		core.RGB(0xd9bcaa), core.RGB(0xdcbaa1), core.RGB(0xd6acc3), core.RGB(0xbda8cc),
+		core.RGB(0xe6ada4), core.RGB(0xd8a69b), core.RGB(0xddb592), core.RGB(0xd5c07e),
+		core.RGB(0xb4ce9e), core.RGB(0x9bcaba), core.RGB(0xa1c8c6), core.RGB(0xa0beb9),
+		core.RGB(0xcadb93), core.RGB(0xc9c69f), core.RGB(0xe9e7dc), core.RGB(0xd0d1c4),
+		core.RGB(0xbdc0b1), core.RGB(0xb2b5a7), core.RGB(0xa9ac9c), core.RGB(0x8a8f80),
+		core.RGB(0x676c5f), core.RGB(0x474b40), core.RGB(0x393d32), core.RGB(0x181715),
+		core.RGB(0x201f1d), core.RGB(0x282923),
+	}
+
+	syLeanLightAnchors = []core.Color{
+		core.RGB(0x855e59), core.RGB(0x81594e), core.RGB(0x83566b), core.RGB(0x685971),
+		core.RGB(0x96615c), core.RGB(0x83534f), core.RGB(0x765943), core.RGB(0x705d38),
+		core.RGB(0x397a52), core.RGB(0x49645c), core.RGB(0x52626b), core.RGB(0x4a626b),
+		core.RGB(0x51504f), core.RGB(0x666564), core.RGB(0x171615), core.RGB(0x4f4e4d),
+		core.RGB(0x676665), core.RGB(0x6c6b6a), core.RGB(0x727170), core.RGB(0x848382),
+		core.RGB(0xdad9d7), core.RGB(0xe6e5e3), core.RGB(0xf0efed), core.RGB(0xfffefd),
+		core.RGB(0xf8f7f5), core.RGB(0xf0efee),
+	}
+
+	syLeanDarkAnchors = []core.Color{
+		core.RGB(0xd6b9b6), core.RGB(0xd4b7aa), core.RGB(0xdbbac5), core.RGB(0xc7bbce),
+		core.RGB(0xd9a7a1), core.RGB(0xd9aca7), core.RGB(0xd6bdab), core.RGB(0xd4c39e),
+		core.RGB(0x89c99e), core.RGB(0xacc8bd), core.RGB(0xabbeca), core.RGB(0xabc3ca),
+		core.RGB(0xcfcac0), core.RGB(0xcbc6bd), core.RGB(0xe4e1dc), core.RGB(0xc2beba),
+		core.RGB(0xa9a6a1), core.RGB(0xa09d98), core.RGB(0x928f8a), core.RGB(0x898681),
+		core.RGB(0x403e3b), core.RGB(0x312f2c), core.RGB(0x292725), core.RGB(0x181715),
+		core.RGB(0x1e1d1b), core.RGB(0x22211f),
 	}
 )
 

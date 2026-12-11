@@ -54,6 +54,8 @@ const (
 	SchemeEverforest          ColorSchemeID = "everforest"
 	SchemeEverforestHard      ColorSchemeID = "everforest-hard"
 	SchemeEverforestSoft      ColorSchemeID = "everforest-soft"
+	SchemeSyLeaf              ColorSchemeID = "syleaf"
+	SchemeSyLean              ColorSchemeID = "sylean"
 )
 
 // AccentChoice selects an accent color override, or "" for the scheme's default.
@@ -341,7 +343,7 @@ func LoadPreferences(configDir string) Preferences {
 		SchemeTokyoNight, SchemeTokyoNightStorm, SchemeTokyoNightMoon,
 		SchemeDracula, SchemeNord,
 		SchemeGruvbox, SchemeGruvboxHard, SchemeGruvboxSoft,
-		SchemeEverforest, SchemeEverforestHard, SchemeEverforestSoft:
+		SchemeEverforest, SchemeEverforestHard, SchemeEverforestSoft, SchemeSyLeaf, SchemeSyLean:
 	default:
 		prefs.ColorScheme = SchemeCatppuccin
 	}

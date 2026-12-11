@@ -43,6 +43,12 @@ appearanceContrastMedium:
 appearanceContrastSoft:
   message: Soft
   description: Color scheme variant with the lowest background contrast (as in Gruvbox and Everforest "soft").
+appearanceFlavorLeaf:
+  message: Leaf
+  description: Sy Colors variant with green accents.
+appearanceFlavorLean:
+  message: Lean
+  description: Sy Colors variant with lean accents.
 accentBlue: Blue
 accentLavender: Lavender
 accentMauve: Mauve
