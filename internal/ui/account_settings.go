@@ -483,7 +483,12 @@ func (s *settingsState) formatCacheLimit(mb int) string {
 
 func (s *settingsState) installEffects() {
 	s.cx.Effect(func() {
-		if s.app.settingsOpen.Get() {
+		if !s.app.settingsOpen.Get() {
+			return
+		}
+		// Only opening settings resets and refetches; switching tabs must not
+		// discard drafts or refetch the profile.
+		s.cx.Untrack(func() {
 			s.editingName.Set(false)
 			s.confirmLogout.Set(false)
 			s.compactShowPage.Set(false)
@@ -493,7 +498,7 @@ func (s *settingsState) installEffects() {
 			if s.activeSection() == "devices" && s.devices.GetUntracked() == nil {
 				s.refreshDevices()
 			}
-		}
+		})
 	})
 
 	s.cx.Effect(func() {
