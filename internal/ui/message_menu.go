@@ -224,8 +224,12 @@ func (a *App) adwMessageContextMenu(
 
 	normalItems := make([]core.Node, 0, 2+len(items))
 	normalItems = append(normalItems,
-		a.messageReactionMenuBar(cx, msgAt, reactWith, func() {
-			showPicker.Set(true)
+		// Built when the popup mounts, not per message row: the bar's memo,
+		// media tracking, and ten tiles were most of a row's allocations.
+		core.Func(func(barCx *core.Scope) core.Node {
+			return a.messageReactionMenuBar(barCx, msgAt, reactWith, func() {
+				showPicker.Set(true)
+			})
 		}),
 		a.adwContextMenuSeparator(),
 	)
