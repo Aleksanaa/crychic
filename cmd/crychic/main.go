@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -35,7 +36,16 @@ import (
 	"crychic/internal/uiprof"
 )
 
+// softMemoryLimit caps Go-managed memory so the GC returns freed heap to
+// the OS instead of idling near twice the live heap. Measured live heap is
+// about 80 MiB with the 52 MiB image cache only partly filled; the runtime's
+// GC CPU limiter keeps a busier session from thrashing at this limit.
+const softMemoryLimit = 160 << 20
+
 func main() {
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(softMemoryLimit)
+	}
 	traceFlag := flag.Bool("trace", false, "record UI/user flight trace JSONL for glitch analysis (or set CRYCHIC_TRACE=1)")
 	traceOut := flag.String("trace-out", "", "optional output path for the UI flight trace JSONL")
 	logLevelFlag := flag.String("log-level", "", "log level: trace, debug, info, warn or error (or set CRYCHIC_LOG_LEVEL)")
