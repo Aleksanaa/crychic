@@ -224,11 +224,27 @@ func videoThumbnail(ctx context.Context, path string, info *event.FileInfo) *pic
 // uploadThumbnail uploads t, encrypted when encrypt is true, and records it
 // in info.
 func (m *MediaManager) uploadThumbnail(ctx context.Context, info *event.FileInfo, t *pictureThumbnail, encrypt bool) error {
-	data, contentType := t.data, t.mime
+	mxc, file, err := m.uploadBytes(ctx, t.data, t.mime, encrypt)
+	if err != nil {
+		return err
+	}
+	if file != nil {
+		info.ThumbnailFile = file
+	} else {
+		info.ThumbnailURL = mxc
+	}
+	info.ThumbnailInfo = &event.FileInfo{MimeType: t.mime, Width: t.width, Height: t.height, Size: len(t.data)}
+	return nil
+}
+
+// uploadBytes uploads data, encrypted when encrypt is true, and returns its
+// URI, plus the decryption info when encrypted.
+func (m *MediaManager) uploadBytes(ctx context.Context, data []byte, mime string, encrypt bool) (id.ContentURIString, *event.EncryptedFileInfo, error) {
+	contentType := mime
 	var enc *attachment.EncryptedFile
 	if encrypt {
 		enc = attachment.NewEncryptedFile()
-		data = bytes.Clone(t.data)
+		data = bytes.Clone(data)
 		enc.EncryptInPlace(data)
 		contentType = "application/octet-stream"
 	}
@@ -237,15 +253,13 @@ func (m *MediaManager) uploadThumbnail(ctx context.Context, info *event.FileInfo
 		ContentType:  contentType,
 	})
 	if err != nil {
-		return err
+		return "", nil, err
 	}
-	if enc != nil {
-		info.ThumbnailFile = &event.EncryptedFileInfo{EncryptedFile: *enc, URL: resp.ContentURI.CUString()}
-	} else {
-		info.ThumbnailURL = resp.ContentURI.CUString()
+	mxc := resp.ContentURI.CUString()
+	if enc == nil {
+		return mxc, nil, nil
 	}
-	info.ThumbnailInfo = &event.FileInfo{MimeType: t.mime, Width: t.width, Height: t.height, Size: len(t.data)}
-	return nil
+	return mxc, &event.EncryptedFileInfo{EncryptedFile: *enc, URL: mxc}, nil
 }
 
 // UploadMedia uploads a local file to the Matrix homeserver (encrypting it
