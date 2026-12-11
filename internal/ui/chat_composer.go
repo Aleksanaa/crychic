@@ -251,6 +251,9 @@ func (a *App) chatComposer(cx *core.Scope, cs *composerState, currentRoom func()
 																if r == nil {
 																	return ""
 																}
+																if target, ok := a.resolveReplyTargetMessage(a.selectedRoom.Get(), r); ok {
+																	r = state.ReplyRefFromMessage(target)
+																}
 																return formatReplyRefSnippet(locales.For(cx), r)
 															},
 															MaxLines: 1,

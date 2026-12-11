@@ -79,6 +79,9 @@ type chatRow struct {
 	ReadMsg       *state.Message
 	Thread        *state.ThreadSummary // non-nil on thread roots with known replies
 	ThreadUnread  state.UnreadCounts
+	// Reply summarizes the replied-to message when it is in the window, so
+	// its edits and redactions show without rewriting the reply.
+	Reply *state.ReplyRef
 }
 
 // chatTimelineModel is the single immutable display projection shared by
@@ -178,6 +181,7 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 	rows := make([]chatRow, 0, len(raw))
 	keyToRow := make(map[string]int, len(raw))
 	eventToRow := make(map[id.EventID]int, len(raw))
+	replyTargets := loadedReplyTargets(raw)
 
 	var headSender id.UserID
 	var headTS time.Time
@@ -372,6 +376,11 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 			ReadEventID:   realID,
 			ReadMsg:       readMsg,
 		}
+		if cur.ReplyTo != nil {
+			if target := replyTargets[cur.ReplyTo.EventID]; target != nil {
+				row.Reply = state.ReplyRefFromMessage(target)
+			}
+		}
 		if sum, ok := src.Threads[cur.EventID]; ok && cur.EventID != "" {
 			row.Thread = &sum
 			row.ThreadUnread = src.ThreadUnread[cur.EventID]
@@ -392,6 +401,20 @@ func buildChatTimelineModel(src chatTimelineSource) *chatTimelineModel {
 	m.KeyToRow = keyToRow
 	m.EventToRow = eventToRow
 	return m
+}
+
+// loadedReplyTargets indexes raw by event ID when some message in it is a reply.
+func loadedReplyTargets(raw []*state.Message) map[id.EventID]*state.Message {
+	if !slices.ContainsFunc(raw, func(m *state.Message) bool { return m != nil && m.ReplyTo != nil }) {
+		return nil
+	}
+	byID := make(map[id.EventID]*state.Message, len(raw))
+	for _, m := range raw {
+		if m != nil && m.EventID != "" {
+			byID[m.EventID] = m
+		}
+	}
+	return byID
 }
 
 // chatDayMark is where a day divider goes: before raw index Raw, for the
@@ -557,6 +580,10 @@ func snapshotChatRow(r chatRow) chatRowSnapshot {
 	}
 	if r.Msg != nil {
 		snap.Msg = cloneMessageSnapshot(r.Msg)
+		if r.Reply != nil {
+			reply := *r.Reply
+			snap.Msg.ReplyTo = &reply
+		}
 	}
 	if len(r.StatusItems) > 0 {
 		snap.StatusItems = make([]*state.Message, len(r.StatusItems))

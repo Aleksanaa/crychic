@@ -761,7 +761,7 @@ func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {
 	body := gjson.GetBytes(raw, "body").Str
 	isSticker := evtType == event.EventSticker.Type
 	isRedacted := ev.RedactedBy != ""
-	snippet := cleanReplySnippet(body, isRedacted)
+	snippet := state.ReplySnippet(body, isRedacted)
 	if loc := parseLocation(raw, msgType, body); loc != nil {
 		snippet = loc.Description
 	}
@@ -778,28 +778,6 @@ func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {
 		ColorIndex:      state.ColorIndexFor(string(ev.Sender)),
 		Resolved:        true,
 	}
-}
-
-func cleanReplySnippet(body string, isRedacted bool) string {
-	if isRedacted {
-		return ""
-	}
-	clean := event.TrimReplyFallbackText(body)
-	clean = strings.ReplaceAll(clean, "\r\n", "\n")
-	clean = strings.ReplaceAll(clean, "\r", "\n")
-	parts := strings.Split(clean, "\n")
-	var nonEmpty []string
-	for _, p := range parts {
-		if t := strings.TrimSpace(p); t != "" {
-			nonEmpty = append(nonEmpty, t)
-		}
-	}
-	snippet := strings.Join(nonEmpty, " ")
-	runes := []rune(snippet)
-	if len(runes) > 140 {
-		return string(runes[:140]) + "…"
-	}
-	return snippet
 }
 
 // parseReplyFallback extracts sender and snippet hints from a legacy Matrix
@@ -836,7 +814,7 @@ func parseReplyFallback(rawBody string) (id.UserID, string) {
 			parts = append(parts, q)
 		}
 	}
-	return sender, cleanReplySnippet(strings.Join(parts, " "), false)
+	return sender, state.ReplySnippet(strings.Join(parts, " "), false)
 }
 
 // upsertSingleEvent converts ev and writes it into the domain store,

@@ -173,12 +173,6 @@ func TestReplyFallbackAndSnippet(t *testing.T) {
 	if snippet != "First line Second line" {
 		t.Fatalf("snippet = %q, want %q", snippet, "First line Second line")
 	}
-	if got := cleanReplySnippet("", false); got != "" {
-		t.Fatalf("empty snippet = %q, want empty", got)
-	}
-	if got := cleanReplySnippet("secret", true); got != "" {
-		t.Fatalf("redacted snippet = %q, want empty", got)
-	}
 }
 
 func TestRoomLRUPinnedProtection(t *testing.T) {
