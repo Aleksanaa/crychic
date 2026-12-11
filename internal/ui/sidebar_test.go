@@ -253,4 +253,9 @@ func TestHomeTimelineDividerAfterFavourites(t *testing.T) {
 	a.NotifyStateChanged()
 	app.Advance(0)
 	app.Find("id:home-timeline-divider")
+	// Favourites are pinned rows without a header to collapse.
+	if app.Exists("text:Favourites") {
+		t.Fatal("favourites should have no section header")
+	}
+	app.Find("text:Fav")
 }

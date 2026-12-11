@@ -86,12 +86,10 @@ sidebarSortName: 按名称排序
 sidebarShowSpaceRooms: 显示空间内的房间
 sidebarJoinRoom: 加入房间
 sidebarSearchMessages: 搜索消息
-sidebarFavourites: 收藏
 sidebarRooms: 房间
 sidebarNotJoined: 未加入
 sidebarNotJoinedEmpty: 没有其他房间
 sidebarLowPriority: 低优先级
-sidebarServerNotices: 服务器通知
 sidebarInvites: 邀请
 inviteRowLabel: "{name} 的邀请"
 inviteDirectSubtitle: 邀请你私聊

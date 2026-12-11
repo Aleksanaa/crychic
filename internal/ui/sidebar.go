@@ -150,46 +150,13 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 
 							a.inviteSidebarSection(cx),
 
-							core.Show{
-								When: func() bool { return len(noticesFn()) > 0 },
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Gap: 2},
-										Children: []core.Node{
-											a.sectionHeader(cx, func() string { return locales.SidebarServerNotices(cx) }, a.noticesCollapsed.Get, a.noticesCollapsed.Set),
-											core.Show{
-												When: func() bool { return !a.noticesCollapsed.Get() },
-												Then: func(cx *core.Scope) core.Node {
-													return core.Each(noticesFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
-														return a.roomRow(cx, item)
-													})
-												},
-											},
-										},
-									}
-								},
-							},
-
-							// Favourites section
-							core.Show{
-								When: func() bool { return len(favsFn()) > 0 },
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Gap: 2},
-										Children: []core.Node{
-											a.sectionHeader(cx, func() string { return locales.SidebarFavourites(cx) }, a.favCollapsed.Get, a.favCollapsed.Set),
-											core.Show{
-												When: func() bool { return !a.favCollapsed.Get() },
-												Then: func(cx *core.Scope) core.Node {
-													return core.Each(favsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
-														return a.roomRow(cx, item)
-													})
-												},
-											},
-										},
-									}
-								},
-							},
+							// Pinned rows: server notices, then favourites. They stay visible, so they have no header to collapse.
+							core.Each(noticesFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+								return a.roomRow(cx, item)
+							}),
+							core.Each(favsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
+								return a.roomRow(cx, item)
+							}),
 
 							// Rooms section, left out when every room of the space sits in a sub-space group.
 							// Home lists them as one timeline without a header.

@@ -145,12 +145,10 @@ sidebarSortName: Sort by name
 sidebarShowSpaceRooms: Show rooms from spaces
 sidebarJoinRoom: Join room
 sidebarSearchMessages: Search messages
-sidebarFavourites: Favourites
 sidebarRooms: Rooms
 sidebarNotJoined: Not Joined
 sidebarNotJoinedEmpty: No other rooms
 sidebarLowPriority: Low Priority
-sidebarServerNotices: Server Notices
 sidebarInvites: Invites
 inviteRowLabel: "Invite to {name}"
 inviteDirectSubtitle: Invited you to chat

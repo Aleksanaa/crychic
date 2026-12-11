@@ -75,7 +75,7 @@ func TestServerNoticeCardOnlyInServerNoticesRoom(t *testing.T) {
 		t.Fatalf("contact rows = %d, want 1", got)
 	}
 	texts := app.Texts()
-	for _, want := range []string{"Server Notices", "This server has reached its monthly active user limit", "Limit reached"} {
+	for _, want := range []string{"This server has reached its monthly active user limit", "Limit reached"} {
 		if !slices.Contains(texts, want) {
 			t.Fatalf("missing %q in %v", want, texts)
 		}
