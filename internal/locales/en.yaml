@@ -49,6 +49,18 @@ appearanceFlavorLeaf:
 appearanceFlavorLean:
   message: Lean
   description: Sy Colors variant with lean accents.
+appearancePalette:
+  message: Palette
+  description: Title of the palette editor that previews and changes the active color scheme's colors for this session.
+appearancePaletteCopy:
+  message: Copy colors
+  description: Tooltip of the palette editor's button that copies every color of the active palette as text.
+appearancePaletteCopied:
+  message: Palette colors copied
+  description: Toast shown after the palette editor copies the active palette.
+appearancePaletteReset:
+  message: Reset
+  description: Tooltip of the palette editor's button that puts every color back to the scheme's own.
 accentBlue: Blue
 accentLavender: Lavender
 accentMauve: Mauve

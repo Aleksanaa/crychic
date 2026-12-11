@@ -15,6 +15,10 @@ appearanceContrastMedium: 适中
 appearanceContrastSoft: 柔和
 appearanceFlavorLeaf: 若叶色
 appearanceFlavorLean: 空色
+appearancePalette: 调色盘
+appearancePaletteCopy: 复制颜色
+appearancePaletteCopied: 已复制调色盘颜色
+appearancePaletteReset: 重置
 accentBlue: 蓝色
 accentLavender: 薰衣草
 accentMauve: 紫红

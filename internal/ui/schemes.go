@@ -223,6 +223,15 @@ func schemeGroups() [][]SchemeInfo {
 // scheme, appearance polarity, and optional accent override.
 func PaletteForScheme(scheme config.ColorSchemeID, dark bool, accent config.AccentChoice) Palette {
 	info := schemeInfoFor(scheme)
+	if p, ok := paletteOverride(info.ID, dark, accent); ok {
+		return p
+	}
+	return basePaletteFor(info, dark, accent)
+}
+
+// basePaletteFor maps the scheme's palette onto the Catppuccin ramp, cached per
+// scheme, polarity and accent.
+func basePaletteFor(info SchemeInfo, dark bool, accent config.AccentChoice) Palette {
 	key := paletteKey{scheme: info.ID, dark: dark, accent: accent}
 
 	paletteCacheMu.RLock()

@@ -449,6 +449,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.rootCx = cx
 	a.scopeMu.Unlock()
 	a.initThemeSignals(cx, prefs)
+	a.paletteEditorSetup(cx)
 	cx.SetTheme(BuildThemeFor(prefs.ColorScheme, prefs.Accent))
 	cx.SetAppearance(coreAppearance(prefs.Appearance))
 	if prefs.Language != "" {
@@ -684,6 +685,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.verificationDialog(cx),
 					a.imageLightboxDialog(cx),
 					a.messageExportOverlay(cx),
+					a.paletteEditorDialog(cx),
 					a.toastOverlay(cx),
 					a.diagnosticBanner(cx),
 				},
