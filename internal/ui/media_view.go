@@ -173,12 +173,23 @@ func (a *App) pictureView(current func() *matrix.MediaImage, spec mediaViewSpec,
 				Then: func(cx *core.Scope) core.Node { return a.vectorPixelsView(cx, current, vector, spec) },
 				Else: func(*core.Scope) core.Node {
 					image := func(still bool) func(*core.Scope) core.Node {
-						return func(*core.Scope) core.Node {
+						return func(cx *core.Scope) core.Node {
+							// Until the picture decodes, its box shows a faint
+							// fill in place, as GTK's pictures do while loading.
+							loaded := core.NewSignal(cx, false)
 							return core.Image{
 								SourceFunc: func() core.ImageSource { return mediaImageSource(current()) },
 								ResizeMode: spec.Fit,
-								Style:      spec.Style,
-								Still:      still,
+								StyleFunc: func() core.Style {
+									st := spec.Style
+									if !loaded.Get() && st.Background == 0 {
+										st.Background = a.palette().HoverBG
+									}
+									return st
+								},
+								Still:       still,
+								OnLoadStart: func() { loaded.Set(false) },
+								OnLoad:      func(core.Size) { loaded.Set(true) },
 							}
 						}
 					}
