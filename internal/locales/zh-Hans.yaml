@@ -93,7 +93,6 @@ sidebarSortActivity: 按最近活跃排序
 sidebarSortUnreadFirst: 未读优先
 sidebarSortName: 按名称排序
 sidebarShowSpaceRooms: 显示空间内的房间
-sidebarJoinRoom: 加入房间
 sidebarSearch: 搜索
 sidebarRooms: 房间
 sidebarNotJoined: 未加入
@@ -1180,8 +1179,6 @@ msgAddedStickerPack: 已添加贴纸包
 
 # Modals & image editor
 modalJoinedTarget: "已加入 {target}"
-modalJoinDesc: 输入房间地址或 ID。
-modalJoinAddressLabel: 地址
 modalJoining: 正在加入…
 modalJoinButton: 加入
 modalSearchTitle: 搜索此房间
@@ -1246,8 +1243,9 @@ modalDeleteDesc: 此消息将为房间中的所有人永久删除。
 modalDeleteReasonPlaceholder: 为什么删除这条消息？
 modalForwardTitle: 转发消息
 globalSearchTitle: 搜索
-globalSearchPlaceholder: 搜索房间
+globalSearchPlaceholder: 搜索房间或输入地址
 globalSearchJoined: 已加入
+globalSearchJoinAddress: 按地址加入
 globalSearchOtherServer: 其他服务器
 globalSearchScopeRooms: 房间
 globalSearchScopePeople: 用户

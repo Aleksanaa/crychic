@@ -24,22 +24,48 @@ func TestGlobalSearchRows(t *testing.T) {
 	joined := []state.Room{{ID: "!a:x.org"}}
 	public := []matrix.DirectoryRoom{{RoomID: "!a:x.org", Joined: true}, {RoomID: "!b:x.org"}}
 
-	got := keys(globalSearchRows(joined, public, false))
+	got := keys(globalSearchRows("", joined, public, false))
 	want := []string{"header-joined", "joined:!a:x.org", "header-public", "public:!b:x.org"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("rows = %v, want %v", got, want)
 	}
 
-	got = keys(globalSearchRows(nil, public, true))
+	got = keys(globalSearchRows("", nil, public, true))
 	want = []string{"header-public", "public:!a:x.org", "public:!b:x.org", "status"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("loading rows = %v, want %v", got, want)
 	}
 
-	got = keys(globalSearchRows(joined, public[:1], false))
+	got = keys(globalSearchRows("", joined, public[:1], false))
 	want = []string{"header-joined", "joined:!a:x.org", "header-public", "status"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("rows without other public rooms = %v, want %v", got, want)
+	}
+
+	got = keys(globalSearchRows("#new:x.org", joined, nil, false))
+	want = []string{"address:#new:x.org", "header-joined", "joined:!a:x.org", "header-public", "status"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("address rows = %v, want %v", got, want)
+	}
+	aliased := []state.Room{{ID: "!a:x.org", CanonicalAlias: "#a:x.org"}}
+	if got := keys(globalSearchRows("#A:x.org", aliased, nil, false)); got[0] != "header-joined" {
+		t.Fatalf("a joined room's address must not be offered to join: %v", got)
+	}
+}
+
+func TestRoomAddress(t *testing.T) {
+	for q, want := range map[string]string{
+		" #room:x.org ": "#room:x.org",
+		"!abc:x.org":    "!abc:x.org",
+		"!abc":          "!abc",
+		"#room":         "",
+		"!":             "",
+		"#a b:x.org":    "",
+		"room":          "",
+	} {
+		if got := roomAddress(q); got != want {
+			t.Errorf("roomAddress(%q) = %q, want %q", q, got, want)
+		}
 	}
 }
 

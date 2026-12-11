@@ -13,11 +13,8 @@ import (
 
 // modalState holds the open state and targets of App dialogs.
 type modalState struct {
-	joinOpen          *core.Signal[bool]
 	globalSearchOpen  *core.Signal[bool]
 	globalSearchScope *core.Signal[globalSearchScope]
-	joinTarget        *core.Signal[string]
-	joinVia           joinVia
 	settingsOpen      *core.Signal[bool]
 	settingsTab       *core.Signal[string]
 	downloadsOpen     *core.Signal[bool]

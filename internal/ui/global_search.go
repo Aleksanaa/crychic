@@ -35,6 +35,8 @@ const (
 	globalSearchHeader globalSearchRowKind = iota
 	globalSearchJoined
 	globalSearchPublic
+	// globalSearchAddress joins the room address or ID typed in the search.
+	globalSearchAddress
 	globalSearchUser
 	// globalSearchStatus closes the directory results while they load, fail
 	// or match nothing.
@@ -62,6 +64,7 @@ type globalSearchRow struct {
 	room    state.Room
 	public  matrix.DirectoryRoom
 	user    matrix.DirectoryUser
+	address string
 }
 
 func (r globalSearchRow) key() string {
@@ -77,12 +80,14 @@ func (r globalSearchRow) key() string {
 		return "public:" + string(r.public.RoomID)
 	case globalSearchUser:
 		return "user:" + string(r.user.UserID)
+	case globalSearchAddress:
+		return "address:" + r.address
 	}
 	return "status"
 }
 
 func (r globalSearchRow) selectable() bool {
-	return r.kind == globalSearchJoined || r.kind == globalSearchPublic || r.kind == globalSearchUser
+	return r.kind != globalSearchHeader && r.kind != globalSearchStatus
 }
 
 func (r globalSearchRow) title() string {
@@ -96,6 +101,8 @@ func (r globalSearchRow) title() string {
 			return r.user.DisplayName
 		}
 		return string(r.user.UserID)
+	case globalSearchAddress:
+		return r.address
 	}
 	return ""
 }
@@ -123,16 +130,36 @@ func (r globalSearchRow) colorIndex() int {
 		return r.room.ColorIndex
 	case globalSearchPublic:
 		return state.ColorIndexFor(string(r.public.RoomID))
+	case globalSearchAddress:
+		return state.ColorIndexFor(r.address)
 	}
 	return state.ColorIndexFor(string(r.user.UserID))
 }
 
-// globalSearchRows lists the joined rooms, then the public rooms not already
-// listed among them, then a status row when status is set or no public room
-// is left.
-func globalSearchRows(joined []state.Room, public []matrix.DirectoryRoom, status bool) []globalSearchRow {
+// roomAddress returns query as a room address (#alias:server) or room ID
+// (!id), or "" when it is neither.
+func roomAddress(query string) string {
+	q := strings.TrimSpace(query)
+	switch {
+	case strings.HasPrefix(q, "#") && strings.Contains(q, ":") && !strings.ContainsAny(q, " 	"):
+		return q
+	case strings.HasPrefix(q, "!") && len(q) > 1 && !strings.ContainsAny(q, " 	"):
+		return q
+	}
+	return ""
+}
+
+// globalSearchRows lists the typed address unless a joined room has it, the
+// joined rooms, then the public rooms not already listed among them, then a
+// status row when status is set or no public room is left.
+func globalSearchRows(address string, joined []state.Room, public []matrix.DirectoryRoom, status bool) []globalSearchRow {
 	var rows []globalSearchRow
 	listed := make(map[id.RoomID]bool, len(joined))
+	if address != "" && !slices.ContainsFunc(joined, func(r state.Room) bool {
+		return string(r.ID) == address || strings.EqualFold(string(r.CanonicalAlias), address)
+	}) {
+		rows = append(rows, globalSearchRow{kind: globalSearchAddress, address: address})
+	}
 	if len(joined) > 0 {
 		rows = append(rows, globalSearchRow{kind: globalSearchHeader, section: globalSearchSectionJoined})
 		for _, r := range joined {
@@ -275,7 +302,8 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	page := core.NewSignal[*globalSearchPage](cx, nil)
 	loading := core.NewSignal(cx, false)
 	errText := core.NewSignal(cx, "")
-	joining := core.NewSignal[id.RoomID](cx, "")
+	// joining is the key of the row being joined.
+	joining := core.NewSignal(cx, "")
 	listRef := new(core.Ref)
 	var gen uint64
 	var stopTimer func() bool
@@ -424,7 +452,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		if p := page.Get(); p != nil {
 			public = p.rooms
 		}
-		return globalSearchRows(joined, public, status)
+		return globalSearchRows(roomAddress(query.Get()), joined, public, status)
 	}, nil)
 	rowAt := func(i int) (globalSearchRow, bool) {
 		rows := rowsMemo.Get()
@@ -441,6 +469,38 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		query.Set("")
 		selected.Set("")
 		joining.Set("")
+	}
+	// join joins target through the server whose directory is searched,
+	// showing progress on the row keyed key.
+	join := func(key, target, name string, isSpace bool) {
+		if joining.GetUntracked() != "" || a.matrix == nil {
+			return
+		}
+		joining.Set(key)
+		var via []string
+		if srv := server.GetUntracked(); srv != "" {
+			via = []string{srv}
+		}
+		go func() {
+			rid, err := a.matrix.JoinRoom(context.Background(), target, via)
+			cx.Post(func() {
+				if joining.GetUntracked() != key {
+					return
+				}
+				joining.Set("")
+				if err != nil {
+					a.showToast(locales.GlobalSearchJoinFailed(cx, name, formatMatrixError(locales.For(cx), err)))
+					return
+				}
+				closeDialog()
+				if isSpace {
+					a.navigateSpace(rid)
+				} else {
+					a.navigateRoom(rid)
+				}
+				a.showToast(locales.ModalJoinedTarget(cx, name))
+			})
+		}()
 	}
 	activate := func(r globalSearchRow) {
 		switch r.kind {
@@ -461,39 +521,13 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 				}
 				return
 			}
-			if joining.GetUntracked() != "" || a.matrix == nil {
-				return
-			}
-			joining.Set(d.RoomID)
-			var via []string
-			if srv := server.GetUntracked(); srv != "" {
-				via = []string{srv}
-			}
 			target := string(d.RoomID)
 			if d.Alias != "" {
 				target = string(d.Alias)
 			}
-			name := publicRoomName(d)
-			go func() {
-				rid, err := a.matrix.JoinRoom(context.Background(), target, via)
-				cx.Post(func() {
-					if joining.GetUntracked() != d.RoomID {
-						return
-					}
-					joining.Set("")
-					if err != nil {
-						a.showToast(locales.GlobalSearchJoinFailed(cx, name, formatMatrixError(locales.For(cx), err)))
-						return
-					}
-					closeDialog()
-					if d.IsSpace {
-						a.navigateSpace(rid)
-					} else {
-						a.navigateRoom(rid)
-					}
-					a.showToast(locales.ModalJoinedTarget(cx, name))
-				})
-			}()
+			join(r.key(), target, publicRoomName(d), d.IsSpace)
+		case globalSearchAddress:
+			join(r.key(), r.address, r.address, false)
 		}
 	}
 	selectedIndex := func() int {
@@ -895,7 +929,7 @@ func (a *App) globalSearchEntryRow(
 	cx *core.Scope,
 	item func() globalSearchRow,
 	selected func() string,
-	joining func() id.RoomID,
+	joining func() string,
 	activate func(globalSearchRow),
 ) core.Node {
 	name := func() string { return item().title() }
@@ -909,6 +943,8 @@ func (a *App) globalSearchEntryRow(
 				return ""
 			}
 			return string(r.user.UserID)
+		case globalSearchAddress:
+			return locales.GlobalSearchJoinAddress(cx)
 		}
 		members := locales.MembersCount(cx, r.public.Members)
 		if r.public.Alias != "" {
@@ -921,7 +957,7 @@ func (a *App) globalSearchEntryRow(
 	color := func() int { return item().colorIndex() }
 	isJoining := func() bool {
 		r := item()
-		return r.kind == globalSearchPublic && r.public.RoomID == joining()
+		return r.key() == joining()
 	}
 	return core.View{
 		LabelFunc: name,

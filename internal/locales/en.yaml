@@ -154,7 +154,6 @@ sidebarSortActivity: Sort by activity
 sidebarSortUnreadFirst: Unread first
 sidebarSortName: Sort by name
 sidebarShowSpaceRooms: Show rooms from spaces
-sidebarJoinRoom: Join room
 sidebarSearch: Search
 sidebarRooms: Rooms
 sidebarNotJoined: Not Joined
@@ -1262,8 +1261,6 @@ msgAddedStickerPack: Added sticker pack
 
 # Modals & image editor
 modalJoinedTarget: "Joined {target}"
-modalJoinDesc: Enter a room address or ID.
-modalJoinAddressLabel: Address
 modalJoining: Joining...
 modalJoinButton: Join
 modalSearchTitle: Search This Room
@@ -1328,8 +1325,9 @@ modalDeleteDesc: This message will be permanently deleted for everyone in the ro
 modalDeleteReasonPlaceholder: Why is this message being deleted?
 modalForwardTitle: Forward Message
 globalSearchTitle: Search
-globalSearchPlaceholder: Search rooms
+globalSearchPlaceholder: Search rooms or enter an address
 globalSearchJoined: Joined
+globalSearchJoinAddress: Join by address
 globalSearchOtherServer: Other server
 globalSearchScopeRooms: Rooms
 globalSearchScopePeople: People

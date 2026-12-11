@@ -88,7 +88,7 @@ func (a *App) spaceRail(cx *core.Scope) core.Node {
 					core.View{
 						LabelFunc: func() string { return locales.SpaceJoinTooltip(cx) },
 						Tooltip:   a.tooltipFunc(func() string { return locales.SpaceJoinTooltip(cx) }),
-						OnPress:   func(core.PressEvent) { a.joinOpen.Set(true) },
+						OnPress:   func(core.PressEvent) { a.openGlobalSearch() },
 						StyleFunc: func() core.Style {
 							p := a.palette()
 							return core.Style{

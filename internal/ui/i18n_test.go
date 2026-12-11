@@ -46,7 +46,7 @@ func TestLanguageSettingLiveSwitchAndPersist(t *testing.T) {
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 	// Sidebar chrome starts in English.
-	requireTexts(t, app, "Outer Space", "Join room")
+	requireTexts(t, app, "Outer Space", "Search")
 
 	a.openSettingsTab("appearance")
 	app.Advance(0)
@@ -60,7 +60,7 @@ func TestLanguageSettingLiveSwitchAndPersist(t *testing.T) {
 	app.Advance(0)
 
 	// Open settings dialog and underlying sidebar both update live without closing.
-	requireTexts(t, app, "配色方案", "简体中文", "主页", "加入房间")
+	requireTexts(t, app, "配色方案", "简体中文", "主页", "搜索")
 
 	a.prefsStore.Flush()
 	if got := config.LoadPreferences(cfgDir).Language; got != "zh-Hans" {
@@ -692,14 +692,12 @@ func TestStage4ModalsAndPanesLocalized(t *testing.T) {
 	a.downloadsOpen.Set(false)
 	app.Advance(0)
 
-	// Join Room dialog.
-	a.joinOpen.Set(true)
+	// Global search dialog, room scope.
+	a.openGlobalSearch()
 	app.Advance(0)
-	requireText("加入房间")
-	requireText("地址")
-	requireText("取消")
-	requireText("加入")
-	a.joinOpen.Set(false)
+	requireText("已加入")
+	requireText("公开房间")
+	a.globalSearchOpen.Set(false)
 	app.Advance(0)
 
 	// Pinned Messages dialog (empty).
@@ -888,12 +886,12 @@ func TestStage5PseudoLocaleAndNarrowLayout(t *testing.T) {
 	app.Key("escape")
 	app.Advance(0)
 
-	// Join Room dialog under en-XA.
-	a.joinOpen.Set(true)
+	// Global search dialog under en-XA.
+	a.openGlobalSearch()
 	app.Advance(0)
-	requireText(pseudo.RoomJoin())
-	requireText(pseudo.ModalJoinDesc())
-	a.joinOpen.Set(false)
+	requireText(pseudo.GlobalSearchTitle())
+	requireText(pseudo.GlobalSearchPublic())
+	a.globalSearchOpen.Set(false)
 	app.Advance(0)
 
 	// 2. Narrow compact widths (<720pt) in both zh-Hans and en-XA.
