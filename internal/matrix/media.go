@@ -38,12 +38,14 @@ const (
 	permanentBackoff = 15 * time.Minute
 )
 
-// MediaImage is decoded media ready to show: the bytes of an animated GIF,
-// WebP or APNG for native playback, the source of an SVG document for the
-// UI to draw as vectors, or a static RGBA bitmap.
+// MediaImage is media ready to show: the bytes of an animated GIF, WebP or
+// APNG for native playback, the source of an SVG document for the UI to
+// draw as vectors, the bytes of a still picture, which the UI decodes at
+// the size it shows it, or, for a use that needs them, its RGBA pixels.
 type MediaImage struct {
 	Animated []byte
 	SVG      []byte
+	Still    []byte
 	RGBA     *image.RGBA
 }
 
@@ -56,6 +58,8 @@ func (mi *MediaImage) memBytes() int64 {
 		return int64(len(mi.RGBA.Pix))
 	case mi.SVG != nil:
 		return int64(len(mi.SVG))
+	case mi.Still != nil:
+		return int64(len(mi.Still))
 	default:
 		return int64(len(mi.Animated))
 	}

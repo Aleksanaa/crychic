@@ -203,8 +203,8 @@ func TestFetchFallsBackToDownloadWhenThumbnailUnsupported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b := mi.RGBA.Bounds(); b.Dx() != 96 || b.Dy() != 48 {
-		t.Fatalf("avatar size = %dx%d, want 96x48", b.Dx(), b.Dy())
+	if mi.Still == nil || mi.RGBA != nil {
+		t.Fatalf("avatar = %d still bytes, RGBA %v; want still bytes", len(mi.Still), mi.RGBA != nil)
 	}
 	want := []string{"/_matrix/client/v1/media/thumbnail/example.org/a", "/_matrix/client/v1/media/download/example.org/a"}
 	if strings.Join(paths, ",") != strings.Join(want, ",") {

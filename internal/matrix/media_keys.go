@@ -119,6 +119,9 @@ type mediaRequest struct {
 	maxEdge int
 	// animated keeps animated images as bytes for native playback.
 	animated bool
+	// pixels decodes a still picture to RGBA, for a use that needs its
+	// pixels rather than showing it as an image.
+	pixels bool
 	// keep stores the result in L1.
 	keep bool
 	// small sends the download through the short-timeout avatar client.
@@ -250,9 +253,13 @@ func (ref MediaRef) request() mediaRequest {
 		if vectorMIME(ref.MIME) {
 			return originalRequest(ref.MXC, ref.File)
 		}
-		return imageRequest(ref.MXC, ref.File, ref.Size, false)
+		req := imageRequest(ref.MXC, ref.File, ref.Size, false)
+		req.pixels = true
+		return req
 	case MediaOriginal:
-		return originalRequest(ref.MXC, ref.File)
+		req := originalRequest(ref.MXC, ref.File)
+		req.pixels = true
+		return req
 	}
 	animated := animatableMIME(ref.MIME)
 	if ref.Animated != nil {

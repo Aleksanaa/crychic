@@ -82,8 +82,9 @@ func TestFetchAvatarKeepsRequestedSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b := mi.RGBA.Bounds(); b.Dx() != 96 || b.Dy() != 48 {
-		t.Fatalf("avatar size = %dx%d, want 96x48", b.Dx(), b.Dy())
+	// The UI decodes an avatar's bytes at the size it shows it.
+	if !bytes.Equal(mi.Still, buf.Bytes()) || mi.RGBA != nil {
+		t.Fatalf("avatar = %d still bytes, RGBA %v; want the cached bytes", len(mi.Still), mi.RGBA != nil)
 	}
 }
 

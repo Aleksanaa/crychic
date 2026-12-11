@@ -51,7 +51,7 @@ func DecodeLocalMedia(path string, maxEdge int) (*MediaImage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return decodeMedia(raw, maxEdge, false)
+	return decodeMedia(raw, maxEdge, false, true)
 }
 
 type progressReadSeekCloser struct {
@@ -415,7 +415,7 @@ func (m *MediaManager) UploadMedia(
 		if m.cache != nil && int64(len(shown)) <= maxAttachmentCacheBytes {
 			_ = m.cache.PutMedia(context.Background(), req.diskKey, shownMIME, shown)
 		}
-		if mi, err := decodeMedia(shown, req.maxEdge, req.animated); err == nil {
+		if mi, err := decodeMedia(shown, req.maxEdge, req.animated, req.pixels); err == nil {
 			m.storeMem(req.memKey, mi)
 		}
 	}

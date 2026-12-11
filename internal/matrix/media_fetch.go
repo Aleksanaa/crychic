@@ -137,8 +137,13 @@ func (m *MediaManager) load(ctx context.Context, req mediaRequest) (*MediaImage,
 
 // decodeBounded decodes in one of decodeSem's slots, so opening large
 // sticker or emoji packs never saturates every CPU core, and a large
-// picture also waits for largeDecodeSem's.
+// picture also waits for largeDecodeSem's. A still picture whose pixels
+// the request does not need stays bytes, for the UI to decode at the size
+// it shows it.
 func (m *MediaManager) decodeBounded(ctx context.Context, data []byte, req mediaRequest) (*MediaImage, error) {
+	if !req.pixels {
+		return decodeMedia(data, req.maxEdge, req.animated, false)
+	}
 	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && int64(cfg.Width)*int64(cfg.Height) >= largeDecodePixels {
 		select {
 		case m.largeDecodeSem <- struct{}{}:
@@ -153,14 +158,14 @@ func (m *MediaManager) decodeBounded(ctx context.Context, data []byte, req media
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	return decodeMedia(data, req.maxEdge, req.animated)
+	return decodeMedia(data, req.maxEdge, req.animated, true)
 }
 
 // decodeMedia turns fetched bytes into a MediaImage. An SVG stays a
 // document. With animated set, an animated image stays as bytes for native
-// playback; anything else decodes to a bitmap within maxEdge (0 keeps the
-// full size).
-func decodeMedia(data []byte, maxEdge int, animated bool) (*MediaImage, error) {
+// playback. A still picture stays bytes too, unless pixels is set: then it
+// decodes to a bitmap within maxEdge (0 keeps the full size).
+func decodeMedia(data []byte, maxEdge int, animated, pixels bool) (*MediaImage, error) {
 	if isSVG(data) {
 		doc, err := svgSource(data)
 		if err != nil {
@@ -170,6 +175,9 @@ func decodeMedia(data []byte, maxEdge int, animated bool) (*MediaImage, error) {
 	}
 	if animated && len(data) <= maxAnimatedImageBytes && isAnimatedImage(data) {
 		return &MediaImage{Animated: data}, nil
+	}
+	if !pixels {
+		return &MediaImage{Still: data}, nil
 	}
 	rgba, err := decodeAndScaleToRGBA(data, maxEdge)
 	if err != nil {

@@ -61,7 +61,7 @@ func TestLooksLikeSVG(t *testing.T) {
 
 func TestDecodeMediaKeepsSVGDocuments(t *testing.T) {
 	for name, data := range map[string][]byte{"svg": []byte(testSVG), "svgz": gzipBytes(t, []byte(testSVG))} {
-		mi, err := decodeMedia(data, 64, true)
+		mi, err := decodeMedia(data, 64, true, true)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -73,7 +73,7 @@ func TestDecodeMediaKeepsSVGDocuments(t *testing.T) {
 
 func TestDecodeMediaRefusesInflatedSVGBomb(t *testing.T) {
 	doc := append([]byte("<svg>"), bytes.Repeat([]byte(" "), maxSVGBytes)...)
-	if _, err := decodeMedia(gzipBytes(t, doc), 0, false); !errors.Is(err, errSVGTooLarge) {
+	if _, err := decodeMedia(gzipBytes(t, doc), 0, false, true); !errors.Is(err, errSVGTooLarge) {
 		t.Fatalf("decodeMedia(bomb) err = %v, want errSVGTooLarge", err)
 	}
 }

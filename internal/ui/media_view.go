@@ -172,10 +172,21 @@ func (a *App) pictureView(current func() *matrix.MediaImage, spec mediaViewSpec,
 				When: func() bool { return vector() != nil },
 				Then: func(cx *core.Scope) core.Node { return a.vectorPixelsView(cx, current, vector, spec) },
 				Else: func(*core.Scope) core.Node {
-					return core.Image{
-						SourceFunc: func() core.ImageSource { return mediaImageSource(current()) },
-						ResizeMode: spec.Fit,
-						Style:      spec.Style,
+					image := func(still bool) func(*core.Scope) core.Node {
+						return func(*core.Scope) core.Node {
+							return core.Image{
+								SourceFunc: func() core.ImageSource { return mediaImageSource(current()) },
+								ResizeMode: spec.Fit,
+								Style:      spec.Style,
+								Still:      still,
+							}
+						}
+					}
+					// A still picture's bytes may hold an animation it does not play.
+					return core.Show{
+						When: func() bool { mi := current(); return mi != nil && mi.Still != nil },
+						Then: image(true),
+						Else: image(false),
 					}
 				},
 			}
@@ -236,6 +247,8 @@ func mediaImageSource(mi *matrix.MediaImage) core.ImageSource {
 		return core.ImageSource{}
 	case len(mi.Animated) > 0:
 		return core.ImageSource{Data: mi.Animated}
+	case len(mi.Still) > 0:
+		return core.ImageSource{Data: mi.Still}
 	case mi.RGBA != nil:
 		return core.ImageSource{Pixels: mi.RGBA, Version: 1, Frozen: true}
 	}
