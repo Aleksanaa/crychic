@@ -51,7 +51,7 @@ func isRoomMuteRule(rule *pushrules.PushRule, roomID id.RoomID) bool {
 		return false
 	}
 	cond := rule.Conditions[0]
-	return cond != nil && cond.Kind == pushrules.KindEventMatch && cond.Key == "room_id" && cond.Pattern == string(roomID)
+	return cond != nil && cond.Kind == pushrules.KindEventMatch && cond.Key == "room_id" && cond.Pattern != nil && *cond.Pattern == string(roomID)
 }
 
 // SetRoomNotifyLevel writes roomID's notification level to the account's push
@@ -69,7 +69,7 @@ func (s *Service) SetRoomNotifyLevel(ctx context.Context, roomID id.RoomID, leve
 	if level == state.RoomNotifyMute {
 		err = cli.PutPushRule(ctx, "global", pushrules.OverrideRule, rid, &mautrix.ReqPutPushRule{
 			Actions:    []*pushrules.PushAction{},
-			Conditions: []*pushrules.PushCondition{{Kind: pushrules.KindEventMatch, Key: "room_id", Pattern: rid}},
+			Conditions: []*pushrules.PushCondition{{Kind: pushrules.KindEventMatch, Key: "room_id", Pattern: &rid}},
 		})
 	} else {
 		err = writeRoomRule(ctx, cli, rid, level)

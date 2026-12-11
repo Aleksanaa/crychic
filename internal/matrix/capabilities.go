@@ -77,27 +77,28 @@ func parseServerCapabilities(caps *mautrix.RespCapabilities, media *mautrix.Resp
 	if media != nil && media.UploadSize > 0 {
 		out.UploadSizeLimit = media.UploadSize
 	}
-	if caps == nil {
+	if caps == nil || caps.Capabilities == nil {
 		return out
 	}
+	c := caps.Capabilities
 	// m.profile_fields supersedes the deprecated m.set_displayname and m.set_avatar_url.
-	rawPF := caps.Custom["m.profile_fields"]
+	rawPF := c.Custom["m.profile_fields"]
 	if rawPF == nil {
-		rawPF = caps.Custom["uk.tcpip.msc4133.profile_fields"]
+		rawPF = c.Custom["uk.tcpip.msc4133.profile_fields"]
 	}
 	if pf, ok := parseProfileFields(rawPF); ok {
 		out.CanSetDisplayName = pf.canSet("displayname")
 		out.CanSetAvatar = pf.canSet("avatar_url")
 		out.CanSetTimeZone = pf.canSet(profileFieldTimeZone)
 	} else {
-		out.CanSetDisplayName = caps.SetDisplayname.IsEnabled()
-		out.CanSetAvatar = caps.SetAvatarURL.IsEnabled()
+		out.CanSetDisplayName = c.SetDisplayname.IsEnabled()
+		out.CanSetAvatar = c.SetAvatarURL.IsEnabled()
 		// Per Matrix v1.16, when m.profile_fields is absent, custom profile fields are
 		// supported if /versions advertises v1.16+ or MSC4133.
 		out.CanSetTimeZone = versions.Supports(mautrix.FeatureArbitraryProfileFields) ||
 			versions.Supports(mautrix.FeatureUnstableProfileFields)
 	}
-	if rv := caps.RoomVersions; rv != nil && rv.Default != "" {
+	if rv := c.RoomVersions; rv != nil && rv.Default != "" {
 		out.DefaultRoomVersion = id.RoomVersion(rv.Default)
 		out.StableRoomVersions = append(out.StableRoomVersions, out.DefaultRoomVersion)
 		for v, stability := range rv.Available {

@@ -13,6 +13,7 @@ import (
 
 	"go.mau.fi/gomuks/pkg/hicli"
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
+	"go.mau.fi/util/ptr"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/id"
 	"maunium.net/go/mautrix/pushrules"
@@ -29,7 +30,7 @@ func TestRoomNotifyLevel(t *testing.T) {
 			RuleID:     ruleID,
 			Enabled:    true,
 			Actions:    pushrules.PushActionArray{},
-			Conditions: []*pushrules.PushCondition{{Kind: pushrules.KindEventMatch, Key: "room_id", Pattern: string(roomID)}},
+			Conditions: []*pushrules.PushCondition{{Kind: pushrules.KindEventMatch, Key: "room_id", Pattern: ptr.Ptr(string(roomID))}},
 		}
 	}
 	roomRule := func(actions pushrules.PushActionArray, enabled bool) pushrules.PushRuleMap {

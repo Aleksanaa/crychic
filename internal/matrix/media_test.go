@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"hash/crc32"
 	"image"
@@ -155,7 +156,7 @@ func TestUploadMediaSerializesIsAnimated(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := (&event.Content{Parsed: up.Content, Raw: up.Extra}).MarshalJSON()
+		out, err := json.Marshal(&event.Content{Parsed: up.Content, Raw: up.Extra})
 		if err != nil {
 			t.Fatal(err)
 		}

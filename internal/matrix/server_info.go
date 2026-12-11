@@ -225,14 +225,18 @@ func serverVersionsFrom(resp *mautrix.RespVersions) *ServerVersions {
 
 func serverCapabilityInfoFrom(caps *mautrix.RespCapabilities, media *mautrix.RespMediaConfig, versions *mautrix.RespVersions) *ServerCapabilityInfo {
 	parsed := parseServerCapabilities(caps, media, versions)
+	var c mautrix.Capabilities
+	if caps != nil && caps.Capabilities != nil {
+		c = *caps.Capabilities
+	}
 	out := &ServerCapabilityInfo{
-		ChangePassword:  caps.ChangePassword.IsEnabled(),
+		ChangePassword:  c.ChangePassword.IsEnabled(),
 		SetDisplayName:  parsed.CanSetDisplayName,
 		SetAvatar:       parsed.CanSetAvatar,
-		ThreePIDChanges: caps.ThreePIDChanges.IsEnabled(),
+		ThreePIDChanges: c.ThreePIDChanges.IsEnabled(),
 		UploadSizeLimit: parsed.UploadSizeLimit,
 	}
-	if rv := caps.RoomVersions; rv != nil {
+	if rv := c.RoomVersions; rv != nil {
 		out.DefaultRoomVersion = rv.Default
 		for v, stability := range rv.Available {
 			out.RoomVersions = append(out.RoomVersions, ServerRoomVersion{Version: v, Stable: stability == mautrix.CapRoomVersionStable})
