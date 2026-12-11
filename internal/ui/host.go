@@ -80,6 +80,9 @@ func (a *App) NotifyStateChanged() {
 		return
 	}
 	cx.Post(func() {
+		if a.previewURLEnabled != nil {
+			a.previewURLEnabled.Set(a.serverCapabilities().PreviewURLEnabled)
+		}
 		a.rev.Update(func(n uint64) uint64 { return n + 1 })
 	})
 }

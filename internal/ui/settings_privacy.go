@@ -40,13 +40,13 @@ func (s *settingsState) privacyPage(pageCx *core.Scope) core.Node {
 					pageCx,
 					func() string { return locales.SettingsPrivacyURLPreviews(pageCx) },
 					func() string {
-						if !s.serverCaps().PreviewURLEnabled {
+						if !s.app.previewURLEnabled.Get() {
 							return locales.SettingsPrivacyURLPreviewsUnavailable(pageCx)
 						}
 						return locales.SettingsPrivacyURLPreviewsDesc(pageCx)
 					},
-					func() bool { return s.serverCaps().PreviewURLEnabled && !s.app.disableURLPreviews.Get() },
-					func() bool { return !s.serverCaps().PreviewURLEnabled },
+					func() bool { return s.app.previewURLEnabled.Get() && !s.app.disableURLPreviews.Get() },
+					func() bool { return !s.app.previewURLEnabled.Get() },
 					s.app.setURLPreviews,
 				),
 				s.app.adwSwitchRowFunc(
@@ -54,9 +54,9 @@ func (s *settingsState) privacyPage(pageCx *core.Scope) core.Node {
 					func() string { return locales.SettingsPrivacyURLPreviewsEncrypted(pageCx) },
 					func() string { return locales.SettingsPrivacyURLPreviewsEncryptedDesc(pageCx) },
 					func() bool {
-						return s.serverCaps().PreviewURLEnabled && !s.app.disableURLPreviews.Get() && s.app.urlPreviewsInEncrypted.Get()
+						return s.app.previewURLEnabled.Get() && !s.app.disableURLPreviews.Get() && s.app.urlPreviewsInEncrypted.Get()
 					},
-					func() bool { return !s.serverCaps().PreviewURLEnabled || s.app.disableURLPreviews.Get() },
+					func() bool { return !s.app.previewURLEnabled.Get() || s.app.disableURLPreviews.Get() },
 					s.app.setURLPreviewsInEncrypted,
 				),
 			),
