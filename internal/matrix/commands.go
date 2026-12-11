@@ -46,27 +46,6 @@ var SlashCommands = []SlashCommand{
 	{Name: "discardsession", TakesArgs: false},
 }
 
-// FilterSlashCommands returns slash commands matching query (prefix matches on
-// Name first, then substring matches on Name).
-func FilterSlashCommands(query string) []SlashCommand {
-	q := strings.ToLower(strings.TrimSpace(query))
-	if q == "" {
-		out := make([]SlashCommand, len(SlashCommands))
-		copy(out, SlashCommands)
-		return out
-	}
-	var prefix, other []SlashCommand
-	for _, cmd := range SlashCommands {
-		name := strings.ToLower(cmd.Name)
-		if strings.HasPrefix(name, q) {
-			prefix = append(prefix, cmd)
-		} else if strings.Contains(name, q) {
-			other = append(other, cmd)
-		}
-	}
-	return append(prefix, other...)
-}
-
 // ParseSlashCommand splits a leading-slash message into (name, args, isCommand).
 // Messages starting with "//" are escaped literal text and return isCommand=false.
 func ParseSlashCommand(text string) (name, args string, isCommand bool) {

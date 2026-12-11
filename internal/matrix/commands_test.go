@@ -100,18 +100,3 @@ func TestParseRawMessageContent(t *testing.T) {
 		}
 	}
 }
-
-func TestFilterSlashCommands(t *testing.T) {
-	all := FilterSlashCommands("")
-	if len(all) != len(SlashCommands) {
-		t.Fatalf("empty query returned %d, want %d", len(all), len(SlashCommands))
-	}
-	res := FilterSlashCommands("ki")
-	if len(res) == 0 || res[0].Name != "kick" {
-		t.Fatalf("expected kick first for query 'ki', got %+v", res)
-	}
-	res2 := FilterSlashCommands("ban")
-	if len(res2) < 2 || res2[0].Name != "ban" {
-		t.Fatalf("expected prefix 'ban' before substring 'unban', got %+v", res2)
-	}
-}
