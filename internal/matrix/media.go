@@ -4,7 +4,6 @@
 package matrix
 
 import (
-	"context"
 	"image"
 	"net/http"
 	"sync"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	_ "golang.org/x/image/webp"
+	"golang.org/x/sync/singleflight"
 
 	"crychic/internal/cache"
 )
@@ -63,21 +63,6 @@ func (mi *MediaImage) memBytes() int64 {
 	}
 }
 
-type inflightFetch struct {
-	done  chan struct{}
-	media *MediaImage
-	err   error
-}
-
-func (c *inflightFetch) wait(ctx context.Context) (*MediaImage, error) {
-	select {
-	case <-c.done:
-		return c.media, c.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
 type failedFetch struct {
 	retryAfter time.Time
 }
@@ -104,7 +89,8 @@ type MediaManager struct {
 	// smallMem and largeMem split L1 by entry size (smallMemEntryBytes).
 	smallMem memPool
 	largeMem memPool
-	inFlight map[string]*inflightFetch
+	// group deduplicates concurrent fetches of the same key.
+	group singleflight.Group
 
 	uploadSizeLimit atomic.Int64
 	// rangeSupport holds, per homeserver URL, whether it answers byte
@@ -130,7 +116,6 @@ func NewMediaManager(client mediaSession, cacheStore *cache.Store) *MediaManager
 		largeDecodeSem: make(chan struct{}, 1),
 		smallMem:       newMemPool(maxMemorySmallItems, maxMemorySmallBytes),
 		largeMem:       newMemPool(maxMemoryLargeItems, maxMemoryLargeBytes),
-		inFlight:       make(map[string]*inflightFetch),
 		failed:         make(map[string]failedFetch),
 	}
 }

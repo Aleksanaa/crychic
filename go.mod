@@ -12,6 +12,7 @@ require (
 	go.mau.fi/gomuks v0.2611.1
 	go.mau.fi/util v0.11.2-0.20261205133311-5cfd6c81412a
 	golang.org/x/image v0.48.0
+	golang.org/x/sync v0.25.0
 	maunium.net/go/mautrix v0.33.1-0.20261205133411-249f13e18955
 )
 
@@ -50,7 +51,6 @@ require (
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
-	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.44.0 // indirect

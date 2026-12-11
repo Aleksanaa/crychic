@@ -48,30 +48,38 @@ func (m *MediaManager) fetch(ctx context.Context, req mediaRequest) (*MediaImage
 		}
 		delete(m.failed, req.memKey)
 	}
-	if call := m.inFlight[req.memKey]; call != nil {
-		m.mu.Unlock()
-		return call.wait(ctx)
-	}
-	call := &inflightFetch{done: make(chan struct{})}
-	m.inFlight[req.memKey] = call
 	m.mu.Unlock()
 
-	go m.runFetch(req, call)
-	return call.wait(ctx)
-}
-
-func (m *MediaManager) runFetch(req mediaRequest, call *inflightFetch) {
-	defer func() {
+	ch := m.group.DoChan(req.memKey, func() (any, error) {
+		// Another fetch may have landed between the checks above and this
+		// call becoming the leader; re-check under the lock.
 		m.mu.Lock()
-		delete(m.inFlight, req.memKey)
+		if mi := m.memGetLocked(req.memKey); mi != nil {
+			m.mu.Unlock()
+			return mi, nil
+		}
+		if fail, ok := m.failed[req.memKey]; ok {
+			if time.Now().Before(fail.retryAfter) {
+				m.mu.Unlock()
+				return nil, errMediaBackoff
+			}
+			delete(m.failed, req.memKey)
+		}
 		m.mu.Unlock()
-		close(call.done)
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), req.timeout)
-	defer cancel()
-	call.media, call.err = m.load(ctx, req)
-	if call.err == nil && req.keep {
-		m.storeMem(req.memKey, call.media)
+		ctx, cancel := context.WithTimeout(context.Background(), req.timeout)
+		defer cancel()
+		mi, err := m.load(ctx, req)
+		if err == nil && req.keep {
+			m.storeMem(req.memKey, mi)
+		}
+		return mi, err
+	})
+	select {
+	case res := <-ch:
+		mi, _ := res.Val.(*MediaImage)
+		return mi, res.Err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 
