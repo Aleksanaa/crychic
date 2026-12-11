@@ -96,15 +96,14 @@ func (a *App) forwardSelectedMessages() {
 	a.forwardTarget.Set(req)
 }
 
-// forwardTargetRooms lists the rooms a forward can go to: rooms that are not
-// spaces and that sendable accepts, matching query by name, address, direct
-// chat partner or room ID. Without a query they come in the sidebar's
+// roomsMatching lists the rooms that are not spaces and that keep accepts,
+// matching query by name, address, direct chat partner or room ID. Without a query they come in the sidebar's
 // activity order; with one, rooms whose name or address starts with it come
 // first.
-func forwardTargetRooms(rooms []state.Room, query string, sendable func(id.RoomID) bool) []state.Room {
+func roomsMatching(rooms []state.Room, query string, keep func(id.RoomID) bool) []state.Room {
 	var out []state.Room
 	for _, r := range rooms {
-		if !r.IsSpace && sendable(r.ID) {
+		if !r.IsSpace && keep(r.ID) {
 			out = append(out, r)
 		}
 	}
@@ -235,7 +234,7 @@ func (a *App) forwardDialog(cx *core.Scope) core.Node {
 				}
 			}
 		})
-		return forwardTargetRooms(rooms, query.Get(), func(rid id.RoomID) bool { return ok[rid] })
+		return roomsMatching(rooms, query.Get(), func(rid id.RoomID) bool { return ok[rid] })
 	}, nil)
 	roomAt := func(i int) (state.Room, bool) {
 		rooms := roomsMemo.Get()

@@ -94,6 +94,7 @@ sidebarSortUnreadFirst: 未读优先
 sidebarSortName: 按名称排序
 sidebarShowSpaceRooms: 显示空间内的房间
 sidebarJoinRoom: 加入房间
+sidebarFindRooms: 查找房间
 sidebarSearchMessages: 搜索消息
 sidebarRooms: 房间
 sidebarNotJoined: 未加入
@@ -1245,6 +1246,13 @@ modalDeleteTitle: 删除消息
 modalDeleteDesc: 此消息将为房间中的所有人永久删除。
 modalDeleteReasonPlaceholder: 为什么删除这条消息？
 modalForwardTitle: 转发消息
+globalSearchTitle: 搜索
+globalSearchPlaceholder: 搜索房间
+globalSearchJoined: 已加入
+globalSearchPublic: 公开房间
+globalSearchNoPublic: 没有找到公开房间
+globalSearchPublicFailed: "无法加载公开房间：{err}"
+globalSearchJoinFailed: "无法加入 {room}：{err}"
 modalForwardTitleCount:
   message: "{count, plural, other {转发 # 条消息}}"
 modalForwardSearchPlaceholder: 搜索房间

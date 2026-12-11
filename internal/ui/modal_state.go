@@ -13,18 +13,19 @@ import (
 
 // modalState holds the open state and targets of App dialogs.
 type modalState struct {
-	joinOpen        *core.Signal[bool]
-	joinTarget      *core.Signal[string]
-	joinVia         joinVia
-	settingsOpen    *core.Signal[bool]
-	settingsTab     *core.Signal[string]
-	downloadsOpen   *core.Signal[bool]
-	deleteTarget    *core.Signal[*state.Message]
-	forwardTarget   *core.Signal[*forwardRequest]
-	leaveRoomTarget *core.Signal[id.RoomID]
-	blockInviteRoom *core.Signal[id.RoomID]
-	msgPropsData    *core.Signal[*matrix.MessageSource]
-	sourceDoc       *core.Signal[*sourceDoc]
+	joinOpen         *core.Signal[bool]
+	globalSearchOpen *core.Signal[bool]
+	joinTarget       *core.Signal[string]
+	joinVia          joinVia
+	settingsOpen     *core.Signal[bool]
+	settingsTab      *core.Signal[string]
+	downloadsOpen    *core.Signal[bool]
+	deleteTarget     *core.Signal[*state.Message]
+	forwardTarget    *core.Signal[*forwardRequest]
+	leaveRoomTarget  *core.Signal[id.RoomID]
+	blockInviteRoom  *core.Signal[id.RoomID]
+	msgPropsData     *core.Signal[*matrix.MessageSource]
+	sourceDoc        *core.Signal[*sourceDoc]
 	// serverDetailsName is the remote server whose details are open.
 	serverDetailsName *core.Signal[string]
 	roomSourceTarget  *core.Signal[*roomSourceTarget]

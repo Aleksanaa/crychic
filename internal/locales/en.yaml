@@ -155,6 +155,7 @@ sidebarSortUnreadFirst: Unread first
 sidebarSortName: Sort by name
 sidebarShowSpaceRooms: Show rooms from spaces
 sidebarJoinRoom: Join room
+sidebarFindRooms: Find rooms
 sidebarSearchMessages: Search messages
 sidebarRooms: Rooms
 sidebarNotJoined: Not Joined
@@ -1327,6 +1328,13 @@ modalDeleteTitle: Delete Message
 modalDeleteDesc: This message will be permanently deleted for everyone in the room.
 modalDeleteReasonPlaceholder: Why is this message being deleted?
 modalForwardTitle: Forward Message
+globalSearchTitle: Search
+globalSearchPlaceholder: Search rooms
+globalSearchJoined: Joined
+globalSearchPublic: Public rooms
+globalSearchNoPublic: No public rooms found
+globalSearchPublicFailed: "Couldn't load public rooms: {err}"
+globalSearchJoinFailed: "Couldn't join {room}: {err}"
 modalForwardTitleCount:
   message: "{count, plural, one {Forward # Message} other {Forward # Messages}}"
 modalForwardSearchPlaceholder: Search rooms

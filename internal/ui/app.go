@@ -529,6 +529,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.ulRev = core.NewSignal(cx, uint64(0))
 
 	a.joinOpen = core.NewSignal(cx, false)
+	a.globalSearchOpen = core.NewSignal(cx, false)
 	a.joinTarget = core.NewSignal(cx, "")
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.settingsTab = core.NewSignal(cx, "profile")
@@ -656,6 +657,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					},
 					a.joinRoomDialog(cx),
 					a.searchDialog(cx),
+					a.globalSearchDialog(cx),
 					a.settingsDialog(cx),
 					a.roomKeysDialog(cx),
 					a.deviceDetailsDialog(cx),

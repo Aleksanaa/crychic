@@ -100,7 +100,7 @@ func TestForwardTargetRooms(t *testing.T) {
 		return out
 	}
 
-	got := ids(forwardTargetRooms(rooms, "  ", sendable))
+	got := ids(roomsMatching(rooms, "  ", sendable))
 	want := []id.RoomID{"!new:x.org", "!dm:x.org", "!alias:x.org", "!old:x.org", "!chatter:x.org"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("no query = %v, want %v", got, want)
@@ -115,7 +115,7 @@ func TestForwardTargetRooms(t *testing.T) {
 		"old:": {"!old:x.org"},
 		"read": nil,
 	} {
-		if got := ids(forwardTargetRooms(rooms, q, sendable)); !slices.Equal(got, want) {
+		if got := ids(roomsMatching(rooms, q, sendable)); !slices.Equal(got, want) {
 			t.Errorf("query %q = %v, want %v", q, got, want)
 		}
 	}

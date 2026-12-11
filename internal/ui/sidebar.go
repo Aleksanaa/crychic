@@ -154,6 +154,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 								Style: core.Style{Padding: core.Edges{Left: 10, Top: 6, Right: 10, Bottom: 12}, Gap: 2},
 								Children: []core.Node{
 									a.quickNavRow(cx, lucide.Plus, func() string { return locales.SidebarJoinRoom(cx) }, func() { a.joinOpen.Set(true) }),
+									a.quickNavRow(cx, lucide.Compass, func() string { return locales.SidebarFindRooms(cx) }, a.openGlobalSearch),
 									a.quickNavRow(cx, lucide.Search, func() string { return locales.SidebarSearchMessages(cx) }, func() { a.openRightPane("search") }),
 
 									a.inviteSidebarSection(cx),
