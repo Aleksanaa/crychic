@@ -189,3 +189,10 @@ func (c *lruCache[K, V]) touch(key, pinned K) []K {
 	}
 	return evicted
 }
+
+// setLimits changes the cache's bounds, dropping least-recently-used
+// entries until it is within them.
+func (c *lruCache[K, V]) setLimits(maxItems int, maxBytes int64) {
+	c.maxItems, c.maxBytes = maxItems, maxBytes
+	c.evictTail(nil)
+}

@@ -108,6 +108,24 @@ func (a *App) isWide() bool {
 	return w == 0 || w >= 1080
 }
 
+// setMediaMemory bounds the media cache in memory to mb megabytes and
+// items items, at once and for later launches.
+func (a *App) setMediaMemory(mb, items int) {
+	mb = min(max(mb, config.MinMemoryCacheMB), config.MaxMemoryCacheMB)
+	items = min(max(items, config.MinMemoryCacheItems), config.MaxMemoryCacheItems)
+	if a.memoryCacheMB.Get() == mb && a.memoryCacheItems.Get() == items {
+		return
+	}
+	a.memoryCacheMB.Set(mb)
+	a.memoryCacheItems.Set(items)
+	if a.matrix != nil {
+		a.matrix.SetMediaMemoryLimits(items, int64(mb)<<20)
+	}
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.MemoryCacheMB, p.MemoryCacheItems = mb, items
+	})
+}
+
 func (a *App) setMediaCacheMB(next int) {
 	if next < 128 {
 		next = 128

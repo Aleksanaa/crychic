@@ -165,6 +165,8 @@ type Preferences struct {
 	// Language is a BCP 47 tag (e.g. "en", "zh-Hans"), or "" to follow the OS.
 	Language          string `json:"language,omitempty"`
 	MediaCacheMB      int    `json:"media_cache_mb,omitempty"`
+	MemoryCacheMB     int    `json:"memory_cache_mb,omitempty"`
+	MemoryCacheItems  int    `json:"memory_cache_items,omitempty"`
 	ShowMembers       bool   `json:"show_members"`
 	WindowWidth       int    `json:"window_width"`
 	WindowHeight      int    `json:"window_height"`
@@ -239,6 +241,8 @@ func DefaultPreferences() Preferences {
 		ColorScheme:       SchemeCatppuccin,
 		Accent:            AccentDefault,
 		MediaCacheMB:      1024, // 1 GB global media cache limit
+		MemoryCacheMB:     100,
+		MemoryCacheItems:  2048,
 		ShowMembers:       true,
 		WindowWidth:       1180,
 		WindowHeight:      760,
@@ -371,6 +375,12 @@ func LoadPreferences(configDir string) Preferences {
 	if prefs.MediaCacheMB < 128 || prefs.MediaCacheMB > 8192 {
 		prefs.MediaCacheMB = 1024
 	}
+	if prefs.MemoryCacheMB < MinMemoryCacheMB || prefs.MemoryCacheMB > MaxMemoryCacheMB {
+		prefs.MemoryCacheMB = 100
+	}
+	if prefs.MemoryCacheItems < MinMemoryCacheItems || prefs.MemoryCacheItems > MaxMemoryCacheItems {
+		prefs.MemoryCacheItems = 2048
+	}
 	defaults := DefaultPreferences()
 	if prefs.WindowWidth < 640 {
 		prefs.WindowWidth = defaults.WindowWidth
@@ -418,3 +428,11 @@ func SavePreferences(configDir string, prefs Preferences) error {
 	}
 	return nil
 }
+
+// Bounds of the in-memory media cache's preferences.
+const (
+	MinMemoryCacheMB    = 32
+	MaxMemoryCacheMB    = 1024
+	MinMemoryCacheItems = 256
+	MaxMemoryCacheItems = 16384
+)

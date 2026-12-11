@@ -211,6 +211,15 @@ func (s *Service) MediaCacheStats(ctx context.Context) (MediaCacheStats, error) 
 	return MediaCacheStats{MediaCount: st.MediaCount, MediaBytes: st.MediaBytes}, nil
 }
 
+// SetMediaMemoryLimits bounds the in-memory media cache to maxItems
+// entries and maxBytes bytes.
+func (s *Service) SetMediaMemoryLimits(maxItems int, maxBytes int64) {
+	if s == nil {
+		return
+	}
+	s.Media().SetMemoryLimits(maxItems, maxBytes)
+}
+
 // SetMediaCacheMaxBytes updates the disk media cache byte budget.
 func (s *Service) SetMediaCacheMaxBytes(maxBytes int64) {
 	if s == nil || s.cache == nil {

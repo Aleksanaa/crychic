@@ -48,6 +48,8 @@ type App struct {
 	accentColor                *core.Signal[config.AccentChoice]
 	language                   *core.Signal[string]
 	mediaCacheMB               *core.Signal[int]
+	memoryCacheMB              *core.Signal[int]
+	memoryCacheItems           *core.Signal[int]
 	notifyPrefs                *core.Signal[config.NotificationPrefs]
 	recentReactions            *core.Signal[[]string]
 	developerMode              *core.Signal[bool]
@@ -259,6 +261,10 @@ func (a *App) BindMatrix(svc *matrix.Service) {
 	a.matrix = svc
 	if svc != nil {
 		svc.SetNotificationHandler(a)
+		if a.prefsStore != nil {
+			p := a.prefsStore.Get()
+			svc.SetMediaMemoryLimits(p.MemoryCacheItems, int64(p.MemoryCacheMB)<<20)
+		}
 	}
 }
 
@@ -474,6 +480,8 @@ func (a *App) Root(cx *core.Scope) core.Node {
 
 	a.language = core.NewSignal(cx, prefs.Language)
 	a.mediaCacheMB = core.NewSignal(cx, prefs.MediaCacheMB)
+	a.memoryCacheMB = core.NewSignal(cx, prefs.MemoryCacheMB)
+	a.memoryCacheItems = core.NewSignal(cx, prefs.MemoryCacheItems)
 	a.notifyPrefs = core.NewSignalFunc(cx, prefs.Notifications, nil)
 	a.roomNotifyRev = core.NewSignal(cx, uint64(0))
 	a.recentReactions = core.NewSignalFunc(cx, prefs.RecentReactions, nil)

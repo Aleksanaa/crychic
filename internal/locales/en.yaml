@@ -545,6 +545,9 @@ settingsDevModeOn: You are in developer mode again!
 settingsDevDiagnosticEnter: Restart in Diagnostic Mode
 settingsDevDiagnosticLeave: Restart in Normal Mode
 settingsDevDiagnosticDesc: Restart with detailed logs, performance recording, and a frame rate overlay
+settingsDevGroupMediaMemory: Media Cache in Memory
+settingsDevMediaMemorySize: Size Limit
+settingsDevMediaMemoryItems: Item Limit
 settingsDevDiagnosticActive: "Since {time}. Diagnostics are exported before restarting"
 settingsDevDiagnosticExporting: Preparing diagnostics…
 settingsDevDiagnosticFailed: "Could not switch diagnostic mode: {err}"

@@ -4,6 +4,8 @@
 package ui
 
 import (
+	"strconv"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	nsui "github.com/nsgo-dev/nsgo/ui"
@@ -56,6 +58,7 @@ func (s *settingsState) developmentPage(pageCx *core.Scope) core.Node {
 					},
 				),
 			),
+			s.mediaMemoryGroup(pageCx),
 			s.app.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsAboutGroupDiagnostics(pageCx) }, nil,
 				s.app.adwActionRowFunc(
 					pageCx,
@@ -104,4 +107,61 @@ func (s *settingsState) developmentPage(pageCx *core.Scope) core.Node {
 			),
 		},
 	}
+}
+
+// mediaMemoryGroup sets the media cache in memory: how much it may hold,
+// and how many items, an avatar, emoji, sticker or picture each.
+func (s *settingsState) mediaMemoryGroup(cx *core.Scope) core.Node {
+	limit := func(label, value func() string, presets []int, current func() int, set func(int), format func(int) string) core.Node {
+		opts := make([]adwToggleOption, 0, len(presets))
+		for _, preset := range presets {
+			n := preset
+			opts = append(opts, adwToggleOption{
+				Label:   format(n),
+				Active:  func() bool { return current() == n },
+				OnPress: func() { set(n) },
+			})
+		}
+		return core.View{
+			Style: core.Style{Padding: edgesXY(14, 12), Gap: 8},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
+					Children: []core.Node{
+						core.Text{
+							ContentFunc: label,
+							StyleFunc: func() core.Style {
+								return core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, Color: s.app.palette().Text}
+							},
+						},
+						core.Text{
+							ContentFunc: value,
+							StyleFunc: func() core.Style {
+								return core.Style{FontSize: 12, Color: s.app.palette().Subtext0}
+							},
+						},
+					},
+				},
+				s.app.adwToggleGroup(cx, opts...),
+			},
+		}
+	}
+	return s.app.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsDevGroupMediaMemory(cx) }, nil,
+		limit(
+			func() string { return locales.SettingsDevMediaMemorySize(cx) },
+			func() string { return s.formatCacheLimit(s.app.memoryCacheMB.Get()) },
+			[]int{64, 100, 256, 512},
+			s.app.memoryCacheMB.Get,
+			func(mb int) { s.app.setMediaMemory(mb, s.app.memoryCacheItems.Get()) },
+			s.formatCacheLimit,
+		),
+		limit(
+			func() string { return locales.SettingsDevMediaMemoryItems(cx) },
+			func() string { return strconv.Itoa(s.app.memoryCacheItems.Get()) },
+			[]int{1024, 2048, 4096, 8192},
+			s.app.memoryCacheItems.Get,
+			func(items int) { s.app.setMediaMemory(s.app.memoryCacheMB.Get(), items) },
+			strconv.Itoa,
+		),
+	)
 }

@@ -465,6 +465,9 @@ settingsDevModeOn: 你重新进入开发者模式了！
 settingsDevDiagnosticEnter: 重启到诊断模式
 settingsDevDiagnosticLeave: 重启到正常模式
 settingsDevDiagnosticDesc: 重启并记录详细日志和性能数据，显示帧率
+settingsDevGroupMediaMemory: 内存中的媒体缓存
+settingsDevMediaMemorySize: 大小上限
+settingsDevMediaMemoryItems: 数量上限
 settingsDevDiagnosticActive: "自 {time} 起。重启前会导出诊断信息"
 settingsDevDiagnosticExporting: 正在准备诊断信息…
 settingsDevDiagnosticFailed: "无法切换诊断模式：{err}"

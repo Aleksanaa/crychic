@@ -17,14 +17,14 @@ import (
 )
 
 const (
-	maxAvatarDownloadBytes     = 4 * 1024 * 1024  // 4 MiB safety cap per avatar download
-	maxImageDownloadBytes      = 16 * 1024 * 1024 // 16 MiB safety cap per inline image download
-	maxAnimatedImageBytes      = 4 * 1024 * 1024  // 4 MiB cap for in-memory animated GIF/WebP playback
-	maxAttachmentDownloadBytes = 64 * 1024 * 1024 // 64 MiB safety cap per file attachment download
-	maxAttachmentCacheBytes    = 16 * 1024 * 1024 // Only cache attachments <= 16 MiB in cache.db
-	maxMemoryItems             = 512              // L1 media entry cap
-	maxMemoryBytes             = 32 * 1024 * 1024 // L1 media byte cap (32 MiB)
-	maxFailedEntries           = 1024             // Bounded negative cache cap
+	maxAvatarDownloadBytes     = 4 * 1024 * 1024   // 4 MiB safety cap per avatar download
+	maxImageDownloadBytes      = 16 * 1024 * 1024  // 16 MiB safety cap per inline image download
+	maxAnimatedImageBytes      = 4 * 1024 * 1024   // 4 MiB cap for in-memory animated GIF/WebP playback
+	maxAttachmentDownloadBytes = 64 * 1024 * 1024  // 64 MiB safety cap per file attachment download
+	maxAttachmentCacheBytes    = 16 * 1024 * 1024  // Only cache attachments <= 16 MiB in cache.db
+	maxMemoryItems             = 2048              // L1 media entry cap, until preferences set it
+	maxMemoryBytes             = 100 * 1024 * 1024 // L1 media byte cap (100 MiB), until preferences set it
+	maxFailedEntries           = 1024              // Bounded negative cache cap
 	maxConcurrentFetches       = 8
 	// maxDecodePixels bounds a picture's area before it decodes, as
 	// Telegram's kReadMaxArea does: decoding one this large to RGBA takes
@@ -69,11 +69,13 @@ type failedFetch struct {
 	retryAfter time.Time
 }
 
-// MediaManager fetches and caches MXC avatars and inline images as premultiplied
-// *image.RGBA pixels in a strictly bounded O(1) LRU (L1 memory), backed by
-// compressed bytes in the local disk cache (L2) and Matrix homeserver media (L3),
-// with single-flight deduplication, E2EE decryption, HTTP Cache-Control awareness,
-// and bounded negative caching.
+// MediaManager fetches and caches MXC avatars and inline images in a strictly
+// bounded O(1) LRU (L1 memory): still and animated pictures as their encoded
+// bytes, which the UI decodes, SVG as documents, and pixels only for the uses
+// that need them. It is backed by compressed bytes in the local disk cache
+// (L2) and Matrix homeserver media (L3), with single-flight deduplication,
+// E2EE decryption, HTTP Cache-Control awareness, and bounded negative
+// caching.
 type MediaManager struct {
 	client      mediaSession
 	cache       *cache.Store

@@ -42,3 +42,14 @@ func (m *MediaManager) storeMem(key string, mi *MediaImage) {
 	delete(m.failed, key)
 	m.mem.put(key, mi, size)
 }
+
+// SetMemoryLimits bounds L1 to maxItems entries and maxBytes bytes,
+// dropping the least recently used entries over them.
+func (m *MediaManager) SetMemoryLimits(maxItems int, maxBytes int64) {
+	if m == nil || maxItems <= 0 || maxBytes <= 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.mem.cache.setLimits(maxItems, maxBytes)
+}
