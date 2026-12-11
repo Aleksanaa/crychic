@@ -604,24 +604,8 @@ func TestCopyMessageLinkAndPropertiesDialog(t *testing.T) {
 	if len(app.Query("label:Copy Message Link")) != 1 {
 		t.Fatalf("expected Copy Message Link in context menu")
 	}
-	if len(app.Query("label:Properties")) != 0 {
-		t.Fatalf("expected Properties hidden in context menu by default")
-	}
-	app.Key("escape")
-	app.Advance(0)
-
-	// Enable developer mode from the About settings tab.
-	a.openSettingsTab("about")
-	app.Advance(0)
-	app.Press("role:switch")
-	app.Advance(0)
-	a.settingsOpen.Set(false)
-	app.Advance(0)
-
-	app.RightClick("text:Inspect this message")
-	app.Advance(0)
 	if len(app.Query("label:Properties")) != 1 {
-		t.Fatalf("expected Properties in context menu when enabled")
+		t.Fatalf("expected Properties in context menu by default")
 	}
 
 	app.Press("label:Properties")

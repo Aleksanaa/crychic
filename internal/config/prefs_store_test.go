@@ -128,3 +128,21 @@ func TestLoadPreferencesLegacyThemeMigration(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadPreferencesDeveloperModeDefaultsOn(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
+		{`{}`, true},
+		{`{"developer_mode":false}`, false},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "preferences.json"), []byte(tc.raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := LoadPreferences(dir).DeveloperMode; got != tc.want {
+			t.Fatalf("%s: DeveloperMode = %v, want %v", tc.raw, got, tc.want)
+		}
+	}
+}

@@ -45,8 +45,10 @@ func TestSwitchingSettingsTabsSkipsProfileRefetch(t *testing.T) {
 	}
 }
 
-func TestDeveloperTabsFollowDeveloperMode(t *testing.T) {
-	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+func TestVersionTapsToggleDeveloperMode(t *testing.T) {
+	prefs := config.DefaultPreferences()
+	prefs.DeveloperMode = false
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", prefs), loggedInStoreForI18nTest())
 	var fetches atomic.Int32
 	a.fetchServerInfoFn = func(context.Context, string) (matrix.ServerInfo, error) {
 		fetches.Add(1)
@@ -63,13 +65,38 @@ func TestDeveloperTabsFollowDeveloperMode(t *testing.T) {
 		t.Fatalf("hidden Server tab fetched server info %d times", n)
 	}
 
+	tapVersion := func(n int) {
+		t.Helper()
+		for range n {
+			app.Press(`role:dialog >> text:"Version"`)
+			app.Settle()
+		}
+	}
+
 	a.openSettingsTab("about")
 	app.Settle()
-	app.Press("role:dialog >> role:switch")
-	app.Settle()
+	tapVersion(4)
+	if a.developerMode.GetUntracked() {
+		t.Fatal("developer mode toggled before the fifth tap")
+	}
+	tapVersion(1)
 	app.Find(`role:dialog >> text:"Server"`)
 	app.Find(`role:dialog >> text:"Development"`)
 	if !a.prefsStore.Get().DeveloperMode {
-		t.Fatal("developer mode switch was not saved")
+		t.Fatal("developer mode was not saved on")
+	}
+	if got := a.toastText.GetUntracked(); got != "You are in developer mode again!" {
+		t.Fatalf("toast = %q", got)
+	}
+
+	tapVersion(5)
+	if app.Exists(`role:dialog >> text:"Server"`) || app.Exists(`role:dialog >> text:"Development"`) {
+		t.Fatal("developer tabs listed after leaving developer mode")
+	}
+	if a.prefsStore.Get().DeveloperMode {
+		t.Fatal("developer mode was not saved off")
+	}
+	if got := a.toastText.GetUntracked(); got != "You have been evicted from developer mode!" {
+		t.Fatalf("toast = %q", got)
 	}
 }

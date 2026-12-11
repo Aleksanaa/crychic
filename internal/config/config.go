@@ -194,7 +194,8 @@ type Preferences struct {
 	RecentInlineEmoji []RecentCustomItem `json:"recent_inline_emoji,omitempty"`
 	RecentReactions   []string           `json:"recent_reactions,omitempty"`
 	Notifications     NotificationPrefs  `json:"notifications"`
-	DeveloperMode     bool               `json:"developer_mode,omitempty"`
+	// DeveloperMode is on by default; tapping Version in About five times toggles it.
+	DeveloperMode bool `json:"developer_mode"`
 	// ShowMessageProperties is the setting DeveloperMode replaced, read only to migrate it.
 	ShowMessageProperties      bool         `json:"show_message_properties,omitempty"`
 	PresenceMode               PresenceMode `json:"presence_mode,omitempty"`
@@ -234,6 +235,7 @@ func DefaultPreferences() Preferences {
 		LastHomeserver:    "https://matrix.org",
 		Notifications:     NotificationPrefs{Enabled: true, ShowContent: true, Sound: true},
 		AutoAwayMinutes:   5,
+		DeveloperMode:     true,
 	}
 }
 

@@ -4,11 +4,41 @@
 package ui
 
 import (
+	"time"
+
 	"github.com/nsgo-dev/nsgo/core"
 
 	"crychic"
 	"crychic/internal/locales"
 )
+
+// devModeTaps is how many taps in a row on Version toggle developer mode.
+const devModeTaps = 5
+
+// devModeTapGap is the longest pause between taps that still continues a sequence.
+const devModeTapGap = 2 * time.Second
+
+// versionTapped counts taps on the Version row and toggles developer mode on
+// every fifth tap in a row.
+func (s *settingsState) versionTapped() {
+	now := time.Now()
+	if now.Sub(s.lastVersionTap) > devModeTapGap {
+		s.versionTaps = 0
+	}
+	s.lastVersionTap = now
+	s.versionTaps++
+	if s.versionTaps < devModeTaps {
+		return
+	}
+	s.versionTaps = 0
+	on := !s.app.developerMode.GetUntracked()
+	s.app.setDeveloperMode(on)
+	if on {
+		s.app.showToast(locales.SettingsDevModeOn(s.cx))
+	} else {
+		s.app.showToast(locales.SettingsDevModeOff(s.cx))
+	}
+}
 
 func (s *settingsState) aboutPage(pageCx *core.Scope) core.Node {
 	var commitRow core.Node
@@ -37,17 +67,9 @@ func (s *settingsState) aboutPage(pageCx *core.Scope) core.Node {
 					func() string { return locales.SettingsAboutVersion(pageCx) },
 					func() string { return crychic.Version },
 					nil,
-					nil,
+					s.versionTapped,
 				),
 				commitRow,
-				s.app.adwSwitchRowFunc(
-					pageCx,
-					func() string { return locales.SettingsDevMode(pageCx) },
-					func() string { return locales.SettingsDevModeDesc(pageCx) },
-					s.app.developerMode.Get,
-					nil,
-					s.app.setDeveloperMode,
-				),
 			),
 		},
 	}

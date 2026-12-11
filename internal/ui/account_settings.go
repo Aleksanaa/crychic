@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -102,6 +103,11 @@ var settingsSections = []settingsSection{
 type settingsState struct {
 	app *App
 	cx  *core.Scope
+
+	// versionTaps counts taps on the About Version row in the current
+	// sequence; lastVersionTap is when the latest one landed.
+	versionTaps    int
+	lastVersionTap time.Time
 
 	cacheStats          *core.Signal[cacheStatsSnapshot]
 	editingName         *core.Signal[bool]
