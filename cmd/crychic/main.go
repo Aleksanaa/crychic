@@ -46,8 +46,6 @@ func main() {
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(softMemoryLimit)
 	}
-	traceFlag := flag.Bool("trace", false, "record UI/user flight trace JSONL for glitch analysis (or set CRYCHIC_TRACE=1)")
-	traceOut := flag.String("trace-out", "", "optional output path for the UI flight trace JSONL")
 	logLevelFlag := flag.String("log-level", "", "log level: trace, debug, info, warn or error (or set CRYCHIC_LOG_LEVEL)")
 	flag.Parse()
 
@@ -57,9 +55,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	diagnostic, diagErr := config.TakeDiagnosticLaunch(dirs.Data)
+
 	level, levelErr := zerolog.ParseLevel(strings.ToLower(strings.TrimSpace(cmp.Or(*logLevelFlag, os.Getenv("CRYCHIC_LOG_LEVEL"), "info"))))
 	if levelErr != nil {
 		level = zerolog.InfoLevel
+	}
+	if diagnostic {
+		level = min(level, zerolog.DebugLevel)
 	}
 	zerolog.TimeFieldFormat = "2006-01-02T15:04:05.000Z07:00"
 	logFile := &applog.File{}
@@ -74,6 +77,9 @@ func main() {
 	applog.RouteStdlib(log)
 	if levelErr != nil {
 		log.Warn().Err(levelErr).Msg("Ignoring invalid log level")
+	}
+	if diagErr != nil {
+		log.Warn().Err(diagErr).Msg("Failed to read the diagnostic launch request")
 	}
 
 	// On Linux and Windows with an app ID, nsgo claims the single-instance lock
@@ -108,6 +114,9 @@ func main() {
 	}
 	if prefs.WindowMaximized {
 		windowOpts = append(windowOpts, nsgo.WindowMaximized())
+	}
+	if diagnostic {
+		windowOpts = append(windowOpts, nsgo.PerformanceMonitor())
 	}
 
 	var (
@@ -159,26 +168,20 @@ func main() {
 				Msg("Logging to file")
 		}
 
-		traceEnv := strings.TrimSpace(os.Getenv("CRYCHIC_TRACE"))
-		if *traceFlag || *traceOut != "" || (traceEnv != "" && traceEnv != "0" && strings.ToLower(traceEnv) != "false") {
+		if diagnostic {
+			log.Info().Msg("Starting in diagnostic mode")
 			var pErr error
-			prof, pErr = uiprof.Open(dirs.Cache, *traceOut)
+			prof, pErr = uiprof.Open(dirs.Cache)
 			if pErr != nil {
 				log.Warn().Err(pErr).Msg("Failed to open UI trace recorder")
 			} else {
 				log.Info().Str("path", prof.Path()).Msg("UI trace recording enabled")
 			}
-		}
-
-		if kinds, kErr := profiling.ParseKinds(os.Getenv("CRYCHIC_PROFILE")); kErr != nil {
-			log.Warn().Err(kErr).Msg("Ignoring invalid CRYCHIC_PROFILE")
-		} else if len(kinds) > 0 {
-			var pErr error
-			profileRec, pErr = profiling.Start(profiling.Dir(dirs.Cache), kinds)
+			profileRec, pErr = profiling.Start(profiling.Dir(dirs.Cache), profiling.AllKinds)
 			if pErr != nil {
 				log.Warn().Err(pErr).Msg("Failed to start profile recording")
 			} else {
-				log.Info().Interface("kinds", kinds).Msg("Profile recording started")
+				log.Info().Msg("Profile recording started")
 			}
 		}
 

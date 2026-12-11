@@ -41,13 +41,6 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 	crashes := append([]applog.Crash(nil), a.startupCrashes...)
 	capturedEnv := a.collectEnvironment(cx)
 
-	// The recorder flushes every event, so the live trace file under
-	// traces/ is complete up to the moment of export; no stop is needed.
-	currentTrace := ""
-	if a.prof != nil {
-		currentTrace = a.prof.Path()
-	}
-
 	go func() {
 		logs, err := applog.Segments(logsDir)
 		var profiles, traces []string
@@ -56,10 +49,6 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 		}
 		if err == nil && cacheDir != "" {
 			traces, err = uiprof.TraceFiles(cacheDir)
-		}
-		if err == nil && currentTrace != "" && !tracesContain(traces, currentTrace) {
-			// Custom --trace-out path outside traces/: still export the live recording.
-			traces = append(traces, currentTrace)
 		}
 		var buf bytes.Buffer
 		if err == nil {
@@ -102,16 +91,6 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 // collectEnvironment builds the sanitized environment report from the
 // App's current UI signals and the platform environment. Values are read
 // on the engine goroutine; the caller keeps the returned report.
-// tracesContain reports whether path (cleaned) is already in traces, so a
-// custom --trace-out inside traces/ is not exported twice under one name.
-func tracesContain(traces []string, path string) bool {
-	for _, t := range traces {
-		if filepath.Clean(t) == filepath.Clean(path) {
-			return true
-		}
-	}
-	return false
-}
 
 func (a *App) collectEnvironment(cx *core.Scope) applog.EnvironmentReport {
 	info := core.App()

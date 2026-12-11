@@ -55,11 +55,11 @@ func TestTraceFilesListsTimestampedTraces(t *testing.T) {
 
 func TestRecorderWritesJSONLAndRunsOnClose(t *testing.T) {
 	dir := t.TempDir()
-	out := filepath.Join(dir, "trace.jsonl")
-	r, err := Open(dir, out)
+	r, err := Open(dir)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	out := r.Path()
 
 	closedHook := false
 	r.OnClose(func() { closedHook = true })

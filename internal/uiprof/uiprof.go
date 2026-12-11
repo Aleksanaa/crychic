@@ -64,21 +64,14 @@ type Recorder struct {
 	closed    bool
 }
 
-// Open creates a new flight recorder writing to path. If path is empty, a
-// timestamped file is created under filepath.Join(traceDir, "traces").
-func Open(traceDir, path string) (*Recorder, error) {
-	if path == "" {
-		dir := filepath.Join(traceDir, "traces")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, fmt.Errorf("create trace dir: %w", err)
-		}
-		name := fmt.Sprintf("trace-%s.jsonl", time.Now().Format("20060102-150405"))
-		path = filepath.Join(dir, name)
-	} else {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return nil, fmt.Errorf("create trace parent dir: %w", err)
-		}
+// Open creates a new flight recorder writing a timestamped file under
+// filepath.Join(traceDir, "traces").
+func Open(traceDir string) (*Recorder, error) {
+	dir := filepath.Join(traceDir, "traces")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("create trace dir: %w", err)
 	}
+	path := filepath.Join(dir, fmt.Sprintf("trace-%s.jsonl", time.Now().Format("20060102-150405")))
 
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {

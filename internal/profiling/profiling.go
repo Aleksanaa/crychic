@@ -10,7 +10,6 @@ package profiling
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -45,31 +44,6 @@ const (
 	// mutexProfileFraction samples one in this many contention events.
 	mutexProfileFraction = 5
 )
-
-// ParseKinds parses a comma-separated kind list. "all", "1", and "true"
-// select AllKinds; "", "0", and "false" select nothing.
-func ParseKinds(s string) ([]Kind, error) {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "", "0", "false":
-		return nil, nil
-	case "all", "1", "true":
-		return AllKinds, nil
-	}
-	var kinds []Kind
-	for part := range strings.SplitSeq(s, ",") {
-		k := Kind(strings.ToLower(strings.TrimSpace(part)))
-		if k == "" {
-			continue
-		}
-		if !slices.Contains(AllKinds, k) {
-			return nil, fmt.Errorf("unknown profile kind %q", k)
-		}
-		if !slices.Contains(kinds, k) {
-			kinds = append(kinds, k)
-		}
-	}
-	return kinds, nil
-}
 
 var active sync.Mutex
 

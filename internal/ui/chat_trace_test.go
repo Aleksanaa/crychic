@@ -4,7 +4,6 @@
 package ui
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,8 +23,7 @@ func TestNilChatTraceMonitorIsSafe(t *testing.T) {
 
 func TestChatTraceMonitorDetectsGlitches(t *testing.T) {
 	dir := t.TempDir()
-	out := filepath.Join(dir, "trace.jsonl")
-	r, err := uiprof.Open(dir, out)
+	r, err := uiprof.Open(dir)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

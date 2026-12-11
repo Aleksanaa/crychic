@@ -12,25 +12,6 @@ import (
 	"testing"
 )
 
-func TestParseKinds(t *testing.T) {
-	for in, want := range map[string][]Kind{
-		"":                nil,
-		"0":               nil,
-		"all":             AllKinds,
-		"TRUE":            AllKinds,
-		"cpu, heap,cpu":   {CPU, Heap},
-		"heap,,goroutine": {Heap, Goroutine},
-	} {
-		got, err := ParseKinds(in)
-		if err != nil || !slices.Equal(got, want) {
-			t.Errorf("ParseKinds(%q) = %v, %v; want %v", in, got, err, want)
-		}
-	}
-	if _, err := ParseKinds("cpu,trace"); err == nil {
-		t.Error("ParseKinds accepted an unknown kind")
-	}
-}
-
 func TestRecordAllKinds(t *testing.T) {
 	dir := t.TempDir()
 	prevMutex := runtime.SetMutexProfileFraction(-1)

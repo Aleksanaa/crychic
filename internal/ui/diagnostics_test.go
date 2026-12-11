@@ -51,7 +51,7 @@ func TestAboutExportDiagnosticsIncludesInfoLogsTracesAndStartupCrashes(t *testin
 	if err := os.WriteFile(prevTrace, []byte("{\"event\":\"x\"}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	prof, err := uiprof.Open(cacheDir, "")
+	prof, err := uiprof.Open(cacheDir)
 	if err != nil {
 		t.Fatal(err)
 	}
