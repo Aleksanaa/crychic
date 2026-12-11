@@ -152,6 +152,10 @@ var AvailableSchemes = []SchemeInfo{
 		ID: config.SchemeEverforestSoft, Label: "Everforest Soft", Family: "Everforest", flavorLabel: contrastSoft,
 		light: anchorSchemeFunc(everforestLightSoftAnchors), dark: anchorSchemeFunc(everforestDarkSoftAnchors),
 	},
+	{
+		ID: config.SchemeGraphite, Label: "Graphite", LightLabel: "Graphite Light",
+		light: anchorSchemeFunc(graphiteLightAnchors), dark: anchorSchemeFunc(graphiteAnchors),
+	},
 }
 
 // AvailableAccents lists the accent override options (AccentDefault first).
@@ -562,4 +566,24 @@ var (
 	everforestLightSoftAnchors = withTail(everforestLightAnchors,
 		core.RGB(0xb9c0ab), core.RGB(0xcbc6ae), core.RGB(0xd8d3ba), core.RGB(0xddd8be),
 		core.RGB(0xf3ead3), core.RGB(0xeae4ca), core.RGB(0xe5dfc5))
+
+	graphiteAnchors = []core.Color{
+		core.RGB(0xab4642), core.RGB(0xdc9656), core.RGB(0xba8baf), core.RGB(0xba8baf),
+		core.RGB(0xab4642), core.RGB(0xa16946), core.RGB(0xdc9656), core.RGB(0xf7ca88),
+		core.RGB(0xa1b56c), core.RGB(0x86c1b9), core.RGB(0x86c1b9), core.RGB(0x7cafc4),
+		core.RGB(0x7cafc4), core.RGB(0xba8baf), core.RGB(0xf2f4f8), core.RGB(0xe2e6eb),
+		core.RGB(0x9d9fa1), core.RGB(0xaaadb0), core.RGB(0x818283), core.RGB(0x575757),
+		core.RGB(0x414141), core.RGB(0x2b2b2b), core.RGB(0x1e1e1e), core.RGB(0x141414),
+		core.RGB(0x0d0d0d), core.RGB(0x090909),
+	}
+
+	graphiteLightAnchors = []core.Color{
+		core.RGB(0xab4642), core.RGB(0xdc9656), core.RGB(0xba8baf), core.RGB(0xba8baf),
+		core.RGB(0xab4642), core.RGB(0xa16946), core.RGB(0xdc9656), core.RGB(0xf7ca88),
+		core.RGB(0xa1b56c), core.RGB(0x86c1b9), core.RGB(0x86c1b9), core.RGB(0x7cafc2),
+		core.RGB(0x7cafc2), core.RGB(0xba8baf), core.RGB(0x383838), core.RGB(0x585858),
+		core.RGB(0x7a7a7a), core.RGB(0x7e7e7e), core.RGB(0x9b9b9b), core.RGB(0xb8b8b8),
+		core.RGB(0xc8c8c8), core.RGB(0xd8d8d8), core.RGB(0xe0e0e0), core.RGB(0xf8f8f8),
+		core.RGB(0xf0f0f0), core.RGB(0xe8e8e8),
+	}
 )
