@@ -395,7 +395,9 @@ type Message struct {
 	MediaDuration  time.Duration
 	ServerNotice   *ServerNotice
 	IsSticker      bool
-	ReplyTo        *ReplyRef
+	// Forward is set when the message is an MSC4553 forward.
+	Forward *Forward
+	ReplyTo *ReplyRef
 	// ThreadRoot is the thread root this event belongs to (m.thread relation).
 	ThreadRoot       id.EventID
 	Reactions        []Reaction
@@ -421,6 +423,18 @@ type Message struct {
 	StatusReason         string
 }
 
+// Forward is what an MSC4553 forward says about the original message. Each
+// field is optional and is the forwarding user's unverified claim.
+type Forward struct {
+	EventID  id.EventID
+	RoomID   id.RoomID
+	RoomName string
+	Sender   id.UserID
+	// SenderName is Sender's display name where a shared room knows it.
+	SenderName string
+	OriginTS   time.Time
+}
+
 // MarkRedacted applies a redaction by sender (shown as senderName) to m,
 // dropping what the redaction removed from the event.
 func (m *Message) MarkRedacted(sender id.UserID, senderName, reason string) {
@@ -442,6 +456,7 @@ func (m *Message) MarkRedacted(sender id.UserID, senderName, reason string) {
 	m.MediaFile = nil
 	m.MediaThumbMXC = ""
 	m.MediaThumbFile = nil
+	m.Forward = nil
 	m.Reactions = nil
 }
 

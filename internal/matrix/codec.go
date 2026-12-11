@@ -632,43 +632,53 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		return msg
 	}
 
-	msg.MsgType = gjson.GetBytes(raw, "msgtype").Str
+	// A forward renders the original message's content, so content fields
+	// come from src. Relations stay those of the event itself.
+	fw, src, forwarded := messageContent(evtType, raw)
+	if fw != nil {
+		fw.SenderName = s.forwardSenderName(ev.RoomID, fw)
+		msg.Forward = fw
+	}
+	msg.MsgType = gjson.GetBytes(src, "msgtype").Str
+	// A forward keeps the original event's type.
 	msg.IsSticker = evtType == event.EventSticker.Type
 	rawBody := gjson.GetBytes(raw, "body").Str
-	msg.Body = rawBody
-	if gjson.GetBytes(raw, "format").Str == string(event.FormatHTML) {
-		msg.FormattedBody = gjson.GetBytes(raw, "formatted_body").Str
+	body := gjson.GetBytes(src, "body").Str
+	msg.Body = body
+	if gjson.GetBytes(src, "format").Str == string(event.FormatHTML) {
+		msg.FormattedBody = gjson.GetBytes(src, "formatted_body").Str
 	}
-	msg.MediaFilename = gjson.GetBytes(raw, "filename").Str
-	if urlStr := gjson.GetBytes(raw, "url").Str; urlStr != "" {
+	msg.MediaFilename = gjson.GetBytes(src, "filename").Str
+	if urlStr := gjson.GetBytes(src, "url").Str; urlStr != "" {
 		msg.MediaMXC = id.ContentURIString(urlStr)
 	}
-	if encFile := parseEncryptedFile(gjson.GetBytes(raw, "file")); encFile != nil {
+	if encFile := parseEncryptedFile(gjson.GetBytes(src, "file")); encFile != nil {
 		msg.MediaFile = encFile
 		if msg.MediaMXC == "" {
 			msg.MediaMXC = encFile.URL
 		}
 	}
-	msg.MediaMime = gjson.GetBytes(raw, "info.mimetype").Str
-	msg.MediaWidth = int(gjson.GetBytes(raw, "info.w").Int())
-	msg.MediaHeight = int(gjson.GetBytes(raw, "info.h").Int())
-	msg.MediaSize = gjson.GetBytes(raw, "info.size").Int()
-	if res := gjson.GetBytes(raw, "info.is_animated"); res.IsBool() {
+	msg.MediaMime = gjson.GetBytes(src, "info.mimetype").Str
+	msg.MediaWidth = int(gjson.GetBytes(src, "info.w").Int())
+	msg.MediaHeight = int(gjson.GetBytes(src, "info.h").Int())
+	msg.MediaSize = gjson.GetBytes(src, "info.size").Int()
+	if res := gjson.GetBytes(src, "info.is_animated"); res.IsBool() {
 		animated := res.Bool()
 		msg.MediaAnimated = &animated
 	}
-	msg.Location = parseLocation(raw, msg.MsgType, rawBody)
-	msg.MediaDuration = time.Duration(gjson.GetBytes(raw, "info.duration").Int()) * time.Millisecond
-	msg.MediaThumbMXC = id.ContentURIString(gjson.GetBytes(raw, "info.thumbnail_url").Str)
-	if thumb := parseEncryptedFile(gjson.GetBytes(raw, "info.thumbnail_file")); thumb != nil {
+	msg.Location = parseLocation(src, msg.MsgType, body)
+	msg.MediaDuration = time.Duration(gjson.GetBytes(src, "info.duration").Int()) * time.Millisecond
+	msg.MediaThumbMXC = id.ContentURIString(gjson.GetBytes(src, "info.thumbnail_url").Str)
+	if thumb := parseEncryptedFile(gjson.GetBytes(src, "info.thumbnail_file")); thumb != nil {
 		msg.MediaThumbFile = thumb
 		msg.MediaThumbMXC = thumb.URL
 	}
-	msg.MediaThumbMime = gjson.GetBytes(raw, "info.thumbnail_info.mimetype").Str
-	msg.ServerNotice = parseServerNotice(raw, msg.MsgType)
+	msg.MediaThumbMime = gjson.GetBytes(src, "info.thumbnail_info.mimetype").Str
+	msg.ServerNotice = parseServerNotice(src, msg.MsgType)
 
-	// Reply reference + legacy reply fallback stripping
-	if inReplyTo := ev.GetReplyTo(); inReplyTo != "" {
+	// Reply reference + legacy reply fallback stripping. Senders strip the
+	// fallback from forwarded content, so only the event's own body has one.
+	if inReplyTo := ev.GetReplyTo(); inReplyTo != "" && !forwarded {
 		if trimmed := event.TrimReplyFallbackText(rawBody); trimmed != "" {
 			msg.Body = trimmed
 		}
@@ -766,6 +776,7 @@ func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {
 		evtType = ev.DecryptedType
 		raw = ev.Decrypted
 	}
+	_, raw, _ = messageContent(evtType, raw)
 	senderName := s.resolveMemberName(ev.RoomID, ev.Sender)
 	msgType := gjson.GetBytes(raw, "msgtype").Str
 	body := gjson.GetBytes(raw, "body").Str
