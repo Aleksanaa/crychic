@@ -129,6 +129,11 @@ func TestParseBundledLinkPreview(t *testing.T) {
 			&state.LinkPreview{URL: "https://example.org/b", Title: "Good", SiteName: "Ex", ImageMXC: "mxc://s/i", ImageWidth: 640, ImageHeight: 480},
 		},
 		{"malformed", `{"com.beeper.linkpreviews":{"og:title":"x"}}`, nil},
+		{
+			"stable key wins",
+			`{"m.url_previews":[{"matched_url":"https://example.org/s","og:title":"Stable"}],"com.beeper.linkpreviews":[{"matched_url":"https://example.org/u","og:title":"Unstable"}]}`,
+			&state.LinkPreview{URL: "https://example.org/s", Title: "Stable"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

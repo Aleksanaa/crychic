@@ -230,11 +230,14 @@ func isPreviewMiss(err error) bool {
 }
 
 // parseBundledLinkPreview reads the first usable MSC4095 preview the sender
-// bundled in com.beeper.linkpreviews. Only http(s) matched URLs count: the
-// card opens matched_url and shows its host, never og:url, so a sender
-// cannot dress one link up as another.
+// bundled in m.url_previews, else in the unstable com.beeper.linkpreviews.
+// Only http(s) matched URLs count: the card opens matched_url and shows its
+// host, never og:url, so a sender cannot dress one link up as another.
 func parseBundledLinkPreview(raw []byte) *state.LinkPreview {
-	list := gjson.GetBytes(raw, "com\\.beeper\\.linkpreviews")
+	list := gjson.GetBytes(raw, "m\\.url_previews")
+	if !list.IsArray() {
+		list = gjson.GetBytes(raw, "com\\.beeper\\.linkpreviews")
+	}
 	if !list.IsArray() {
 		return nil
 	}
