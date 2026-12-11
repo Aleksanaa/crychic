@@ -373,7 +373,10 @@ func forwardSourceOf(ev, edit *database.Event, room *database.Room) (forwardSour
 		}
 	}
 	if room != nil {
-		if room.NameQuality == database.NameQualityExplicit && room.Name != nil {
+		// A DM is about a person, not a place, so its name is left out
+		// even when someone set one.
+		isDM := room.DMUserID != nil && *room.DMUserID != ""
+		if !isDM && room.NameQuality == database.NameQualityExplicit && room.Name != nil {
 			src.RoomName = *room.Name
 		}
 		if room.ExplicitAvatar && room.Avatar != nil && !room.Avatar.IsEmpty() {

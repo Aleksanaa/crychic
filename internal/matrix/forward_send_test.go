@@ -263,6 +263,12 @@ func TestForwardSourceOf(t *testing.T) {
 	if src, _ := forwardSourceOf(ev, &database.Event{DecryptionError: "no session"}, room); src.RoomName != "" || src.RoomAvatar != "" || src.NewContent != nil {
 		t.Errorf("source = %+v, want no room name, avatar or undecryptable edit", src)
 	}
+
+	dm := id.UserID("@alice:x.org")
+	room.NameQuality, room.DMUserID = database.NameQualityExplicit, &dm
+	if src, _ := forwardSourceOf(ev, nil, room); src.RoomName != "" || src.RoomID != "!src:x.org" || src.EventID != "$orig:x.org" {
+		t.Errorf("source = %+v, want a DM's link without its name", src)
+	}
 }
 
 func TestForwardSourceOfRejects(t *testing.T) {
