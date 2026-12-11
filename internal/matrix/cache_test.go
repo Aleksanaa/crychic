@@ -160,6 +160,15 @@ func TestBackoffForHTTPStatus(t *testing.T) {
 	if d := backoffForHTTPStatus(http.StatusBadGateway, ""); d != transientBackoff {
 		t.Fatalf("502 backoff = %v, want %v", d, transientBackoff)
 	}
+	// Retry-After may also be an HTTP-date.
+	future := time.Now().Add(2 * time.Minute).UTC().Format(http.TimeFormat)
+	if d := backoffForHTTPStatus(http.StatusTooManyRequests, future); d < 90*time.Second || d > 2*time.Minute {
+		t.Fatalf("429 date backoff = %v, want about 2m", d)
+	}
+	past := time.Now().Add(-time.Minute).UTC().Format(http.TimeFormat)
+	if d := backoffForHTTPStatus(http.StatusTooManyRequests, past); d != transientBackoff {
+		t.Fatalf("429 past date backoff = %v, want %v", d, transientBackoff)
+	}
 }
 
 func TestEventLRU(t *testing.T) {

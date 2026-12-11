@@ -65,8 +65,7 @@ func backoffForHTTPStatus(status int, retryAfterHeader string) time.Duration {
 	case http.StatusNotFound, http.StatusGone, http.StatusForbidden:
 		return permanentBackoff
 	case http.StatusTooManyRequests:
-		if secs, err := strconv.Atoi(strings.TrimSpace(retryAfterHeader)); err == nil && secs > 0 {
-			d := time.Duration(secs) * time.Second
+		if d, ok := parseRetryAfter(retryAfterHeader); ok {
 			if d < 5*time.Second {
 				d = 5 * time.Second
 			}
@@ -79,6 +78,24 @@ func backoffForHTTPStatus(status int, retryAfterHeader string) time.Duration {
 	default:
 		return transientBackoff
 	}
+}
+
+// parseRetryAfter parses a Retry-After header value, either delay-seconds
+// or an HTTP-date, per RFC 9110 section 10.2.3.
+func parseRetryAfter(v string) (time.Duration, bool) {
+	v = strings.TrimSpace(v)
+	if secs, err := strconv.Atoi(v); err == nil {
+		if secs <= 0 {
+			return 0, false
+		}
+		return time.Duration(secs) * time.Second, true
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		if d := time.Until(t); d > 0 {
+			return d, true
+		}
+	}
+	return 0, false
 }
 
 func decodeAndScaleToRGBA(data []byte, maxEdge int) (*image.RGBA, error) {
