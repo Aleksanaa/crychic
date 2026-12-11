@@ -201,8 +201,14 @@ func TestProfileRecordingStartStop(t *testing.T) {
 		t.Fatal("banner should hide after the recording stops")
 	}
 	files, err := profiling.LatestFiles(profiling.Dir(cacheDir))
-	if err != nil || len(files) != len(profiling.AllKinds)+1 {
-		t.Fatalf("latest files = %v, %v; want %d profiles and meta.json", files, err, len(profiling.AllKinds))
+	// AllKinds profiles + meta.json; heap also writes memory.json and, on
+	// Linux, the two /proc/self copies (see profiling.snapshot).
+	want := len(profiling.AllKinds) + 2 // meta.json, memory.json
+	if runtime.GOOS == "linux" {
+		want += 2 // proc-smaps_rollup.txt, proc-status.txt
+	}
+	if err != nil || len(files) != want {
+		t.Fatalf("latest files = %v, %v; want %d files", files, err, want)
 	}
 }
 

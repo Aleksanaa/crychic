@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/metrics"
 	"runtime/pprof"
 	"slices"
 	"strings"
@@ -179,7 +180,7 @@ func (r *Recorder) snapshot(rec string) error {
 	var errs []error
 	if r.has(Heap) {
 		runtime.GC()
-		errs = append(errs, writeProfile(rec, "heap"))
+		errs = append(errs, writeProfile(rec, "heap"), writeMemory(rec), copyProcFiles(rec))
 	}
 	if r.has(Goroutine) {
 		errs = append(errs, writeProfile(rec, "goroutine"))
@@ -209,6 +210,50 @@ func (r *Recorder) writeMeta(rec string, stopped time.Time) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(rec, "meta.json"), append(raw, '\n'), 0o600)
+}
+
+// writeMemory records the runtime's memory classes and GC targets as
+// memory.json, because heap.pprof covers only live Go heap objects and
+// cannot show freed-but-retained spans, stacks, or the heap goal.
+func writeMemory(dir string) error {
+	var samples []metrics.Sample
+	for _, d := range metrics.All() {
+		if d.Kind == metrics.KindUint64 && (strings.HasPrefix(d.Name, "/memory/classes/") ||
+			d.Name == "/gc/heap/goal:bytes" || d.Name == "/gc/gogc:percent" || d.Name == "/gc/gomemlimit:bytes") {
+			samples = append(samples, metrics.Sample{Name: d.Name})
+		}
+	}
+	metrics.Read(samples)
+	values := make(map[string]uint64, len(samples))
+	for _, s := range samples {
+		values[s.Name] = s.Value.Uint64()
+	}
+	raw, err := json.MarshalIndent(values, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "memory.json"), append(raw, '\n'), 0o600)
+}
+
+// procFiles are copied on Linux so a recording shows the whole process
+// footprint, including native toolkit and GPU driver memory that no Go
+// profile sees.
+var procFiles = []string{"smaps_rollup", "status"}
+
+func copyProcFiles(dir string) error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	var errs []error
+	for _, name := range procFiles {
+		raw, err := os.ReadFile(filepath.Join("/proc/self", name))
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		errs = append(errs, os.WriteFile(filepath.Join(dir, "proc-"+name+".txt"), raw, 0o600))
+	}
+	return errors.Join(errs...)
 }
 
 func writeProfile(dir, name string) error {

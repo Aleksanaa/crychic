@@ -59,7 +59,11 @@ func TestRecordAllKinds(t *testing.T) {
 		names = append(names, filepath.Base(f))
 	}
 	slices.Sort(names)
-	want := []string{"block.pprof", "cpu.pprof", "goroutine.pprof", "heap.pprof", "meta.json", "mutex.pprof"}
+	want := []string{"block.pprof", "cpu.pprof", "goroutine.pprof", "heap.pprof", "memory.json", "meta.json", "mutex.pprof"}
+	if runtime.GOOS == "linux" {
+		want = append(want, "proc-smaps_rollup.txt", "proc-status.txt")
+	}
+	slices.Sort(want)
 	if !slices.Equal(names, want) {
 		t.Fatalf("files = %v, want %v", names, want)
 	}
@@ -87,6 +91,28 @@ func TestStopWritesMeta(t *testing.T) {
 	}
 	if !m.Started.Equal(r.Started()) || m.Stopped.Before(m.Started) || !slices.Equal(m.Kinds, []Kind{Goroutine}) {
 		t.Fatalf("meta = %+v", m)
+	}
+}
+
+func TestHeapWritesMemoryClasses(t *testing.T) {
+	dir := t.TempDir()
+	r, err := Start(dir, []Kind{Heap})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(LatestDir(dir), "memory.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]uint64
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m["/memory/classes/total:bytes"] == 0 || m["/gc/heap/goal:bytes"] == 0 {
+		t.Fatalf("memory.json missing totals: %v", m)
 	}
 }
 
