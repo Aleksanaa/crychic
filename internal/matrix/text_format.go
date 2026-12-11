@@ -4,11 +4,11 @@
 package matrix
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"html"
 	"slices"
-	"sort"
 	"strings"
 
 	"maunium.net/go/mautrix/event"
@@ -145,7 +145,7 @@ func ParseImagePackForUsage(raw json.RawMessage, packID, fallbackName, usage str
 	for sc := range parsed.Images {
 		shortcodes = append(shortcodes, sc)
 	}
-	sort.Strings(shortcodes)
+	slices.Sort(shortcodes)
 
 	for _, sc := range shortcodes {
 		img := parsed.Images[sc]
@@ -186,14 +186,17 @@ func ParseImagePackForUsage(raw json.RawMessage, packID, fallbackName, usage str
 		return nil
 	}
 
-	sort.SliceStable(emojis, func(i, j int) bool {
-		if emojis[i].HasOrder != emojis[j].HasOrder {
-			return emojis[i].HasOrder
+	slices.SortStableFunc(emojis, func(a, b state.CustomEmoji) int {
+		if a.HasOrder != b.HasOrder {
+			if a.HasOrder {
+				return -1
+			}
+			return 1
 		}
-		if emojis[i].HasOrder && emojis[i].Order != emojis[j].Order {
-			return emojis[i].Order < emojis[j].Order
+		if a.HasOrder && a.Order != b.Order {
+			return cmp.Compare(a.Order, b.Order)
 		}
-		return strings.ToLower(emojis[i].Shortcode) < strings.ToLower(emojis[j].Shortcode)
+		return strings.Compare(strings.ToLower(a.Shortcode), strings.ToLower(b.Shortcode))
 	})
 
 	name := strings.TrimSpace(parsed.Pack.DisplayName)
@@ -238,7 +241,7 @@ func ParseImagePackRooms(raw json.RawMessage) map[id.RoomID][]string {
 		for stateKey := range packs {
 			keys = append(keys, stateKey)
 		}
-		sort.Strings(keys)
+		slices.Sort(keys)
 		out[rid] = keys
 	}
 	return out

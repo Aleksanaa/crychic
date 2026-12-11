@@ -4,7 +4,8 @@
 package ui
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -105,13 +106,11 @@ func (a *App) mentionSuggestItems(roomID id.RoomID, query string) []composerSugg
 		return nil
 	}
 
-	sort.Slice(members, func(i, j int) bool {
-		ni := strings.ToLower(members[i].DisplayName)
-		nj := strings.ToLower(members[j].DisplayName)
-		if ni != nj {
-			return ni < nj
+	slices.SortFunc(members, func(a, b state.Member) int {
+		if c := strings.Compare(strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName)); c != 0 {
+			return c
 		}
-		return members[i].UserID < members[j].UserID
+		return cmp.Compare(a.UserID, b.UserID)
 	})
 
 	q := strings.ToLower(strings.TrimSpace(query))
@@ -176,16 +175,17 @@ func (a *App) roomSuggestItems(cx *core.Scope, query string) []composerSuggestIt
 		return nil
 	}
 
-	sort.Slice(rooms, func(i, j int) bool {
-		if rooms[i].IsSpace != rooms[j].IsSpace {
-			return !rooms[i].IsSpace // rooms first, then spaces
+	slices.SortFunc(rooms, func(a, b *state.Room) int {
+		if a.IsSpace != b.IsSpace {
+			if a.IsSpace {
+				return 1 // rooms first, then spaces
+			}
+			return -1
 		}
-		ni := strings.ToLower(rooms[i].Name)
-		nj := strings.ToLower(rooms[j].Name)
-		if ni != nj {
-			return ni < nj
+		if c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
+			return c
 		}
-		return rooms[i].ID < rooms[j].ID
+		return cmp.Compare(a.ID, b.ID)
 	})
 
 	q := strings.ToLower(strings.TrimSpace(query))
