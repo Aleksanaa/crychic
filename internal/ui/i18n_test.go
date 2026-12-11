@@ -954,6 +954,7 @@ func TestPseudoLocaleCoversInvitesAndNotificationSettings(t *testing.T) {
 		"B": true, "G": true, "A": true, "#": true, "example.org": true,
 		// Theme names are product names and stay untranslated.
 		"Catppuccin": true, "Catppuccin Latte": true, "Catppuccin Frappé": true, "Catppuccin Macchiato": true, "Catppuccin Mocha": true, "Frappé": true, "Macchiato": true, "Mocha": true, "Rosé Pine": true, "Rosé Pine Dawn": true, "Main": true, "Moon": true, "Tokyo Night": true, "Tokyo Night Day": true, "Night": true, "Storm": true, "Dracula": true, "Alucard": true, "Nord": true, "Gruvbox": true, "Everforest": true,
+		"Graphite": true, "Graphite Light": true,
 	}
 	if crychic.Commit != "" {
 		fixture[crychic.Commit] = true

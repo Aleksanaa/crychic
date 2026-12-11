@@ -68,6 +68,22 @@ func TestLattePaletteMatchesOfficialSlots(t *testing.T) {
 	}
 }
 
+func TestGraphiteSchemeSlots(t *testing.T) {
+	graphite := PaletteForScheme(config.SchemeGraphite, true, config.AccentDefault)
+	if graphite.ViewBG != core.RGB(0x141414) || graphite.Blue != core.RGB(0x7cafc4) {
+		t.Errorf("Graphite ViewBG=%#08x Blue=%#08x, want base00 and base0D",
+			uint32(graphite.ViewBG), uint32(graphite.Blue))
+	}
+	if graphite.Text != core.RGB(0xf2f4f8) {
+		t.Errorf("Graphite Text=%#08x, want base05", uint32(graphite.Text))
+	}
+	light := PaletteForScheme(config.SchemeGraphite, false, config.AccentDefault)
+	if light.ViewBG != core.RGB(0xf8f8f8) || light.Text != core.RGB(0x383838) {
+		t.Errorf("Graphite Light ViewBG=%#08x Text=%#08x, want base00 and base05",
+			uint32(light.ViewBG), uint32(light.Text))
+	}
+}
+
 func TestAllSchemesLightDarkAndContrast(t *testing.T) {
 	for _, sc := range AvailableSchemes {
 		light := PaletteForScheme(sc.ID, false, config.AccentDefault)
