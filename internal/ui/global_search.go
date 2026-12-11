@@ -353,7 +353,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		loading.Set(true)
 		errText.Set("")
 		go func() {
-			res, err := a.matrix.SearchRoomDirectory(context.Background(), q, server, since)
+			res, err := a.matrix.SearchRoomDirectory(context.Background(), q, server, matrix.DirectoryNetworkFilter{}, since)
 			cx.Post(func() {
 				if gen != myGen {
 					return

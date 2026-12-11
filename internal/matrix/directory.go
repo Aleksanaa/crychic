@@ -42,8 +42,9 @@ type DirectoryPage struct {
 }
 
 // SearchRoomDirectory searches the public room directory of server, or of the
-// user's homeserver when server is empty, continuing from since.
-func (s *Service) SearchRoomDirectory(ctx context.Context, query, server, since string) (*DirectoryPage, error) {
+// user's homeserver when server is empty, for rooms of the networks network
+// picks, continuing from since.
+func (s *Service) SearchRoomDirectory(ctx context.Context, query, server string, network DirectoryNetworkFilter, since string) (*DirectoryPage, error) {
 	if s.client == nil || s.client.Client == nil {
 		return nil, ErrClientUnavailable
 	}
@@ -51,6 +52,11 @@ func (s *Service) SearchRoomDirectory(ctx context.Context, query, server, since 
 		Limit:  roomDirectoryPageSize,
 		Since:  since,
 		Server: s.directoryServer(server),
+	}
+	if network.InstanceID != "" {
+		req.ThirdPartyInstanceID = network.InstanceID
+	} else {
+		req.IncludeAllNetworks = network.All
 	}
 	if q := strings.TrimSpace(query); q != "" {
 		req.Filter = &mautrix.PublicRoomsFilter{GenericSearchTerm: q}

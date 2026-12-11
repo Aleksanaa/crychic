@@ -36,14 +36,15 @@ func TestSearchRoomDirectory(t *testing.T) {
 		s.Rooms["!a:example.org"] = &state.Room{ID: "!a:example.org"}
 	})
 
-	page, err := svc.SearchRoomDirectory(context.Background(), " alpha ", "https://matrix.org/", "s0")
+	page, err := svc.SearchRoomDirectory(context.Background(), " alpha ", "https://matrix.org/", DirectoryNetworkFilter{All: true, InstanceID: "irc"}, "s0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if gotServer != "matrix.org" {
 		t.Errorf("server = %q", gotServer)
 	}
-	if gotBody["since"] != "s0" || gotBody["filter"].(map[string]any)["generic_search_term"] != "alpha" {
+	if gotBody["since"] != "s0" || gotBody["filter"].(map[string]any)["generic_search_term"] != "alpha" ||
+		gotBody["third_party_instance_id"] != "irc" || gotBody["include_all_networks"] != nil {
 		t.Errorf("body = %v", gotBody)
 	}
 	if page.NextBatch != "n1" || page.Total != 40 || len(page.Rooms) != 2 {
@@ -66,11 +67,11 @@ func TestSearchRoomDirectoryOwnServerAndRepeatedToken(t *testing.T) {
 		_, _ = io.WriteString(w, `{"chunk":[],"next_batch":"same","total_room_count_estimate":0}`)
 	}, nil, nil)
 
-	page, err := svc.SearchRoomDirectory(context.Background(), "", "Example.org", "same")
+	page, err := svc.SearchRoomDirectory(context.Background(), "", "Example.org", DirectoryNetworkFilter{All: true}, "same")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rawQuery != "limit=30&since=same" {
+	if rawQuery != "include_all_networks=true&limit=30&since=same" {
 		t.Errorf("query = %q, want no server for the own homeserver", rawQuery)
 	}
 	if page.NextBatch != "" {
@@ -83,7 +84,7 @@ func TestSearchRoomDirectoryPassesServerErrors(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `{"errcode":"M_FORBIDDEN","error":"Directory is private"}`)
 	}, nil, nil)
-	_, err := svc.SearchRoomDirectory(context.Background(), "x", "other.org", "")
+	_, err := svc.SearchRoomDirectory(context.Background(), "x", "other.org", DirectoryNetworkFilter{}, "")
 	if !errors.Is(err, mautrix.MForbidden) {
 		t.Fatalf("err = %v, want M_FORBIDDEN", err)
 	}
