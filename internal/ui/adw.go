@@ -1244,6 +1244,15 @@ func (a *App) adwRoleShieldBadge(cx *core.Scope, levelFn func() int) core.Node {
 	}
 }
 
+// withTestID tags a button built as a core.View for UI tests.
+func withTestID(n core.Node, testID string) core.Node {
+	if v, ok := n.(core.View); ok {
+		v.TestID = testID
+		return v
+	}
+	return n
+}
+
 // adwEntrySaveSuffix is the trailing save button of an entry row. It shows a
 // spinner while saving and appears only when the entry has unsaved changes.
 func (a *App) adwEntrySaveSuffix(testID string, hasChanges, saving func() bool, onSave func()) core.Node {
@@ -1265,12 +1274,7 @@ func (a *App) adwEntrySaveSuffix(testID string, hasChanges, saving func() bool, 
 					return core.Show{
 						When: hasChanges,
 						Then: func(cx *core.Scope) core.Node {
-							btn := a.adwIconButtonFunc(cx, lucide.Check, func() string { return locales.DetailsSaveChanges(cx) }, nil, onSave)
-							if v, ok := btn.(core.View); ok {
-								v.TestID = testID
-								return v
-							}
-							return btn
+							return withTestID(a.adwIconButtonFunc(cx, lucide.Check, func() string { return locales.DetailsSaveChanges(cx) }, nil, onSave), testID)
 						},
 					}
 				},
