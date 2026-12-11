@@ -637,8 +637,8 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		},
 	}
 
-	receiptsRow := core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, AutoMargin: core.SideLeft},
+	receiptsStack := core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
 		Children: []core.Node{
 			core.Each(visibleReceipts, func(r state.Receipt) id.UserID { return r.UserID }, func(cx *core.Scope, item func() state.Receipt, idxFn func() int) core.Node {
 				return core.View{
@@ -712,6 +712,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 			},
 		},
 	}
+	receiptsRow := a.readReceiptsPopover(cx, msgAt, receiptsStack)
 
 	const (
 		customReactionMaxEdge = 64

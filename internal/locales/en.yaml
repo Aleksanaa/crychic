@@ -851,6 +851,7 @@ pickerNoMatchingStickers: No matching stickers
 reactionReactEmoji: "React {emoji}"
 reactionMore: More reactions
 reactionReactedBy: "Reacted by · {count}"
+receiptsReadBy: "Read by · {count}"
 reactionRemove: Remove Reaction
 reactionAdd: Add Reaction
 reactionSavePersonalPack: Save to Personal Pack

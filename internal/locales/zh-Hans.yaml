@@ -777,6 +777,7 @@ pickerNoMatchingStickers: 没有匹配的贴纸
 reactionReactEmoji: "回应 {emoji}"
 reactionMore: 更多回应
 reactionReactedBy: "回应者 · {count}"
+receiptsReadBy: "已读 · {count}"
 reactionRemove: 移除回应
 reactionAdd: 添加回应
 reactionSavePersonalPack: 保存到个人表情包

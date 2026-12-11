@@ -212,6 +212,7 @@ var Parameters = map[string][]string{
 	"PickerStickerLabel":                {"name"},
 	"ReactionReactEmoji":                {"emoji"},
 	"ReactionReactedBy":                 {"count"},
+	"ReceiptsReadBy":                    {"count"},
 	"ReactionAddPackFailed":             {"err"},
 	"ModBanConfirmDesc":                 {"user"},
 	"ModKickConfirmDesc":                {"user"},
@@ -482,6 +483,7 @@ type Translation struct {
 	PickerStickerLabel                func(name string) string
 	ReactionReactEmoji                func(emoji string) string
 	ReactionReactedBy                 func(count string) string
+	ReceiptsReadBy                    func(count string) string
 	ReactionAddPackFailed             func(err string) string
 	ModBanConfirmDesc                 func(user string) string
 	ModKickConfirmDesc                func(user string) string
@@ -3175,6 +3177,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ReactionReactedBy != nil {
 		s.ReactionReactedBy = t.ReactionReactedBy
+	}
+	if t.ReceiptsReadBy != nil {
+		s.ReceiptsReadBy = t.ReceiptsReadBy
 	}
 	if t.ReactionAddPackFailed != nil {
 		s.ReactionAddPackFailed = t.ReactionAddPackFailed
@@ -12374,6 +12379,31 @@ func (msgs Messages) ReactionReactedBy(count string) string {
 			return "Reacted by · " + msgs.arg(count)
 		case "zh-Hans":
 			return "回应者 · " + count
+		}
+	}
+}
+
+// ReceiptsReadBy says "Read by · {count}"
+// in the language the app shows under cx.
+func ReceiptsReadBy(cx *core.Scope, count string) string { return For(cx).ReceiptsReadBy(count) }
+
+// ReceiptsReadBy is the package's ReceiptsReadBy in the language of msgs.
+func (msgs Messages) ReceiptsReadBy(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReceiptsReadBy(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if s != nil {
+			if f := (*s)[lang].ReceiptsReadBy; f != nil {
+				return f(count)
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Read by · " + msgs.arg(count)
+		case "zh-Hans":
+			return "已读 · " + count
 		}
 	}
 }
