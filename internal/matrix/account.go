@@ -205,16 +205,10 @@ func (s *Service) GetOwnDevices(ctx context.Context) ([]OwnDeviceInfo, error) {
 		out = append(out, info)
 	}
 
-	// Put the current device first, then verified devices, then most recently seen.
+	// Put the current device first, then the most recently seen.
 	slices.SortFunc(out, func(a, b OwnDeviceInfo) int {
 		if a.IsCurrent != b.IsCurrent {
 			if a.IsCurrent {
-				return -1
-			}
-			return 1
-		}
-		if a.Verified != b.Verified {
-			if a.Verified {
 				return -1
 			}
 			return 1

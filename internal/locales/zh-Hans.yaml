@@ -370,7 +370,16 @@ settingsStorageCacheSummary: "{count, plural, other {# 项}} · {size} MiB"
 settingsDevicesRefresh: 刷新设备列表
 settingsDevicesEmpty: 未找到设备。
 settingsDevicesThisDevice: 当前设备
-settingsDevicesGroup: 已登录设备
+settingsDevicesOtherGroup: 其他设备
+settingsDevicesInactiveGroup: 不活跃设备
+settingsDevicesInactiveDesc: "{days, plural, other {超过 # 天未使用}}"
+settingsDevicesInactiveCount: "{count, plural, other {# 台设备}}"
+deviceSessionID: 会话 ID
+deviceCopySessionID: 复制会话 ID
+deviceCopiedSessionID: 已复制会话 ID
+deviceVerification: 验证状态
+deviceLastActivity: 最近活动
+deviceLastIP: IP 地址
 settingsServerRefresh: 刷新服务器信息
 settingsServerGroupOverview: 概览
 settingsServerName: 服务器名

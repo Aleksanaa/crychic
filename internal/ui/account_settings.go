@@ -116,9 +116,6 @@ type settingsState struct {
 	uploadingAvatar     *core.Signal[bool]
 	savingBlockInvites  *core.Signal[bool]
 	pendingBlockInvites *core.Signal[*bool]
-	devices             *core.Signal[*[]matrix.OwnDeviceInfo]
-	devicesLoading      *core.Signal[bool]
-	devicesErr          *core.Signal[string]
 	serverView          *serverInfoView
 	confirmLogout       *core.Signal[bool]
 	compactShowPage     *core.Signal[bool]
@@ -140,9 +137,6 @@ func newSettingsState(cx *core.Scope, a *App) *settingsState {
 		uploadingAvatar:     core.NewSignal(cx, false),
 		savingBlockInvites:  core.NewSignal(cx, false),
 		pendingBlockInvites: core.NewSignal[*bool](cx, nil),
-		devices:             core.NewSignal[*[]matrix.OwnDeviceInfo](cx, nil),
-		devicesLoading:      core.NewSignal(cx, false),
-		devicesErr:          core.NewSignal(cx, ""),
 		serverView:          newServerInfoView(cx),
 		confirmLogout:       core.NewSignal(cx, false),
 		compactShowPage:     core.NewSignal(cx, false),
@@ -287,22 +281,7 @@ func (s *settingsState) refreshOwnTimeZone() {
 }
 
 func (s *settingsState) refreshDevices() {
-	if s.app.matrix == nil || s.devicesLoading.Get() {
-		return
-	}
-	s.devicesLoading.Set(true)
-	s.devicesErr.Set("")
-	go func() {
-		list, err := s.app.matrix.GetOwnDevices(context.Background())
-		s.cx.Post(func() {
-			s.devicesLoading.Set(false)
-			if err != nil {
-				s.devicesErr.Set(formatMatrixError(locales.For(s.cx), err))
-				return
-			}
-			s.devices.Set(&list)
-		})
-	}()
+	s.app.refreshOwnDevices(s.cx)
 }
 
 func (s *settingsState) startEditName() {
@@ -499,14 +478,14 @@ func (s *settingsState) installEffects() {
 			s.syncProfileInputs()
 			s.refreshOwnTimeZone()
 			s.refreshStats()
-			if s.activeSection() == "devices" && s.devices.GetUntracked() == nil {
+			if s.activeSection() == "devices" && s.app.ownDevices.list.GetUntracked() == nil {
 				s.refreshDevices()
 			}
 		})
 	})
 
 	s.cx.Effect(func() {
-		if s.app.settingsOpen.Get() && s.activeSection() == "devices" && s.devices.GetUntracked() == nil {
+		if s.app.settingsOpen.Get() && s.activeSection() == "devices" && s.app.ownDevices.list.GetUntracked() == nil {
 			s.refreshDevices()
 		}
 	})
@@ -836,7 +815,7 @@ func (s *settingsState) buildContentPane(cx *core.Scope, compact bool) core.Node
 							},
 						},
 					},
-					s.refreshControl(s.cx, "devices", s.devicesLoading.Get, locales.SettingsDevicesRefresh, s.refreshDevices),
+					s.refreshControl(s.cx, "devices", s.app.ownDevices.loading.Get, locales.SettingsDevicesRefresh, s.refreshDevices),
 					s.refreshControl(s.cx, "server", s.serverView.loading.Get, locales.SettingsServerRefresh, func() {
 						s.app.refreshServerInfo(s.cx, s.serverView)
 					}),
@@ -881,7 +860,7 @@ func (s *settingsState) closePopup() {
 func (s *settingsState) selectSection(key string) {
 	s.app.settingsTab.Set(key)
 	s.compactShowPage.Set(true)
-	if key == "devices" && s.devices.GetUntracked() == nil {
+	if key == "devices" && s.app.ownDevices.list.GetUntracked() == nil {
 		s.refreshDevices()
 	}
 }

@@ -129,6 +129,9 @@ type App struct {
 
 	chatView *chatView
 
+	ownDevices      ownDevicesState
+	getOwnDevicesFn func(ctx context.Context) ([]matrix.OwnDeviceInfo, error)
+
 	// Optional hook used in tests to supply MSC2545 custom emoji packs without a live DB.
 	customEmojiPacksFn func(id.RoomID) []state.CustomEmojiPack
 	stickerPacksFn     func(id.RoomID) []state.CustomEmojiPack
@@ -583,6 +586,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.roomKeysAction = core.NewSignal[*roomKeysAction](cx, nil)
 	a.ignoreTarget = core.NewSignal[id.UserID](cx, "")
 	a.unignoringUser = core.NewSignal[id.UserID](cx, "")
+	a.ownDevices = newOwnDevicesState(cx)
 	a.dismissedPin = make(map[id.RoomID]id.EventID)
 	a.dismissedPinRev = core.NewSignal[uint64](cx, 0)
 
@@ -683,6 +687,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.searchDialog(cx),
 					a.settingsDialog(cx),
 					a.roomKeysDialog(cx),
+					a.deviceDetailsDialog(cx),
 					a.membersDialog(cx),
 					a.downloadsDialog(cx),
 					a.attachmentsDialog(cx),

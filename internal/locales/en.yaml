@@ -437,8 +437,19 @@ settingsStorageCacheSummary:
   description: Cached media item count and total size in MiB.
 settingsDevicesRefresh: Refresh devices
 settingsDevicesEmpty: No devices found.
-settingsDevicesThisDevice: This device
-settingsDevicesGroup: Signed-in Devices
+settingsDevicesThisDevice: This Device
+settingsDevicesOtherGroup: Other Devices
+settingsDevicesInactiveGroup: Inactive Devices
+settingsDevicesInactiveDesc:
+  message: "{days, plural, one {Not used for more than # day} other {Not used for more than # days}}"
+settingsDevicesInactiveCount:
+  message: "{count, plural, one {# device} other {# devices}}"
+deviceSessionID: Session ID
+deviceCopySessionID: Copy session ID
+deviceCopiedSessionID: Copied session ID
+deviceVerification: Verification
+deviceLastActivity: Last Activity
+deviceLastIP: IP Address
 settingsServerRefresh: Refresh server details
 settingsServerGroupOverview: Overview
 settingsServerName: Server Name
