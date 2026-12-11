@@ -152,6 +152,10 @@ var AvailableSchemes = []SchemeInfo{
 		ID: config.SchemeEverforestSoft, Label: "Everforest Soft", Family: "Everforest", flavorLabel: contrastSoft,
 		light: anchorSchemeFunc(everforestLightSoftAnchors), dark: anchorSchemeFunc(everforestDarkSoftAnchors),
 	},
+	{
+		ID: config.SchemeShigatsu, Label: "Shigatsu",
+		light: anchorSchemeFunc(shigatsuLightAnchors), dark: anchorSchemeFunc(shigatsuDarkAnchors),
+	},
 }
 
 // AvailableAccents lists the accent override options (AccentDefault first).
@@ -211,6 +215,15 @@ func schemeGroups() [][]SchemeInfo {
 // scheme, appearance polarity, and optional accent override.
 func PaletteForScheme(scheme config.ColorSchemeID, dark bool, accent config.AccentChoice) Palette {
 	info := schemeInfoFor(scheme)
+	if p, ok := paletteOverride(info.ID, dark, accent); ok {
+		return p
+	}
+	return basePaletteFor(info, dark, accent)
+}
+
+// basePaletteFor maps the scheme's palette onto the Catppuccin ramp, cached per
+// scheme, polarity and accent.
+func basePaletteFor(info SchemeInfo, dark bool, accent config.AccentChoice) Palette {
 	key := paletteKey{scheme: info.ID, dark: dark, accent: accent}
 
 	paletteCacheMu.RLock()
@@ -439,7 +452,7 @@ func toggleSelectedBG(p Palette) core.Color {
 	if !p.ViewBG.Dark() {
 		return mixColor(p.CardBG, core.RGB(0xffffff), 0.75)
 	}
-	for a := 0.2; a > 0.08; a -= 0.01 {
+	for a := 0.16; a > 0.08; a -= 0.01 {
 		if c := mixColor(track, p.Text, a); contrastRatio(c, p.Text) >= 4.5 {
 			return c
 		}
@@ -562,4 +575,27 @@ var (
 	everforestLightSoftAnchors = withTail(everforestLightAnchors,
 		core.RGB(0xb9c0ab), core.RGB(0xcbc6ae), core.RGB(0xd8d3ba), core.RGB(0xddd8be),
 		core.RGB(0xf3ead3), core.RGB(0xeae4ca), core.RGB(0xe5dfc5))
+)
+
+// Shigatsu uses the same 26 slots as mochaAnchors.
+var (
+	shigatsuLightAnchors = []core.Color{
+		core.RGB(0x7d6057), core.RGB(0x7f5855), core.RGB(0x7b586c), core.RGB(0x6a5773),
+		core.RGB(0x884f4a), core.RGB(0x744c52), core.RGB(0x7f5c3c), core.RGB(0x6e6035),
+		core.RGB(0x516842), core.RGB(0x446659), core.RGB(0x486871), core.RGB(0x485e76),
+		core.RGB(0x656862), core.RGB(0x615f7a), core.RGB(0x2b2c26), core.RGB(0x404239),
+		core.RGB(0x53564b), core.RGB(0x5b5e53), core.RGB(0x63665a), core.RGB(0x727669),
+		core.RGB(0xbfc2b5), core.RGB(0xd6d9ce), core.RGB(0xebece6), core.RGB(0xfafaf5),
+		core.RGB(0xf2f2ea), core.RGB(0xe9eadf),
+	}
+
+	shigatsuDarkAnchors = []core.Color{
+		core.RGB(0xc5aba8), core.RGB(0xc6a99b), core.RGB(0xcba8b8), core.RGB(0xbba5c3),
+		core.RGB(0xd79d97), core.RGB(0xc19a9c), core.RGB(0xcbaa91), core.RGB(0xc5b187),
+		core.RGB(0x96b59e), core.RGB(0x97b5aa), core.RGB(0x9eafba), core.RGB(0x99afc2),
+		core.RGB(0x938f89), core.RGB(0xb3afbf), core.RGB(0xe0ddda), core.RGB(0xc2bebb),
+		core.RGB(0xaaa7a4), core.RGB(0x9e9b98), core.RGB(0x93908d), core.RGB(0x898683),
+		core.RGB(0x41403e), core.RGB(0x343331), core.RGB(0x2b2a28), core.RGB(0x181715),
+		core.RGB(0x201f1d), core.RGB(0x242321),
+	}
 )

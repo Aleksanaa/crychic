@@ -13,6 +13,11 @@ appearanceVariant: 变体
 appearanceContrastHard: 硬
 appearanceContrastMedium: 适中
 appearanceContrastSoft: 柔和
+appearancePalette: 调色盘
+appearancePaletteCopy: 复制颜色
+appearancePaletteNoWindow: 调色盘需要独立窗口
+appearancePaletteCopied: 已复制调色盘颜色
+appearancePaletteReset: 重置
 accentBlue: 蓝色
 accentLavender: 薰衣草
 accentMauve: 紫红

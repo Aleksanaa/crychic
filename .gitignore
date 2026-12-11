@@ -17,3 +17,6 @@ result-*
 
 # macOS
 .DS_Store
+
+# vim
+*.un~
