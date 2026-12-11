@@ -620,25 +620,7 @@ func (s *Service) applySyncReactionAndRedactionUpdates(
 							if info.sender != "" {
 								redactorName = s.resolveMemberName(roomID, info.sender)
 							}
-							msg.IsRedacted = true
-							msg.IsStatus = false
-							msg.StatusKind = state.StatusNone
-							msg.StatusTarget = ""
-							msg.StatusTargetName = ""
-							msg.StatusValue = ""
-							msg.StatusPrevValue = ""
-							msg.StatusReason = ""
-							msg.IsEdited = false
-							msg.RedactedBySender = info.sender
-							msg.RedactedByName = redactorName
-							msg.RedactedReason = info.reason
-							msg.Body = ""
-							msg.FormattedBody = ""
-							msg.MediaMXC = ""
-							msg.MediaFile = nil
-							msg.MediaThumbMXC = ""
-							msg.MediaThumbFile = nil
-							msg.Reactions = nil
+							msg.MarkRedacted(info.sender, redactorName, info.reason)
 							changed = true
 						}
 					}

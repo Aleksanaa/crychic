@@ -421,6 +421,30 @@ type Message struct {
 	StatusReason         string
 }
 
+// MarkRedacted applies a redaction by sender (shown as senderName) to m,
+// dropping what the redaction removed from the event.
+func (m *Message) MarkRedacted(sender id.UserID, senderName, reason string) {
+	m.IsRedacted = true
+	m.IsStatus = false
+	m.StatusKind = StatusNone
+	m.StatusTarget = ""
+	m.StatusTargetName = ""
+	m.StatusValue = ""
+	m.StatusPrevValue = ""
+	m.StatusReason = ""
+	m.IsEdited = false
+	m.RedactedBySender = sender
+	m.RedactedByName = senderName
+	m.RedactedReason = reason
+	m.Body = ""
+	m.FormattedBody = ""
+	m.MediaMXC = ""
+	m.MediaFile = nil
+	m.MediaThumbMXC = ""
+	m.MediaThumbFile = nil
+	m.Reactions = nil
+}
+
 // Specified server_notice_type and limit_type values.
 const (
 	ServerNoticeUsageLimitReached = "m.server_notice.usage_limit_reached"

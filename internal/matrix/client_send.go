@@ -312,25 +312,7 @@ func (s *Service) RedactMessage(ctx context.Context, roomID id.RoomID, eventID i
 			changed := false
 			for _, msg := range msgs {
 				if msg != nil && msg.EventID == eventID {
-					msg.IsRedacted = true
-					msg.IsStatus = false
-					msg.StatusKind = state.StatusNone
-					msg.StatusTarget = ""
-					msg.StatusTargetName = ""
-					msg.StatusValue = ""
-					msg.StatusPrevValue = ""
-					msg.StatusReason = ""
-					msg.IsEdited = false
-					msg.RedactedBySender = self
-					msg.RedactedByName = selfName
-					msg.RedactedReason = reason
-					msg.Body = ""
-					msg.FormattedBody = ""
-					msg.MediaMXC = ""
-					msg.MediaFile = nil
-					msg.MediaThumbMXC = ""
-					msg.MediaThumbFile = nil
-					msg.Reactions = nil
+					msg.MarkRedacted(self, selfName, reason)
 					changed = true
 				}
 			}
