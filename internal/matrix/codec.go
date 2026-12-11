@@ -679,6 +679,7 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 		msg.MediaAnimated = &animated
 	}
 	msg.Location = parseLocation(src, msg.MsgType, body)
+	msg.LinkPreview = parseBundledLinkPreview(src)
 	msg.MediaDuration = time.Duration(gjson.GetBytes(src, "info.duration").Int()) * time.Millisecond
 	msg.MediaThumbMXC = id.ContentURIString(gjson.GetBytes(src, "info.thumbnail_url").Str)
 	if thumb := parseEncryptedFile(gjson.GetBytes(src, "info.thumbnail_file")); thumb != nil {
