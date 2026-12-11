@@ -60,9 +60,9 @@ func contrastHard(cx *core.Scope) string   { return locales.AppearanceContrastHa
 func contrastMedium(cx *core.Scope) string { return locales.AppearanceContrastMedium(cx) }
 func contrastSoft(cx *core.Scope) string   { return locales.AppearanceContrastSoft(cx) }
 
-// Sy Colors varients
-func leaf(cx *core.Scope) string { return locales.AppearanceFlavorLeaf(cx) }
-func lean(cx *core.Scope) string { return locales.AppearanceFlavorLean(cx) }
+// Shigatsu variants
+func wakairo(cx *core.Scope) string { return locales.AppearanceFlavorWakairo(cx) }
+func lean(cx *core.Scope) string    { return locales.AppearanceFlavorLean(cx) }
 
 // AccentInfo describes an accent override option and its preview swatch.
 type AccentInfo struct {
@@ -157,12 +157,12 @@ var AvailableSchemes = []SchemeInfo{
 		light: anchorSchemeFunc(everforestLightSoftAnchors), dark: anchorSchemeFunc(everforestDarkSoftAnchors),
 	},
 	{
-		ID: config.SchemeSyLeaf, Label: "Sy Leaf", Family: "Sy Colors", flavorLabel: leaf, Default: true,
-		light: anchorSchemeFunc(syLeafLightAnchors), dark: anchorSchemeFunc(syLeafDarkAnchors),
+		ID: config.SchemeShigatsuWakairo, Label: "Shigatsu Wakairo", Family: "Shigatsu", flavorLabel: wakairo, Default: true,
+		light: anchorSchemeFunc(shigatsuWakairoLightAnchors), dark: anchorSchemeFunc(shigatsuWakairoDarkAnchors),
 	},
 	{
-		ID: config.SchemeSyLean, Label: "Sy Lean", Family: "Sy Colors", flavorLabel: lean,
-		light: anchorSchemeFunc(syLeanLightAnchors), dark: anchorSchemeFunc(syLeanDarkAnchors),
+		ID: config.SchemeShigatsuLean, Label: "Shigatsu Lean", Family: "Shigatsu", flavorLabel: lean,
+		light: anchorSchemeFunc(shigatsuLeanLightAnchors), dark: anchorSchemeFunc(shigatsuLeanDarkAnchors),
 	},
 }
 
@@ -441,7 +441,7 @@ var (
 		core.RGB(0x242424), core.RGB(0x1d2021),
 	}
 
-	syLeafLightAnchors = []core.Color{
+	shigatsuWakairoLightAnchors = []core.Color{
 		core.RGB(0x895a52), core.RGB(0x885848), core.RGB(0x855675), core.RGB(0x715781),
 		core.RGB(0x904947), core.RGB(0x865047), core.RGB(0x825436), core.RGB(0x705b25),
 		core.RGB(0x446333), core.RGB(0x326957), core.RGB(0x346871), core.RGB(0x3d6468),
@@ -451,7 +451,7 @@ var (
 		core.RGB(0xf2f2ea), core.RGB(0xe9eadf),
 	}
 
-	syLeafDarkAnchors = []core.Color{
+	shigatsuWakairoDarkAnchors = []core.Color{
 		core.RGB(0xd9bcaa), core.RGB(0xdcbaa1), core.RGB(0xd6acc3), core.RGB(0xbda8cc),
 		core.RGB(0xe6ada4), core.RGB(0xd8a69b), core.RGB(0xddb592), core.RGB(0xd5c07e),
 		core.RGB(0xb4ce9e), core.RGB(0x9bcaba), core.RGB(0xa1c8c6), core.RGB(0xa0beb9),
@@ -461,7 +461,7 @@ var (
 		core.RGB(0x201f1d), core.RGB(0x282923),
 	}
 
-	syLeanLightAnchors = []core.Color{
+	shigatsuLeanLightAnchors = []core.Color{
 		core.RGB(0x855e59), core.RGB(0x81594e), core.RGB(0x83566b), core.RGB(0x685971),
 		core.RGB(0x96615c), core.RGB(0x83534f), core.RGB(0x765943), core.RGB(0x705d38),
 		core.RGB(0x397a52), core.RGB(0x49645c), core.RGB(0x52626b), core.RGB(0x4a626b),
@@ -471,7 +471,7 @@ var (
 		core.RGB(0xf8f7f5), core.RGB(0xf0efee),
 	}
 
-	syLeanDarkAnchors = []core.Color{
+	shigatsuLeanDarkAnchors = []core.Color{
 		core.RGB(0xd6b9b6), core.RGB(0xd4b7aa), core.RGB(0xdbbac5), core.RGB(0xc7bbce),
 		core.RGB(0xd9a7a1), core.RGB(0xd9aca7), core.RGB(0xd6bdab), core.RGB(0xd4c39e),
 		core.RGB(0x89c99e), core.RGB(0xacc8bd), core.RGB(0xabbeca), core.RGB(0xabc3ca),

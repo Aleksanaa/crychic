@@ -54,8 +54,8 @@ const (
 	SchemeEverforest          ColorSchemeID = "everforest"
 	SchemeEverforestHard      ColorSchemeID = "everforest-hard"
 	SchemeEverforestSoft      ColorSchemeID = "everforest-soft"
-	SchemeSyLeaf              ColorSchemeID = "syleaf"
-	SchemeSyLean              ColorSchemeID = "sylean"
+	SchemeShigatsuWakairo     ColorSchemeID = "shigatsu-wakairo"
+	SchemeShigatsuLean        ColorSchemeID = "shigatsu-lean"
 )
 
 // AccentChoice selects an accent color override, or "" for the scheme's default.
@@ -343,7 +343,7 @@ func LoadPreferences(configDir string) Preferences {
 		SchemeTokyoNight, SchemeTokyoNightStorm, SchemeTokyoNightMoon,
 		SchemeDracula, SchemeNord,
 		SchemeGruvbox, SchemeGruvboxHard, SchemeGruvboxSoft,
-		SchemeEverforest, SchemeEverforestHard, SchemeEverforestSoft, SchemeSyLeaf, SchemeSyLean:
+		SchemeEverforest, SchemeEverforestHard, SchemeEverforestSoft, SchemeShigatsuWakairo, SchemeShigatsuLean:
 	default:
 		prefs.ColorScheme = SchemeCatppuccin
 	}

@@ -43,12 +43,12 @@ appearanceContrastMedium:
 appearanceContrastSoft:
   message: Soft
   description: Color scheme variant with the lowest background contrast (as in Gruvbox and Everforest "soft").
-appearanceFlavorLeaf:
-  message: Leaf
-  description: Sy Colors variant with green accents.
+appearanceFlavorWakairo:
+  message: Wakairo
+  description: Shigatsu variant with green accents.
 appearanceFlavorLean:
   message: Lean
-  description: Sy Colors variant with lean accents.
+  description: Shigatsu variant with lean accents.
 appearancePalette:
   message: Palette
   description: Title of the palette editor that previews and changes the active color scheme's colors for this session.
