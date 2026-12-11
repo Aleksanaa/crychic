@@ -200,7 +200,7 @@ func TestHomeListOptions(t *testing.T) {
 	}
 	app.Find("text:Lobby")
 
-	app.Press("id:sidebar-sort")
+	app.Press("id:sidebar-view")
 	app.Advance(0)
 	app.Press("text:Sort by name")
 	app.Advance(0)
@@ -208,7 +208,7 @@ func TestHomeListOptions(t *testing.T) {
 		t.Fatalf("RoomSort = %q, want %q", got, config.RoomSortName)
 	}
 
-	app.Press("id:sidebar-filter")
+	app.Press("id:sidebar-view")
 	app.Advance(0)
 	app.Press("text:Show rooms from spaces")
 	app.Advance(0)
@@ -228,7 +228,7 @@ func TestHomeListOptions(t *testing.T) {
 	a.selectSpace(space)
 	app.Advance(0)
 	app.Find("text:Rooms")
-	app.Press("id:sidebar-filter")
+	app.Press("id:sidebar-view")
 	app.Advance(0)
 	if app.Exists("text:Show rooms from spaces") {
 		t.Fatal("space rooms option should only show in Home")
@@ -340,7 +340,7 @@ func TestLeaveOpenRoom(t *testing.T) {
 	})
 }
 
-func TestFilterButtonMarksRareFilters(t *testing.T) {
+func TestViewChipsShowAndClearFilters(t *testing.T) {
 	st := state.NewStore()
 	st.WithLock(func(s *state.Store) {
 		s.Account.LoggedIn = true
@@ -352,25 +352,44 @@ func TestFilterButtonMarksRareFilters(t *testing.T) {
 	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(1200, 720))
 	app.Advance(0)
-	marked := func() bool { return app.Find("id:sidebar-filter").Children[0].Style.Background == a.palette().ActiveBG }
-
 	pick := func(label string) {
 		t.Helper()
-		app.Press("id:sidebar-filter")
+		app.Press("id:sidebar-view")
 		app.Advance(0)
 		app.Press("text:" + label)
 		app.Advance(0)
 	}
-	pick("Unread rooms only")
-	pick("Show rooms from spaces")
-	if marked() {
-		t.Fatal("unread only and hiding space rooms should not mark the filter button")
+	if app.Exists("id:sidebar-chip-sort") {
+		t.Fatal("the default order should show no chip")
 	}
+
+	pick("Sort by name")
+	pick("Unread rooms only")
 	pick("Direct chats only")
-	if !marked() {
-		t.Fatal("a room kind filter should mark the filter button")
+	for _, id := range []string{"sort", "unread", "direct"} {
+		app.Find("id:sidebar-chip-" + id)
 	}
 	if got := a.prefsStore.Get().RoomFilter; !got.UnreadOnly || got.Kind != config.RoomKindDirect {
 		t.Fatalf("saved RoomFilter = %+v", got)
 	}
+
+	app.Press("id:sidebar-chip-direct")
+	app.Advance(0)
+	if a.roomFilter.Get().Kind != config.RoomKindAll || app.Exists("id:sidebar-chip-direct") {
+		t.Fatal("pressing a chip should clear its filter")
+	}
+	app.Press("id:sidebar-chip-sort")
+	app.Advance(0)
+	if a.roomSort.Get() != config.RoomSortActivity {
+		t.Fatal("pressing the sort chip should restore activity order")
+	}
+
+	// Home-only filters leave the chips outside Home.
+	pick("Group rooms only")
+	a.selectSpace(state.SpaceIDDMs)
+	app.Advance(0)
+	if app.Exists("id:sidebar-chip-group") {
+		t.Fatal("the room kind chip should only show in Home")
+	}
+	app.Find("id:sidebar-chip-unread")
 }

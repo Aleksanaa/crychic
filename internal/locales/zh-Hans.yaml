@@ -79,8 +79,16 @@ spaceLabel: "空间 {name}"
 spaceInviteLabel: "空间邀请：{name}"
 spaceInviteTooltip: "{name}（邀请）"
 spaceNameWithKind: "{name}（空间）"
+sidebarViewOptions: 视图选项
 sidebarSort: 排序
-sidebarFilter: 筛选
+sidebarShow: 显示
+sidebarConversations: 会话
+sidebarChipSortName: 按名称
+sidebarChipUnread: 未读
+sidebarChipMentions: 提及我
+sidebarChipHideMuted: 隐藏静音
+sidebarChipNoSpaceRooms: 不含空间房间
+sidebarClearChip: 清除{name}
 sidebarSortActivity: 按最近活跃排序
 sidebarSortUnreadFirst: 未读优先
 sidebarSortName: 按名称排序

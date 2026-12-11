@@ -966,6 +966,23 @@ func (a *App) adwContextMenuItemFunc(icon func() *core.SVG, textFunc func() stri
 	}
 }
 
+// adwContextMenuHeading names the group of menu items below it.
+func (a *App) adwContextMenuHeading(textFunc func() string) core.Node {
+	return core.Text{
+		ContentFunc: textFunc,
+		MaxLines:    1,
+		Role:        core.RoleHeader,
+		StyleFunc: func() core.Style {
+			return core.Style{
+				FontSize:   12,
+				FontWeight: core.FontWeightBold,
+				Color:      a.palette().Subtext1,
+				Padding:    edgesXY(10, 4),
+			}
+		},
+	}
+}
+
 // adwContextMenuSeparator renders a subtle 1px horizontal divider inside a context menu.
 func (a *App) adwContextMenuSeparator() core.Node {
 	return base.MenuSeparator{

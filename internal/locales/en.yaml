@@ -138,8 +138,18 @@ spaceLabel: "Space {name}"
 spaceInviteLabel: "Space invite: {name}"
 spaceInviteTooltip: "{name} (Invite)"
 spaceNameWithKind: "{name} (Space)"
+sidebarViewOptions: View options
 sidebarSort: Sort
-sidebarFilter: Filter
+sidebarShow: Show
+sidebarConversations: Conversations
+sidebarChipSortName: By name
+sidebarChipUnread: Unread
+sidebarChipMentions: Mentions
+sidebarChipHideMuted: No muted
+sidebarChipNoSpaceRooms: No space rooms
+sidebarClearChip:
+  message: "Clear {name}"
+  description: Accessible label of a chip under the room sidebar header that turns off the sort or filter it names.
 sidebarSortActivity: Sort by activity
 sidebarSortUnreadFirst: Unread first
 sidebarSortName: Sort by name
