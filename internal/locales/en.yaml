@@ -140,6 +140,7 @@ spaceInviteTooltip: "{name} (Invite)"
 spaceNameWithKind: "{name} (Space)"
 sidebarListOptions: List options
 sidebarSortActivity: Sort by activity
+sidebarSortUnreadFirst: Unread first
 sidebarSortName: Sort by name
 sidebarShowSpaceRooms: Show rooms from spaces
 sidebarJoinRoom: Join room

@@ -83,6 +83,15 @@ const (
 	PresenceOffline   PresenceMode = "offline"
 )
 
+// RoomSort chooses the order of rooms in the room sidebar.
+type RoomSort string
+
+const (
+	RoomSortActivity    RoomSort = ""
+	RoomSortUnreadFirst RoomSort = "unread_first"
+	RoomSortName        RoomSort = "name"
+)
+
 // AutoAwayChoices are the offered AutoAwayMinutes values; 0 never turns away.
 var AutoAwayChoices = []int{0, 3, 5, 10, 30}
 
@@ -150,7 +159,8 @@ type Preferences struct {
 	LastHomeserver    string `json:"last_homeserver,omitempty"`
 	LastSpace         string `json:"last_space,omitempty"`
 	// HomeHideSpaceRooms leaves rooms that belong to a space out of Home.
-	HomeHideSpaceRooms bool `json:"home_hide_space_rooms,omitempty"`
+	HomeHideSpaceRooms bool     `json:"home_hide_space_rooms,omitempty"`
+	RoomSort           RoomSort `json:"room_sort,omitempty"`
 	// CollapsedSubSpaces lists the sub-spaces whose room sidebar group is collapsed.
 	CollapsedSubSpaces []string `json:"collapsed_sub_spaces,omitempty"`
 	LastEmojiCategory  string   `json:"last_emoji_category,omitempty"`

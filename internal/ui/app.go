@@ -67,7 +67,7 @@ type App struct {
 	leftRoomWidth              *core.Signal[core.Points]
 	rightSidebarWidth          *core.Signal[core.Points]
 	onlyUnread                 *core.Signal[bool]
-	sortAlpha                  *core.Signal[bool]
+	roomSort                   *core.Signal[config.RoomSort]
 	noticesCollapsed           *core.Signal[bool]
 	favCollapsed               *core.Signal[bool]
 	roomCollapsed              *core.Signal[bool]
@@ -458,7 +458,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.leftRoomWidth = core.NewSignal(cx, core.Points(prefs.LeftSidebarWidth))
 	a.rightSidebarWidth = core.NewSignal(cx, core.Points(prefs.RightSidebarWidth))
 	a.onlyUnread = core.NewSignal(cx, false)
-	a.sortAlpha = core.NewSignal(cx, false)
+	a.roomSort = core.NewSignal(cx, prefs.RoomSort)
 	a.noticesCollapsed = core.NewSignal(cx, false)
 	a.favCollapsed = core.NewSignal(cx, false)
 	a.roomCollapsed = core.NewSignal(cx, false)

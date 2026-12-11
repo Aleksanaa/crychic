@@ -198,6 +198,14 @@ func TestHomeListOptions(t *testing.T) {
 
 	app.Press("id:sidebar-list-options")
 	app.Advance(0)
+	app.Press("text:Sort by name")
+	app.Advance(0)
+	if got := a.prefsStore.Get().RoomSort; got != config.RoomSortName {
+		t.Fatalf("RoomSort = %q, want %q", got, config.RoomSortName)
+	}
+
+	app.Press("id:sidebar-list-options")
+	app.Advance(0)
 	app.Press("text:Show rooms from spaces")
 	app.Advance(0)
 	if !a.prefsStore.Get().HomeHideSpaceRooms {

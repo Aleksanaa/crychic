@@ -379,7 +379,7 @@ type SubSpaceGroup struct {
 
 // RoomGroupsForSpace returns the rooms under spaceID grouped for the room
 // sidebar. A room listed in several groups appears in each.
-func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool) RoomGroups {
+func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool, order RoomOrder) RoomGroups {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -387,7 +387,7 @@ func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool) RoomGroup
 	if selected == "" {
 		selected = SpaceIDHome
 	}
-	favourites, rooms := s.roomsForSpaceLocked(selected, onlyUnread)
+	favourites, rooms := s.roomsForSpaceLocked(selected, onlyUnread, order)
 	var g RoomGroups
 	for _, r := range favourites {
 		if r.IsServerNotice {
@@ -407,7 +407,7 @@ func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool) RoomGroup
 		}
 	}
 	if len(g.ServerNotices) > 1 {
-		slices.SortFunc(g.ServerNotices, compareRoomsByActivity)
+		slices.SortFunc(g.ServerNotices, order.compare)
 	}
 	if selected == SpaceIDHome || selected == SpaceIDDMs {
 		g.Rooms = regular
@@ -454,6 +454,11 @@ func (s *Store) RoomGroupsForSpace(spaceID id.RoomID, onlyUnread bool) RoomGroup
 			}
 			g.UnjoinedRooms = append(g.UnjoinedRooms, ch)
 		}
+		if order == RoomOrderName {
+			slices.SortFunc(g.UnjoinedRooms, func(a, b SpaceChildRoom) int {
+				return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+			})
+		}
 	}
 	return g
 }
@@ -484,10 +489,10 @@ func (s *Store) RoomsForSpace(spaceID id.RoomID, onlyUnread bool) (favourites []
 	if spaceID == "" {
 		spaceID = SpaceIDHome
 	}
-	return s.roomsForSpaceLocked(spaceID, onlyUnread)
+	return s.roomsForSpaceLocked(spaceID, onlyUnread, RoomOrderActivity)
 }
 
-func (s *Store) roomsForSpaceLocked(spaceID id.RoomID, onlyUnread bool) (favourites []*Room, rooms []*Room) {
+func (s *Store) roomsForSpaceLocked(spaceID id.RoomID, onlyUnread bool, order RoomOrder) (favourites []*Room, rooms []*Room) {
 	inAnySpace := s.roomsInAnySpaceLocked()
 
 	var allowed map[id.RoomID]struct{}
@@ -524,19 +529,51 @@ func (s *Store) roomsForSpaceLocked(spaceID id.RoomID, onlyUnread bool) (favouri
 		}
 	}
 
-	slices.SortFunc(favourites, compareRoomsByActivity)
-	slices.SortFunc(rooms, compareRoomsByActivity)
+	slices.SortFunc(favourites, order.compare)
+	slices.SortFunc(rooms, order.compare)
 	return favourites, rooms
 }
 
-func compareRoomsByActivity(a, b *Room) int {
-	if !a.SortingTimestamp.Equal(b.SortingTimestamp) {
-		if a.SortingTimestamp.After(b.SortingTimestamp) {
-			return -1
+// RoomOrder is the order of rooms within each room sidebar section.
+type RoomOrder int
+
+const (
+	// RoomOrderActivity puts the latest activity first.
+	RoomOrderActivity RoomOrder = iota
+	// RoomOrderUnreadFirst puts unread rooms first, each part by latest activity.
+	RoomOrderUnreadFirst
+	// RoomOrderName sorts by name, ignoring case.
+	RoomOrderName
+)
+
+func (o RoomOrder) compare(a, b *Room) int {
+	switch o {
+	case RoomOrderUnreadFirst:
+		if c := compareUnreadFirst(a, b); c != 0 {
+			return c
 		}
+	case RoomOrderName:
+		return cmp.Or(compareRoomNames(a, b), compareRoomsByActivity(a, b))
+	}
+	return compareRoomsByActivity(a, b)
+}
+
+func compareUnreadFirst(a, b *Room) int {
+	switch au, bu := a.IsUnread(), b.IsUnread(); {
+	case au && !bu:
+		return -1
+	case bu && !au:
 		return 1
 	}
+	return 0
+}
+
+func compareRoomNames(a, b *Room) int {
 	return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+}
+
+func compareRoomsByActivity(a, b *Room) int {
+	return cmp.Or(b.SortingTimestamp.Compare(a.SortingTimestamp), compareRoomNames(a, b), cmp.Compare(a.ID, b.ID))
 }
 
 // InvitesForSpace returns the pending room invites listed under spaceID,

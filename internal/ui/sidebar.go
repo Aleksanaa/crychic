@@ -4,11 +4,9 @@
 package ui
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -61,24 +59,17 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 	groups := core.NewMemoFunc(cx, func() sidebarGroups {
 		_ = a.rev.Get()
 		_ = a.selectedSpace.Get()
-		alpha := a.sortAlpha.Get()
-		g := a.store.RoomGroupsForSpace(a.selectedSpace.Get(), a.onlyUnread.Get())
-		unjoined := slices.Clone(g.UnjoinedRooms)
-		if alpha {
-			slices.SortFunc(unjoined, func(x, y state.SpaceChildRoom) int {
-				return cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
-			})
-		}
+		g := a.store.RoomGroupsForSpace(a.selectedSpace.Get(), a.onlyUnread.Get(), roomOrder(a.roomSort.Get()))
 		out := sidebarGroups{
-			serverNotices:   sidebarRoomList(g.ServerNotices, alpha),
-			favourites:      sidebarRoomList(g.Favourites, alpha),
-			rooms:           sidebarRoomList(g.Rooms, alpha),
-			unjoined:        unjoined,
+			serverNotices:   sidebarRoomList(g.ServerNotices),
+			favourites:      sidebarRoomList(g.Favourites),
+			rooms:           sidebarRoomList(g.Rooms),
+			unjoined:        g.UnjoinedRooms,
 			hierarchyLoaded: g.HierarchyLoaded,
-			lowPriority:     sidebarRoomList(g.LowPriority, alpha),
+			lowPriority:     sidebarRoomList(g.LowPriority),
 		}
 		for _, sg := range g.SubSpaces {
-			out.subSpaces = append(out.subSpaces, sidebarSubSpace{space: sg.Space, rooms: sidebarRoomList(sg.Rooms, alpha)})
+			out.subSpaces = append(out.subSpaces, sidebarSubSpace{space: sg.Space, rooms: sidebarRoomList(sg.Rooms)})
 		}
 		return out
 	}, nil)
@@ -426,8 +417,9 @@ func (a *App) sidebarListOptionsMenu(cx *core.Scope) core.Node {
 		},
 	}
 	return a.adwDropdownMenu(core.Style{}, core.AlignEnd, label, "sidebar-list-options", trigger,
-		a.adwContextMenuRadioItemFunc(nil, func() string { return locales.SidebarSortActivity(cx) }, func() bool { return !a.sortAlpha.Get() }, func() { a.sortAlpha.Set(false) }),
-		a.adwContextMenuRadioItemFunc(nil, func() string { return locales.SidebarSortName(cx) }, a.sortAlpha.Get, func() { a.sortAlpha.Set(true) }),
+		a.roomSortItem(cx, config.RoomSortActivity, func() string { return locales.SidebarSortActivity(cx) }),
+		a.roomSortItem(cx, config.RoomSortUnreadFirst, func() string { return locales.SidebarSortUnreadFirst(cx) }),
+		a.roomSortItem(cx, config.RoomSortName, func() string { return locales.SidebarSortName(cx) }),
 		core.Show{
 			When: inHome,
 			Then: func(cx *core.Scope) core.Node { return a.adwContextMenuSeparator() },
@@ -460,17 +452,28 @@ type sidebarSubSpace struct {
 	rooms []state.Room
 }
 
-// sidebarRoomList copies rooms, keeping the store's activity order unless
-// alpha asks for name order.
-func sidebarRoomList(rooms []*state.Room, alpha bool) []state.Room {
+func (a *App) roomSortItem(cx *core.Scope, sort config.RoomSort, label func() string) core.Node {
+	return a.adwContextMenuRadioItemFunc(nil, label, func() bool { return a.roomSort.Get() == sort }, func() {
+		a.roomSort.Set(sort)
+		a.prefsStore.Save(func(p *config.Preferences) { p.RoomSort = sort })
+	})
+}
+
+func roomOrder(sort config.RoomSort) state.RoomOrder {
+	switch sort {
+	case config.RoomSortUnreadFirst:
+		return state.RoomOrderUnreadFirst
+	case config.RoomSortName:
+		return state.RoomOrderName
+	}
+	return state.RoomOrderActivity
+}
+
+// sidebarRoomList copies rooms in the store's order.
+func sidebarRoomList(rooms []*state.Room) []state.Room {
 	out := make([]state.Room, len(rooms))
 	for i, r := range rooms {
 		out[i] = *r
-	}
-	if alpha {
-		slices.SortFunc(out, func(x, y state.Room) int {
-			return cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
-		})
 	}
 	return out
 }
