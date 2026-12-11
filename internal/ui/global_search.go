@@ -325,6 +325,26 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	listRef := new(core.Ref)
 	var gen uint64
 	var stopTimer func() bool
+	// pendingFetch is the search stopTimer will start, which Enter starts
+	// at once.
+	var pendingFetch func()
+	// cancelFetch abandons the request of a search a newer one replaced.
+	var cancelFetch context.CancelFunc
+	newFetchContext := func() context.Context {
+		if cancelFetch != nil {
+			cancelFetch()
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancelFetch = cancel
+		return ctx
+	}
+	schedule := func(f func()) {
+		pendingFetch = f
+		stopTimer = cx.AfterFunc(globalSearchDebounce, func() {
+			pendingFetch = nil
+			f()
+		})
+	}
 
 	cx.OnKeyWith("mod+k", core.KeyOptions{When: core.KeyAlways}, func() {
 		var ready bool
@@ -339,8 +359,9 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 			loading.Set(false)
 			return
 		}
+		ctx := newFetchContext()
 		go func() {
-			res, err := a.matrix.SearchUserDirectory(context.Background(), q)
+			res, err := a.matrix.SearchUserDirectory(ctx, q)
 			cx.Post(func() {
 				if gen != myGen {
 					return
@@ -393,8 +414,9 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		}
 		loading.Set(true)
 		errText.Set("")
+		ctx := newFetchContext()
 		go func() {
-			res, err := a.matrix.SearchRoomDirectory(context.Background(), q, server, network, since)
+			res, err := a.matrix.SearchRoomDirectory(ctx, q, server, network, since)
 			cx.Post(func() {
 				if gen != myGen {
 					return
@@ -426,7 +448,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 		cx.Untrack(func() {
 			if stopTimer != nil {
 				stopTimer()
-				stopTimer = nil
+				stopTimer, pendingFetch = nil, nil
 			}
 			gen++
 			errText.Set("")
@@ -448,16 +470,19 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 					return
 				}
 				loading.Set(true)
-				stopTimer = cx.AfterFunc(globalSearchDebounce, func() { fetchPeople(q, myGen) })
+				schedule(func() { fetchPeople(q, myGen) })
 				return
 			}
 			loading.Set(true)
-			stopTimer = cx.AfterFunc(globalSearchDebounce, func() { fetchRooms(q, srv, net, "", myGen) })
+			schedule(func() { fetchRooms(q, srv, net, "", myGen) })
 		})
 	})
 	cx.Cleanup(func() {
 		if stopTimer != nil {
 			stopTimer()
+		}
+		if cancelFetch != nil {
+			cancelFetch()
 		}
 	})
 
@@ -589,14 +614,16 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 			}
 		}
 	}
+	// Enter opens the row picked with the arrow keys, or else searches at
+	// once instead of after the pause in typing.
 	submit := func() {
-		rows := rowsMemo.GetUntracked()
 		if i := core.Untracked(cx, selectedIndex); i >= 0 {
-			activate(rows[i])
+			activate(rowsMemo.GetUntracked()[i])
 			return
 		}
-		if i := slices.IndexFunc(rows, globalSearchRow.selectable); i >= 0 {
-			activate(rows[i])
+		if f := pendingFetch; f != nil && stopTimer != nil && stopTimer() {
+			stopTimer, pendingFetch = nil, nil
+			f()
 		}
 	}
 	loadMore := func() {
