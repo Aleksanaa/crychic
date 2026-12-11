@@ -20,10 +20,19 @@ import (
 	"crychic"
 	"crychic/internal/applog"
 	"crychic/internal/config"
+	"crychic/internal/profiling"
 )
 
 func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
 	logsDir := t.TempDir()
+	cacheDir := t.TempDir()
+	rec, err := profiling.Start(profiling.Dir(cacheDir), []profiling.Kind{profiling.Goroutine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rec.Stop(); err != nil {
+		t.Fatal(err)
+	}
 	seg1 := filepath.Join(logsDir, "crychic-20261209T090000.000Z-000000.log")
 	seg2 := filepath.Join(logsDir, "crychic-20261209T100000.000Z-000000.log")
 	if err := os.WriteFile(seg1, []byte(`{"message":"first"}`+"\n"), 0o600); err != nil {
@@ -35,7 +44,7 @@ func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
 
 	prefs := config.DefaultPreferences()
 	prefs.Language = "en"
-	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir}, config.NewPrefsStore("", prefs), loggedInStoreForI18nTest())
+	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir, Cache: cacheDir}, config.NewPrefsStore("", prefs), loggedInStoreForI18nTest())
 	a.SetExitReport(applog.ExitReport{
 		Crashes: []applog.Crash{{Time: time.Date(2026, 12, 9, 9, 30, 0, 0, time.UTC), Text: []byte("panic: crash")}},
 		Logs:    []string{seg1},
@@ -117,6 +126,9 @@ func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
 	if got["logs/"+filepath.Base(seg2)] != `{"message":"second"}`+"\n" {
 		t.Fatalf("seg2 = %q", got["logs/"+filepath.Base(seg2)])
 	}
+	if got["profiles/goroutine.pprof"] == "" || got["profiles/meta.json"] == "" {
+		t.Fatal("profiles/goroutine.pprof or meta.json missing from the archive")
+	}
 	if info.Environment == nil {
 		t.Fatal("info.Environment is nil, want environment report in info.json")
 	}
@@ -162,6 +174,66 @@ func TestAboutOpenLogsFolder(t *testing.T) {
 	if app.OpenedFiles[0].Path != logsDir || app.OpenedFiles[0].MIME != "inode/directory" {
 		t.Fatalf("opened = %+v, want dir %q", app.OpenedFiles[0], logsDir)
 	}
+}
+
+func TestProfileRecordingStartStop(t *testing.T) {
+	cacheDir := t.TempDir()
+	a := NewApp(config.Dirs{Config: t.TempDir(), Cache: cacheDir}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
+	t.Cleanup(func() { _ = a.StopProfileRecording() })
+
+	a.openSettingsTab("development")
+	app.Advance(0)
+	app.Press("text:Start Profile Recording")
+	app.Advance(0)
+	app.Find("text:Recording profile")
+	app.Press("text:Stop Profile Recording")
+	// Stopping runs off the engine goroutine.
+	deadline := time.Now().Add(5 * time.Second)
+	for !app.Exists("text:Start Profile Recording") {
+		if time.Now().After(deadline) {
+			t.Fatal("recording did not stop")
+		}
+		time.Sleep(10 * time.Millisecond)
+		app.Advance(0)
+	}
+	if app.Exists("text:Recording profile") {
+		t.Fatal("banner should hide after the recording stops")
+	}
+	files, err := profiling.LatestFiles(profiling.Dir(cacheDir))
+	if err != nil || len(files) != len(profiling.AllKinds)+1 {
+		t.Fatalf("latest files = %v, %v; want %d profiles and meta.json", files, err, len(profiling.AllKinds))
+	}
+}
+
+func TestProfileRecordingFromLaunch(t *testing.T) {
+	cacheDir := t.TempDir()
+	rec, err := profiling.Start(profiling.Dir(cacheDir), []profiling.Kind{profiling.Goroutine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp(config.Dirs{Config: t.TempDir(), Cache: cacheDir}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	a.SetProfileRecording(rec)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
+
+	app.Find("text:Recording profile")
+	if err := a.StopProfileRecording(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.StopProfileRecording(); err != nil {
+		t.Fatalf("second stop: %v", err)
+	}
+}
+
+func TestProfileRecordingUnavailable(t *testing.T) {
+	a := NewApp(config.Dirs{Config: t.TempDir()}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680))
+
+	a.openSettingsTab("development")
+	app.Advance(0)
+	app.Press("text:Start Profile Recording")
+	app.Advance(0)
+	app.Find("text:Profile recording is unavailable")
 }
 
 func TestAboutOpenLogsFolderUnavailable(t *testing.T) {

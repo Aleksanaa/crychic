@@ -409,6 +409,15 @@ settingsAboutVersion: 版本
 settingsAboutCommit: 提交
 settingsDevGroupTools: 开发者工具
 settingsDevShowMessageProperties: 在右键菜单中显示消息属性
+settingsDevProfileStart: 开始录制性能分析
+settingsDevProfileStop: 停止录制性能分析
+settingsDevProfileDesc: 录制 CPU、内存和并发活动，直到手动停止，结果随诊断信息导出
+settingsDevProfileRecording: "自 {time} 起录制中"
+settingsDevProfileSaving: 正在保存录制…
+settingsDevProfileSaved: 性能分析已保存，导出诊断信息即可分享
+settingsDevProfileFailed: "无法录制性能分析：{err}"
+settingsDevProfileUnavailable: 无法录制性能分析
+profileBanner: 正在录制性能分析
 settingsAboutGroupDiagnostics: 诊断
 settingsAboutExportDiagnostics: 导出诊断信息…
 settingsAboutExportDiagnosticsDesc: 保存近期日志和崩溃报告

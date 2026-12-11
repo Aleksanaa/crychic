@@ -29,6 +29,7 @@ import (
 	"crychic/internal/config"
 	"crychic/internal/instance"
 	"crychic/internal/matrix"
+	"crychic/internal/profiling"
 	"crychic/internal/state"
 	"crychic/internal/ui"
 	"crychic/internal/uiprof"
@@ -101,6 +102,7 @@ func main() {
 
 	var (
 		prof        *uiprof.Recorder
+		profileRec  *profiling.Recorder
 		prefsStore  *config.PrefsStore
 		cacheStore  *cache.Store
 		app         *ui.App
@@ -158,6 +160,18 @@ func main() {
 			}
 		}
 
+		if kinds, kErr := profiling.ParseKinds(os.Getenv("CRYCHIC_PROFILE")); kErr != nil {
+			log.Warn().Err(kErr).Msg("Ignoring invalid CRYCHIC_PROFILE")
+		} else if len(kinds) > 0 {
+			var pErr error
+			profileRec, pErr = profiling.Start(profiling.Dir(dirs.Cache), kinds)
+			if pErr != nil {
+				log.Warn().Err(pErr).Msg("Failed to start profile recording")
+			} else {
+				log.Info().Interface("kinds", kinds).Msg("Profile recording started")
+			}
+		}
+
 		cacheStore, err = cache.Open(filepath.Join(dirs.Cache, "cache.db"), int64(prefs.MediaCacheMB)*1024*1024)
 		if err != nil {
 			initErr = fmt.Errorf("open cache database: %w", err)
@@ -173,6 +187,7 @@ func main() {
 		store := state.NewStore()
 		app = ui.NewApp(dirs, prefsStore, store)
 		app.SetProfiler(prof)
+		app.SetProfileRecording(profileRec)
 		if report := lastExitReport(cx, log, unfinishedLogs); len(report.Crashes) > 0 || len(report.Logs) > 0 {
 			app.SetExitReport(report)
 		}
@@ -227,6 +242,15 @@ func main() {
 	}
 	if cacheStore != nil {
 		_ = cacheStore.Close()
+	}
+	stopProfile := profileRec.Stop
+	if app != nil {
+		stopProfile = app.StopProfileRecording
+	}
+	if err := stopProfile(); err != nil {
+		log.Warn().Err(err).Msg("Failed to save profile recording")
+	} else if profileRec != nil {
+		log.Info().Str("path", profiling.LatestDir(profiling.Dir(dirs.Cache))).Msg("Profile recording saved")
 	}
 	if prof != nil {
 		counts, anomalies := prof.Summary()

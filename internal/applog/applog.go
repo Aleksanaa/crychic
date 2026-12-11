@@ -234,16 +234,18 @@ type DiagnosticsInfo struct {
 	Environment *EnvironmentReport `json:"environment,omitempty"`
 }
 
-// Diagnostics is a snapshot of app metadata, crash traces, and log segments
-// exported by the user.
+// Diagnostics is a snapshot of app metadata, crash traces, log segments, and
+// profile files exported by the user.
 type Diagnostics struct {
-	Info    DiagnosticsInfo
-	Crashes []Crash
-	Logs    []string
+	Info     DiagnosticsInfo
+	Crashes  []Crash
+	Logs     []string
+	Profiles []string
 }
 
 // WriteZip writes the diagnostics snapshot as a zip archive: info.json,
-// each crash trace as crash-<time>.txt, and log segments under logs/.
+// each crash trace as crash-<time>.txt, log segments under logs/, and
+// profile files under profiles/.
 func (d Diagnostics) WriteZip(w io.Writer) error {
 	zw := zip.NewWriter(w)
 	raw, err := json.MarshalIndent(d.Info, "", "  ")
@@ -259,6 +261,11 @@ func (d Diagnostics) WriteZip(w io.Writer) error {
 	}
 	if err := writeReportEntries(zw, d.Crashes, d.Logs); err != nil {
 		return err
+	}
+	for _, path := range d.Profiles {
+		if err := addFile(zw, "profiles/"+filepath.Base(path), path); err != nil {
+			return err
+		}
 	}
 	return zw.Close()
 }

@@ -24,6 +24,44 @@ func (s *settingsState) developmentPage(pageCx *core.Scope) core.Node {
 					nil,
 					s.app.setShowMessageProperties,
 				),
+				s.app.adwActionRowFunc(
+					pageCx,
+					func() string {
+						if s.app.profileState.Get() == profileIdle {
+							return locales.SettingsDevProfileStart(pageCx)
+						}
+						return locales.SettingsDevProfileStop(pageCx)
+					},
+					func() string {
+						switch s.app.profileState.Get() {
+						case profileRecording:
+							return locales.SettingsDevProfileRecording(pageCx, locales.TimeShort(pageCx, s.app.profileStartedAt().Local()))
+						case profileSaving:
+							return locales.SettingsDevProfileSaving(pageCx)
+						}
+						return locales.SettingsDevProfileDesc(pageCx)
+					},
+					core.Show{
+						When: func() bool { return s.app.profileState.Get() == profileSaving },
+						Then: func(pageCx *core.Scope) core.Node {
+							return adwRowTrailingIcon(nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return s.app.palette().Blue }})
+						},
+						Else: func(pageCx *core.Scope) core.Node {
+							return adwRowTrailingIcon(core.Icon{
+								SVGFunc: func() *core.SVG {
+									if s.app.profileState.Get() == profileRecording {
+										return lucide.CircleStop()
+									}
+									return lucide.CircleDot()
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 15, Color: s.app.palette().Subtext1}
+								},
+							})
+						},
+					},
+					func() { s.app.toggleProfileRecording(s.cx) },
+				),
 			),
 			s.app.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsAboutGroupDiagnostics(pageCx) }, nil,
 				s.app.adwActionRowFunc(

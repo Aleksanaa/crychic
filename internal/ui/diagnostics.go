@@ -8,17 +8,20 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 
 	"crychic"
 	"crychic/internal/applog"
 	"crychic/internal/locales"
+	"crychic/internal/profiling"
 )
 
-// exportDiagnostics collects app metadata, startup crash traces, and recent
-// log segments into a zip archive off the engine goroutine, then prompts
+// exportDiagnostics collects app metadata, startup crash traces, recent log
+// segments, and the last finished profile recording into a zip archive off the engine goroutine, then prompts
 // where to save it. cx must outlive the settings page (the root scope).
 func (a *App) exportDiagnostics(cx *core.Scope) {
 	if a.diagnosticsExporting == nil || a.diagnosticsExporting.Get() {
@@ -27,6 +30,7 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 	a.diagnosticsExporting.Set(true)
 
 	logsDir := a.dirs.Logs
+	cacheDir := a.dirs.Cache
 	langPref := ""
 	if a.language != nil {
 		langPref = a.language.Get()
@@ -37,6 +41,10 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 
 	go func() {
 		logs, err := applog.Segments(logsDir)
+		var profiles []string
+		if err == nil && cacheDir != "" {
+			profiles, err = profiling.LatestFiles(profiling.Dir(cacheDir))
+		}
 		var buf bytes.Buffer
 		if err == nil {
 			diag := applog.Diagnostics{
@@ -48,8 +56,9 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 					ExportedAt:  time.Now().UTC().Format(time.RFC3339),
 					Environment: &capturedEnv,
 				},
-				Crashes: crashes,
-				Logs:    logs,
+				Crashes:  crashes,
+				Logs:     logs,
+				Profiles: profiles,
 			}
 			err = diag.WriteZip(&buf)
 		}
@@ -147,6 +156,136 @@ func (a *App) copyEnvironmentInfo(cx *core.Scope) {
 	a.showToast(locales.SettingsAboutCopiedEnvironment(cx))
 }
 
+// profileState is the developer profile recording lifecycle.
+type profileState int
+
+const (
+	profileIdle profileState = iota
+	profileRecording
+	profileSaving
+)
+
+// SetProfileRecording hands a recording started at launch to the App, so the
+// developer settings can show and stop it. Call before Root.
+func (a *App) SetProfileRecording(rec *profiling.Recorder) {
+	a.profileMu.Lock()
+	a.profileRec = rec
+	a.profileMu.Unlock()
+}
+
+// StopProfileRecording stops the running recording, if any. main calls it
+// on exit; it is safe to call more than once.
+func (a *App) StopProfileRecording() error {
+	a.profileMu.Lock()
+	rec := a.profileRec
+	a.profileRec = nil
+	a.profileMu.Unlock()
+	return rec.Stop()
+}
+
+// profileStartedAt is when the running recording began, or zero.
+func (a *App) profileStartedAt() time.Time {
+	a.profileMu.Lock()
+	defer a.profileMu.Unlock()
+	if a.profileRec == nil {
+		return time.Time{}
+	}
+	return a.profileRec.Started()
+}
+
+// toggleProfileRecording starts a recording of profiling.AllKinds, or
+// stops the running one off the engine goroutine because the final heap
+// snapshot forces a garbage collection.
+func (a *App) toggleProfileRecording(cx *core.Scope) {
+	switch a.profileState.Get() {
+	case profileIdle:
+		if a.dirs.Cache == "" {
+			a.showToast(locales.SettingsDevProfileUnavailable(cx))
+			return
+		}
+		rec, err := profiling.Start(profiling.Dir(a.dirs.Cache), profiling.AllKinds)
+		if err != nil {
+			a.showToast(locales.SettingsDevProfileFailed(cx, err.Error()))
+			return
+		}
+		a.SetProfileRecording(rec)
+		a.profileState.Set(profileRecording)
+	case profileRecording:
+		a.profileState.Set(profileSaving)
+		go func() {
+			err := a.StopProfileRecording()
+			cx.Post(func() {
+				a.profileState.Set(profileIdle)
+				if err != nil {
+					a.showToast(locales.SettingsDevProfileFailed(cx, err.Error()))
+					return
+				}
+				a.showToast(locales.SettingsDevProfileSaved(cx))
+			})
+		}()
+	}
+}
+
+// profileBanner is a top-center accent pill shown while a profile is
+// recording, so the run is visibly not in its normal state. Pressing it opens Developer
+// settings, where the recording can be stopped.
+func (a *App) profileBanner(cx *core.Scope) core.Node {
+	return core.Show{
+		When: func() bool { return a.profileState != nil && a.profileState.Get() != profileIdle },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{
+					Position:       core.Absolute,
+					Top:            core.Pt(0),
+					Left:           core.Pt(0),
+					Right:          core.Pt(0),
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					PointerEvents:  core.PointerEventsNone,
+				},
+				Children: []core.Node{
+					core.View{
+						OnPress:       func(core.PressEvent) { a.openSettingsTab("development") },
+						PointerEvents: core.PointerEventsOn,
+						StyleFunc: func() core.Style {
+							p := a.palette()
+							return core.Style{
+								Background:   p.Blue,
+								Cursor:       core.CursorPointer,
+								CornerRadius: 999,
+								Padding:      edgesXY(14, 6),
+								Margin:       core.Edges{Top: 12},
+								Direction:    core.Row,
+								AlignItems:   core.AlignCenter,
+								Gap:          8,
+								Hover:        &core.Style{Background: p.Lavender},
+							}
+						},
+						Children: []core.Node{
+							core.Icon{
+								SVG: lucide.CircleDot(),
+								StyleFunc: func() core.Style {
+									return core.Style{FontSize: 13, Color: a.palette().AccentFG}
+								},
+							},
+							core.Text{
+								ContentFunc: func() string { return locales.ProfileBanner(cx) },
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Color:      a.palette().AccentFG,
+										FontSize:   13,
+										FontWeight: core.FontWeightMedium,
+									}
+								},
+							},
+						},
+					},
+				},
+			}
+		},
+	}
+}
+
 // openLogsFolder opens the logs directory in the system file manager.
 func (a *App) openLogsFolder(cx *core.Scope) {
 	dir := a.dirs.Logs
@@ -177,4 +316,7 @@ type diagState struct {
 	exitReportSaving     bool
 	startupCrashes       []applog.Crash
 	diagnosticsExporting *core.Signal[bool]
+	profileState         *core.Signal[profileState]
+	profileMu            sync.Mutex
+	profileRec           *profiling.Recorder
 }
