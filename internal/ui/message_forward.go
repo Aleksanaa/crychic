@@ -62,40 +62,76 @@ func (a *App) forwardAttribution(msgAt func() *state.Message) core.Node {
 					},
 				},
 			}
+			senderPill := core.Node(nil)
 			if fw.Sender != "" {
-				// The pill sits where the template puts the sender, so any
-				// word order works; the gap stands in for the spaces.
-				before, after, _ := strings.Cut(locales.MsgForwardedFrom(cx, pillTokenA), pillTokenA)
-				if before = strings.TrimSpace(before); before != "" {
-					children = append(children, text(func() string { return before }))
-				}
-				children = append(children,
-					a.adwUserPill(cx, adwUserPillOptions{
-						TestID: "forward-sender-pill",
-						UserID: func() id.UserID { return fw.Sender },
-						RoomID: func() id.RoomID { return a.joinedRoomOr(fw.RoomID, m.RoomID) },
-						FallbackName: func() string {
-							if name := forwardAt().SenderName; name != "" {
-								return name
-							}
-							return string(fw.Sender)
-						},
-					}),
-				)
-				if after = strings.TrimSpace(after); after != "" {
-					children = append(children, text(func() string { return after }))
-				}
-			} else {
-				children = append(children, text(func() string { return locales.MsgForwardedMessage(cx) }))
+				senderPill = a.adwUserPill(cx, adwUserPillOptions{
+					TestID: "forward-sender-pill",
+					UserID: func() id.UserID { return fw.Sender },
+					RoomID: func() id.RoomID { return a.joinedRoomOr(fw.RoomID, m.RoomID) },
+					FallbackName: func() string {
+						if name := forwardAt().SenderName; name != "" {
+							return name
+						}
+						return string(fw.Sender)
+					},
+				})
 			}
-			if fw.RoomID != "" {
-				children = append(children, a.adwRoomPill(cx, adwRoomPillOptions{
+			// A DM's display name is its other member, so when the
+			// original sender is that member the room pill only
+			// repeats the sender pill.
+			roomIsSenderDM := fw.RoomID != "" && fw.Sender != "" && a.roomDMUser(fw.RoomID) == fw.Sender
+			var roomPill core.Node
+			if fw.RoomID != "" && !roomIsSenderDM {
+				roomPill = a.adwRoomPill(cx, adwRoomPillOptions{
 					TestID:        "forward-room-pill",
 					Target:        func() string { return string(fw.RoomID) },
 					FallbackLabel: func() string { return fw.RoomName },
+					LabelFormat:   func(name string) string { return name },
 					EventID:       fw.EventID,
 					Via:           matrix.ForwardVia(&m),
-				}))
+				})
+			}
+			// One localized sentence holds both pills, so they never
+			// sit side by side as two unrelated chips.
+			appendSegment := func(seg string) {
+				if seg = strings.TrimSpace(seg); seg != "" {
+					children = append(children, text(func() string { return seg }))
+				}
+			}
+			appendSegments := func(tmpl string) {
+				rest := tmpl
+				for rest != "" {
+					nextA := strings.Index(rest, pillTokenA)
+					nextB := strings.Index(rest, pillTokenB)
+					next, tok := nextA, pillTokenA
+					if nextB >= 0 && (next < 0 || nextB < next) {
+						next, tok = nextB, pillTokenB
+					}
+					if next < 0 {
+						appendSegment(rest)
+						return
+					}
+					appendSegment(rest[:next])
+					if tok == pillTokenA {
+						if senderPill != nil {
+							children = append(children, senderPill)
+						}
+					} else if roomPill != nil {
+						children = append(children, roomPill)
+					}
+					rest = rest[next+len(tok):]
+				}
+			}
+			switch {
+			case fw.Sender != "" && fw.RoomID != "" && !roomIsSenderDM:
+				appendSegments(locales.MsgForwardedFromRoom(cx, pillTokenA, pillTokenB))
+			case fw.Sender != "":
+				appendSegments(locales.MsgForwardedFrom(cx, pillTokenA))
+			case fw.RoomID != "":
+				appendSegments(locales.MsgForwardedFromRoom(cx, pillTokenA, pillTokenB))
+				children = append(children, text(func() string { return locales.MsgForwardedMessage(cx) }))
+			default:
+				appendSegment(locales.MsgForwardedMessage(cx))
 			}
 			var tooltip core.Node
 			if !fw.OriginTS.IsZero() {

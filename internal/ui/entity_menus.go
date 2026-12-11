@@ -126,6 +126,23 @@ func (a *App) joinedRoomOr(roomID, fallback id.RoomID) id.RoomID {
 	return fallback
 }
 
+// roomDMUser returns the other member of a direct room, or "".
+func (a *App) roomDMUser(roomID id.RoomID) id.UserID {
+	if roomID == "" || a.store == nil {
+		return ""
+	}
+	if a.rev != nil {
+		_ = a.rev.Get()
+	}
+	var dm id.UserID
+	a.store.WithRLock(func(st *state.Store) {
+		if r := st.Rooms[roomID]; r != nil {
+			dm = r.DMUserID
+		}
+	})
+	return dm
+}
+
 func (a *App) isServerNoticeRoom(roomID id.RoomID) bool {
 	return a.roomFlag(roomID, func(r *state.Room) bool { return r.IsServerNotice })
 }
@@ -790,9 +807,12 @@ func (a *App) adwRoomPill(cx *core.Scope, opts adwRoomPillOptions) core.Node {
 	}
 	openRoom := func() { openTarget(false) }
 
-	// displayName is the visible pill text: the room name, or "Message in
-	// <room>" for message links.
+	// displayName is the visible pill text: an explicit LabelFormat wins,
+	// otherwise the room name, or "Message in <room>" for message links.
 	displayName := func(r resolvedRoomPill) string {
+		if opts.LabelFormat != nil {
+			return opts.LabelFormat(r.name)
+		}
 		if opts.EventID != "" {
 			return locales.RoomMessageLabel(cx, r.name)
 		}

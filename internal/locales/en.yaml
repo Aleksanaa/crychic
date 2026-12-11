@@ -1120,6 +1120,7 @@ msgMentionLabel: "Mention {name}"
 msgEmote: "* {actor} {action}"
 msgForwardGenericActor: Sender
 msgForwardedFrom: "Forwarded from {sender}"
+msgForwardedFromRoom: "Forwarded from {sender} in {room}"
 msgForwardedMessage: Forwarded message
 msgForwardOriginallySent: "Originally sent {time}"
 msgCopyLink: Copy Link

@@ -1050,6 +1050,7 @@ msgMentionLabel: "提及 {name}"
 msgEmote: "* {actor} {action}"
 msgForwardGenericActor: 发送者
 msgForwardedFrom: "转发自 {sender}"
+msgForwardedFromRoom: "转发自 {sender} 在 {room} 的消息"
 msgForwardedMessage: 转发的消息
 msgForwardOriginallySent: "原消息发送于 {time}"
 msgCopyLink: 复制链接

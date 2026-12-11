@@ -274,6 +274,7 @@ var Parameters = map[string][]string{
 	"MsgMentionLabel":                   {"name"},
 	"MsgEmote":                          {"actor", "action"},
 	"MsgForwardedFrom":                  {"sender"},
+	"MsgForwardedFromRoom":              {"sender", "room"},
 	"MsgForwardOriginallySent":          {"time_"},
 	"MsgReactionUpdateFailed":           {"err"},
 	"MsgSelectCount":                    {"count"},
@@ -535,6 +536,7 @@ type Translation struct {
 	MsgMentionLabel                   func(name string) string
 	MsgEmote                          func(actor string, action string) string
 	MsgForwardedFrom                  func(sender string) string
+	MsgForwardedFromRoom              func(sender string, room string) string
 	MsgForwardOriginallySent          func(time_ string) string
 	MsgReactionUpdateFailed           func(err string) string
 	MsgSelectCount                    func(count int) string
@@ -3247,6 +3249,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.MsgForwardedFrom != nil {
 		s.MsgForwardedFrom = t.MsgForwardedFrom
+	}
+	if t.MsgForwardedFromRoom != nil {
+		s.MsgForwardedFromRoom = t.MsgForwardedFromRoom
 	}
 	if t.MsgForwardOriginallySent != nil {
 		s.MsgForwardOriginallySent = t.MsgForwardOriginallySent
@@ -14731,6 +14736,30 @@ func (msgs Messages) MsgForwardedFrom(sender string) string {
 			return "Forwarded from " + msgs.arg(sender)
 		case "zh-Hans":
 			return "转发自 " + sender
+		}
+	}
+}
+
+// MsgForwardedFromRoom says "Forwarded from {sender} in {room}"
+// in the language the app shows under cx.
+func MsgForwardedFromRoom(cx *core.Scope, sender string, room string) string {
+	return For(cx).MsgForwardedFromRoom(sender, room)
+}
+
+// MsgForwardedFromRoom is the package's MsgForwardedFromRoom in the language of msgs.
+func (msgs Messages) MsgForwardedFromRoom(sender string, room string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MsgForwardedFromRoom(sender, room))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MsgForwardedFromRoom; f != nil {
+			return f(sender, room)
+		}
+		switch lang {
+		case "", "en":
+			return "Forwarded from " + msgs.arg(sender) + " in " + msgs.arg(room)
+		case "zh-Hans":
+			return "转发自 " + sender + " 在 " + room + " 的消息"
 		}
 	}
 }
