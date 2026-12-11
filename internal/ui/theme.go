@@ -187,20 +187,6 @@ func MochaPalette() Palette {
 	}
 }
 
-// LattePalette returns the Catppuccin Latte palette derived from MochaPalette
-// via core.NewAnchorScheme.
-func LattePalette() Palette {
-	return PaletteForScheme(config.SchemeCatppuccin, false, config.AccentDefault)
-}
-
-// PaletteFor returns the palette for the requested Catppuccin flavor.
-func PaletteFor(mode config.ThemeMode) Palette {
-	if mode == config.ThemeLatte {
-		return LattePalette()
-	}
-	return MochaPalette()
-}
-
 // UserColor returns a deterministic Catppuccin accent color for a user or room.
 func (p Palette) UserColor(idx int) core.Color {
 	if idx < 0 {
@@ -211,11 +197,6 @@ func (p Palette) UserColor(idx int) core.Color {
 
 func edgesXY(x, y core.Points) core.Edges {
 	return core.Edges{Left: x, Right: x, Top: y, Bottom: y}
-}
-
-// BuildTheme builds a *core.Theme configured with Catppuccin Mocha & Latte.
-func BuildTheme() *core.Theme {
-	return BuildThemeFor(config.SchemeCatppuccin, config.AccentDefault)
 }
 
 // BuildThemeFor builds a *core.Theme for the given color scheme and accent override.

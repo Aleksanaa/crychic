@@ -13,7 +13,7 @@ import (
 )
 
 func TestLattePaletteMatchesOfficialSlots(t *testing.T) {
-	latte := LattePalette()
+	latte := PaletteForScheme(config.SchemeCatppuccin, false, config.AccentDefault)
 	if latte.Mode != config.ThemeLatte {
 		t.Fatalf("Mode = %q, want %q", latte.Mode, config.ThemeLatte)
 	}
@@ -144,7 +144,7 @@ func TestMapPaletteAndBuildTheme(t *testing.T) {
 func TestBackdropSVGsCache(t *testing.T) {
 	m1 := backdropSVGs(MochaPalette())
 	m2 := backdropSVGs(MochaPalette())
-	l1 := backdropSVGs(LattePalette())
+	l1 := backdropSVGs(PaletteForScheme(config.SchemeCatppuccin, false, config.AccentDefault))
 	if len(m1) != len(commBackdropSlots) || len(l1) != len(commBackdropSlots) {
 		t.Fatalf("unexpected backdrop count: mocha=%d latte=%d", len(m1), len(l1))
 	}
