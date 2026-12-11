@@ -876,6 +876,10 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 		return msgs.ErrJumpDateNoMessages()
 	case errors.Is(err, matrix.ErrJumpDateUnsupported):
 		return msgs.ErrJumpDateUnsupported()
+	case errors.Is(err, matrix.ErrCannotForward):
+		return msgs.ErrCannotForward()
+	case errors.Is(err, matrix.ErrForwardTooLarge):
+		return msgs.ErrForwardTooLarge()
 	default:
 		return err.Error()
 	}

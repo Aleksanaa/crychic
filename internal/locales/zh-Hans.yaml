@@ -691,6 +691,8 @@ errIgnoreSelf: 你不能屏蔽自己
 errCannotLeaveServerNoticeRoom: 你的主服务器不允许退出服务器通知房间
 errJumpDateNoMessages: 此日期前后没有消息
 errJumpDateUnsupported: 你的主服务器不支持跳转到日期
+errCannotForward: 无法转发这条消息
+errForwardTooLarge: 这条消息太大，无法转发
 
 # Attachments & downloads
 attachTitle: 附件
@@ -1122,6 +1124,7 @@ threadBack: 返回聊天
 threadOpen: 打开话题
 threadReplyPlaceholder: 在话题中回复
 msgReplyInThread: 在话题中回复
+msgForward: 转发
 threadsTitle: 话题
 threadsFilterAll: 全部
 threadsFilterMine: 我参与的
@@ -1200,6 +1203,14 @@ modalDeleteFailed: "无法删除消息：{err}"
 modalDeleteTitle: 删除消息
 modalDeleteDesc: 此消息将为房间中的所有人永久删除。
 modalDeleteReasonPlaceholder: 为什么删除这条消息？
+modalForwardTitle: 转发消息
+modalForwardTitleCount:
+  message: "{count, plural, other {转发 # 条消息}}"
+modalForwardSearchPlaceholder: 搜索房间
+modalForwardNoRooms: 没有可以转发到的房间
+modalForwardButton: 转发
+modalForwarding: 正在转发…
+modalForwardedTo: "已转发到 {room}"
 modalMsgPropsTitle: 消息属性
 modalEventID: 事件 ID
 modalCopiedEventID: 已复制事件 ID

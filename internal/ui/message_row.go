@@ -433,6 +433,16 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 			},
 		}
 	}
+	forwardMenuItem := func() core.Node {
+		return core.Show{
+			When: func() bool { return canForwardMessage(msgAt()) },
+			Then: func(menuCx *core.Scope) core.Node {
+				return a.adwContextMenuItemFunc(lucide.Forward, func() string { return locales.MsgForward(menuCx) }, func() {
+					a.openForward(msgAt())
+				})
+			},
+		}
+	}
 	reactWith := func(key string) { a.toggleMessageReaction(cx, msgAt(), key) }
 	senderIDFn := func() id.UserID {
 		if m := msgAt(); m != nil {
@@ -1020,6 +1030,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				reactWith,
 				a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
 				replyInThreadItem(),
+				forwardMenuItem(),
 				a.adwContextMenuSeparator(),
 				core.Show{
 					When: func() bool {
@@ -1508,6 +1519,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				reactWith,
 				a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
 				replyInThreadItem(),
+				forwardMenuItem(),
 				a.adwContextMenuSeparator(),
 				a.adwContextMenuItemFunc(lucide.ExternalLink, func() string { return locales.MsgLocationOpenMap(cx) }, openMap),
 				a.adwContextMenuItemFunc(lucide.Copy, func() string { return locales.MsgLocationCopyCoordinates(cx) }, func() {
@@ -1699,6 +1711,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 				reactWith,
 				a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
 				replyInThreadItem(),
+				forwardMenuItem(),
 				a.adwContextMenuSeparator(),
 				a.adwContextMenuItemFunc(lucide.Download, func() string {
 					if isSaved() {
@@ -2227,6 +2240,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 		},
 		a.adwContextMenuItemFunc(lucide.Reply, func() string { return locales.MsgReply(cx) }, replyAction),
 		replyInThreadItem(),
+		forwardMenuItem(),
 		core.Show{
 			// Selection works on the main timeline's rows only.
 			When: func() bool {

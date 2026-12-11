@@ -20,6 +20,7 @@ type modalState struct {
 	settingsTab     *core.Signal[string]
 	downloadsOpen   *core.Signal[bool]
 	deleteTarget    *core.Signal[*state.Message]
+	forwardTarget   *core.Signal[*forwardRequest]
 	leaveRoomTarget *core.Signal[id.RoomID]
 	blockInviteRoom *core.Signal[id.RoomID]
 	msgPropsData    *core.Signal[*matrix.MessageSource]

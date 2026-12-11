@@ -122,6 +122,8 @@ type App struct {
 	setOwnTimeZoneFn       func(ctx context.Context, tz string) error
 	detectSystemTimeZoneFn func() string
 	nowFn                  func() time.Time
+	forwardSendableFn      func(ctx context.Context, roomID id.RoomID, evtTypes []string) bool
+	forwardMessagesFn      func(ctx context.Context, to, from id.RoomID, events []id.EventID) error
 
 	chatView *chatView
 
@@ -556,6 +558,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.settingsTab = core.NewSignal(cx, "profile")
 	a.downloadsOpen = core.NewSignal(cx, false)
 	a.deleteTarget = core.NewSignal[*state.Message](cx, nil)
+	a.forwardTarget = core.NewSignal[*forwardRequest](cx, nil)
 	a.leaveRoomTarget = core.NewSignal[id.RoomID](cx, "")
 	a.blockInviteRoom = core.NewSignal[id.RoomID](cx, "")
 	a.msgPropsData = core.NewSignal[*matrix.MessageSource](cx, nil)
@@ -691,6 +694,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.bannedMembersDialog(cx),
 					a.reportDialog(cx),
 					a.deleteMessageDialog(cx),
+					a.forwardDialog(cx),
 					a.messagePropertiesDialog(cx),
 					a.sourceDialog(cx),
 					a.saveCustomEmojiDialog(cx),

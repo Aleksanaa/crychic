@@ -765,6 +765,8 @@ errIgnoreSelf: You cannot ignore yourself
 errCannotLeaveServerNoticeRoom: Your homeserver does not allow leaving the server notices room
 errJumpDateNoMessages: No messages around this date
 errJumpDateUnsupported: Your homeserver does not support jumping to a date
+errCannotForward: This message cannot be forwarded
+errForwardTooLarge: This message is too large to forward
 
 # Attachments & downloads
 attachTitle: Attachments
@@ -1198,6 +1200,7 @@ threadBack: Back to chat
 threadOpen: Open thread
 threadReplyPlaceholder: Reply in thread
 msgReplyInThread: Reply in Thread
+msgForward: Forward
 threadsTitle: Threads
 threadsFilterAll: All
 threadsFilterMine: My Threads
@@ -1276,6 +1279,14 @@ modalDeleteFailed: "Failed to delete message: {err}"
 modalDeleteTitle: Delete Message
 modalDeleteDesc: This message will be permanently deleted for everyone in the room.
 modalDeleteReasonPlaceholder: Why is this message being deleted?
+modalForwardTitle: Forward Message
+modalForwardTitleCount:
+  message: "{count, plural, one {Forward # Message} other {Forward # Messages}}"
+modalForwardSearchPlaceholder: Search rooms
+modalForwardNoRooms: No rooms to forward to
+modalForwardButton: Forward
+modalForwarding: Forwarding...
+modalForwardedTo: "Forwarded to {room}"
 modalMsgPropsTitle: Message Properties
 modalEventID: Event ID
 modalCopiedEventID: Copied event ID
