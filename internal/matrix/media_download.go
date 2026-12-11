@@ -4,7 +4,6 @@
 package matrix
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -49,7 +48,7 @@ func (m *MediaManager) FetchOriginalBytes(
 	if err != nil || parsed.IsEmpty() {
 		return nil, "", fmt.Errorf("invalid media URI %q", mxc)
 	}
-	res := m.downloadFullMediaWithProgress(ctx, mediaEndpoint(baseURL, "download", parsed), token, maxImageDownloadBytes, 0, nil)
+	res := m.fetchMediaURL(ctx, m.imageClient, mediaEndpoint(baseURL, "download", parsed), token, maxImageDownloadBytes, 0, nil)
 	if len(res.data) == 0 {
 		if res.status > 0 {
 			return nil, "", fmt.Errorf("download failed (HTTP %d)", res.status)
@@ -124,7 +123,7 @@ func (m *MediaManager) DownloadAttachment(
 		if err != nil || parsed.IsEmpty() {
 			return "", fmt.Errorf("invalid media URI %q", mxc)
 		}
-		res := m.downloadFullMediaWithProgress(ctx, mediaEndpoint(baseURL, "download", parsed), token, maxAttachmentDownloadBytes, expectedSize, onProgress)
+		res := m.fetchMediaURL(ctx, m.imageClient, mediaEndpoint(baseURL, "download", parsed), token, maxAttachmentDownloadBytes, expectedSize, onProgress)
 		if len(res.data) == 0 {
 			if res.status > 0 {
 				return "", fmt.Errorf("download failed (HTTP %d)", res.status)
@@ -438,87 +437,6 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 func (p *progressWriter) finish() {
 	if p.onProgress != nil {
 		p.onProgress(p.written, max(p.total, p.written))
-	}
-}
-
-func (m *MediaManager) downloadFullMediaWithProgress(
-	ctx context.Context,
-	dlURL, token string,
-	maxBytes, expectedSize int64,
-	onProgress func(downloaded, total int64),
-) mediaFetchResult {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
-	if err != nil {
-		return mediaFetchResult{backoff: transientBackoff}
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-
-	resp, err := m.imageClient.Do(req)
-	if err != nil || resp == nil {
-		return mediaFetchResult{backoff: transientBackoff}
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return mediaFetchResult{
-			status:  resp.StatusCode,
-			backoff: backoffForHTTPStatus(resp.StatusCode, resp.Header.Get("Retry-After")),
-		}
-	}
-
-	total := resp.ContentLength
-	if total <= 0 {
-		total = expectedSize
-	}
-
-	var buf bytes.Buffer
-	if total > 0 && total <= maxBytes {
-		buf.Grow(int(total))
-	}
-	reader := io.LimitReader(resp.Body, maxBytes)
-	chunk := make([]byte, 32*1024)
-	var downloaded int64
-	lastEmit := time.Time{}
-
-	for {
-		n, readErr := reader.Read(chunk)
-		if n > 0 {
-			buf.Write(chunk[:n])
-			downloaded += int64(n)
-			if onProgress != nil && (lastEmit.IsZero() || time.Since(lastEmit) >= 50*time.Millisecond) {
-				lastEmit = time.Now()
-				onProgress(downloaded, total)
-			}
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return mediaFetchResult{status: resp.StatusCode, backoff: transientBackoff}
-		}
-	}
-
-	data := buf.Bytes()
-	if len(data) == 0 {
-		return mediaFetchResult{status: resp.StatusCode, backoff: transientBackoff}
-	}
-	if onProgress != nil {
-		finalTotal := total
-		if finalTotal < downloaded {
-			finalTotal = downloaded
-		}
-		onProgress(downloaded, finalTotal)
-	}
-	mime := resp.Header.Get("Content-Type")
-	if mime == "" {
-		mime = http.DetectContentType(data)
-	}
-	cc := strings.ToLower(resp.Header.Get("Cache-Control"))
-	return mediaFetchResult{
-		data:     data,
-		mimeType: mime,
-		status:   resp.StatusCode,
-		noStore:  strings.Contains(cc, "no-store"),
 	}
 }
 

@@ -208,15 +208,15 @@ func (s *Service) RecordEmojiUse(emojis ...string) {
 	}
 	s.store.WithLock(func(st *state.Store) {
 		s.recentEmojiMu.Lock()
-		s.recentEmojiPending = append(s.recentEmojiPending, uses...)
-		if s.recentEmojiTimer != nil {
-			s.recentEmojiTimer.Stop()
+		if s.recentEmojiDebouncer == nil {
+			s.recentEmojiDebouncer = newDebouncer(&s.recentEmojiMu)
 		}
+		s.recentEmojiPending = append(s.recentEmojiPending, uses...)
 		delay := s.recentEmojiDebounce
 		if delay <= 0 {
 			delay = defaultRecentEmojiDebounce
 		}
-		s.recentEmojiTimer = time.AfterFunc(delay, func() { _ = s.FlushRecentEmoji(context.Background()) })
+		s.recentEmojiDebouncer.schedule(delay, func() any { return nil }, func(any) { _ = s.FlushRecentEmoji(context.Background()) })
 		s.recentEmojiMu.Unlock()
 		s.publishRecentEmojiLocked(st)
 	})
@@ -233,10 +233,7 @@ func (s *Service) FlushRecentEmoji(ctx context.Context) error {
 	defer s.recentEmojiWriteMu.Unlock()
 
 	s.recentEmojiMu.Lock()
-	if s.recentEmojiTimer != nil {
-		s.recentEmojiTimer.Stop()
-		s.recentEmojiTimer = nil
-	}
+	s.recentEmojiDebouncer.cancel()
 	uses := s.recentEmojiPending
 	s.recentEmojiPending = nil
 	s.recentEmojiInflight = uses
@@ -288,10 +285,7 @@ func (s *Service) flushRecentEmojiOnExit() {
 
 func (s *Service) discardPendingRecentEmoji() {
 	s.recentEmojiMu.Lock()
-	if s.recentEmojiTimer != nil {
-		s.recentEmojiTimer.Stop()
-		s.recentEmojiTimer = nil
-	}
+	s.recentEmojiDebouncer.cancel()
 	s.recentEmojiPending = nil
 	s.recentEmojiSynced = recentEmojiContent{}
 	s.recentEmojiMu.Unlock()

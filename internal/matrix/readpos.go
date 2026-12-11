@@ -134,6 +134,9 @@ func (s *Service) QueueReadPosition(roomID id.RoomID, pos state.ReadPosition, im
 		return
 	}
 	s.readSaveMu.Lock()
+	if s.readSaveDebouncer == nil {
+		s.readSaveDebouncer = newDebouncer(&s.readSaveMu)
+	}
 	if s.pendingReadPos == nil {
 		s.pendingReadPos = make(map[id.RoomID]state.ReadPosition)
 	}
@@ -144,18 +147,10 @@ func (s *Service) QueueReadPosition(roomID id.RoomID, pos state.ReadPosition, im
 		s.flushReadPositionsAsync(batch)
 		return
 	}
-	if s.readSaveTimer != nil {
-		s.readSaveTimer.Stop()
-	}
-	delay := s.readSaveDebounce
-	if delay <= 0 {
-		delay = defaultReadPosSaveDebounce
-	}
-	s.readSaveTimer = time.AfterFunc(delay, func() {
-		s.readSaveMu.Lock()
-		batch := s.drainReadPositionsLocked()
-		s.readSaveMu.Unlock()
-		s.flushReadPositionsAsync(batch)
+	s.readSaveDebouncer.schedule(s.readPosDelayLocked(), func() any {
+		return s.drainReadPositionsLocked()
+	}, func(batch any) {
+		s.flushReadPositionsAsync(batch.(map[id.RoomID]state.ReadPosition))
 	})
 	s.readSaveMu.Unlock()
 }
@@ -193,11 +188,16 @@ func (s *Service) discardPendingReadPositions() {
 	s.readSaveWG.Wait()
 }
 
-func (s *Service) drainReadPositionsLocked() map[id.RoomID]state.ReadPosition {
-	if s.readSaveTimer != nil {
-		s.readSaveTimer.Stop()
-		s.readSaveTimer = nil
+// readPosDelayLocked resolves the debounce delay. readSaveMu must be held.
+func (s *Service) readPosDelayLocked() time.Duration {
+	if s.readSaveDebounce <= 0 {
+		return defaultReadPosSaveDebounce
 	}
+	return s.readSaveDebounce
+}
+
+func (s *Service) drainReadPositionsLocked() map[id.RoomID]state.ReadPosition {
+	s.readSaveDebouncer.cancel()
 	batch := s.pendingReadPos
 	s.pendingReadPos = nil
 	return batch

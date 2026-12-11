@@ -52,21 +52,21 @@ type Service struct {
 	ignoredUsers   atomic.Pointer[map[id.UserID]struct{}]
 	mediaPreviewMu sync.Mutex
 
-	readSaveMu       sync.Mutex
-	pendingReadPos   map[id.RoomID]state.ReadPosition
-	readSaveTimer    *time.Timer
-	readSaveWG       sync.WaitGroup
-	readSaveDebounce time.Duration
+	readSaveMu        sync.Mutex
+	pendingReadPos    map[id.RoomID]state.ReadPosition
+	readSaveDebouncer *debouncer
+	readSaveWG        sync.WaitGroup
+	readSaveDebounce  time.Duration
 
 	// recentEmojiWriteMu serializes m.recent_emoji writes; recentEmojiMu guards
 	// the fields below and is taken inside the store lock when both are held.
-	recentEmojiWriteMu  sync.Mutex
-	recentEmojiMu       sync.Mutex
-	recentEmojiSynced   recentEmojiContent
-	recentEmojiPending  []string
-	recentEmojiInflight []string
-	recentEmojiTimer    *time.Timer
-	recentEmojiDebounce time.Duration
+	recentEmojiWriteMu   sync.Mutex
+	recentEmojiMu        sync.Mutex
+	recentEmojiSynced    recentEmojiContent
+	recentEmojiPending   []string
+	recentEmojiInflight  []string
+	recentEmojiDebouncer *debouncer
+	recentEmojiDebounce  time.Duration
 
 	idle            atomic.Bool
 	presenceWriteMu sync.Mutex
@@ -143,6 +143,8 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		senderInsecure:         make(senderTrustCache),
 		userProfiles:           newTTLCache[id.UserID, string](userProfileCacheMax, userProfileCacheTTL),
 	}
+	svc.readSaveDebouncer = newDebouncer(&svc.readSaveMu)
+	svc.recentEmojiDebouncer = newDebouncer(&svc.recentEmojiMu)
 	svc.onSessionState = svc.handleEvent
 	svc.onSessionReload = svc.loadInitialFromDB
 	if err := svc.openClient(context.Background()); err != nil {

@@ -199,21 +199,21 @@ func (m *MediaManager) download(ctx context.Context, baseURL, token string, pars
 	}
 	dlURL := mediaEndpoint(baseURL, "download", parsed)
 	if req.source == sourceOriginal {
-		return m.fetchMediaURL(ctx, client, dlURL, token, req.maxBytes)
+		return m.fetchMediaURL(ctx, client, dlURL, token, req.maxBytes, 0, nil)
 	}
 	method := "scale"
 	if req.source == sourceThumbnailCrop {
 		method = "crop"
 	}
 	thumbURL := fmt.Sprintf("%s?width=%d&height=%d&method=%s", mediaEndpoint(baseURL, "thumbnail", parsed), req.maxEdge, req.maxEdge, method)
-	res := m.fetchMediaURL(ctx, client, thumbURL, token, req.maxBytes)
+	res := m.fetchMediaURL(ctx, client, thumbURL, token, req.maxBytes, 0, nil)
 	if len(res.data) > 0 {
 		return res
 	}
 	if !downloadAfterThumbnail(res.status) {
 		return res
 	}
-	return m.fetchMediaURL(ctx, client, dlURL, token, req.maxBytes)
+	return m.fetchMediaURL(ctx, client, dlURL, token, req.maxBytes, 0, nil)
 }
 
 // downloadAfterThumbnail reports whether a failed thumbnail request leaves

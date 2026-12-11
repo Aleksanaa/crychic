@@ -24,7 +24,10 @@ type mediaFetchResult struct {
 	backoff  time.Duration
 }
 
-func (m *MediaManager) fetchMediaURL(ctx context.Context, client *http.Client, reqURL, token string, maxBytes int64) mediaFetchResult {
+// fetchMediaURL downloads reqURL into memory. expectedSize and
+// onProgress serve the file-download path (Content-Length mostly
+// unknown); pass 0 and nil for plain media fetches.
+func (m *MediaManager) fetchMediaURL(ctx context.Context, client *http.Client, reqURL, token string, maxBytes, expectedSize int64, onProgress func(downloaded, total int64)) mediaFetchResult {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return mediaFetchResult{backoff: transientBackoff}
@@ -43,10 +46,21 @@ func (m *MediaManager) fetchMediaURL(ctx context.Context, client *http.Client, r
 			backoff: backoffForHTTPStatus(resp.StatusCode, resp.Header.Get("Retry-After")),
 		}
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
-	if err != nil || len(data) == 0 {
+
+	total := resp.ContentLength
+	if total <= 0 {
+		total = expectedSize
+	}
+	var buf bytes.Buffer
+	if total > 0 && total <= maxBytes {
+		buf.Grow(int(total))
+	}
+	counter := &progressWriter{w: &buf, total: max(total, 0), onProgress: onProgress}
+	if _, err := io.Copy(counter, io.LimitReader(resp.Body, maxBytes)); err != nil || counter.written == 0 {
 		return mediaFetchResult{status: resp.StatusCode, backoff: transientBackoff}
 	}
+	counter.finish()
+	data := buf.Bytes()
 	mime := resp.Header.Get("Content-Type")
 	if mime == "" {
 		mime = http.DetectContentType(data)
