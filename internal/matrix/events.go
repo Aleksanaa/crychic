@@ -425,6 +425,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 
 			// Backfill sender names & avatars for any timeline messages whose member
 			// state arrived in this sync batch, and resolve reply previews.
+			s.refreshRepliesToBatchLocked(st, roomID, sr.Events)
 			s.backfillTimelineProfilesLocked(st, roomID)
 			if missing := s.resolveTimelineRepliesLocked(st, roomID); len(missing) > 0 {
 				pendingReplies[roomID] = append(pendingReplies[roomID], missing...)
@@ -1054,6 +1055,45 @@ func (s *Service) resolveSliceRepliesLocked(timeline []*state.Message, changedOu
 		*changedOut = changed
 	}
 	return missing
+}
+
+// refreshRepliesToBatchLocked rebuilds roomID's reply previews that point at
+// an event in batch. hicli resends a message in the sync that edits or redacts
+// it, so this keeps replies to messages outside the window current.
+func (s *Service) refreshRepliesToBatchLocked(st *state.Store, roomID id.RoomID, batch []*database.Event) {
+	targets := make(map[id.EventID]*database.Event, len(batch))
+	for _, ev := range batch {
+		if ev != nil && ev.StateKey == nil {
+			targets[ev.ID] = ev
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	refs := make(map[id.EventID]*state.ReplyRef)
+	st.ForEachRoomTimelineLocked(roomID, func(msgs []*state.Message) bool {
+		changed := false
+		for _, m := range msgs {
+			if m == nil || m.ReplyTo == nil {
+				continue
+			}
+			target := targets[m.ReplyTo.EventID]
+			if target == nil {
+				continue
+			}
+			ref, ok := refs[target.ID]
+			if !ok {
+				ref = s.buildReplyRefFromEvent(target)
+				refs[target.ID] = ref
+			}
+			if *ref != *m.ReplyTo {
+				cp := *ref
+				m.ReplyTo = &cp
+				changed = true
+			}
+		}
+		return changed
+	})
 }
 
 // resolvePendingRepliesAsync fetches missing replied-to events via hicli.GetEvent
