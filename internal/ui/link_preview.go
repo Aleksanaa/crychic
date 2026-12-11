@@ -110,38 +110,15 @@ func (a *App) linkPreviewCard(cx *core.Scope, msgAt func() *state.Message) core.
 	return core.Show{
 		When: func() bool { return previewAt() != nil },
 		Then: func(cx *core.Scope) core.Node {
-			field := func(get func(*state.LinkPreview) string) func() string {
-				return func() string {
-					if p := previewAt(); p != nil {
-						return get(p)
-					}
-					return ""
+			target := func() string {
+				if p := previewAt(); p != nil {
+					return p.URL
 				}
-			}
-			target := field(func(p *state.LinkPreview) string { return p.URL })
-			title := field(func(p *state.LinkPreview) string {
-				if p.Title != "" {
-					return p.Title
-				}
-				return p.Description
-			})
-			detail := field(func(p *state.LinkPreview) string {
-				if p.Title != "" && p.Description != "" {
-					return p.Description
-				}
-				return p.SiteName
-			})
-			host := field(linkPreviewHost)
-			showThumb := func() bool {
-				p := previewAt()
-				return p != nil && p.ImageMXC != "" && a.mediaShown(msgAt())
-			}
-			text := func(content func() string, style func() core.Style) core.Node {
-				return core.Text{ContentFunc: content, MaxLines: 1, StyleFunc: style}
+				return ""
 			}
 			return core.View{
 				TestID:    "link-preview",
-				LabelFunc: title,
+				LabelFunc: func() string { return linkPreviewTitle(previewAt()) },
 				Tooltip:   a.tooltipFunc(func() string { return formatLinkHoverTooltip(locales.For(cx), target()) }),
 				OnPress: func(core.PressEvent) {
 					if u := target(); u != "" {
@@ -168,68 +145,106 @@ func (a *App) linkPreviewCard(cx *core.Scope, msgAt func() *state.Message) core.
 						Hover:        &core.Style{Background: p.HoverBG},
 					}
 				},
-				Children: []core.Node{
-					core.Show{
-						When: showThumb,
-						Then: func(cx *core.Scope) core.Node {
-							picture := a.trackMedia(cx, func() matrix.MediaRef {
-								p := previewAt()
-								if p == nil || p.ImageMXC == "" || !a.mediaShown(msgAt()) {
-									return matrix.MediaRef{}
-								}
-								return matrix.MediaRef{MXC: p.ImageMXC, File: p.ImageFile, MIME: p.ImageMime, Use: matrix.MediaInline, Size: int(linkPreviewThumbSize) * 2}
-							}, nil)
-							return core.View{
-								StyleFunc: func() core.Style {
-									return core.Style{
-										Width:          core.Pt(linkPreviewThumbSize),
-										Height:         core.Pt(linkPreviewThumbSize),
-										FlexShrink:     core.NoShrink,
-										CornerRadius:   6,
-										Overflow:       core.Hidden,
-										Background:     a.palette().HoverBG,
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
-									}
-								},
-								Children: []core.Node{
-									picture.View(mediaViewSpec{
-										Fit:   core.Cover,
-										Style: fillBox,
-										Placeholder: func(*core.Scope) core.Node {
-											return core.Icon{
-												SVG: lucide.Link(),
-												StyleFunc: func() core.Style {
-													return core.Style{FontSize: 18, Color: a.palette().Overlay0}
-												},
-											}
-										},
-									}),
-								},
-							}
-						},
+				Children: a.linkPreviewSummary(previewAt, func() bool { return a.mediaShown(msgAt()) }),
+			}
+		},
+	}
+}
+
+func linkPreviewTitle(p *state.LinkPreview) string {
+	if p == nil {
+		return ""
+	}
+	if p.Title != "" {
+		return p.Title
+	}
+	return p.Description
+}
+
+// linkPreviewSummary is a preview's thumbnail, when it has one and
+// showImage allows it, beside its title, detail and host lines. The detail
+// is the description, else the site name; the host is the one the link
+// opens, which a preview cannot fake.
+func (a *App) linkPreviewSummary(previewAt func() *state.LinkPreview, showImage func() bool) []core.Node {
+	field := func(get func(*state.LinkPreview) string) func() string {
+		return func() string {
+			if p := previewAt(); p != nil {
+				return get(p)
+			}
+			return ""
+		}
+	}
+	title := field(linkPreviewTitle)
+	detail := field(func(p *state.LinkPreview) string {
+		if p.Title != "" && p.Description != "" {
+			return p.Description
+		}
+		return p.SiteName
+	})
+	host := field(linkPreviewHost)
+	imageRef := func() matrix.MediaRef {
+		p := previewAt()
+		if p == nil || p.ImageMXC == "" || !showImage() {
+			return matrix.MediaRef{}
+		}
+		return matrix.MediaRef{MXC: p.ImageMXC, File: p.ImageFile, MIME: p.ImageMime, Use: matrix.MediaInline, Size: int(linkPreviewThumbSize) * 2}
+	}
+	text := func(content func() string, style func() core.Style) core.Node {
+		return core.Text{ContentFunc: content, MaxLines: 1, StyleFunc: style}
+	}
+	return []core.Node{
+		core.Show{
+			When: func() bool { return imageRef().MXC != "" },
+			Then: func(cx *core.Scope) core.Node {
+				picture := a.trackMedia(cx, imageRef, nil)
+				return core.View{
+					StyleFunc: func() core.Style {
+						return core.Style{
+							Width:          core.Pt(linkPreviewThumbSize),
+							Height:         core.Pt(linkPreviewThumbSize),
+							FlexShrink:     core.NoShrink,
+							CornerRadius:   6,
+							Overflow:       core.Hidden,
+							Background:     a.palette().HoverBG,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+						}
 					},
-					core.View{
-						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1},
-						Children: []core.Node{
-							text(title, func() core.Style {
-								return core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold, Color: a.palette().Text}
-							}),
-							core.Show{
-								When: func() bool { return detail() != "" },
-								Then: func(*core.Scope) core.Node {
-									return text(detail, func() core.Style {
-										return core.Style{FontSize: 12.5, Color: a.palette().Subtext1}
-									})
-								},
+					Children: []core.Node{
+						picture.View(mediaViewSpec{
+							Fit:   core.Cover,
+							Style: fillBox,
+							Placeholder: func(*core.Scope) core.Node {
+								return core.Icon{
+									SVG: lucide.Link(),
+									StyleFunc: func() core.Style {
+										return core.Style{FontSize: 18, Color: a.palette().Overlay0}
+									},
+								}
 							},
-							text(host, func() core.Style {
-								return core.Style{FontSize: 12, Color: a.palette().Subtext0}
-							}),
-						},
+						}),
+					},
+				}
+			},
+		},
+		core.View{
+			Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1},
+			Children: []core.Node{
+				text(title, func() core.Style {
+					return core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold, Color: a.palette().Text}
+				}),
+				core.Show{
+					When: func() bool { return detail() != "" },
+					Then: func(*core.Scope) core.Node {
+						return text(detail, func() core.Style {
+							return core.Style{FontSize: 12.5, Color: a.palette().Subtext1}
+						})
 					},
 				},
-			}
+				text(host, func() core.Style {
+					return core.Style{FontSize: 12, Color: a.palette().Subtext0}
+				}),
+			},
 		},
 	}
 }

@@ -115,6 +115,8 @@ type Service struct {
 	// linkPreviews holds nil for URLs known to have no preview.
 	linkPreviews     *lruCache[string, *state.LinkPreview]
 	linkPreviewGroup singleflight.Group
+	// rehostedPreviewImages maps server preview images to our uploads.
+	rehostedPreviewImages *lruCache[rehostKey, rehostedImage]
 }
 
 // NewService opens the local database and initializes the Matrix client.

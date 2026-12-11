@@ -250,15 +250,9 @@ func parseBundledLinkPreview(raw []byte) *state.LinkPreview {
 		if !isWebURL(b.MatchedURL) {
 			continue
 		}
-		p := linkPreviewFromEvent(&b.LinkPreview, b.MatchedURL)
-		if p == nil {
-			continue
+		if p := LinkPreviewState(b); p != nil {
+			return p
 		}
-		if enc := b.ImageEncryption; enc != nil && enc.URL != "" {
-			p.ImageFile = enc
-			p.ImageMXC = enc.URL
-		}
-		return p
 	}
 	return nil
 }

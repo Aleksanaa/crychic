@@ -363,6 +363,7 @@ settingsPrivacyGroupIgnored: 已屏蔽的用户
 settingsPrivacyNoIgnored: 没有已屏蔽的用户
 settingsPrivacyGroupMedia: 媒体
 settingsPrivacyGroupLinks: 链接
+chatRemoveLinkPreview: 移除链接预览
 settingsPrivacyURLPreviews: 链接预览
 settingsPrivacyURLPreviewsDesc: 由服务器获取消息中链接的摘要
 settingsPrivacyURLPreviewsUnavailable: 你的服务器不提供链接预览

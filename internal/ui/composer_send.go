@@ -43,6 +43,7 @@ func (a *App) sendComposer(cx *core.Scope, cs *composerState, formatted bool, on
 		if text == "" {
 			return
 		}
+		previews := cs.takeLinkPreviews(text)
 		cs.editing.Set(nil)
 		cs.text.Set("")
 		if text == strings.TrimSpace(edit.OrigBody) {
@@ -54,7 +55,7 @@ func (a *App) sendComposer(cx *core.Scope, cs *composerState, formatted bool, on
 			editRoom = rid
 		}
 		go func() {
-			if err := a.matrix.EditMessage(context.Background(), editRoom, targetID, text, formatted); err != nil {
+			if err := a.matrix.EditMessage(context.Background(), editRoom, targetID, text, formatted, previews); err != nil {
 				errCopy := err
 				cx.Post(func() { a.showToast(locales.ChatEditFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 			}
@@ -75,6 +76,7 @@ func (a *App) sendComposer(cx *core.Scope, cs *composerState, formatted bool, on
 	}
 	rel := cs.relation(cs.replyTo.Get())
 	uploads := a.takeRoomReadyUploads(cx, composerTarget{Room: rid, Thread: cs.threadRoot()})
+	previews := cs.takeLinkPreviews(text)
 	cs.text.Set("")
 	cs.replyTo.Set(nil)
 	a.prof.Record(uiprof.ActorUser, "user.send_message", string(rid), map[string]any{
@@ -106,7 +108,7 @@ func (a *App) sendComposer(cx *core.Scope, cs *composerState, formatted bool, on
 				}
 				return
 			}
-			if err := a.matrix.SendText(ctx, rid, text, rel, formatted); err != nil {
+			if err := a.matrix.SendText(ctx, rid, text, rel, formatted, previews); err != nil {
 				errCopy := err
 				cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 			} else {
@@ -132,7 +134,7 @@ func (a *App) sendComposer(cx *core.Scope, cs *composerState, formatted bool, on
 				}
 			}
 			if text != "" {
-				if err := a.matrix.SendText(ctx, rid, text, cs.relation(nil), formatted); err != nil {
+				if err := a.matrix.SendText(ctx, rid, text, cs.relation(nil), formatted, previews); err != nil {
 					errCopy := err
 					cx.Post(func() { a.showToast(locales.ChatSendFailed(cx, formatMatrixError(locales.For(cx), errCopy))) })
 				} else {

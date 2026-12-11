@@ -17,8 +17,9 @@ import (
 )
 
 // SendText sends a text message into a room (with Markdown formatting,
-// MSC2545 custom emoji expansion, and @user mention links unless formatted is false).
-func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, rel Relation, formatted bool) error {
+// MSC2545 custom emoji expansion, and @user mention links unless formatted is
+// false), bundling previews from LinkPreviewForSend.
+func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, rel Relation, formatted bool, previews []*event.BeeperLinkPreview) error {
 	text = strings.TrimSpace(text)
 	if text == "" || roomID == "" {
 		return nil
@@ -38,7 +39,7 @@ func (s *Service) SendText(ctx context.Context, roomID id.RoomID, text string, r
 	// Pass "" as the raw text argument so hicli.SendMessage preserves our
 	// pre-built content.Body, content.Format, and content.FormattedBody instead
 	// of re-rendering Markdown and overwriting them.
-	evt, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, mentions, nil)
+	evt, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, mentions, previews)
 	if err != nil {
 		return err
 	}
@@ -325,7 +326,7 @@ func (s *Service) RedactMessage(ctx context.Context, roomID id.RoomID, eventID i
 
 // EditMessage sends an m.replace edit for targetEventID (with Markdown and
 // custom emoji expansion when formatted is true) and updates local state live.
-func (s *Service) EditMessage(ctx context.Context, roomID id.RoomID, targetEventID id.EventID, newText string, formatted bool) error {
+func (s *Service) EditMessage(ctx context.Context, roomID id.RoomID, targetEventID id.EventID, newText string, formatted bool, previews []*event.BeeperLinkPreview) error {
 	newText = strings.TrimSpace(newText)
 	if roomID == "" || targetEventID == "" || newText == "" {
 		return nil
@@ -346,8 +347,12 @@ func (s *Service) EditMessage(ctx context.Context, roomID id.RoomID, targetEvent
 		Type:    event.RelReplace,
 		EventID: targetEventID,
 	}
-	if _, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, nil, nil); err != nil {
+	if _, err := s.client.SendMessage(ctx, roomID, content, nil, "", relatesTo, nil, previews); err != nil {
 		return err
+	}
+	edit := editContent{Body: content.Body, FormattedBody: content.FormattedBody}
+	if len(previews) > 0 {
+		edit.LinkPreview = LinkPreviewState(previews[0])
 	}
 	now := time.Now()
 	s.store.WithLock(func(st *state.Store) {
@@ -355,8 +360,7 @@ func (s *Service) EditMessage(ctx context.Context, roomID id.RoomID, targetEvent
 			changed := false
 			for _, msg := range msgs {
 				if msg != nil && msg.EventID == targetEventID && msg.AcceptsEdits() {
-					msg.Body = content.Body
-					msg.FormattedBody = content.FormattedBody
+					edit.applyTo(msg)
 					msg.IsEdited = true
 					msg.EditedAt = now
 					changed = true

@@ -408,6 +408,8 @@ func (a *App) chatComposer(cx *core.Scope, cs *composerState, currentRoom func()
 					// Expanded upward area for active/pending file & image uploads
 					a.composerUploadsTray(cx, cs),
 
+					a.composerLinkPreview(cx, cs),
+
 					// Compact single-row bar: [Attach] [Multiline input] [Emoji] [Send]
 					core.View{
 						Style: core.Style{

@@ -5,6 +5,7 @@ package ui
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/matrix"
@@ -20,6 +21,10 @@ type composerState struct {
 	// thread returns the root of the thread the composer posts into; nil for
 	// the main timeline's composer.
 	thread func() id.EventID
+	// linkPreview is the preview a send bundles, set by the composer view.
+	linkPreview func() *event.BeeperLinkPreview
+	// dismissedPreview is the link whose preview the user removed.
+	dismissedPreview *core.Signal[string]
 }
 
 func newComposerState(cx *core.Scope) *composerState {
@@ -27,7 +32,23 @@ func newComposerState(cx *core.Scope) *composerState {
 		text:    core.NewSignal(cx, ""),
 		replyTo: core.NewSignal[*state.ReplyRef](cx, nil),
 		editing: core.NewSignal[*state.EditRef](cx, nil),
+
+		dismissedPreview: core.NewSignal(cx, ""),
 	}
+}
+
+// takeLinkPreviews returns the previews to bundle with text and forgets the
+// dismissed link, as the draft that dismissed it is being sent.
+func (cs *composerState) takeLinkPreviews(text string) []*event.BeeperLinkPreview {
+	cs.dismissedPreview.Set("")
+	if cs.linkPreview == nil {
+		return nil
+	}
+	p := cs.linkPreview()
+	if p == nil || p.MatchedURL != matrix.LinkPreviewCandidate(text) {
+		return nil
+	}
+	return []*event.BeeperLinkPreview{p}
 }
 
 // isMain reports whether cs is the main timeline's composer, which owns the
