@@ -193,10 +193,13 @@ type Preferences struct {
 	RecentStickers    []RecentCustomItem `json:"recent_stickers,omitempty"`
 	RecentInlineEmoji []RecentCustomItem `json:"recent_inline_emoji,omitempty"`
 	RecentReactions   []string           `json:"recent_reactions,omitempty"`
-	// RecentDirectoryServers lists the other servers whose room directory was
-	// last searched, newest first.
-	RecentDirectoryServers []string          `json:"recent_directory_servers,omitempty"`
-	Notifications          NotificationPrefs `json:"notifications"`
+	// DirectoryServers lists the other servers saved for room directory
+	// search, in the order they were added.
+	DirectoryServers []string `json:"directory_servers,omitempty"`
+	// LastDirectoryServer is the server whose room directory was searched
+	// last, "" for the user's own.
+	LastDirectoryServer string            `json:"last_directory_server,omitempty"`
+	Notifications       NotificationPrefs `json:"notifications"`
 	// DeveloperMode is on by default; tapping Version in About five times toggles it.
 	DeveloperMode bool `json:"developer_mode"`
 	// ShowMessageProperties is the setting DeveloperMode replaced, read only to migrate it.
@@ -217,7 +220,7 @@ func (p Preferences) Clone() Preferences {
 		p.RecentInlineEmoji = append([]RecentCustomItem(nil), p.RecentInlineEmoji...)
 	}
 	p.RecentReactions = slices.Clone(p.RecentReactions)
-	p.RecentDirectoryServers = slices.Clone(p.RecentDirectoryServers)
+	p.DirectoryServers = slices.Clone(p.DirectoryServers)
 	if p.Notifications.Rooms != nil {
 		p.Notifications.Rooms = maps.Clone(p.Notifications.Rooms)
 	}

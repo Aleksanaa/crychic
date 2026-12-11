@@ -1330,6 +1330,7 @@ globalSearchPlaceholder: Search rooms or enter an address
 globalSearchJoined: Joined
 globalSearchJoinAddress: Join by address
 globalSearchOtherServer: Other server
+globalSearchRemoveServer: "Remove {server}"
 globalSearchNetwork: Network
 globalSearchNetworkMatrix: Matrix
 globalSearchNetworkAll: All networks

@@ -26,7 +26,6 @@ const (
 	// rooms, so the directory stays in view.
 	globalSearchJoinedLimit = 8
 	globalSearchDebounce    = 300 * time.Millisecond
-	maxRecentServers        = 5
 )
 
 type globalSearchRowKind int
@@ -306,13 +305,17 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 	scope := a.globalSearchScope
 	// server is the other server whose directory is searched, "" for the
 	// user's own.
-	server := core.NewSignal(cx, "")
+	server := core.NewSignal(cx, a.prefsStore.Get().LastDirectoryServer)
 	serverDraft := core.NewSignal(cx, "")
 	network := core.NewSignal(cx, matrix.DirectoryNetworkFilter{})
 	// networks are those bridged into the user's homeserver, loaded once
 	// per opening.
 	networks := core.NewSignalFunc[[]matrix.DirectoryNetwork](cx, nil, nil)
-	recentServers := core.NewSignalFunc(cx, a.prefsStore.Get().RecentDirectoryServers, nil)
+	savedServers := core.NewSignalFunc(cx, a.prefsStore.Get().DirectoryServers, nil)
+	saveServers := func(edit func([]string) []string) {
+		p := a.prefsStore.Save(func(p *config.Preferences) { p.DirectoryServers = edit(p.DirectoryServers) })
+		savedServers.Set(p.DirectoryServers)
+	}
 	query := core.NewSignal(cx, "")
 	// people is nil until the user directory answers the current query.
 	people := core.NewSignal[*[]matrix.DirectoryUser](cx, nil)
@@ -375,15 +378,15 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 			})
 		}()
 	}
-	recordServer := func(name string) {
-		if recent := recentServers.GetUntracked(); name == "" || len(recent) > 0 && recent[0] == name {
-			return
-		}
-		p := a.prefsStore.Save(func(p *config.Preferences) {
-			p.RecentDirectoryServers = upsertRecentReaction(p.RecentDirectoryServers, name, maxRecentServers)
+	// The server picked last is where the next opening starts.
+	cx.Effect(func() {
+		srv := server.Get()
+		cx.Untrack(func() {
+			if a.prefsStore.Get().LastDirectoryServer != srv {
+				a.prefsStore.Save(func(p *config.Preferences) { p.LastDirectoryServer = srv })
+			}
 		})
-		recentServers.Set(p.RecentDirectoryServers)
-	}
+	})
 	// A bridged network belongs to the user's own server, so another
 	// server starts again from Matrix rooms.
 	cx.Effect(func() {
@@ -426,7 +429,6 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 					errText.Set(locales.GlobalSearchPublicFailed(cx, formatMatrixError(locales.For(cx), err)))
 					return
 				}
-				recordServer(server)
 				next := &globalSearchPage{next: res.NextBatch}
 				if prev := page.GetUntracked(); since != "" && prev != nil {
 					next.rooms = slices.Clone(prev.rooms)
@@ -528,7 +530,6 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 
 	closeDialog := func() {
 		open.Set(false)
-		server.Set("")
 		serverDraft.Set("")
 		network.Set(matrix.DirectoryNetworkFilter{})
 		networks.Set(nil)
@@ -763,7 +764,7 @@ func (a *App) globalSearchDialog(cx *core.Scope) core.Node {
 					core.Show{
 						When: func() bool { return scope.Get() == globalSearchScopeRooms },
 						Then: func(cx *core.Scope) core.Node {
-							return a.globalSearchServerBar(cx, server, serverDraft, recentServers.Get, network, networks.Get)
+							return a.globalSearchServerBar(cx, server, serverDraft, savedServers.Get, saveServers, network, networks.Get)
 						},
 					},
 					keys,
@@ -803,6 +804,26 @@ func (a *App) globalSearchHeaderRow(cx *core.Scope, item func() globalSearchRow)
 	}
 }
 
+// normalizeServerName turns a server typed by the user into its name,
+// dropping a scheme and a trailing slash.
+func normalizeServerName(s string) string {
+	name := strings.TrimSpace(s)
+	name = strings.TrimPrefix(strings.TrimPrefix(name, "https://"), "http://")
+	return strings.TrimSuffix(name, "/")
+}
+
+// addServerName appends name to list unless list has it in any case.
+func addServerName(list []string, name string) []string {
+	if slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, name) }) {
+		return list
+	}
+	return append(slices.Clone(list), name)
+}
+
+func removeServerName(list []string, name string) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(s string) bool { return strings.EqualFold(s, name) })
+}
+
 // ownServerName is the server part of the user's ID.
 func (a *App) ownServerName() string {
 	var uid id.UserID
@@ -816,15 +837,60 @@ func (a *App) ownServerName() string {
 func (a *App) globalSearchServerBar(
 	cx *core.Scope,
 	server, draft *core.Signal[string],
-	recent func() []string,
+	saved func() []string,
+	save func(func([]string) []string),
 	network *core.Signal[matrix.DirectoryNetworkFilter],
 	networks func() []matrix.DirectoryNetwork,
 ) core.Node {
 	own := a.ownServerName()
-	chip := func(name string) core.Node {
+	chip := func(name string, removable bool) core.Node {
 		value := name
 		if strings.EqualFold(name, own) {
 			value = ""
+		}
+		children := []core.Node{
+			core.Text{
+				Content:  name,
+				MaxLines: 1,
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 12.5, Color: a.palette().Text}
+				},
+			},
+		}
+		if removable {
+			children = append(children, core.View{
+				LabelFunc: func() string { return locales.GlobalSearchRemoveServer(cx, name) },
+				OnPress: func(core.PressEvent) {
+					save(func(list []string) []string { return removeServerName(list, name) })
+					if server.GetUntracked() == name {
+						server.Set("")
+					}
+				},
+				StyleFunc: func() core.Style {
+					p := a.palette()
+					return core.Style{
+						Width:          core.Pt(18),
+						Height:         core.Pt(18),
+						CornerRadius:   9,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+						Cursor:         core.CursorPointer,
+						Hover:          &core.Style{Background: p.HoverBG},
+					}
+				},
+				Children: []core.Node{
+					core.Icon{
+						SVG: lucide.X(),
+						StyleFunc: func() core.Style {
+							return core.Style{FontSize: 12, Color: a.palette().Subtext0}
+						},
+					},
+				},
+			})
+		}
+		padding := edgesXY(10, 0)
+		if removable {
+			padding = core.Edges{Left: 10, Right: 4}
 		}
 		return core.View{
 			Label:    name,
@@ -834,8 +900,10 @@ func (a *App) globalSearchServerBar(
 				p := a.palette()
 				return core.Style{
 					Height:         core.Pt(26),
-					Padding:        edgesXY(10, 0),
+					Padding:        padding,
 					CornerRadius:   13,
+					Direction:      core.Row,
+					Gap:            4,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifyCenter,
 					Cursor:         core.CursorPointer,
@@ -843,29 +911,21 @@ func (a *App) globalSearchServerBar(
 					Selected:       &core.Style{Background: p.ActiveBG, Hover: &core.Style{Background: p.ActiveBG}},
 				}
 			},
-			Children: []core.Node{
-				core.Text{
-					Content:  name,
-					MaxLines: 1,
-					StyleFunc: func() core.Style {
-						return core.Style{FontSize: 12.5, Color: a.palette().Text}
-					},
-				},
-			},
+			Children: children,
 		}
 	}
 	submit := func(s string) {
-		name := strings.TrimSpace(s)
-		name = strings.TrimPrefix(strings.TrimPrefix(name, "https://"), "http://")
-		name = strings.TrimSuffix(name, "/")
+		name := normalizeServerName(s)
 		if name == "" {
 			return
 		}
-		if strings.EqualFold(name, own) {
-			name = ""
-		}
-		server.Set(name)
 		draft.Set("")
+		if strings.EqualFold(name, own) {
+			server.Set("")
+			return
+		}
+		save(func(list []string) []string { return addServerName(list, name) })
+		server.Set(name)
 	}
 	draftRef := new(core.Ref)
 	return core.View{
@@ -877,22 +937,17 @@ func (a *App) globalSearchServerBar(
 					return core.Style{FontSize: 14, Color: a.palette().Subtext0, Margin: core.Edges{Right: 4}}
 				},
 			},
-			chip(own),
+			chip(own, false),
 			core.Each(func() []string {
 				var out []string
-				for _, s := range recent() {
+				for _, s := range saved() {
 					if !strings.EqualFold(s, own) {
 						out = append(out, s)
 					}
 				}
-				// A server picked by typing shows as a chip before its first
-				// page arrives.
-				if cur := server.Get(); cur != "" && !slices.Contains(out, cur) {
-					out = append([]string{cur}, out...)
-				}
 				return out
 			}, func(s string) string { return s }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
-				return chip(item())
+				return chip(item(), true)
 			}),
 			core.View{
 				NoFocus: true,

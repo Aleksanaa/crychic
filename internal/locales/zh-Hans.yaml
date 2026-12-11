@@ -1248,6 +1248,7 @@ globalSearchPlaceholder: 搜索房间或输入地址
 globalSearchJoined: 已加入
 globalSearchJoinAddress: 按地址加入
 globalSearchOtherServer: 其他服务器
+globalSearchRemoveServer: "移除 {server}"
 globalSearchNetwork: 网络
 globalSearchNetworkMatrix: Matrix
 globalSearchNetworkAll: 全部网络

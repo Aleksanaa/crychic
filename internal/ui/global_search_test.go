@@ -85,6 +85,21 @@ func TestNetworkMenuEntries(t *testing.T) {
 	}
 }
 
+func TestServerNameList(t *testing.T) {
+	if got := normalizeServerName(" https://Matrix.org/ "); got != "Matrix.org" {
+		t.Errorf("normalized = %q", got)
+	}
+	list := addServerName(nil, "a.org")
+	list = addServerName(list, "b.org")
+	list = addServerName(list, "A.org")
+	if !slices.Equal(list, []string{"a.org", "b.org"}) {
+		t.Fatalf("added = %v", list)
+	}
+	if got := removeServerName(list, "A.ORG"); !slices.Equal(got, []string{"b.org"}) || len(list) != 2 {
+		t.Fatalf("removed = %v, original = %v", got, list)
+	}
+}
+
 func TestRoomAddress(t *testing.T) {
 	for q, want := range map[string]string{
 		" #room:x.org ": "#room:x.org",

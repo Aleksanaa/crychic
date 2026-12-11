@@ -310,6 +310,7 @@ var Parameters = map[string][]string{
 	"ModalOriginalWithDim":              {"w", "h"},
 	"ModalColorLabel":                   {"name"},
 	"ModalDeleteFailed":                 {"err"},
+	"GlobalSearchRemoveServer":          {"server"},
 	"GlobalSearchPeopleFailed":          {"err"},
 	"GlobalSearchPublicFailed":          {"err"},
 	"GlobalSearchJoinFailed":            {"room", "err"},
@@ -592,6 +593,7 @@ type Translation struct {
 	ModalOriginalWithDim              func(w string, h string) string
 	ModalColorLabel                   func(name string) string
 	ModalDeleteFailed                 func(err string) string
+	GlobalSearchRemoveServer          func(server string) string
 	GlobalSearchPeopleFailed          func(err string) string
 	GlobalSearchPublicFailed          func(err string) string
 	GlobalSearchJoinFailed            func(room string, err string) string
@@ -3581,6 +3583,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ModalDeleteFailed != nil {
 		s.ModalDeleteFailed = t.ModalDeleteFailed
+	}
+	if t.GlobalSearchRemoveServer != nil {
+		s.GlobalSearchRemoveServer = t.GlobalSearchRemoveServer
 	}
 	if t.GlobalSearchPeopleFailed != nil {
 		s.GlobalSearchPeopleFailed = t.GlobalSearchPeopleFailed
@@ -17888,6 +17893,33 @@ func GlobalSearchOtherServer(cx *core.Scope) string { return textFor(cx, textGlo
 
 // GlobalSearchOtherServer is the package's GlobalSearchOtherServer in the language of msgs.
 func (msgs Messages) GlobalSearchOtherServer() string { return msgs.text(textGlobalSearchOtherServer) }
+
+// GlobalSearchRemoveServer says "Remove {server}"
+// in the language the app shows under cx.
+func GlobalSearchRemoveServer(cx *core.Scope, server string) string {
+	return For(cx).GlobalSearchRemoveServer(server)
+}
+
+// GlobalSearchRemoveServer is the package's GlobalSearchRemoveServer in the language of msgs.
+func (msgs Messages) GlobalSearchRemoveServer(server string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GlobalSearchRemoveServer(server))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if s != nil {
+			if f := (*s)[lang].GlobalSearchRemoveServer; f != nil {
+				return f(server)
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Remove " + msgs.arg(server)
+		case "zh-Hans":
+			return "移除 " + server
+		}
+	}
+}
 
 // GlobalSearchNetwork says "Network"
 // in the language the app shows under cx.
