@@ -169,39 +169,6 @@ func (a *App) buildRoomSettingsSections(
 		}()
 	}
 
-	entrySaveSuffix := func(testID string, hasChanges, saving func() bool, onSave func()) core.Node {
-		return core.View{
-			Style: core.Style{
-				Width:          core.Pt(32),
-				Height:         core.Pt(32),
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
-				FlexShrink:     core.NoShrink,
-			},
-			Children: []core.Node{
-				core.Show{
-					When: saving,
-					Then: func(cx *core.Scope) core.Node {
-						return nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }}
-					},
-					Else: func(cx *core.Scope) core.Node {
-						return core.Show{
-							When: hasChanges,
-							Then: func(cx *core.Scope) core.Node {
-								btn := a.adwIconButtonFunc(cx, lucide.Check, func() string { return locales.DetailsSaveChanges(cx) }, nil, onSave)
-								if v, ok := btn.(core.View); ok {
-									v.TestID = testID
-									return v
-								}
-								return btn
-							},
-						}
-					},
-				},
-			},
-		}
-	}
-
 	pickAvatar := func() {
 		if uploadingAvatar.Get() || a.matrix == nil {
 			return
@@ -309,7 +276,7 @@ func (a *App) buildRoomSettingsSections(
 				return locales.RoomSettingsRoomNamePlaceholder(cx)
 			},
 			nameInput, false, saveName,
-			entrySaveSuffix("room-settings-save-name", hasNameChanges, savingName.Get, saveName),
+			a.adwEntrySaveSuffix("room-settings-save-name", hasNameChanges, savingName.Get, saveName),
 		))
 	}
 	if caps.CanEditTopic {
@@ -323,7 +290,7 @@ func (a *App) buildRoomSettingsSections(
 				return locales.RoomSettingsRoomTopicPlaceholder(cx)
 			},
 			topicInput, false, saveTopic,
-			entrySaveSuffix("room-settings-save-topic", hasTopicChanges, savingTopic.Get, saveTopic),
+			a.adwEntrySaveSuffix("room-settings-save-topic", hasTopicChanges, savingTopic.Get, saveTopic),
 		))
 	}
 	if len(generalRows) > 0 {

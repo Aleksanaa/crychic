@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/locales"
@@ -1239,6 +1240,41 @@ func (a *App) adwRoleShieldBadge(cx *core.Scope, levelFn func() int) core.Node {
 					},
 				},
 			}
+		},
+	}
+}
+
+// adwEntrySaveSuffix is the trailing save button of an entry row. It shows a
+// spinner while saving and appears only when the entry has unsaved changes.
+func (a *App) adwEntrySaveSuffix(testID string, hasChanges, saving func() bool, onSave func()) core.Node {
+	return core.View{
+		Style: core.Style{
+			Width:          core.Pt(32),
+			Height:         core.Pt(32),
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			FlexShrink:     core.NoShrink,
+		},
+		Children: []core.Node{
+			core.Show{
+				When: saving,
+				Then: func(cx *core.Scope) core.Node {
+					return nsui.Spinner{Size: 15, LineWidth: 2, Tint: func() core.Color { return a.palette().Blue }}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return core.Show{
+						When: hasChanges,
+						Then: func(cx *core.Scope) core.Node {
+							btn := a.adwIconButtonFunc(cx, lucide.Check, func() string { return locales.DetailsSaveChanges(cx) }, nil, onSave)
+							if v, ok := btn.(core.View); ok {
+								v.TestID = testID
+								return v
+							}
+							return btn
+						},
+					}
+				},
+			},
 		},
 	}
 }
