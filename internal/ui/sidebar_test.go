@@ -172,3 +172,77 @@ func TestStartupOpensNoRoom(t *testing.T) {
 		t.Fatalf("selectedRoom = %q at startup, want none", got)
 	}
 }
+
+func TestHomeListOptions(t *testing.T) {
+	const space = id.RoomID("!space:example.org")
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms[space] = &state.Room{ID: space, Name: "Space", IsSpace: true}
+		s.Rooms["!lobby:example.org"] = &state.Room{ID: "!lobby:example.org", Name: "Lobby"}
+		s.Rooms["!loner:example.org"] = &state.Room{ID: "!loner:example.org", Name: "Loner"}
+		s.SpaceEdges[space] = []id.RoomID{"!lobby:example.org"}
+		s.RebuildSpacesLocked()
+	})
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1200, 720))
+	app.Advance(0)
+
+	// Home is one list without a Rooms header and includes space rooms.
+	if app.Exists("text:Rooms") {
+		t.Fatal("Home should not show a Rooms header")
+	}
+	app.Find("text:Lobby")
+
+	app.Press("id:sidebar-list-options")
+	app.Advance(0)
+	app.Press("text:Show rooms from spaces")
+	app.Advance(0)
+	if !a.prefsStore.Get().HomeHideSpaceRooms {
+		t.Fatal("expected HomeHideSpaceRooms set")
+	}
+	// The matrix service applies the preference to the store.
+	st.SetHomeHidesSpaceRooms(true)
+	a.NotifyStateChanged()
+	app.Advance(0)
+	if app.Exists("text:Lobby") {
+		t.Fatal("space room should leave Home")
+	}
+	app.Find("text:Loner")
+
+	// Other spaces keep the Rooms header and have no space rooms option.
+	a.selectSpace(space)
+	app.Advance(0)
+	app.Find("text:Rooms")
+	app.Press("id:sidebar-list-options")
+	app.Advance(0)
+	if app.Exists("text:Show rooms from spaces") {
+		t.Fatal("space rooms option should only show in Home")
+	}
+}
+
+func TestHomeTimelineDividerAfterFavourites(t *testing.T) {
+	st := state.NewStore()
+	st.WithLock(func(s *state.Store) {
+		s.Account.LoggedIn = true
+		s.Account.Verified = true
+		s.Account.UserID = "@me:example.org"
+		s.Rooms["!lobby:example.org"] = &state.Room{ID: "!lobby:example.org", Name: "Lobby"}
+		s.RebuildSpacesLocked()
+	})
+	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), st)
+	app := nsgotest.Start(t, a.Root, nsgotest.Size(1200, 720))
+	app.Advance(0)
+	if app.Exists("id:home-timeline-divider") {
+		t.Fatal("divider needs a section above the timeline")
+	}
+
+	st.WithLock(func(s *state.Store) {
+		s.Rooms["!fav:example.org"] = &state.Room{ID: "!fav:example.org", Name: "Fav", IsFavourite: true}
+	})
+	a.NotifyStateChanged()
+	app.Advance(0)
+	app.Find("id:home-timeline-divider")
+}

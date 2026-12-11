@@ -810,6 +810,15 @@ func (a *App) adwContextMenu(style core.Style, onOpenChange func(bool, base.Reas
 // adwContextMenuRadioItemFunc renders a radio menu item with a reactive label.
 // icon may be nil when items do not need a leading glyph.
 func (a *App) adwContextMenuRadioItemFunc(icon func() *core.SVG, textFunc func() string, checked func() bool, onSelect func()) core.Node {
+	return a.adwContextMenuCheckedItemFunc(core.RoleMenuItemRadio, icon, textFunc, checked, onSelect)
+}
+
+// adwContextMenuCheckItemFunc renders a checkbox menu item with a reactive label.
+func (a *App) adwContextMenuCheckItemFunc(textFunc func() string, checked func() bool, onSelect func()) core.Node {
+	return a.adwContextMenuCheckedItemFunc(core.RoleMenuItemCheckbox, nil, textFunc, checked, onSelect)
+}
+
+func (a *App) adwContextMenuCheckedItemFunc(role core.Role, icon func() *core.SVG, textFunc func() string, checked func() bool, onSelect func()) core.Node {
 	var children []core.Node
 	if icon != nil {
 		children = append(children, core.Icon{
@@ -847,7 +856,7 @@ func (a *App) adwContextMenuRadioItemFunc(icon func() *core.SVG, textFunc func()
 		LabelFunc: textFunc,
 		OnSelect:  onSelect,
 		Checked:   checked,
-		Role:      core.RoleMenuItemRadio,
+		Role:      role,
 		StyleFunc: func() core.Style {
 			p := a.palette()
 			return core.Style{

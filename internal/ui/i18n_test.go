@@ -46,7 +46,7 @@ func TestLanguageSettingLiveSwitchAndPersist(t *testing.T) {
 
 	app := nsgotest.Start(t, a.Root, nsgotest.Size(960, 680), nsgotest.Environment(core.Environment{Locale: "en-US"}))
 	// Sidebar chrome starts in English.
-	requireTexts(t, app, "Outer Space", "Rooms")
+	requireTexts(t, app, "Outer Space", "Join room")
 
 	a.openSettingsTab("appearance")
 	app.Advance(0)
@@ -60,7 +60,7 @@ func TestLanguageSettingLiveSwitchAndPersist(t *testing.T) {
 	app.Advance(0)
 
 	// Open settings dialog and underlying sidebar both update live without closing.
-	requireTexts(t, app, "配色方案", "简体中文", "主页", "房间")
+	requireTexts(t, app, "配色方案", "简体中文", "主页", "加入房间")
 
 	a.prefsStore.Flush()
 	if got := config.LoadPreferences(cfgDir).Language; got != "zh-Hans" {

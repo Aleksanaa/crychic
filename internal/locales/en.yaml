@@ -138,9 +138,10 @@ spaceLabel: "Space {name}"
 spaceInviteLabel: "Space invite: {name}"
 spaceInviteTooltip: "{name} (Invite)"
 spaceNameWithKind: "{name} (Space)"
-sidebarSortRooms: "Sort rooms (Activity / A-Z)"
-sidebarSortedAlpha: Sorted alphabetically
-sidebarSortedActivity: Sorted by recent activity
+sidebarListOptions: List options
+sidebarSortActivity: Sort by activity
+sidebarSortName: Sort by name
+sidebarShowSpaceRooms: Show rooms from spaces
 sidebarJoinRoom: Join room
 sidebarSearchMessages: Search messages
 sidebarFavourites: Favourites

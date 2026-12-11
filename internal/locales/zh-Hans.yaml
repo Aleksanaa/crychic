@@ -79,9 +79,10 @@ spaceLabel: "空间 {name}"
 spaceInviteLabel: "空间邀请：{name}"
 spaceInviteTooltip: "{name}（邀请）"
 spaceNameWithKind: "{name}（空间）"
-sidebarSortRooms: 房间排序（最近活跃 / 字母顺序）
-sidebarSortedAlpha: 已按字母顺序排序
-sidebarSortedActivity: 已按最近活跃排序
+sidebarListOptions: 列表选项
+sidebarSortActivity: 按最近活跃排序
+sidebarSortName: 按名称排序
+sidebarShowSpaceRooms: 显示空间内的房间
 sidebarJoinRoom: 加入房间
 sidebarSearchMessages: 搜索消息
 sidebarFavourites: 收藏

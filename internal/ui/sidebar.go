@@ -15,6 +15,7 @@ import (
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"maunium.net/go/mautrix/id"
 
+	"crychic/internal/config"
 	"crychic/internal/locales"
 	"crychic/internal/state"
 )
@@ -129,15 +130,7 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 2},
 						Children: []core.Node{
-							a.adwIconButtonFunc(cx, lucide.ArrowUpDown, func() string { return locales.SidebarSortRooms(cx) }, a.sortAlpha.Get, func() {
-								next := !a.sortAlpha.Get()
-								a.sortAlpha.Set(next)
-								if next {
-									a.showToast(locales.SidebarSortedAlpha(cx))
-								} else {
-									a.showToast(locales.SidebarSortedActivity(cx))
-								}
-							}),
+							a.sidebarListOptionsMenu(cx),
 							core.Show{
 								When: func() bool {
 									sid := a.selectedSpace.Get()
@@ -207,16 +200,45 @@ func (a *App) roomSidebar(cx *core.Scope) core.Node {
 								},
 							},
 
-							// Rooms section, left out when every room of the space sits in a sub-space group
+							// Rooms section, left out when every room of the space sits in a sub-space group.
+							// Home lists them as one timeline without a header.
 							core.Show{
 								When: func() bool { return len(roomsFn()) > 0 || len(subSpacesFn()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
+									isHome := func() bool { return a.selectedSpace.Get() == state.SpaceIDHome }
 									return core.View{
 										Style: core.Style{Gap: 2},
 										Children: []core.Node{
-											a.sectionHeader(cx, func() string { return locales.SidebarRooms(cx) }, a.roomCollapsed.Get, a.roomCollapsed.Set),
 											core.Show{
-												When: func() bool { return !a.roomCollapsed.Get() },
+												When: func() bool { return !isHome() },
+												Then: func(cx *core.Scope) core.Node {
+													return a.sectionHeader(cx, func() string { return locales.SidebarRooms(cx) }, a.roomCollapsed.Get, a.roomCollapsed.Set)
+												},
+											},
+											// Without a header, a divider ends the sections above.
+											core.Show{
+												When: func() bool {
+													if !isHome() || len(roomsFn()) == 0 {
+														return false
+													}
+													_ = a.rev.Get()
+													return len(favsFn()) > 0 || len(noticesFn()) > 0 || len(a.store.InvitesForSpace(state.SpaceIDHome)) > 0
+												},
+												Then: func(cx *core.Scope) core.Node {
+													return core.View{
+														TestID: "home-timeline-divider",
+														StyleFunc: func() core.Style {
+															return core.Style{
+																Height:     core.Pt(1),
+																Background: a.palette().Hairline,
+																Margin:     edgesXY(6, 6),
+															}
+														},
+													}
+												},
+											},
+											core.Show{
+												When: func() bool { return isHome() || !a.roomCollapsed.Get() },
 												Then: func(cx *core.Scope) core.Node {
 													return core.Each(roomsFn, func(r state.Room) id.RoomID { return r.ID }, func(cx *core.Scope, item func() state.Room, _ func() int) core.Node {
 														return a.roomRow(cx, item)
@@ -370,6 +392,56 @@ func (a *App) quickNavRow(cx *core.Scope, svg func() *core.SVG, label func() str
 			},
 		},
 	}
+}
+
+// sidebarListOptionsMenu offers the room order and, in Home, whether rooms
+// from spaces are listed.
+func (a *App) sidebarListOptionsMenu(cx *core.Scope) core.Node {
+	label := func() string { return locales.SidebarListOptions(cx) }
+	inHome := func() bool { return a.selectedSpace.Get() == state.SpaceIDHome }
+	hideSpaceRooms := core.NewMemoFunc(cx, func() bool {
+		_ = a.rev.Get()
+		return a.prefsStore.Get().HomeHideSpaceRooms
+	}, nil)
+	trigger := core.View{
+		Tooltip: a.tooltipFunc(label),
+		StyleFunc: func() core.Style {
+			p := a.palette()
+			return core.Style{
+				Width:          core.Pt(32),
+				Height:         core.Pt(32),
+				CornerRadius:   7,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Hover:          &core.Style{Background: p.HoverBG},
+			}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG: lucide.ArrowUpDown(),
+				StyleFunc: func() core.Style {
+					return core.Style{FontSize: 16, Color: a.palette().Subtext1}
+				},
+			},
+		},
+	}
+	return a.adwDropdownMenu(core.Style{}, core.AlignEnd, label, "sidebar-list-options", trigger,
+		a.adwContextMenuRadioItemFunc(nil, func() string { return locales.SidebarSortActivity(cx) }, func() bool { return !a.sortAlpha.Get() }, func() { a.sortAlpha.Set(false) }),
+		a.adwContextMenuRadioItemFunc(nil, func() string { return locales.SidebarSortName(cx) }, a.sortAlpha.Get, func() { a.sortAlpha.Set(true) }),
+		core.Show{
+			When: inHome,
+			Then: func(cx *core.Scope) core.Node { return a.adwContextMenuSeparator() },
+		},
+		core.Show{
+			When: inHome,
+			Then: func(cx *core.Scope) core.Node {
+				return a.adwContextMenuCheckItemFunc(func() string { return locales.SidebarShowSpaceRooms(cx) }, func() bool { return !hideSpaceRooms.Get() }, func() {
+					a.prefsStore.Save(func(p *config.Preferences) { p.HomeHideSpaceRooms = !p.HomeHideSpaceRooms })
+					a.rev.Update(func(n uint64) uint64 { return n + 1 })
+				})
+			},
+		},
+	)
 }
 
 // sidebarGroups holds the room sidebar sections of the selected rail entry.
