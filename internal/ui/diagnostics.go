@@ -18,11 +18,13 @@ import (
 	"crychic/internal/applog"
 	"crychic/internal/locales"
 	"crychic/internal/profiling"
+	"crychic/internal/uiprof"
 )
 
 // exportDiagnostics collects app metadata, startup crash traces, recent log
-// segments, and the last finished profile recording into a zip archive off the engine goroutine, then prompts
-// where to save it. cx must outlive the settings page (the root scope).
+// segments, the last finished profile recording, and UI trace recordings
+// into a zip archive off the engine goroutine, then prompts where to save
+// it. cx must outlive the settings page (the root scope).
 func (a *App) exportDiagnostics(cx *core.Scope) {
 	if a.diagnosticsExporting == nil || a.diagnosticsExporting.Get() {
 		return
@@ -39,11 +41,25 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 	crashes := append([]applog.Crash(nil), a.startupCrashes...)
 	capturedEnv := a.collectEnvironment(cx)
 
+	// The recorder flushes every event, so the live trace file under
+	// traces/ is complete up to the moment of export; no stop is needed.
+	currentTrace := ""
+	if a.prof != nil {
+		currentTrace = a.prof.Path()
+	}
+
 	go func() {
 		logs, err := applog.Segments(logsDir)
-		var profiles []string
+		var profiles, traces []string
 		if err == nil && cacheDir != "" {
 			profiles, err = profiling.LatestFiles(profiling.Dir(cacheDir))
+		}
+		if err == nil && cacheDir != "" {
+			traces, err = uiprof.TraceFiles(cacheDir)
+		}
+		if err == nil && currentTrace != "" && !tracesContain(traces, currentTrace) {
+			// Custom --trace-out path outside traces/: still export the live recording.
+			traces = append(traces, currentTrace)
 		}
 		var buf bytes.Buffer
 		if err == nil {
@@ -59,6 +75,7 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 				Crashes:  crashes,
 				Logs:     logs,
 				Profiles: profiles,
+				Traces:   traces,
 			}
 			err = diag.WriteZip(&buf)
 		}
@@ -85,6 +102,17 @@ func (a *App) exportDiagnostics(cx *core.Scope) {
 // collectEnvironment builds the sanitized environment report from the
 // App's current UI signals and the platform environment. Values are read
 // on the engine goroutine; the caller keeps the returned report.
+// tracesContain reports whether path (cleaned) is already in traces, so a
+// custom --trace-out inside traces/ is not exported twice under one name.
+func tracesContain(traces []string, path string) bool {
+	for _, t := range traces {
+		if filepath.Clean(t) == filepath.Clean(path) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) collectEnvironment(cx *core.Scope) applog.EnvironmentReport {
 	info := core.App()
 

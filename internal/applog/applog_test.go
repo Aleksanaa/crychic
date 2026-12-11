@@ -310,6 +310,10 @@ func TestDiagnosticsWriteZip(t *testing.T) {
 	if err := os.WriteFile(profile, []byte("pprof"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	trace := filepath.Join(dir, "trace-20261209T100000.jsonl")
+	if err := os.WriteFile(trace, []byte("{\"event\":\"session.start\"}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	diag := Diagnostics{
 		Info: DiagnosticsInfo{
 			Version:    "0.1.0",
@@ -321,6 +325,7 @@ func TestDiagnosticsWriteZip(t *testing.T) {
 		Crashes:  []Crash{{Time: launch, Text: []byte("panic: boom")}},
 		Logs:     []string{seg, filepath.Join(dir, "crychic-pruned-000000.log")},
 		Profiles: []string{profile},
+		Traces:   []string{trace, filepath.Join(dir, "trace-pruned.jsonl")},
 	}
 	var buf bytes.Buffer
 	if err := diag.WriteZip(&buf); err != nil {
@@ -341,7 +346,7 @@ func TestDiagnosticsWriteZip(t *testing.T) {
 		rc.Close()
 		got[f.Name] = string(b)
 	}
-	if len(got) != 4 || got["profiles/heap.pprof"] != "pprof" {
+	if len(got) != 5 || got["profiles/heap.pprof"] != "pprof" || got["traces/trace-20261209T100000.jsonl"] != "{\"event\":\"session.start\"}\n" {
 		t.Fatalf("got %d entries: %v", len(got), got)
 	}
 	var info DiagnosticsInfo

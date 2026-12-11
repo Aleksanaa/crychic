@@ -8,10 +8,13 @@ package uiprof
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -107,6 +110,32 @@ func Open(traceDir, path string) (*Recorder, error) {
 	})
 
 	return r, nil
+}
+
+// Dir is the traces directory under traceDir.
+func Dir(traceDir string) string { return filepath.Join(traceDir, "traces") }
+
+// TraceFiles lists the timestamped trace files under Dir(traceDir), oldest
+// first. It skips the latest.jsonl symlink and non-trace entries, because
+// Diagnostics names zip entries by base name and the symlink would
+// duplicate the current trace. A missing directory yields no files and no
+// error.
+func TraceFiles(traceDir string) ([]string, error) {
+	entries, err := os.ReadDir(Dir(traceDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, e := range entries {
+		if n := e.Name(); e.Type().IsRegular() && strings.HasPrefix(n, "trace-") && strings.HasSuffix(n, ".jsonl") {
+			paths = append(paths, filepath.Join(Dir(traceDir), n))
+		}
+	}
+	slices.Sort(paths)
+	return paths, nil
 }
 
 // Path returns the trace file path, or "" if r is nil.

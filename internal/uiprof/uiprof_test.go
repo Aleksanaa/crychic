@@ -21,6 +21,38 @@ func TestNilRecorderIsSafe(t *testing.T) {
 	}
 }
 
+func TestTraceFilesListsTimestampedTraces(t *testing.T) {
+	dir := t.TempDir()
+	if got, err := TraceFiles(dir); err != nil || got != nil {
+		t.Fatalf("TraceFiles(missing) = %v, %v; want nil, nil", got, err)
+	}
+	tracesDir := Dir(dir)
+	if err := os.MkdirAll(tracesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	older := filepath.Join(tracesDir, "trace-20261209T100000.jsonl")
+	newer := filepath.Join(tracesDir, "trace-20261210T100000.jsonl")
+	for _, p := range []string{newer, older} {
+		if err := os.WriteFile(p, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// latest.jsonl (symlink or regular file) and unrelated files are skipped.
+	if err := os.WriteFile(filepath.Join(tracesDir, "latest.jsonl"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tracesDir, "notes.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := TraceFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != older || got[1] != newer {
+		t.Fatalf("TraceFiles = %v, want [%s %s]", got, older, newer)
+	}
+}
+
 func TestRecorderWritesJSONLAndRunsOnClose(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "trace.jsonl")

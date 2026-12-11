@@ -21,9 +21,10 @@ import (
 	"crychic/internal/applog"
 	"crychic/internal/config"
 	"crychic/internal/profiling"
+	"crychic/internal/uiprof"
 )
 
-func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
+func TestAboutExportDiagnosticsIncludesInfoLogsTracesAndStartupCrashes(t *testing.T) {
 	logsDir := t.TempDir()
 	cacheDir := t.TempDir()
 	rec, err := profiling.Start(profiling.Dir(cacheDir), []profiling.Kind{profiling.Goroutine})
@@ -42,9 +43,24 @@ func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A previous run's trace and the live trace (still open during export).
+	prevTrace := filepath.Join(uiprof.Dir(cacheDir), "trace-20261209T080000.jsonl")
+	if err := os.MkdirAll(filepath.Dir(prevTrace), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(prevTrace, []byte("{\"event\":\"x\"}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prof, err := uiprof.Open(cacheDir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = prof.Close() })
+
 	prefs := config.DefaultPreferences()
 	prefs.Language = "en"
 	a := NewApp(config.Dirs{Config: t.TempDir(), Logs: logsDir, Cache: cacheDir}, config.NewPrefsStore("", prefs), loggedInStoreForI18nTest())
+	a.SetProfiler(prof)
 	a.SetExitReport(applog.ExitReport{
 		Crashes: []applog.Crash{{Time: time.Date(2026, 12, 9, 9, 30, 0, 0, time.UTC), Text: []byte("panic: crash")}},
 		Logs:    []string{seg1},
@@ -128,6 +144,16 @@ func TestAboutExportDiagnosticsIncludesInfoLogsAndStartupCrashes(t *testing.T) {
 	}
 	if got["profiles/goroutine.pprof"] == "" || got["profiles/meta.json"] == "" {
 		t.Fatal("profiles/goroutine.pprof or meta.json missing from the archive")
+	}
+	if got["traces/trace-20261209T080000.jsonl"] != "{\"event\":\"x\"}\n" {
+		t.Fatalf("prev trace = %q", got["traces/trace-20261209T080000.jsonl"])
+	}
+	live := "traces/" + filepath.Base(prof.Path())
+	if got[live] == "" || !strings.Contains(got[live], "session.start") {
+		t.Fatalf("live trace entry %q = %q, want session.start event", live, got[live])
+	}
+	if _, ok := got["traces/latest.jsonl"]; ok {
+		t.Fatal("latest.jsonl symlink must not be exported")
 	}
 	if info.Environment == nil {
 		t.Fatal("info.Environment is nil, want environment report in info.json")
