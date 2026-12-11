@@ -28,18 +28,21 @@ type forwardKeys struct {
 	Famedly json.RawMessage `json:"com.famedly.app.forwarded"`
 }
 
-// forwardCandidate is one forward key's value and whether it may carry the
-// original content.
-type forwardCandidate struct {
-	value      json.RawMessage
+// forwardObject is the forward object a message event is read from: the
+// value of its first forward key that holds an object.
+type forwardObject struct {
+	raw json.RawMessage
+	env forwardEnvelope
+	// hasContent is whether the key may carry the original content, which
+	// the MSC2723 key never does.
 	hasContent bool
 }
 
-func (k forwardKeys) candidates() []forwardCandidate {
-	return []forwardCandidate{
-		{k.Stable, true},
-		{k.Unstable, true},
-		{k.Famedly, false},
+func (k forwardKeys) candidates() []forwardObject {
+	return []forwardObject{
+		{raw: k.Stable, hasContent: true},
+		{raw: k.Unstable, hasContent: true},
+		{raw: k.Famedly, hasContent: false},
 	}
 }
 
@@ -55,27 +58,34 @@ type forwardEnvelope struct {
 	OriginServerTS json.RawMessage `json:"origin_server_ts"`
 }
 
+// findForward finds the forward object in message event content raw, ok
+// only when raw is a forward.
+func findForward(raw []byte) (obj forwardObject, ok bool) {
+	var keys forwardKeys
+	if json.Unmarshal(raw, &keys) != nil {
+		return obj, false
+	}
+	for _, c := range keys.candidates() {
+		if c.env, ok = decodeForwardEnvelope(c.raw); ok {
+			return c, true
+		}
+	}
+	return obj, false
+}
+
 // parseForward reads the MSC4553 forward in message event content raw of type
 // evtType. fw is nil unless raw is a forward. content is the original
 // message's content, nil unless the forward carries a valid copy of it, in
 // which case clients render it instead of raw.
 func parseForward(evtType string, raw []byte) (fw *state.Forward, content []byte) {
-	var keys forwardKeys
-	if json.Unmarshal(raw, &keys) != nil {
+	obj, ok := findForward(raw)
+	if !ok {
 		return nil, nil
 	}
-	for _, c := range keys.candidates() {
-		env, ok := decodeForwardEnvelope(c.value)
-		if !ok {
-			continue
-		}
-		fw = env.attribution()
-		if c.hasContent && validForwardContent(evtType, gjson.ParseBytes(env.Content)) {
-			content = env.Content
-		}
-		return fw, content
+	if obj.hasContent && validForwardContent(evtType, gjson.ParseBytes(obj.env.Content)) {
+		content = obj.env.Content
 	}
-	return nil, nil
+	return obj.env.attribution(), content
 }
 
 // decodeForwardEnvelope decodes value, a forward key's value, ok only when it
