@@ -20,7 +20,6 @@ var ErrAlreadyRunning = errors.New("another Crychic instance is already running 
 // Lock represents an exclusive OS-level file lock on a Crychic data directory.
 type Lock struct {
 	file *os.File
-	path string
 }
 
 // CanonicalDir normalizes a data directory path so equivalent relative paths,
@@ -60,15 +59,7 @@ func Acquire(dir string) (*Lock, error) {
 		_ = f.Close()
 		return nil, err
 	}
-	return &Lock{file: f, path: path}, nil
-}
-
-// Path returns the lock file path.
-func (l *Lock) Path() string {
-	if l == nil {
-		return ""
-	}
-	return l.path
+	return &Lock{file: f}, nil
 }
 
 // Close releases the lock and closes its underlying file descriptor.
