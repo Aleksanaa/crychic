@@ -25,9 +25,18 @@ type redactionInfo struct {
 	reason string
 }
 
-func extractEditNewContent(ev *database.Event) (body, formattedBody, msgType string, ok bool) {
+// editContent is the part of an edit's m.new_content that replaces the
+// target message's content.
+type editContent struct {
+	Body          string
+	FormattedBody string
+	MsgType       string
+	LinkPreview   *state.LinkPreview
+}
+
+func extractEditNewContent(ev *database.Event) (editContent, bool) {
 	if ev == nil {
-		return "", "", "", false
+		return editContent{}, false
 	}
 	raw := ev.Content
 	if len(ev.Decrypted) > 0 {
@@ -35,14 +44,32 @@ func extractEditNewContent(ev *database.Event) (body, formattedBody, msgType str
 	}
 	nc := gjson.GetBytes(raw, "m\\.new_content")
 	if !nc.Exists() || !nc.IsObject() {
-		return "", "", "", false
+		return editContent{}, false
 	}
-	body = nc.Get("body").Str
+	ec := editContent{
+		Body:        nc.Get("body").Str,
+		MsgType:     nc.Get("msgtype").Str,
+		LinkPreview: parseBundledLinkPreview([]byte(nc.Raw)),
+	}
 	if nc.Get("format").Str == string(event.FormatHTML) {
-		formattedBody = nc.Get("formatted_body").Str
+		ec.FormattedBody = nc.Get("formatted_body").Str
 	}
-	msgType = nc.Get("msgtype").Str
-	return body, formattedBody, msgType, true
+	return ec, true
+}
+
+// applyTo replaces msg's content with the edit's, including its link
+// preview: an edit can add, change or drop the link.
+func (ec editContent) applyTo(msg *state.Message) {
+	msg.Body = ec.Body
+	msg.FormattedBody = ec.FormattedBody
+	if ec.MsgType != "" {
+		msg.MsgType = ec.MsgType
+	}
+	msg.LinkPreview = ec.LinkPreview
+	msg.PreviewURL = ""
+	if msg.LinkPreview == nil {
+		msg.PreviewURL = previewCandidateURL(msg.MsgType, msg.Body)
+	}
 }
 
 func convertEventReactions(ev *database.Event) []state.Reaction {
@@ -736,12 +763,8 @@ func (s *Service) convertEvent(ev *database.Event) *state.Message {
 	if ev.LastEditRowID != 0 && msg.AcceptsEdits() {
 		msg.IsEdited = true
 		editEv := s.lastEditOf(ev)
-		if body, fmtBody, msgType, ok := extractEditNewContent(editEv); ok {
-			msg.Body = body
-			msg.FormattedBody = fmtBody
-			if msgType != "" {
-				msg.MsgType = msgType
-			}
+		if ec, ok := extractEditNewContent(editEv); ok {
+			ec.applyTo(msg)
 		}
 		if editEv != nil && !editEv.Timestamp.Time.IsZero() {
 			msg.EditedAt = editEv.Timestamp.Time
@@ -799,10 +822,10 @@ func (s *Service) buildReplyRefFromEvent(ev *database.Event) *state.ReplyRef {
 	body := gjson.GetBytes(raw, "body").Str
 	loc := parseLocation(raw, msgType, body)
 	// Edits never apply to forwards, as in convertEvent.
-	if newBody, _, newType, ok := extractEditNewContent(s.lastEditOf(ev)); ok && fw == nil {
-		body = newBody
-		if newType != "" {
-			msgType = newType
+	if ec, ok := extractEditNewContent(s.lastEditOf(ev)); ok && fw == nil {
+		body = ec.Body
+		if ec.MsgType != "" {
+			msgType = ec.MsgType
 		}
 	}
 	isSticker := evtType == event.EventSticker.Type

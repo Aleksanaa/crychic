@@ -8,6 +8,8 @@ import (
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"maunium.net/go/mautrix/id"
+
+	"crychic/internal/state"
 )
 
 func TestExtractEditNewContent(t *testing.T) {
@@ -24,12 +26,31 @@ func TestExtractEditNewContent(t *testing.T) {
 			}
 		}`),
 	}
-	body, fmtBody, msgType, ok := extractEditNewContent(ev)
+	ec, ok := extractEditNewContent(ev)
 	if !ok {
 		t.Fatal("expected extractEditNewContent ok=true")
 	}
-	if body != "updated **text**" || fmtBody != "updated <strong>text</strong>" || msgType != "m.text" {
-		t.Fatalf("unexpected edit content: body=%q fmt=%q type=%q", body, fmtBody, msgType)
+	if ec.Body != "updated **text**" || ec.FormattedBody != "updated <strong>text</strong>" || ec.MsgType != "m.text" {
+		t.Fatalf("unexpected edit content: %+v", ec)
+	}
+}
+
+func TestEditContentReplacesLinkPreview(t *testing.T) {
+	msg := &state.Message{
+		MsgType:     "m.text",
+		Body:        "https://old.example",
+		LinkPreview: &state.LinkPreview{URL: "https://old.example", Title: "Old"},
+	}
+	ec, _ := extractEditNewContent(&database.Event{Content: []byte(`{"m.new_content":{"msgtype":"m.text","body":"now https://new.example"}}`)})
+	ec.applyTo(msg)
+	if msg.LinkPreview != nil || msg.PreviewURL != "https://new.example" {
+		t.Fatalf("after edit: preview %+v, url %q; want the old preview dropped and the new link a candidate", msg.LinkPreview, msg.PreviewURL)
+	}
+
+	ec, _ = extractEditNewContent(&database.Event{Content: []byte(`{"m.new_content":{"msgtype":"m.text","body":"https://b.example","com.beeper.linkpreviews":[{"matched_url":"https://b.example","og:title":"B"}]}}`)})
+	ec.applyTo(msg)
+	if msg.LinkPreview == nil || msg.LinkPreview.Title != "B" || msg.PreviewURL != "" {
+		t.Fatalf("after bundled edit: preview %+v, url %q", msg.LinkPreview, msg.PreviewURL)
 	}
 }
 

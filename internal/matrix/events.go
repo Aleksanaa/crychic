@@ -381,17 +381,13 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 						if targetID == "" {
 							continue
 						}
-						body, fmtBody, msgType, ok := extractEditNewContent(editEv)
+						ec, ok := extractEditNewContent(editEv)
 						if !ok {
 							continue
 						}
 						for _, msg := range msgs {
 							if msg != nil && msg.EventID == targetID && msg.AcceptsEdits() {
-								msg.Body = body
-								msg.FormattedBody = fmtBody
-								if msgType != "" {
-									msg.MsgType = msgType
-								}
+								ec.applyTo(msg)
 								msg.IsEdited = true
 								if !editEv.Timestamp.Time.IsZero() {
 									msg.EditedAt = editEv.Timestamp.Time
