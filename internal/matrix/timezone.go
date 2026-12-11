@@ -25,11 +25,6 @@ const (
 	userProfileCacheMax  = 256
 )
 
-type cachedUserProfile struct {
-	timeZone  string
-	fetchedAt time.Time
-}
-
 // ParseTimeZone validates an IANA Time Zone Database identifier (MSC4175 / Matrix v1.16)
 // and returns its *time.Location. Empty values, Go's "Local" pseudo-location,
 // whitespace-padded strings, and path-like names are rejected.
@@ -192,46 +187,18 @@ func (s *Service) cachedUserTimeZone(userID id.UserID) (string, bool) {
 	if s.userProfiles == nil {
 		return "", false
 	}
-	entry, ok := s.userProfiles[userID]
-	if !ok || time.Since(entry.fetchedAt) >= userProfileCacheTTL {
-		return "", false
-	}
-	return entry.timeZone, true
+	return s.userProfiles.get(userID)
 }
 
 func (s *Service) storeCachedUserTimeZone(userID id.UserID, tz string) {
 	if s == nil || userID == "" {
 		return
 	}
-	now := time.Now()
 	s.mu.Lock()
 	if s.userProfiles == nil {
-		s.userProfiles = make(map[id.UserID]cachedUserProfile)
+		s.userProfiles = newTTLCache[id.UserID, string](userProfileCacheMax, userProfileCacheTTL)
 	}
-	if len(s.userProfiles) >= userProfileCacheMax {
-		for uid, entry := range s.userProfiles {
-			if now.Sub(entry.fetchedAt) >= userProfileCacheTTL {
-				delete(s.userProfiles, uid)
-			}
-		}
-		if len(s.userProfiles) >= userProfileCacheMax {
-			var oldestID id.UserID
-			var oldestTime time.Time
-			for uid, entry := range s.userProfiles {
-				if oldestID == "" || entry.fetchedAt.Before(oldestTime) {
-					oldestID = uid
-					oldestTime = entry.fetchedAt
-				}
-			}
-			if oldestID != "" {
-				delete(s.userProfiles, oldestID)
-			}
-		}
-	}
-	s.userProfiles[userID] = cachedUserProfile{
-		timeZone:  tz,
-		fetchedAt: now,
-	}
+	s.userProfiles.put(userID, tz, 0)
 	s.mu.Unlock()
 }
 

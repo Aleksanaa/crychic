@@ -74,8 +74,8 @@ func TestTimelinePicturesDoNotEvictAvatars(t *testing.T) {
 	if mm.Peek(MediaRef{MXC: avatar, Use: MediaAvatar, Size: 96}) == nil {
 		t.Fatal("timeline pictures evicted an avatar")
 	}
-	if mm.largeMem.bytes > maxMemoryLargeBytes {
-		t.Fatalf("large pool holds %d bytes, over its %d cap", mm.largeMem.bytes, maxMemoryLargeBytes)
+	if mm.largeMem.cache.bytes > maxMemoryLargeBytes {
+		t.Fatalf("large pool holds %d bytes, over its %d cap", mm.largeMem.cache.bytes, maxMemoryLargeBytes)
 	}
 }
 
@@ -131,7 +131,7 @@ func TestLightboxImagesStayOutOfMemoryCache(t *testing.T) {
 	if mi, err := mm.Fetch(ctx, MediaRef{MXC: uri, Use: MediaOriginal}); err != nil || mi.RGBA.Bounds().Dx() != maxOriginalEdge {
 		t.Fatalf("original = %v, %v; want it bounded to %dpx", mi, err, maxOriginalEdge)
 	}
-	if b := mm.smallMem.bytes + mm.largeMem.bytes; b != 0 {
+	if b := mm.smallMem.cache.bytes + mm.largeMem.cache.bytes; b != 0 {
 		t.Fatalf("L1 holds %d bytes after lightbox loads, want 0", b)
 	}
 

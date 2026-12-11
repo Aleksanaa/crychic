@@ -175,7 +175,7 @@ func tzTestService(t *testing.T, handler http.HandlerFunc, versions *mautrix.Res
 	svc := &Service{
 		client:       &hicli.HiClient{Client: cli},
 		store:        st,
-		userProfiles: make(map[id.UserID]cachedUserProfile),
+		userProfiles: newTTLCache[id.UserID, string](userProfileCacheMax, userProfileCacheTTL),
 	}
 	return svc, st
 }
@@ -228,9 +228,9 @@ func TestGetUserTimeZoneCacheAndValidation(t *testing.T) {
 
 	// Expire Bob cache entry and verify a fresh fetch happens.
 	svc.mu.Lock()
-	entry := svc.userProfiles["@bob:example.org"]
-	entry.fetchedAt = time.Now().Add(-userProfileCacheTTL - time.Second)
-	svc.userProfiles["@bob:example.org"] = entry
+	if el, ok := svc.userProfiles.items["@bob:example.org"]; ok {
+		svc.userProfiles.entryOf(el).expires = time.Now().Add(-time.Second)
+	}
 	svc.mu.Unlock()
 
 	before := hits.Load()
