@@ -26,6 +26,7 @@ type modalState struct {
 	sourceDoc       *core.Signal[*sourceDoc]
 	// serverDetailsName is the remote server whose details are open.
 	serverDetailsName *core.Signal[string]
+	roomSourceTarget  *core.Signal[*roomSourceTarget]
 	lightbox          *core.Signal[*lightboxTarget]
 	detailsRoom       *core.Signal[id.RoomID]
 	detailsData       *core.Signal[*matrix.RoomDetails]

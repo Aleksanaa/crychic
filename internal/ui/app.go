@@ -116,6 +116,7 @@ type App struct {
 	jumpToDateFn           func(ctx context.Context, roomID id.RoomID, day time.Time) (id.EventID, error)
 	serverCapsFn           func() matrix.ServerCapabilities
 	fetchServerInfoFn      func(ctx context.Context, serverName string) (matrix.ServerInfo, error)
+	getRoomSourceFn        func(ctx context.Context, roomID id.RoomID) (*matrix.RoomSource, error)
 	getUserTimeZoneFn      func(ctx context.Context, userID id.UserID) (string, error)
 	getOwnTimeZoneFn       func(ctx context.Context) (string, error)
 	setOwnTimeZoneFn       func(ctx context.Context, tz string) error
@@ -560,6 +561,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.msgPropsData = core.NewSignal[*matrix.MessageSource](cx, nil)
 	a.sourceDoc = core.NewSignal[*sourceDoc](cx, nil)
 	a.serverDetailsName = core.NewSignal(cx, "")
+	a.roomSourceTarget = core.NewSignal[*roomSourceTarget](cx, nil)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
 	a.exportJob = core.NewSignal[*messageExportJob](cx, nil)
 	a.fileDragOver = core.NewSignal(cx, false)
@@ -679,6 +681,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.attachmentsDialog(cx),
 					a.threadsDialog(cx),
 					a.detailsDialog(cx),
+					a.roomSourceDialog(cx),
 					a.pinnedMessagesDialog(cx),
 					a.leaveRoomDialog(cx),
 					a.blockInviterDialog(cx),

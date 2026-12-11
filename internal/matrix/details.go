@@ -671,6 +671,9 @@ func (s *Service) GetMessageSource(ctx context.Context, roomID id.RoomID, eventI
 		"origin_server_ts": ev.Timestamp.UnixMilli(),
 		"content":          decodeJSONForDisplay(ev.Content),
 	}
+	if ev.StateKey != nil {
+		origEnv["state_key"] = *ev.StateKey
+	}
 	if len(ev.Unsigned) > 2 {
 		origEnv["unsigned"] = decodeJSONForDisplay(ev.Unsigned)
 	}

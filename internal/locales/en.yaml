@@ -474,6 +474,15 @@ settingsServerGroupSupport: Support
 settingsServerGroupEndpoints: Endpoints
 settingsServerFederationHost: Federation Address
 detailsServer: Server
+detailsServers: Servers
+detailsRoomState: Room State
+detailsServerJoined:
+  message: "{count, plural, one {# joined member} other {# joined members}}"
+  description: Number of the room's joined members on one server.
+detailsServerAlias: Hosts an alias
+detailsStateEvents:
+  message: "{count, plural, one {# event} other {# events}}"
+  description: Number of membership state events in the room.
 settingsServerContacts: Contacts
 settingsServerRoleAdmin: Administrator
 settingsServerRoleSecurity: Security Contact

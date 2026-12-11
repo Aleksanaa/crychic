@@ -404,6 +404,11 @@ settingsServerGroupSupport: 支持
 settingsServerGroupEndpoints: 端点
 settingsServerFederationHost: 联邦地址
 detailsServer: 服务器
+detailsServers: 服务器
+detailsRoomState: 房间状态
+detailsServerJoined: "{count, plural, other {# 名成员已加入}}"
+detailsServerAlias: 托管别名
+detailsStateEvents: "{count, plural, other {# 个事件}}"
 settingsServerContacts: 联系方式
 settingsServerRoleAdmin: 管理员
 settingsServerRoleSecurity: 安全联系人

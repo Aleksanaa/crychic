@@ -36,6 +36,8 @@ func (a *App) openServerDetails(serverName string) {
 	a.store.WithRLock(func(st *state.Store) { own = st.Account.UserID.Homeserver() })
 	if serverName == own {
 		a.userDetailsID.Set("")
+		a.detailsRoom.Set("")
+		a.roomSourceTarget.Set(nil)
 		a.openSettingsTab("server")
 		return
 	}

@@ -1124,6 +1124,13 @@ func (a *App) detailsDialog(cx *core.Scope) core.Node {
 						if len(metaRows) > 0 {
 							sections = append(sections, a.adwPreferencesGroupFunc(cx, func() string { return locales.DetailsTitle(cx) }, nil, metaRows...))
 						}
+						if d.ID != "" && !d.Unjoined {
+							roomID := d.ID
+							sections = append(sections, core.Show{
+								When: a.developerMode.Get,
+								Then: func(cx *core.Scope) core.Node { return a.roomSourceRows(cx, roomID) },
+							})
+						}
 						if d.ID != "" {
 							roomID := d.ID
 							isSpace := d.IsSpace
