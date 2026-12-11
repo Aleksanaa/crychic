@@ -26,6 +26,8 @@
   alsa-lib,
   icu,
   gst_all_1,
+  libglycin,
+  glycin-loaders,
 }:
 
 stdenvNoCC.mkDerivation (finalAttrs: {
@@ -63,6 +65,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     makeWrapper ${lib.getExe finalAttrs.passthru.unwrapped} $out/bin/crychic \
       --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath finalAttrs.passthru.runtimeLibs}" \
       --prefix XDG_DATA_DIRS : "${finalAttrs.passthru.gsettingsPath}" \
+      --prefix XDG_DATA_DIRS : "${finalAttrs.passthru.glycinDataPath}" \
       --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "${
         lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" finalAttrs.passthru.gstPlugins
       }"
@@ -111,9 +114,13 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       gst_all_1.gstreamer
       gst_all_1.gst-plugins-base
       gst_all_1.gst-plugins-bad
+      # Image decoding outside Go's heap, in sandboxed loaders.
+      libglycin
     ];
     # GTK's own file chooser, used without a portal, aborts without its schema.
     gsettingsPath = lib.optionalString stdenvNoCC.hostPlatform.isLinux (glib.getSchemaDataDirPath gtk4);
+    # Glycin finds its loaders through XDG_DATA_DIRS.
+    glycinDataPath = lib.optionalString stdenvNoCC.hostPlatform.isLinux "${glycin-loaders}/share";
     # GStreamer plug-ins that demux and decode video; gst-libav decodes
     # H.264 and AAC. Setting the plug-in path replaces GStreamer's default,
     # so it lists GStreamer's own core elements (filesrc, typefind) too.
