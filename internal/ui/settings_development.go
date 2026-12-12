@@ -26,6 +26,8 @@ func (s *settingsState) developmentPage(pageCx *core.Scope) core.Node {
 					nil,
 					s.app.setShowMessageProperties,
 				),
+			),
+			s.app.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsAboutGroupDiagnostics(pageCx) }, nil,
 				s.app.adwActionRowFunc(
 					pageCx,
 					func() string {
@@ -65,9 +67,6 @@ func (s *settingsState) developmentPage(pageCx *core.Scope) core.Node {
 						s.app.restartInNormalMode(s.cx)
 					},
 				),
-			),
-			s.mediaMemoryGroup(pageCx),
-			s.app.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsAboutGroupDiagnostics(pageCx) }, nil,
 				s.app.adwActionRowFunc(
 					pageCx,
 					func() string { return locales.SettingsAboutCopyEnvironment(pageCx) },
@@ -113,6 +112,7 @@ func (s *settingsState) developmentPage(pageCx *core.Scope) core.Node {
 					func() { s.app.openLogsFolder(s.cx) },
 				),
 			),
+			s.mediaMemoryGroup(pageCx),
 		},
 	}
 }
