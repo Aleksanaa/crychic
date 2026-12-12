@@ -28,13 +28,14 @@ import (
 
 // Service manages Matrix synchronization, encryption, and actions for the UI state.
 type Service struct {
-	dirs   config.Dirs
-	prefs  *config.PrefsStore
-	log    zerolog.Logger
-	store  *state.Store
-	cache  *cache.Store
-	sqlDB  *sql.DB
-	client *hicli.HiClient
+	dirs    config.Dirs
+	prefs   *config.PrefsStore
+	log     zerolog.Logger
+	store   *state.Store
+	cache   *cache.Store
+	sqlDB   *sql.DB
+	client  *hicli.HiClient
+	secrets SecretStore
 
 	media    *MediaManager
 	verifier *verifier
@@ -119,8 +120,15 @@ type Service struct {
 	rehostedPreviewImages *lruCache[rehostKey, rehostedImage]
 }
 
+// SecretStore keeps small application secrets in the platform's protected store.
+type SecretStore interface {
+	Get(account string) (string, bool, error)
+	Set(account, value string) error
+	Delete(account string) error
+}
+
 // NewService opens the local database and initializes the Matrix client.
-func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheStore *cache.Store, onChange func()) (*Service, error) {
+func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheStore *cache.Store, onChange func(), secrets ...SecretStore) (*Service, error) {
 	svc := &Service{
 		dirs:                   dirs,
 		log:                    log,
@@ -154,7 +162,10 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 	svc.recentEmojiDebouncer = newDebouncer(&svc.recentEmojiMu)
 	svc.onSessionState = svc.handleEvent
 	svc.onSessionReload = svc.loadInitialFromDB
-	if err := svc.openClient(context.Background()); err != nil {
+	if len(secrets) > 0 {
+		svc.secrets = secrets[0]
+	}
+	if err := svc.openClient(context.Background(), svc.secrets); err != nil {
 		return nil, err
 	}
 	return svc, nil
@@ -167,7 +178,11 @@ func NewLocalService(store *state.Store) *Service {
 	return &Service{store: store}
 }
 
-func (s *Service) openClient(ctx context.Context) error {
+func (s *Service) openClient(ctx context.Context, secrets SecretStore) error {
+	pickleKey, err := loadOrCreatePickleKey(filepath.Join(s.dirs.Data, "pickle.key"), secrets)
+	if err != nil {
+		return fmt.Errorf("pickle key: %w", err)
+	}
 	dbPath := filepath.Join(s.dirs.Data, "matrix.db")
 	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)", dbPath)
 	sqlDB, err := sqlite.Open(dsn, searchTextFunction())
@@ -181,12 +196,6 @@ func (s *Service) openClient(ctx context.Context) error {
 		return fmt.Errorf("wrap dbutil db: %w", err)
 	}
 	rawDB.Log = dbutil.ZeroLogger(s.log.With().Str("component", "db").Logger())
-
-	pickleKey, err := loadOrCreatePickleKey(filepath.Join(s.dirs.Data, "pickle.key"))
-	if err != nil {
-		_ = sqlDB.Close()
-		return fmt.Errorf("pickle key: %w", err)
-	}
 
 	s.sqlDB = sqlDB
 

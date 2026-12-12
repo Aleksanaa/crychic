@@ -34,6 +34,10 @@ type App struct {
 	scopeMu sync.RWMutex
 	rootCx  *core.Scope
 
+	startupState *core.Signal[string]
+	startupMode  string
+	startupRetry func()
+
 	initialRoom id.RoomID
 	drafts      map[id.RoomID]string
 
@@ -213,6 +217,7 @@ func NewApp(dirs config.Dirs, prefsStore *config.PrefsStore, store *state.Store)
 		store:             store,
 		drafts:            make(map[id.RoomID]string),
 		roomNotifyPending: make(map[id.RoomID]pendingRoomNotify),
+		startupMode:       "ready",
 	}
 	a.onSelectSpace = a.selectSpace
 	a.onSelectRoom = a.selectRoom
@@ -256,6 +261,35 @@ func (a *App) localMatrix() *matrix.Service {
 	return matrix.NewLocalService(a.store)
 }
 
+// SetStartupRetry sets the action used by the startup error page.
+func (a *App) SetStartupRetry(fn func()) {
+	a.startupRetry = fn
+}
+
+// SetStartupLoading shows the startup loading page. It may run before Root.
+func (a *App) SetStartupLoading() {
+	a.startupMode = "loading"
+	if a.startupState != nil {
+		a.startupState.Set("loading")
+	}
+}
+
+// SetStartupError shows the startup error page. It may run before Root.
+func (a *App) SetStartupError() {
+	a.startupMode = "error"
+	if a.startupState != nil {
+		a.startupState.Set("error")
+	}
+}
+
+// SetStartupReady hands the UI to the normal login or workspace view.
+func (a *App) SetStartupReady() {
+	a.startupMode = "ready"
+	if a.startupState != nil {
+		a.startupState.Set("ready")
+	}
+}
+
 // BindMatrix attaches the Matrix service once initialized.
 func (a *App) BindMatrix(svc *matrix.Service) {
 	a.matrix = svc
@@ -264,6 +298,9 @@ func (a *App) BindMatrix(svc *matrix.Service) {
 		if a.prefsStore != nil {
 			p := a.prefsStore.Get()
 			svc.SetMediaMemoryLimits(p.MemoryCacheItems, int64(p.MemoryCacheMB)<<20)
+		}
+		if a.selectedSpace != nil {
+			a.selectedSpace.Set(svc.ActiveSpace())
 		}
 	}
 }
@@ -457,6 +494,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.scopeMu.Lock()
 	a.rootCx = cx
 	a.scopeMu.Unlock()
+	a.startupState = core.NewSignal(cx, a.startupMode)
 	a.initThemeSignals(cx, prefs)
 	cx.SetTheme(BuildThemeFor(prefs.ColorScheme, prefs.Accent))
 	cx.SetAppearance(coreAppearance(prefs.Appearance))
@@ -654,6 +692,9 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					core.Show{
 						When: func() bool {
 							_ = a.rev.Get()
+							if a.startupState.Get() != "ready" {
+								return false
+							}
 							var loggedIn, verified bool
 							a.store.WithRLock(func(st *state.Store) {
 								loggedIn = st.Account.LoggedIn
@@ -665,7 +706,11 @@ func (a *App) Root(cx *core.Scope) core.Node {
 							return a.workspaceView(cx)
 						},
 						Else: func(cx *core.Scope) core.Node {
-							return a.loginView(cx)
+							return core.Show{
+								When: func() bool { return a.startupState.Get() == "ready" },
+								Then: func(cx *core.Scope) core.Node { return a.loginView(cx) },
+								Else: func(cx *core.Scope) core.Node { return a.startupView(cx) },
+							}
 						},
 					},
 					a.searchDialog(cx),

@@ -36,35 +36,77 @@ func readPickleKey(path string) ([]byte, error) {
 	return decoded, nil
 }
 
-func loadOrCreatePickleKey(path string) ([]byte, error) {
+const pickleKeySecret = "matrix-pickle-key"
+
+func loadOrCreatePickleKey(path string, secrets SecretStore) ([]byte, error) {
+	if secrets != nil {
+		var err error
+		secrets, err = secretsForProfile(filepath.Dir(path), secrets)
+		if err != nil {
+			return nil, err
+		}
+		if value, ok, err := secrets.Get(pickleKeySecret); err != nil {
+			return nil, fmt.Errorf("read pickle key from secure storage: %w", err)
+		} else if ok {
+			key, err := hex.DecodeString(strings.TrimSpace(value))
+			if err != nil || len(key) != 32 {
+				return nil, errors.New("invalid secure pickle key: expected 64 hexadecimal digits")
+			}
+			if legacy, err := readPickleKey(path); err == nil {
+				if !slices.Equal(legacy, key) {
+					return nil, errors.New("legacy and secure pickle keys differ")
+				}
+				if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return nil, err
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+			return key, nil
+		}
+	}
+
 	key, err := readPickleKey(path)
+	if err == nil {
+		if secrets != nil {
+			if err := secrets.Set(pickleKeySecret, hex.EncodeToString(key)); err != nil {
+				return nil, fmt.Errorf("migrate pickle key to secure storage: %w", err)
+			}
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("remove migrated pickle key: %w", err)
+			}
+		}
+		return key, nil
+	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return key, err
+		return nil, err
+	}
+
+	if secrets != nil {
+		info, err := os.Stat(filepath.Join(filepath.Dir(path), "matrix.db"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if err == nil && info.Size() > 0 {
+			return nil, errors.New("secure pickle key is missing for existing local data")
+		}
 	}
 	key = make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".pickle-key-*")
+	if secrets != nil {
+		if err := secrets.Set(pickleKeySecret, hex.EncodeToString(key)); err != nil {
+			return nil, fmt.Errorf("create pickle key in secure storage: %w", err)
+		}
+		return key, nil
+	}
+	created, err := publishNewFile(path, []byte(hex.EncodeToString(key)))
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-	if _, err := tmp.WriteString(hex.EncodeToString(key)); err != nil {
-		return nil, err
-	}
-	if err := tmp.Sync(); err != nil {
-		return nil, err
-	}
-	if err := tmp.Close(); err != nil {
-		return nil, err
-	}
-	// Publishing with a link preserves a key another process already created.
-	if err := os.Link(tmp.Name(), path); errors.Is(err, os.ErrExist) {
+	if !created {
 		return readPickleKey(path)
-	} else if err != nil {
-		return nil, err
 	}
 	return key, nil
 }
@@ -74,9 +116,7 @@ func (s *Service) Media() *MediaManager {
 	return s.media
 }
 
-// LoadLocal performs fast, offline-only local database initialization before the
-// first UI frame is drawn, so returning users open straight into their rooms
-// without ever flashing the login screen.
+// LoadLocal restores the local session before the startup page opens the workspace.
 func (s *Service) LoadLocal(ctx context.Context) error {
 	if err := s.client.DB.Upgrade(ctx); err != nil {
 		return fmt.Errorf("upgrade client db: %w", err)

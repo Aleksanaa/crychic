@@ -1397,6 +1397,12 @@ authCallbackStateMismatch: State mismatch. Please try again.
 authCallbackMissingCode: Missing authorization code.
 authCallbackMissingToken: Missing login token.
 
+# Startup
+startupUnlocking: Unlocking local data…
+startupUnlockFailed: Could not unlock local data
+startupUnlockFailedDesc: Allow access to your system’s secure storage, then try again.
+commonRetry: Retry
+
 # Unexpected exit
 lastExitToast: Crychic closed unexpectedly last time
 lastExitSave: Save Report…

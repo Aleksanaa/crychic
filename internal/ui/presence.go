@@ -44,10 +44,13 @@ func (a *App) setPresencePrefs(mode config.PresenceMode, autoAwayMinutes int) {
 // without input. Where the system idle time is unreadable it falls back to
 // input in the app's window.
 func (a *App) trackIdle(cx *core.Scope) {
-	if a.matrix == nil {
-		return
-	}
 	cx.Effect(func() {
+		if a.startupState != nil {
+			_ = a.startupState.Get()
+		}
+		if a.matrix == nil {
+			return
+		}
 		minutes := a.autoAwayMinutes.Get()
 		a.matrix.SetIdle(false)
 		if a.presenceMode.Get() != config.PresenceAutomatic || minutes == 0 {

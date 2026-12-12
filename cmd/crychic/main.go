@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -118,6 +119,9 @@ func main() {
 		svc         *matrix.Service
 		stopSignals func()
 		initErr     error
+		startupWG   sync.WaitGroup
+		syncWG      sync.WaitGroup
+		stopStartup context.CancelFunc
 	)
 
 	// Stateful initialization lives inside the nsgo.Run callback so a duplicate
@@ -197,35 +201,70 @@ func main() {
 			app.SetExitReport(report)
 		}
 
-		svc, err = matrix.NewService(dirs, log, store, cacheStore, app.NotifyStateChanged)
-		if err != nil {
-			initErr = fmt.Errorf("initialize Matrix service: %w", err)
-			cx.Quit()
-			return
+		secrets := cx.Secrets()
+		secrets.Service = "crychic.moe"
+		startupCtx, cancelStartup := context.WithCancel(context.Background())
+		stopStartup = cancelStartup
+		cx.Cleanup(cancelStartup)
+		initializing := false
+		initialize := func() {
+			if initializing || startupCtx.Err() != nil {
+				return
+			}
+			initializing = true
+			app.SetStartupLoading()
+			startupWG.Go(func() {
+				local, err := matrix.NewService(dirs, log, store, cacheStore, app.NotifyStateChanged, secrets)
+				if err == nil {
+					local.SetPrefsStore(prefsStore)
+					local.SetPreferredSpace(id.RoomID(prefs.LastSpace))
+					err = local.LoadLocal(startupCtx)
+				}
+				if startupCtx.Err() != nil {
+					if local != nil {
+						local.Stop()
+					}
+					return
+				}
+				if err != nil {
+					if local != nil {
+						local.Stop()
+					}
+					log.Warn().Err(err).Msg("Failed to unlock local data")
+				}
+				if err == nil {
+					svc = local
+				}
+				cx.Post(func() {
+					initializing = false
+					if err != nil {
+						app.SetStartupError()
+						return
+					}
+					app.BindMatrix(local)
+					app.SetStartupReady()
+					app.NotifyStateChanged()
+					prof.Record(uiprof.ActorUI, "startup.local_db_loaded", "", nil)
+					syncWG.Go(func() {
+						if err := local.Start(startupCtx); err != nil {
+							log.Warn().Err(err).Msg("Matrix startup warning")
+						}
+					})
+				})
+			})
 		}
-		svc.SetPrefsStore(prefsStore)
-
-		svc.SetPreferredSpace(id.RoomID(prefs.LastSpace))
-		if err := svc.LoadLocal(context.Background()); err != nil {
-			log.Warn().Err(err).Msg("Local session preload warning")
-		}
-		prof.Record(uiprof.ActorUI, "startup.local_db_loaded", "", map[string]any{
-			"last_space": prefs.LastSpace,
-		})
-
-		app.BindMatrix(svc)
+		app.SetStartupLoading()
+		app.SetStartupRetry(initialize)
 		nsgo.SetMainView(cx, app.Root)
 		app.InstallTray(cx)
-		cx.Post(func() {
-			prof.Record(uiprof.ActorUI, "startup.matrix_sync_start", "", nil)
-			go func() {
-				if err := svc.Start(context.Background()); err != nil {
-					log.Warn().Err(err).Msg("Matrix startup warning")
-				}
-			}()
-		})
+		cx.Post(initialize)
 	}, windowOpts...)
 
+	if stopStartup != nil {
+		stopStartup()
+	}
+	startupWG.Wait()
+	syncWG.Wait()
 	if stopSignals != nil {
 		stopSignals()
 	}

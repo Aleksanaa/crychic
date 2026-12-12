@@ -1315,6 +1315,12 @@ authCallbackStateMismatch: 状态校验不匹配，请重试。
 authCallbackMissingCode: 缺少授权码。
 authCallbackMissingToken: 缺少登录令牌。
 
+# 启动
+startupUnlocking: 正在解锁本地数据…
+startupUnlockFailed: 无法解锁本地数据
+startupUnlockFailedDesc: 请允许访问系统安全存储，然后重试。
+commonRetry: 重试
+
 # Unexpected exit
 lastExitToast: Crychic 上次意外退出
 lastExitSave: 保存报告…

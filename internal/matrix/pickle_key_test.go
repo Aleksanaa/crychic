@@ -31,7 +31,7 @@ func TestPickleKeyExisting(t *testing.T) {
 			if err := os.WriteFile(path, tc.raw, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			got, err := loadOrCreatePickleKey(path)
+			got, err := loadOrCreatePickleKey(path, nil)
 			if tc.valid {
 				if err != nil || !bytes.Equal(got, key) {
 					t.Fatalf("load existing key: %v", err)
@@ -49,7 +49,7 @@ func TestPickleKeyExisting(t *testing.T) {
 
 func TestPickleKeyReadFailure(t *testing.T) {
 	path := t.TempDir()
-	if _, err := loadOrCreatePickleKey(path); err == nil {
+	if _, err := loadOrCreatePickleKey(path, nil); err == nil {
 		t.Fatal("accepted a directory as a key")
 	}
 }
@@ -61,7 +61,7 @@ func TestPickleKeyConcurrentCreation(t *testing.T) {
 	errs := make([]error, count)
 	var wg sync.WaitGroup
 	for i := range count {
-		wg.Go(func() { keys[i], errs[i] = loadOrCreatePickleKey(path) })
+		wg.Go(func() { keys[i], errs[i] = loadOrCreatePickleKey(path, nil) })
 	}
 	wg.Wait()
 	stored, err := readPickleKey(path)

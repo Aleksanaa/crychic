@@ -109,7 +109,7 @@ func (s *Service) Logout(ctx context.Context) error {
 		s.log.Warn().Err(err).Msg("Failed to clear media cache on logout")
 	}
 
-	if err := s.openClient(ctx); err != nil {
+	if err := s.openClient(ctx, s.secrets); err != nil {
 		s.log.Error().Err(err).Msg("Failed to reinitialize matrix client after logout")
 	} else {
 		if err := s.client.CryptoStore.DB.Upgrade(ctx); err != nil {
