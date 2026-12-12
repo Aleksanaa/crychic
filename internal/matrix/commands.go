@@ -158,6 +158,11 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		}
 		return CommandResult{Handled: true}, nil
 	}
+	if content, err := resolveBotCommand(s.BotCommands(roomID), text, true); err != nil {
+		return CommandResult{Handled: true}, err
+	} else if content != nil {
+		return sendContent(content)
+	}
 	sendCustomMsg := func(msgType event.MessageType, body string, formatted bool) (CommandResult, error) {
 		body = strings.TrimSpace(body)
 		if body == "" {
@@ -325,6 +330,16 @@ func (s *Service) ExecuteSlashCommand(ctx context.Context, roomID id.RoomID, tex
 		}
 		return CommandResult{Handled: true, FeedbackKind: CmdFeedbackOutboundSessionReset}, nil
 	default:
-		return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUnknown, Cmd: name}
+		// Built-in commands come first: a bot command with a built-in name
+		// only runs when the user names the bot.
+		content, err := matchBotCommand(s.BotCommands(roomID), text)
+		if err != nil {
+			return CommandResult{Handled: true}, err
+		}
+		if content == nil {
+			return CommandResult{Handled: true}, &CommandError{Kind: CmdErrUnknown, Cmd: name}
+		}
+		// The content mentions the bot; sending adds any reply mention.
+		return sendContent(content)
 	}
 }

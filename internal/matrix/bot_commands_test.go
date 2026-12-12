@@ -9,9 +9,14 @@ import (
 	"encoding/json"
 	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
 	"net/http"
+	"errors"
+	"strings"
 	"testing"
-
 	"go.mau.fi/gomuks/pkg/hicli/database"
+	"io"
+	"time"
+	"go.mau.fi/gomuks/pkg/hicli"
+	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/event/cmdschema"
 	"maunium.net/go/mautrix/id"
@@ -182,6 +187,152 @@ func TestBotCommandRedactionTargetsCurrentEvent(t *testing.T) {
 	}
 }
 
+func TestBotCommandAliases(t *testing.T) {
+	const bot = id.UserID("@bot:example.org")
+	cmd := BotCommand{Bot: bot, EventContent: &cmdschema.EventContent{Command: "room", Aliases: []string{"rooms", "room list"}}}
+	for _, input := range []string{"/rooms", "/room list", "/rooms@bot:example.org"} {
+		content, err := matchBotCommand([]BotCommand{cmd}, input)
+		if err != nil || content == nil || content.MSC4391BotCommand.Command != "room" {
+			t.Fatalf("%q = %v, %v", input, content, err)
+		}
+	}
+	canonical := BotCommand{Bot: bot, EventContent: &cmdschema.EventContent{Command: "rooms"}}
+	content, err := matchBotCommand([]BotCommand{cmd, canonical}, "/rooms@bot:example.org")
+	if err != nil || content.MSC4391BotCommand.Command != "rooms" {
+		t.Fatalf("canonical match = %v, %v", content, err)
+	}
+	other := BotCommand{Bot: bot, EventContent: &cmdschema.EventContent{Command: "other", Aliases: []string{"room list"}}}
+	_, err = matchBotCommand([]BotCommand{cmd, other}, "/room list@bot:example.org")
+	var botErr *BotCommandError
+	if !errors.As(err, &botErr) || botErr.Kind != BotCmdErrAmbiguousAliases || len(botErr.Bots) != 1 {
+		t.Fatalf("alias collision = %v", err)
+	}
+}
+
+func TestBotCommandNamedOptions(t *testing.T) {
+	const bot = id.UserID("@bot:example.org")
+	cmd := BotCommand{Bot: bot, EventContent: &cmdschema.EventContent{Command: "search", Parameters: []*cmdschema.Parameter{
+		{Key: "query", Schema: cmdschema.PrimitiveTypeString.Schema()},
+		{Key: "reason", Optional: true, Schema: cmdschema.PrimitiveTypeString.Schema()},
+	}}}
+	for _, input := range []string{"/search cats --reason value", "/search cats --reason=value", "/search --reason=value cats"} {
+		content, err := matchBotCommand([]BotCommand{cmd}, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var args map[string]string
+		if err = json.Unmarshal(content.MSC4391BotCommand.Arguments, &args); err != nil {
+			t.Fatal(err)
+		}
+		if args["reason"] != "value" || args["query"] != "cats" {
+			t.Fatalf("%q arguments = %v", input, args)
+		}
+	}
+	ban := BotCommand{Bot: bot, EventContent: banCommand()}
+	content, err := matchBotCommand([]BotCommand{ban}, "/ban !target:example.org 42 @a:example.org --apply_to_policy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var args map[string]any
+	json.Unmarshal(content.MSC4391BotCommand.Arguments, &args)
+	if args["apply_to_policy"] != true {
+		t.Fatalf("arguments = %v", args)
+	}
+	cmd.TailParam = "query"
+	content, err = matchBotCommand([]BotCommand{cmd}, "/search --reason=value cats --literal text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tailArgs map[string]string
+	if err := json.Unmarshal(content.MSC4391BotCommand.Arguments, &tailArgs); err != nil {
+		t.Fatal(err)
+	}
+	if tailArgs["query"] != "cats --literal text" {
+		t.Fatalf("tail argument = %v", tailArgs)
+	}
+	cmd.TailParam = ""
+	for _, input := range []string{"/search cats --reason", "/search cats --unknown=value", "/search cats --reason=<value"} {
+		if _, err := matchBotCommand([]BotCommand{cmd}, input); err == nil {
+			t.Fatalf("accepted %q", input)
+		}
+	}
+}
+
+func TestExplicitMultiwordBotCommandPrecedesBuiltin(t *testing.T) {
+	const bot = id.UserID("@bot:example.org")
+	s := newBotCommandTestService()
+	s.store = state.NewStore()
+	s.client = &hicli.HiClient{Client: &mautrix.Client{}}
+	setTestMembership(s, bot, event.MembershipJoin)
+	cmd := &cmdschema.EventContent{Command: "ban users", Parameters: []*cmdschema.Parameter{{Key: "count", Schema: cmdschema.PrimitiveTypeInteger.Schema()}}}
+	applyTestState(s, event.StateMSC4391BotCommand, bot, cmd.StateKey(bot), botCommandContent(t, cmd))
+	_, err := s.ExecuteSlashCommand(context.Background(), testBotRoom, "/ban users@bot:example.org invalid", Relation{})
+	var botErr *BotCommandError
+	if !errors.As(err, &botErr) || botErr.Kind != BotCmdErrArgs {
+		t.Fatalf("explicit command dispatched incorrectly: %v", err)
+	}
+	_, err = s.ExecuteSlashCommand(context.Background(), testBotRoom, "/ban", Relation{})
+	var builtinErr *CommandError
+	if !errors.As(err, &builtinErr) || builtinErr.Kind != CmdErrUsage {
+		t.Fatalf("builtin dispatch changed: %v", err)
+	}
+}
+
+func TestBotCommandSendPreservesRelation(t *testing.T) {
+	const bot = id.UserID("@bot:example.org")
+	for _, thread := range []id.EventID{"", "$thread"} {
+		t.Run(string(thread), func(t *testing.T) {
+			sent := make(chan event.MessageEventContent, 1)
+			unexpected := make(chan string, 1)
+			svc := newHicliTestService(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if strings.Contains(r.URL.Path, "/send/m.room.message/") {
+					var content event.MessageEventContent
+					if err := json.NewDecoder(r.Body).Decode(&content); err != nil {
+						t.Error(err)
+					}
+					sent <- content
+					io.WriteString(w, "{\"event_id\":\"$sent\"}")
+					return
+				}
+				if strings.HasSuffix(r.URL.Path, "/ban") {
+					unexpected <- r.URL.Path
+				}
+				io.WriteString(w, "{}")
+			}))
+			ctx := context.Background()
+			if err := svc.client.DB.Room.CreateRow(ctx, testBotRoom); err != nil {
+				t.Fatal(err)
+			}
+			svc.client.EventHandler = func(any) {}
+			setTestMembership(svc, bot, event.MembershipJoin)
+			cmd := &cmdschema.EventContent{Command: "ban users", Parameters: []*cmdschema.Parameter{{Key: "user", Schema: cmdschema.PrimitiveTypeUserID.Schema()}}}
+			applyTestState(svc, event.StateMSC4391BotCommand, bot, cmd.StateKey(bot), botCommandContent(t, cmd))
+			rel := Relation{Thread: thread, ReplyTo: &state.ReplyRef{EventID: "$reply", Sender: "@alice:example.org"}}
+			_, err := svc.ExecuteSlashCommand(ctx, testBotRoom, "/ban users@bot:example.org @victim:example.org", rel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case content := <-sent:
+				if content.MSC4391BotCommand == nil || content.MSC4391BotCommand.Command != "ban users" {
+					t.Fatalf("command=%+v", content)
+				}
+				if !content.Mentions.Has(bot) || !content.Mentions.Has("@alice:example.org") {
+					t.Fatalf("mentions=%+v", content.Mentions)
+				}
+				if content.RelatesTo == nil || content.RelatesTo.InReplyTo == nil || content.RelatesTo.InReplyTo.EventID != "$reply" || content.RelatesTo.EventID != thread {
+					t.Fatalf("relation=%+v", content.RelatesTo)
+				}
+			case path := <-unexpected:
+				t.Fatalf("builtin called: %s", path)
+			case <-time.After(5 * time.Second):
+				t.Fatal("message send timed out")
+			}
+		})
+	}
+}
+
 func TestBotCommandSyncUsesStateIndex(t *testing.T) {
 	const bot = id.UserID("@bot:example.org")
 	s := newHicliTestService(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
@@ -212,4 +363,97 @@ func TestBotCommandSyncUsesStateIndex(t *testing.T) {
 	if len(s.botCommands) != 0 {
 		t.Fatal("command cache survived reset")
 	}
+}
+
+func TestMatchBotCommand(t *testing.T) {
+	const alpha, beta = id.UserID("@alpha:example.org"), id.UserID("@beta:example.org")
+	ban := BotCommand{Bot: alpha, EventContent: banCommand()}
+	rooms := BotCommand{Bot: alpha, EventContent: &cmdschema.EventContent{Command: "rooms", Parameters: []*cmdschema.Parameter{
+		{Key: "rest", Schema: cmdschema.PrimitiveTypeString.Schema(), Optional: true},
+	}}}
+	roomsAdd := BotCommand{Bot: alpha, EventContent: &cmdschema.EventContent{Command: "rooms add", Parameters: []*cmdschema.Parameter{
+		{Key: "room", Schema: cmdschema.PrimitiveTypeRoomAlias.Schema()},
+	}}}
+	gifAlpha := BotCommand{Bot: alpha, EventContent: &cmdschema.EventContent{Command: "gif"}}
+	gifBeta := BotCommand{Bot: beta, EventContent: &cmdschema.EventContent{Command: "gif"}}
+	cmds := []BotCommand{ban, gifAlpha, gifBeta, rooms, roomsAdd}
+
+	t.Run("arguments", func(t *testing.T) {
+		input := "/ban https://matrix.to/#/!target:example.org?via=second.example.org 42 --apply_to_policy @a:example.org @b:example.org"
+		content, err := matchBotCommand(cmds, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if content.Body != input || content.MsgType != event.MsgText {
+			t.Fatalf("body %q, type %q", content.Body, content.MsgType)
+		}
+		if content.Mentions == nil || len(content.Mentions.UserIDs) != 1 || content.Mentions.UserIDs[0] != alpha {
+			t.Fatalf("mentions = %+v, want only the bot", content.Mentions)
+		}
+		if content.MSC4391BotCommand.Command != "ban" {
+			t.Fatalf("command = %q", content.MSC4391BotCommand.Command)
+		}
+		var args map[string]any
+		if err := json.Unmarshal(content.MSC4391BotCommand.Arguments, &args); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]any{
+			"target_room":     map[string]any{"type": "room_id", "id": "!target:example.org", "via": []any{"second.example.org"}},
+			"timeout_seconds": float64(42),
+			"apply_to_policy": true,
+			"target_users":    []any{"@a:example.org", "@b:example.org"},
+		}
+		gotJSON, _ := json.Marshal(args)
+		wantJSON, _ := json.Marshal(want)
+		if string(gotJSON) != string(wantJSON) {
+			t.Fatalf("arguments = %s, want %s", gotJSON, wantJSON)
+		}
+		raw, _ := json.Marshal(content)
+		if !json.Valid(raw) || !strings.Contains(string(raw), `"org.matrix.msc4391.command":{"command":"ban"`) {
+			t.Fatalf("content = %s", raw)
+		}
+	})
+	t.Run("bad arguments", func(t *testing.T) {
+		_, err := matchBotCommand(cmds, "/ban not-a-room 42 @a:example.org")
+		var botErr *BotCommandError
+		if !errors.As(err, &botErr) || botErr.Kind != BotCmdErrArgs || botErr.Command.Command != "ban" {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("ambiguous", func(t *testing.T) {
+		_, err := matchBotCommand(cmds, "/gif")
+		var botErr *BotCommandError
+		if !errors.As(err, &botErr) || botErr.Kind != BotCmdErrAmbiguous || len(botErr.Bots) != 2 {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("named bot", func(t *testing.T) {
+		content, err := matchBotCommand(cmds, "/gif@beta:example.org")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !content.Mentions.Has(beta) || content.Mentions.Has(alpha) {
+			t.Fatalf("mentions = %+v, want beta", content.Mentions)
+		}
+	})
+	t.Run("longest name", func(t *testing.T) {
+		content, err := matchBotCommand(cmds, "/rooms add #room:example.org")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if content.MSC4391BotCommand.Command != "rooms add" {
+			t.Fatalf("command = %q", content.MSC4391BotCommand.Command)
+		}
+		content, err = matchBotCommand(cmds, "/rooms list")
+		if err != nil || content.MSC4391BotCommand.Command != "rooms" {
+			t.Fatalf("command = %v, err = %v", content, err)
+		}
+	})
+	t.Run("no match", func(t *testing.T) {
+		for _, input := range []string{"/banana", "/kick @a:example.org", "/gif@gamma:example.org"} {
+			if content, err := matchBotCommand(cmds, input); content != nil || err != nil {
+				t.Fatalf("%q matched: %v, %v", input, content, err)
+			}
+		}
+	})
 }
