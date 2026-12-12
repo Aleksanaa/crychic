@@ -15,7 +15,6 @@ import (
 
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
-	"crychic/internal/state"
 )
 
 // roomKeysAction is the open room key dialog: an export, or an import of
@@ -29,34 +28,6 @@ const roomKeysFileName = "crychic-keys.txt"
 
 func (s *settingsState) securityStatusGroup(cx *core.Scope) core.Node {
 	return s.app.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsSecurityGroupStatus(cx) }, nil,
-		s.app.adwActionRowFunc(cx, func() string { return locales.SettingsSecurityHomeserverConnection(cx) }, func() string {
-			connection := s.app.matrix.HomeserverConnection(s.accountSnapshot().HomeserverURL)
-			status := locales.SettingsSecurityPending(cx)
-			switch connection.TLS {
-			case matrix.HomeserverPlainHTTP:
-				status = locales.SettingsSecurityConnectionPlain(cx)
-			case matrix.HomeserverTLSUnconfirmed:
-				status = locales.SettingsSecurityCertificatePending(cx)
-			case matrix.HomeserverTLSVerified:
-				status = locales.SettingsSecurityConnectionEncrypted(cx)
-			case matrix.HomeserverTLSCertificateError:
-				status = locales.SettingsSecurityCertificateError(cx)
-			}
-			if connection.Host != "" {
-				return locales.SettingsSecurityConnectionSummary(cx, connection.Host, status)
-			}
-			return status
-		}, nil, nil),
-		s.app.adwActionRowFunc(cx, func() string { return locales.SettingsDevicesThisDevice(cx) }, func() string {
-			switch s.accountSnapshot().DeviceVerification {
-			case state.DeviceVerified:
-				return locales.TrustVerified(cx)
-			case state.DeviceUnverified:
-				return locales.TrustUnverified(cx)
-			default:
-				return locales.SettingsSecurityPending(cx)
-			}
-		}, nil, nil),
 		s.app.adwActionRowFunc(cx, func() string { return locales.SettingsSecurityCrossSigning(cx) }, func() string {
 			account := s.accountSnapshot()
 			if account.HasCrossSigning {

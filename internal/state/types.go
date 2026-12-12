@@ -611,7 +611,6 @@ type AccountState struct {
 	Initialized         bool
 	LoggedIn            bool
 	Verified            bool // Workspace is available, including while restoring a previous session.
-	DeviceVerification  DeviceVerificationStatus
 	VerificationChecked bool
 	HasCrossSigning     bool
 	HasSSSS             bool

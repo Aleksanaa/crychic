@@ -94,7 +94,6 @@ func (s *Service) recoverMissingSecrets(ctx context.Context) {
 	s.storeLocalAccount(s.client.Account)
 	s.store.WithLock(func(st *state.Store) {
 		st.Account.Verified = false
-		st.Account.DeviceVerification = state.DeviceVerified
 		st.Account.VerificationChecked = true
 		st.Account.HasCrossSigning = true
 		st.Account.HasSSSS = defaultKeyID != ""

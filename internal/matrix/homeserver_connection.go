@@ -27,11 +27,6 @@ const (
 	HomeserverTLSCertificateError
 )
 
-type HomeserverConnection struct {
-	Host string
-	TLS  HomeserverTLSStatus
-}
-
 type httpOrigin struct {
 	scheme, host, port string
 }
@@ -120,25 +115,25 @@ func verifiedTLSResponse(response *http.Response, origin httpOrigin) bool {
 	return false
 }
 
-// HomeserverConnection reports the configured host and the TLS observed on Matrix requests to it.
-func (s *Service) HomeserverConnection(rawURL string) HomeserverConnection {
+// HomeserverConnectionStatus reports the observed connection security for the supplied Matrix homeserver URL.
+func (s *Service) HomeserverConnectionStatus(rawURL string) HomeserverTLSStatus {
 	address, err := url.Parse(rawURL)
 	if err != nil || address.Hostname() == "" {
-		return HomeserverConnection{}
+		return HomeserverTLSUnknown
 	}
-	connection := HomeserverConnection{Host: address.Host}
 	switch address.Scheme {
 	case "http":
-		connection.TLS = HomeserverPlainHTTP
+		return HomeserverPlainHTTP
 	case "https":
-		connection.TLS = HomeserverTLSUnconfirmed
 		if s != nil {
 			if observer := s.homeserverTLS.Load(); observer != nil {
 				if observation := observer.last.Load(); observation != nil && observation.origin == originOf(address) {
-					connection.TLS = observation.status
+					return observation.status
 				}
 			}
 		}
+		return HomeserverTLSUnconfirmed
+	default:
+		return HomeserverTLSUnknown
 	}
-	return connection
 }

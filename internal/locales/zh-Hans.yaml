@@ -415,6 +415,11 @@ deviceSignedOut: "{count, plural, other {已登出 # 台设备}}"
 deviceRenameFailed: "无法重命名设备：{err}"
 settingsServerRefresh: 刷新服务器信息
 settingsServerGroupOverview: 概览
+settingsServerConnection: 连接安全
+settingsServerConnectionPlain: 未加密（HTTP）
+settingsServerConnectionEncrypted: HTTPS · 证书已验证
+settingsServerCertificatePending: HTTPS · 证书待验证
+settingsServerCertificateError: HTTPS · 证书验证失败
 settingsServerName: 服务器名
 settingsServerCopyName: 复制服务器名
 settingsServerCopiedName: 已复制服务器名
@@ -1329,12 +1334,6 @@ settingsSecurityLocalCredentials: 本机登录信息
 settingsSecurityLocalCredentialsProtected: 已启用安全存储
 settingsSecurityLocalCredentialsDisabled: 未启用安全存储
 settingsSecurityPending: 待确认
-settingsSecurityHomeserverConnection: 主服务器连接
-settingsSecurityConnectionSummary: "{host} · {status}"
-settingsSecurityConnectionPlain: 未加密（HTTP）
-settingsSecurityConnectionEncrypted: 已加密（HTTPS）
-settingsSecurityCertificatePending: 证书待验证
-settingsSecurityCertificateError: 证书验证失败
 settingsSecurityCrossSigning: 交叉签名
 settingsSecurityCrossSigningSetUp: 已设置
 settingsSecurityCrossSigningNotSetUp: 未设置

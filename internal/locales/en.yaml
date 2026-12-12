@@ -489,6 +489,11 @@ deviceSignedOut:
 deviceRenameFailed: "Could not rename device: {err}"
 settingsServerRefresh: Refresh server details
 settingsServerGroupOverview: Overview
+settingsServerConnection: Connection Security
+settingsServerConnectionPlain: Unencrypted (HTTP)
+settingsServerConnectionEncrypted: HTTPS · Certificate verified
+settingsServerCertificatePending: HTTPS · Certificate not yet verified
+settingsServerCertificateError: HTTPS · Certificate verification failed
 settingsServerName: Server Name
 settingsServerCopyName: Copy server name
 settingsServerCopiedName: Copied server name
@@ -1411,12 +1416,6 @@ settingsSecurityLocalCredentials: Saved Sign-In
 settingsSecurityLocalCredentialsProtected: Protected by secure storage
 settingsSecurityLocalCredentialsDisabled: Secure storage off
 settingsSecurityPending: Pending
-settingsSecurityHomeserverConnection: Homeserver Connection
-settingsSecurityConnectionSummary: "{host} · {status}"
-settingsSecurityConnectionPlain: Unencrypted (HTTP)
-settingsSecurityConnectionEncrypted: Encrypted (HTTPS)
-settingsSecurityCertificatePending: Certificate not yet verified
-settingsSecurityCertificateError: Certificate verification failed
 settingsSecurityCrossSigning: Cross-Signing
 settingsSecurityCrossSigningSetUp: Set up
 settingsSecurityCrossSigningNotSetUp: Not set up

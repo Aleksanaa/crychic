@@ -35,7 +35,6 @@ func (s *Service) handleEvent(raw any) {
 				verified = true
 			}
 			st.Account.Verified = verified
-			st.Account.DeviceVerification = deviceVerification
 			st.Account.VerificationChecked = evt.VerificationState.StateChecked
 			st.Account.HasCrossSigning = evt.VerificationState.HasCrossSigning || deviceVerification == state.DeviceVerified
 			st.Account.HasSSSS = evt.VerificationState.HasSSSS

@@ -78,7 +78,7 @@ func TestServerSettingsShowsDetails(t *testing.T) {
 	waitUntil(t, app, "server details loaded", func() bool { return slices.Contains(app.Texts(), "Synapse 1.120.0") })
 
 	requireTexts(t, app,
-		"example.org", "https://matrix.example.org", "None",
+		"example.org", "https://matrix.example.org", "Connection Security", "HTTPS · Certificate not yet verified", "None",
 		"v1.12", "2 features",
 		"10", "9, 10", "org.matrix.msc4289", "100.0 MB",
 		"OAuth 2.0 · Password", "https://auth.example.org/account",
@@ -159,7 +159,7 @@ func TestServerSettingsLocalizedAndProfileMovesHomeserver(t *testing.T) {
 	app.SetEnvironment(core.Environment{Locale: "zh-Hans"})
 	a.openSettingsTab("server")
 	waitUntil(t, app, "server details loaded", func() bool { return slices.Contains(app.Texts(), "example.org") })
-	requireTexts(t, app, "服务器", "概览", "主服务器", "未知")
+	requireTexts(t, app, "服务器", "概览", "主服务器", "连接安全", "HTTPS · 证书待验证", "未知")
 }
 
 func TestUserDetailsOpensServerDetails(t *testing.T) {
@@ -187,6 +187,9 @@ func TestUserDetailsOpensServerDetails(t *testing.T) {
 	app.Press(`role:dialog >> text:"Server"`)
 	waitUntil(t, app, "remote server loaded", func() bool { return slices.Contains(app.Texts(), "Conduit 0.9") })
 	requireTexts(t, app, "https://matrix.remote.org", "matrix.remote.org:443")
+	if app.Exists(`text:"Connection Security"`) {
+		t.Fatal("account connection security shown for a remote server")
+	}
 	if app.Exists(`text:"Capabilities"`) {
 		t.Fatal("capabilities shown for a remote server")
 	}

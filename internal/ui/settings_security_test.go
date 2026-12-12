@@ -67,34 +67,29 @@ func TestPrivacySecurityLocalCredentials(t *testing.T) {
 	}
 }
 
-func TestPrivacySecurityMatrixSummary(t *testing.T) {
+func TestPrivacySecurityKeepsCrossSigningSummary(t *testing.T) {
 	a, app := newMutualRoomsUITestApp(t, "")
 	a.store.WithLock(func(st *state.Store) {
 		st.Account.HomeserverURL = "https://matrix.example.org"
 	})
 	a.openSettingsTab("privacy")
 	app.Settle()
-	app.Find("text:matrix.example.org · Certificate not yet verified")
-	if views := app.Query("text:Verified"); len(views) > 0 {
-		t.Fatal("workspace restore was shown as device verification")
+	for _, label := range []string{"Homeserver Connection", "Connection Security", "This Device"} {
+		if app.Exists("text:" + label) {
+			t.Fatalf("%q still shown on Privacy & Security", label)
+		}
 	}
 
 	app.Post(func() {
 		a.store.WithLock(func(st *state.Store) {
-			st.Account.HomeserverURL = "http://matrix.example.org:8008"
-			st.Account.DeviceVerification = state.DeviceVerified
 			st.Account.HasCrossSigning = true
 		})
 		a.NotifyStateChanged()
 	})
 	app.Settle()
-	app.Find("text:matrix.example.org:8008 · Unencrypted (HTTP)")
-	app.Find("text:Verified")
 	app.Find("text:Set up")
 	app.SetEnvironment(core.Environment{Locale: "zh-Hans"})
 	app.Settle()
-	app.Find("text:matrix.example.org:8008 · 未加密（HTTP）")
-	app.Find("text:已验证")
 	app.Find("text:已设置")
 }
 

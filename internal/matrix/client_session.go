@@ -157,7 +157,6 @@ func (s *Service) LoadLocal(ctx context.Context) error {
 		deviceVerification := s.cachedDeviceVerification(ctx, acc.UserID)
 		s.store.WithLock(func(st *state.Store) {
 			if deviceVerification == state.DeviceVerified {
-				st.Account.DeviceVerification = deviceVerification
 				st.Account.HasCrossSigning = true
 			}
 			// If we already have a sync token or local verification secrets, open straight into the workspace.

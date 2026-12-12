@@ -58,19 +58,18 @@ func TestHomeserverConnectionObservesMatrixTLS(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if test.want != HomeserverPlainHTTP && service.HomeserverConnection(address).TLS != HomeserverTLSUnconfirmed {
+			if test.want != HomeserverPlainHTTP && service.HomeserverConnectionStatus(address) != HomeserverTLSUnconfirmed {
 				t.Fatal("HTTPS reported as confirmed without a request")
 			}
 			_, err = service.client.Client.Versions(mautrix.WithMaxRetries(context.Background(), 0))
 			if (err != nil) != (test.want == HomeserverTLSCertificateError) {
 				t.Fatalf("versions request: %v", err)
 			}
-			got := service.HomeserverConnection(address)
-			if got.TLS != test.want || got.Host != service.client.Client.HomeserverURL.Host {
-				t.Fatalf("connection = %+v, want TLS status %v", got, test.want)
+			if got := service.HomeserverConnectionStatus(address); got != test.want {
+				t.Fatalf("connection status = %v, want %v", got, test.want)
 			}
-			if got := service.HomeserverConnection("https://other.example.org"); got.TLS != HomeserverTLSUnconfirmed {
-				t.Fatalf("other homeserver status = %v, want unconfirmed", got.TLS)
+			if got := service.HomeserverConnectionStatus("https://other.example.org"); got != HomeserverTLSUnconfirmed {
+				t.Fatalf("other homeserver status = %v, want unconfirmed", got)
 			}
 		})
 	}

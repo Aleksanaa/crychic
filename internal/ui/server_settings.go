@@ -148,7 +148,7 @@ func (a *App) serverOverviewGroup(cx *core.Scope, info *matrix.ServerInfo) core.
 		}
 		return info.Discovery.IdentityServer
 	}
-	return a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsServerGroupOverview(cx) }, nil,
+	rows := []core.Node{
 		a.adwMonoActionRowFunc(cx,
 			func() string { return locales.SettingsServerName(cx) },
 			func() string { return serverName },
@@ -167,10 +167,30 @@ func (a *App) serverOverviewGroup(cx *core.Scope, info *matrix.ServerInfo) core.
 			}),
 			nil,
 		),
+	}
+	if !info.Remote {
+		rows = append(rows, a.adwActionRowFunc(cx, func() string { return locales.SettingsServerConnection(cx) }, func() string {
+			_ = a.rev.Get()
+			switch a.matrix.HomeserverConnectionStatus(homeserver) {
+			case matrix.HomeserverPlainHTTP:
+				return locales.SettingsServerConnectionPlain(cx)
+			case matrix.HomeserverTLSUnconfirmed:
+				return locales.SettingsServerCertificatePending(cx)
+			case matrix.HomeserverTLSVerified:
+				return locales.SettingsServerConnectionEncrypted(cx)
+			case matrix.HomeserverTLSCertificateError:
+				return locales.SettingsServerCertificateError(cx)
+			default:
+				return locales.SettingsServerUnknown(cx)
+			}
+		}, nil, nil))
+	}
+	rows = append(rows,
 		a.adwMonoActionRowFunc(cx, func() string { return locales.SettingsServerFederationHost(cx) }, federationHost, nil, nil),
 		a.adwMonoActionRowFunc(cx, func() string { return locales.SettingsServerSoftware(cx) }, software, nil, nil),
 		a.adwMonoActionRowFunc(cx, func() string { return locales.SettingsServerIdentityServer(cx) }, identityServer, nil, nil),
 	)
+	return a.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsServerGroupOverview(cx) }, nil, rows...)
 }
 
 func (a *App) serverProtocolGroup(cx *core.Scope, versions *matrix.ServerVersions, v *serverInfoView) core.Node {
