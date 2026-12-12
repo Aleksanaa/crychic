@@ -555,7 +555,7 @@ settingsDevModeOff: You have been evicted from developer mode!
 settingsDevModeOn: You are in developer mode again!
 settingsDevDiagnosticEnter: Restart in Diagnostic Mode
 settingsDevDiagnosticLeave: Restart in Normal Mode
-settingsDevDiagnosticDesc: Restart with detailed logs, performance recording, and a frame rate overlay
+settingsDevDiagnosticDesc: Restart with detailed logs, performance recording, and a frame rate overlay. Instrumentation adds rendering overhead, so avoid daily use and do not treat its performance as representative.
 settingsDevGroupMediaMemory: Media Cache in Memory
 settingsDevMediaMemorySize: Size Limit
 settingsDevMediaMemoryItems: Item Limit

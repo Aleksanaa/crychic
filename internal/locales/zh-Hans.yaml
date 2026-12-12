@@ -475,7 +475,7 @@ settingsDevModeOff: 你已被逐出开发者模式！
 settingsDevModeOn: 你重新进入开发者模式了！
 settingsDevDiagnosticEnter: 重启到诊断模式
 settingsDevDiagnosticLeave: 重启到正常模式
-settingsDevDiagnosticDesc: 重启并记录详细日志和性能数据，显示帧率
+settingsDevDiagnosticDesc: 重启并记录详细日志和性能数据，显示帧率。此模式会在渲染路径中加入采样，带来额外性能开销，请勿日常开启，也不要以此作为正常性能参考。
 settingsDevGroupMediaMemory: 内存中的媒体缓存
 settingsDevMediaMemorySize: 大小上限
 settingsDevMediaMemoryItems: 数量上限
