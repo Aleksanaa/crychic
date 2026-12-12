@@ -25,11 +25,12 @@ import (
 
 // App coordinates Crychic's UI with the Matrix backend.
 type App struct {
-	dirs       config.Dirs
-	prefsStore *config.PrefsStore
-	store      *state.Store
-	matrix     *matrix.Service
-	prof       *uiprof.Recorder
+	dirs           config.Dirs
+	prefsStore     *config.PrefsStore
+	store          *state.Store
+	matrix         *matrix.Service
+	createRoomHook func(context.Context, matrix.CreateRoomOptions) (id.RoomID, error)
+	prof           *uiprof.Recorder
 
 	scopeMu sync.RWMutex
 	rootCx  *core.Scope
@@ -591,6 +592,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.dlRev = core.NewSignal(cx, uint64(0))
 	a.ulRev = core.NewSignal(cx, uint64(0))
 
+	a.createRoomOpen = core.NewSignal(cx, false)
 	a.globalSearchOpen = core.NewSignal(cx, false)
 	a.globalSearchScope = core.NewSignal(cx, globalSearchScopeRooms)
 	a.settingsOpen = core.NewSignal(cx, false)
@@ -732,6 +734,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					},
 					a.searchDialog(cx),
 					a.globalSearchDialog(cx),
+					a.createRoomDialog(cx),
 					a.settingsDialog(cx),
 					a.roomKeysDialog(cx),
 					a.deviceDetailsDialog(cx),

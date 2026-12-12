@@ -846,6 +846,10 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 		return msgs.ErrAuthBrowserUnsupported()
 	case errors.Is(err, matrix.ErrAuthDeviceUnsupported):
 		return msgs.ErrAuthDeviceUnsupported()
+	case errors.Is(err, matrix.ErrRoomNameRequired):
+		return msgs.CreateRoomNameRequired()
+	case errors.Is(err, matrix.ErrRoomCreationUncertain):
+		return msgs.CreateRoomUncertain()
 	case errors.Is(err, matrix.ErrClientUnavailable):
 		return msgs.ErrClientUnavailable()
 	case errors.Is(err, matrix.ErrDirectoryTimeout):

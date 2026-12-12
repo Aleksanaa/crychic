@@ -53,7 +53,7 @@ func (a *App) chatComposer(cx *core.Scope, cs *composerState, currentRoom func()
 		if !cs.isMain() || a.threadPageOpen() || composerFocused.Get() || a.selectedRoom.Get() == "" {
 			return
 		}
-		if a.globalSearchOpen.Get() || a.settingsOpen.Get() || a.deleteTarget.Get() != nil || a.forwardTarget.Get() != nil || a.saveEmojiTarget.Get() != nil || a.leaveRoomTarget.Get() != "" {
+		if a.createRoomOpen.Get() || a.globalSearchOpen.Get() || a.settingsOpen.Get() || a.deleteTarget.Get() != nil || a.forwardTarget.Get() != nil || a.saveEmojiTarget.Get() != nil || a.leaveRoomTarget.Get() != "" {
 			return
 		}
 		a.pasteClipboardMediaIfPresent(cx, cs)

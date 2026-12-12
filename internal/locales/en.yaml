@@ -1458,3 +1458,14 @@ roomKeysImporting: Importing…
 roomKeysImported:
   message: "{imported} of {total, plural, one {# room key} other {# room keys}} imported"
   description: Toast after importing a key file; imported counts keys accepted out of total in the file.
+
+# Room creation
+createRoomTitle: New Room
+createRoomSubmit: Create Room
+createRoomPublic: Anyone Can Join
+createRoomEncrypted: End-to-End Encryption
+createRoomNameRequired: Enter a room name.
+createRoomUncertain: The creation result is unknown. Check your room list before trying again to avoid creating a duplicate.
+createRoomWaiting: Room created. Waiting for it to sync…
+createRoomCreated: Room created.
+createRoomOpen: Open Room
