@@ -181,7 +181,6 @@ type chatView struct {
 	roomGen          uint64
 	restored         bool
 	userDragging     bool
-	dragging         bool
 	userMoved        bool
 	viewportReady    bool
 	pendingRestore   bool
@@ -471,7 +470,6 @@ func (v *chatView) resetRoomStateLocked(nextRoomID id.RoomID) {
 	v.focusedSession = 0
 	v.restored = false
 	v.userDragging = false
-	v.dragging = false
 	v.userMoved = false
 	v.pendingRestore = false
 	v.lastSeenTailID = ""
@@ -2048,24 +2046,11 @@ func (v *chatView) noteUserScroll() {
 	}
 }
 
-// IsDragging reports whether the user is actively dragging the scroll bar or
-// scroll view (between OnDragStart and OnDragEnd / OnScrollEnd).
-func (v *chatView) IsDragging() bool {
-	if v == nil {
-		return false
-	}
-	v.mu.Lock()
-	dragging := v.dragging
-	v.mu.Unlock()
-	return dragging
-}
-
 // OnDragStart immediately yields any automatic transition to the user.
 func (v *chatView) OnDragStart(roomID id.RoomID) {
 	v.prof.Record(uiprof.ActorUser, "user.drag_start", string(roomID), nil)
 	v.mu.Lock()
 	v.userDragging = true
-	v.dragging = true
 	v.userMoved = true
 	v.noteUserScroll()
 	v.restored = true
@@ -2090,9 +2075,6 @@ func (v *chatView) OnDragEnd(roomID id.RoomID, ev core.ScrollEvent) {
 		"content_h": float32(ev.ContentSize.Height),
 		"stale":     ev.Stale,
 	})
-	v.mu.Lock()
-	v.dragging = false
-	v.mu.Unlock()
 	v.setDragHeld(false)
 }
 
@@ -2108,7 +2090,6 @@ func (v *chatView) OnScrollEnd() {
 	v.setDragHeld(false)
 	v.mu.Lock()
 	v.userDragging = false
-	v.dragging = false
 	rid := v.roomID
 	switch v.mode {
 	case chatModeAnimatingJump:

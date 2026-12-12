@@ -649,18 +649,18 @@ func (a *App) chatTimeline(
 		OnLayout: func(b core.Bounds) { timelineH = b.Size.Height },
 		OnMouseMove: func(e core.MouseEvent) {
 			if e.PressedButton != core.MouseButtonLeft {
-				a.clearMessageSelectionSuppress()
+				a.clearMessageSelectionPress()
 			}
 			if a.selectDragActive {
 				a.updateSelectionEdgeScroll(cx, e.Position.Y, timelineH, e.PressedButton)
 			}
 		},
-		OnMouseUp: func(core.MouseButtonEvent) {
-			a.clearMessageSelectionSuppress()
+		OnMouseUp: func(e core.MouseButtonEvent) {
+			a.handleMessageRowMouseUp(e)
 		},
 		OnMouseLeave: func(e core.MouseEvent) {
 			if e.PressedButton != core.MouseButtonLeft {
-				a.clearMessageSelectionSuppress()
+				a.clearMessageSelectionPress()
 			}
 			if a.selectDragActive {
 				a.updateSelectionEdgeScroll(cx, e.Position.Y, timelineH, e.PressedButton)
@@ -686,7 +686,6 @@ func (a *App) chatTimeline(
 					a.chatView.OnScroll(cx, ev)
 				},
 				OnScrollDragStart: func(core.ScrollEvent) {
-					a.cancelMessageSelectionDrag()
 					a.chatView.OnDragStart(a.selectedRoom.Get())
 				},
 				OnScrollDragEnd: func(ev core.ScrollEvent) {

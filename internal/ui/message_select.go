@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"maunium.net/go/mautrix/id"
@@ -18,40 +17,6 @@ import (
 	"crychic/internal/locales"
 	"crychic/internal/state"
 )
-
-func (a *App) isTimelineScrollDragging() bool {
-	return a.chatView != nil && a.chatView.IsDragging()
-}
-
-func (a *App) isMessageSelectionBlocked() bool {
-	return a.isTimelineScrollDragging() || a.openContextMenus > 0 || a.selectSuppressUntilRelease
-}
-
-func (a *App) noteContextMenuOpenChange(open bool, r base.Reason) {
-	if open {
-		a.openContextMenus++
-		a.cancelMessageSelectionDrag()
-		return
-	}
-	if a.openContextMenus > 0 {
-		a.openContextMenus--
-	}
-	if r == base.ReasonPressOutside {
-		a.selectSuppressUntilRelease = true
-		a.cancelMessageSelectionDrag()
-	}
-}
-
-func (a *App) clearMessageSelectionSuppress() {
-	a.selectSuppressUntilRelease = false
-}
-
-func (a *App) cancelMessageSelectionDrag() {
-	a.selectPendingAnchor = ""
-	if a.selectDragActive {
-		a.endSelectionDrag()
-	}
-}
 
 func (a *App) hasSelectedMessages() bool {
 	return a.selectionActive != nil && a.selectionActive.Get()
@@ -93,6 +58,7 @@ func (a *App) selectedMessageCount() int {
 
 func (a *App) clearMessageSelection() {
 	a.selectAnchor = ""
+	a.selectDownAnchor = ""
 	a.selectPendingAnchor = ""
 	a.selectDragActive = false
 	a.selectDragValue = false
@@ -106,7 +72,7 @@ func (a *App) clearMessageSelection() {
 }
 
 func (a *App) toggleMessageSelection(evID id.EventID) {
-	if evID == "" || a.selectedMsgs == nil || a.isMessageSelectionBlocked() {
+	if evID == "" || a.selectedMsgs == nil {
 		return
 	}
 	a.selectDragActive = false
@@ -143,9 +109,9 @@ func (a *App) startMessageSelection(cx *core.Scope, evID id.EventID) {
 // beginSelectionDrag starts a press-and-drag selection gesture in selection
 // mode. Toggling an unselected message paints selection ON across dragged rows;
 // toggling an already-selected message paints selection OFF.
-func (a *App) beginSelectionDrag(roomID id.RoomID, evID id.EventID) bool {
-	if evID == "" || a.selectedMsgs == nil || a.isMessageSelectionBlocked() {
-		return false
+func (a *App) beginSelectionDrag(roomID id.RoomID, evID id.EventID) {
+	if evID == "" || a.selectedMsgs == nil {
+		return
 	}
 	cur := a.selectedMsgs.GetUntracked()
 	base := make(map[id.EventID]bool, len(cur))
@@ -156,10 +122,10 @@ func (a *App) beginSelectionDrag(roomID id.RoomID, evID id.EventID) bool {
 	a.selectDragValue = !base[evID]
 	a.selectDragBase = base
 	a.applySelectionDragRange(roomID, evID)
-	return true
 }
 
 func (a *App) endSelectionDrag() {
+	a.selectDownAnchor = ""
 	a.selectPendingAnchor = ""
 	a.selectDragActive = false
 	a.selectDragBase = nil
@@ -229,17 +195,44 @@ func (a *App) updateSelectionEdgeScroll(cx *core.Scope, localY, viewportH core.P
 	cx.AfterFunc(16*time.Millisecond, tick)
 }
 
-// handleMessageRowMouseLeave arms drag-to-select when a left-button drag
-// leaves a message row's hover boundary. Selection mode activates once the
-// pointer actually crosses into another row so synthetic mouse-leave events
-// (such as clicking an image or link that opens a modal) never trigger it.
-func (a *App) handleMessageRowMouseLeave(roomID id.RoomID, evID id.EventID, e core.MouseEvent) {
-	if e.PressedButton != core.MouseButtonLeft {
-		a.selectSuppressUntilRelease = false
+func (a *App) clearMessageSelectionPress() {
+	a.selectDownAnchor = ""
+	a.selectPendingAnchor = ""
+}
+
+// handleMessageRowMouseDown records the message row where a left click-down
+// originated. Drag-to-select only arms when the pointer leaves that same row,
+// so drags originating elsewhere (scrollbars, context menus, sidebars, inputs,
+// or empty space) never trigger message selection.
+func (a *App) handleMessageRowMouseDown(roomID id.RoomID, evID id.EventID, e core.MouseButtonEvent) {
+	a.noteInput()
+	if e.Button != core.MouseButtonLeft || evID == "" || a.selectedMsgs == nil {
 		return
 	}
-	if a.isMessageSelectionBlocked() {
-		a.selectPendingAnchor = ""
+	if a.selectionActive != nil && a.selectionActive.GetUntracked() {
+		return
+	}
+	a.selectDownAnchor = evID
+	a.selectPendingAnchor = ""
+}
+
+func (a *App) handleMessageRowMouseUp(e core.MouseButtonEvent) {
+	if e.Button != core.MouseButtonLeft {
+		return
+	}
+	a.clearMessageSelectionPress()
+	if a.selectDragActive {
+		a.endSelectionDrag()
+	}
+}
+
+// handleMessageRowMouseLeave arms drag-to-select when a left-button drag that
+// began on this message row leaves its hover boundary. Selection mode activates
+// once the pointer actually crosses into another row so synthetic mouse-leave
+// events (such as clicking an image or link that opens a modal) never trigger it.
+func (a *App) handleMessageRowMouseLeave(roomID id.RoomID, evID id.EventID, e core.MouseEvent) {
+	if e.PressedButton != core.MouseButtonLeft {
+		a.clearMessageSelectionPress()
 		return
 	}
 	if evID == "" || a.selectedMsgs == nil || a.selectDragActive {
@@ -248,31 +241,30 @@ func (a *App) handleMessageRowMouseLeave(roomID id.RoomID, evID id.EventID, e co
 	if a.selectionActive != nil && a.selectionActive.GetUntracked() {
 		return
 	}
+	if a.selectDownAnchor != evID {
+		return
+	}
 	a.selectPendingAnchor = evID
 }
 
 func (a *App) handleMessageRowMouseEnter(cx *core.Scope, roomID id.RoomID, evID id.EventID, e core.MouseEvent) {
 	if e.PressedButton != core.MouseButtonLeft {
-		a.selectSuppressUntilRelease = false
-		a.selectPendingAnchor = ""
+		a.clearMessageSelectionPress()
 		if a.selectDragActive {
 			a.endSelectionDrag()
 		}
 		return
 	}
-	if a.isMessageSelectionBlocked() {
-		a.cancelMessageSelectionDrag()
-		return
-	}
 	if evID == "" {
 		return
 	}
-	if !a.selectDragActive && a.selectPendingAnchor != "" && evID != a.selectPendingAnchor {
+	if !a.selectDragActive && a.selectPendingAnchor != "" && a.selectDownAnchor == a.selectPendingAnchor && evID != a.selectPendingAnchor {
 		if a.selectionActive == nil || !a.selectionActive.GetUntracked() {
 			if cx != nil {
 				cx.ClearTextSelection()
 			}
 			a.selectAnchor = a.selectPendingAnchor
+			a.selectDownAnchor = ""
 			a.selectPendingAnchor = ""
 			a.selectDragActive = true
 			a.selectDragValue = true
@@ -280,7 +272,7 @@ func (a *App) handleMessageRowMouseEnter(cx *core.Scope, roomID id.RoomID, evID 
 			a.applySelectionDragRange(roomID, evID)
 			return
 		}
-		a.selectPendingAnchor = ""
+		a.clearMessageSelectionPress()
 	}
 	if a.selectDragActive && a.selectAnchor != "" {
 		a.applySelectionDragRange(roomID, evID)

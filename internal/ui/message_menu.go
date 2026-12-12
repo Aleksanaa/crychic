@@ -208,20 +208,7 @@ func (a *App) adwMessageContextMenu(
 	showPicker := core.NewSignal(cx, false)
 	selectionMenu := core.NewSignal(cx, false)
 
-	var trackedOpen bool
-	setTrackedOpen := func(open bool, r base.Reason) {
-		if open == trackedOpen {
-			return
-		}
-		trackedOpen = open
-		a.noteContextMenuOpenChange(open, r)
-	}
-	cx.Cleanup(func() {
-		setTrackedOpen(false, 0)
-	})
-
 	closeMenu := func() {
-		setTrackedOpen(false, 0)
 		menuOpen.Set(false)
 		showPicker.Set(false)
 	}
@@ -255,7 +242,6 @@ func (a *App) adwMessageContextMenu(
 				m := msgAt()
 				selectionMenu.Set(a.hasSelectedMessages() && m != nil && a.isMessageSelected(m.EventID))
 			}
-			setTrackedOpen(open, r)
 			menuOpen.Set(open)
 			if !open {
 				showPicker.Set(false)
