@@ -212,7 +212,6 @@ func main() {
 				return
 			}
 			initializing = true
-			app.SetStartupLoading()
 			startupWG.Go(func() {
 				local, err := matrix.NewService(dirs, log, store, cacheStore, app.NotifyStateChanged, secrets)
 				if err == nil {
@@ -253,8 +252,11 @@ func main() {
 				})
 			})
 		}
-		app.SetStartupLoading()
-		app.SetStartupRetry(initialize)
+		app.SetStartupPending()
+		app.SetStartupRetry(func() {
+			app.SetStartupLoading()
+			initialize()
+		})
 		nsgo.SetMainView(cx, app.Root)
 		app.InstallTray(cx)
 		cx.Post(initialize)

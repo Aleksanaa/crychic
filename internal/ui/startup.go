@@ -4,11 +4,23 @@
 package ui
 
 import (
+	"time"
+
 	"github.com/nsgo-dev/nsgo/core"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 
 	"crychic/internal/locales"
 )
+
+const (
+	startupPending       = "pending"
+	startupProgressDelay = 200 * time.Millisecond
+)
+
+// SetStartupPending holds the app on its window background until startup completes or progress is shown. Call it before Root.
+func (a *App) SetStartupPending() {
+	a.startupMode = startupPending
+}
 
 func (a *App) startupView(cx *core.Scope) core.Node {
 	return core.View{

@@ -495,6 +495,13 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.rootCx = cx
 	a.scopeMu.Unlock()
 	a.startupState = core.NewSignal(cx, a.startupMode)
+	if a.startupMode == startupPending {
+		cx.AfterFunc(startupProgressDelay, func() {
+			if a.startupState.Get() == startupPending {
+				a.SetStartupLoading()
+			}
+		})
+	}
 	a.initThemeSignals(cx, prefs)
 	cx.SetTheme(BuildThemeFor(prefs.ColorScheme, prefs.Accent))
 	cx.SetAppearance(coreAppearance(prefs.Appearance))
@@ -709,7 +716,12 @@ func (a *App) Root(cx *core.Scope) core.Node {
 							return core.Show{
 								When: func() bool { return a.startupState.Get() == "ready" },
 								Then: func(cx *core.Scope) core.Node { return a.loginView(cx) },
-								Else: func(cx *core.Scope) core.Node { return a.startupView(cx) },
+								Else: func(cx *core.Scope) core.Node {
+									return core.Show{
+										When: func() bool { return a.startupState.Get() != startupPending },
+										Then: a.startupView,
+									}
+								},
 							}
 						},
 					},
