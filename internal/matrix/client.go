@@ -253,6 +253,13 @@ func (s *Service) openClient(ctx context.Context, secrets SecretStore) error {
 		s.sqlDB = nil
 		return fmt.Errorf("upgrade client db: %w", err)
 	}
+	if secrets != nil {
+		if err := s.client.DB.Account.EncryptTokens(ctx, pickleKey); err != nil {
+			_ = sqlDB.Close()
+			s.sqlDB = nil
+			return fmt.Errorf("protect account tokens: %w", err)
+		}
+	}
 	if err := ensureSearchIndex(ctx, sqlDB); err != nil {
 		_ = sqlDB.Close()
 		s.sqlDB = nil
