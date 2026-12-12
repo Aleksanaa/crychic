@@ -52,7 +52,6 @@ func (s *Service) cacheEvents(roomID id.RoomID, groups ...[]*database.Event) {
 				continue
 			}
 			s.eventCache.Put(ev.RowID, ev)
-			s.cacheStateEventLocked(roomID, ev)
 		}
 	}
 }

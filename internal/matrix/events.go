@@ -172,6 +172,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 				delete(s.memberNames, rid)
 				delete(s.powerLevels, rid)
 				delete(s.createEvents, rid)
+				delete(s.botCommands, rid)
 				delete(s.joinRules, rid)
 				delete(s.roomJoinRules, rid)
 				delete(s.roomMediaPreview, rid)
@@ -212,9 +213,19 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 				}
 				localEvents[ev.RowID] = ev
 				s.eventCache.Put(ev.RowID, ev)
-				s.cacheStateEventLocked(roomID, ev)
-				addTarget(threadRoots, roomID, threadRootOf(ev))
+				currentState := false
 				if ev.StateKey != nil {
+					rowID, ok := sr.State[ev.GetType()][*ev.StateKey]
+					currentState = ok && rowID == ev.RowID
+				}
+				if currentState {
+					s.cacheStateEventLocked(roomID, ev)
+				}
+				if ev.Type == event.StateMSC4391BotCommand.Type && ev.RedactedBy != "" {
+					s.botCommands.redact(roomID, ev.ID)
+				}
+				addTarget(threadRoots, roomID, threadRootOf(ev))
+				if currentState {
 					switch ev.Type {
 					case event.StateMember.Type, event.StatePowerLevels.Type, event.StateCreate.Type:
 						memberStateChanged = true
@@ -699,7 +710,6 @@ func (s *Service) ingestPagination(roomID id.RoomID, resp *jsoncmd.PaginationRes
 	for _, ev := range resp.Events {
 		if ev != nil {
 			s.eventCache.Put(ev.RowID, ev)
-			s.cacheStateEventLocked(roomID, ev)
 		}
 	}
 	s.mu.Unlock()

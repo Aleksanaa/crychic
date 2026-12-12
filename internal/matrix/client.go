@@ -102,6 +102,7 @@ type Service struct {
 	memberNames       map[id.RoomID]map[id.UserID]memberMeta
 	powerLevels       map[id.RoomID]*event.PowerLevelsEventContent
 	createEvents      map[id.RoomID]*event.Event
+	botCommands       botCommandCache
 	joinRules         map[id.RoomID]event.JoinRule
 	roomJoinRules     map[id.RoomID]event.JoinRule
 	roomMediaPreview  map[id.RoomID]state.MediaPreviewConfig
@@ -150,6 +151,7 @@ func NewService(dirs config.Dirs, log zerolog.Logger, store *state.Store, cacheS
 		memberNames:            make(map[id.RoomID]map[id.UserID]memberMeta),
 		powerLevels:            make(map[id.RoomID]*event.PowerLevelsEventContent),
 		createEvents:           make(map[id.RoomID]*event.Event),
+		botCommands:            make(botCommandCache),
 		joinRules:              make(map[id.RoomID]event.JoinRule),
 		canonicalAliases:       make(map[id.RoomID]event.CanonicalAliasEventContent),
 		eventCache:             newEventLRU(maxCachedEvents),

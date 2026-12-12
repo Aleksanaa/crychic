@@ -98,6 +98,7 @@ func (s *Service) clearMemoryCaches() {
 	clear(s.memberNames)
 	clear(s.powerLevels)
 	clear(s.createEvents)
+	clear(s.botCommands)
 	clear(s.joinRules)
 	clear(s.roomJoinRules)
 	clear(s.roomMediaPreview)
@@ -183,6 +184,8 @@ func (s *Service) cacheStateEventLocked(roomID id.RoomID, ev *database.Event) {
 				pl.CreateEvent = createEvt
 			}
 		}
+	case event.StateMSC4391BotCommand.Type:
+		s.botCommands.apply(roomID, ev)
 	case event.StatePowerLevels.Type:
 		var pl event.PowerLevelsEventContent
 		if err := json.Unmarshal(ev.Content, &pl); err == nil {
