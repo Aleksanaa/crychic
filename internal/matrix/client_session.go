@@ -327,6 +327,7 @@ func (s *Service) loadInitialFromDB(ctx context.Context) {
 	s.loadInvitePermissionConfig(ctx)
 	s.loadRecentEmoji(ctx)
 	s.loadMediaPreviewConfig(ctx)
+	s.loadKeyBackupPref(ctx)
 	s.loadRevealedMedia(ctx)
 	go s.fetchServerCapabilities(ctx)
 	s.mu.Lock()

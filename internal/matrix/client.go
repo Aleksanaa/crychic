@@ -56,6 +56,10 @@ type Service struct {
 	// ignoredUsers is read by convertEvent, which also runs under the store lock.
 	ignoredUsers   atomic.Pointer[map[id.UserID]struct{}]
 	mediaPreviewMu sync.Mutex
+	// keyBackupPrefMu serializes key backup choice writes; keyBackupPrefs is
+	// guarded by the store lock.
+	keyBackupPrefMu sync.Mutex
+	keyBackupPrefs  keyBackupPrefs
 
 	readSaveMu        sync.Mutex
 	pendingReadPos    map[id.RoomID]state.ReadPosition

@@ -660,7 +660,21 @@ type AccountState struct {
 	RecentEmoji []string
 	SyncStatus  string
 	SyncError   string
+	// KeyBackup is the account's room key backup choice shared between
+	// clients. It records what the user chose, not what this device does.
+	KeyBackup KeyBackupPreference
 }
+
+// KeyBackupPreference is a room key backup choice shared between clients
+// (MSC4287).
+type KeyBackupPreference uint8
+
+const (
+	// KeyBackupUnset: no client has recorded a valid choice.
+	KeyBackupUnset KeyBackupPreference = iota
+	KeyBackupOn
+	KeyBackupOff
+)
 
 // MediaPreviewValue is one property of a media preview config. The empty
 // value means the event leaves the property unset.

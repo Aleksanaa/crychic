@@ -121,6 +121,8 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 			st.Account.BlockInvites = false
 			s.setRecentEmojiSyncedLocked(st, nil)
 			st.Account.MediaPreview = state.MediaPreviewConfig{}
+			s.keyBackupPrefs = keyBackupPrefs{}
+			st.Account.KeyBackup = state.KeyBackupUnset
 		})
 		s.loadReadPositions(context.Background())
 		s.loadRevealedMedia(context.Background())
@@ -443,6 +445,7 @@ func (s *Service) applySyncComplete(syncEvt *jsoncmd.SyncComplete) (addedInvites
 		s.applyRecentEmojiLocked(st, syncEvt.AccountData)
 		unignored = applyIgnoredUserListLocked(s, st, syncEvt.AccountData)
 		applyMediaPreviewConfigLocked(st, syncEvt.AccountData)
+		s.applyKeyBackupPrefLocked(st, syncEvt.AccountData)
 		addedInvites, removedInvites = applyInvitesLocked(st, syncEvt)
 		st.RebuildSpacesLocked()
 	})
