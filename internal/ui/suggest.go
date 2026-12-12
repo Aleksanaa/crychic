@@ -35,10 +35,18 @@ type composerSuggestItem struct {
 	IsSpace     bool
 }
 
-func slashCommandSuggestItems(cx *core.Scope, query string) []composerSuggestItem {
-	msgs := locales.For(cx)
+// slashSuggestItems lists the built-in slash commands and the commands of
+// the room's bots that match query. Built-in commands come first, as they
+// take precedence when both share a name.
+func (a *App) slashSuggestItems(cx *core.Scope, roomID id.RoomID, query string) []composerSuggestItem {
 	q := strings.ToLower(strings.TrimSpace(query))
-	var prefix, other []composerSuggestItem
+	prefix, other := builtinSlashSuggestItems(cx, q)
+	botPrefix, botOther := a.botCommandSuggestItems(roomID, q)
+	return slices.Concat(prefix, botPrefix, other, botOther)
+}
+
+func builtinSlashSuggestItems(cx *core.Scope, q string) (prefix, other []composerSuggestItem) {
+	msgs := locales.For(cx)
 	for _, cmd := range matrix.SlashCommands {
 		usage, desc := formatSlashCommandMeta(msgs, cmd.Name)
 		ins := "/" + cmd.Name
@@ -64,7 +72,7 @@ func slashCommandSuggestItems(cx *core.Scope, query string) []composerSuggestIte
 			other = append(other, item)
 		}
 	}
-	return append(prefix, other...)
+	return prefix, other
 }
 
 func (a *App) mentionSuggestItems(roomID id.RoomID, query string) []composerSuggestItem {
@@ -268,19 +276,23 @@ func (a *App) composerSuggestPopup(
 		return suggest.Open() && len(itemsMemo.Get()) > 0
 	}
 
-	// Reset highlight to the first item whenever the trigger or query changes.
+	var previousItems []composerSuggestItem
+	var previousQuery, previousTrigger string
 	cx.Effect(func() {
-		_ = suggest.Open()
-		_ = suggest.Trigger()
-		_ = suggest.Query()
+		query, trigger := suggest.Query(), suggest.Trigger()
 		items := itemsMemo.Get()
 		cx.Untrack(func() {
-			if len(items) == 0 {
-				highlight.Set(0)
-				return
+			next := 0
+			index := highlight.GetUntracked()
+			if query == previousQuery && trigger == previousTrigger && index < len(previousItems) {
+				id := previousItems[index].ID
+				if found := slices.IndexFunc(items, func(item composerSuggestItem) bool { return item.ID == id }); found >= 0 {
+					next = found
+				}
 			}
-			highlight.Set(0)
+			highlight.Set(next)
 		})
+		previousItems, previousQuery, previousTrigger = items, query, trigger
 	})
 
 	stepHighlight := func(delta int) {

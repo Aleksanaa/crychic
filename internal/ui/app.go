@@ -143,6 +143,9 @@ type App struct {
 	accountManagementFn       func(ctx context.Context) (*matrix.AccountManagement, error)
 	deleteOwnDevicesFn        func(ctx context.Context, deviceIDs []id.DeviceID, auth *matrix.DeviceAuth) error
 
+	// botCommandsFn replaces matrix.Service.BotCommands in tests.
+	botCommandsFn func(id.RoomID) []matrix.BotCommand
+
 	// Optional hook used in tests to supply MSC2545 custom emoji packs without a live DB.
 	customEmojiPacksFn func(id.RoomID) []state.CustomEmojiPack
 	stickerPacksFn     func(id.RoomID) []state.CustomEmojiPack

@@ -32,7 +32,7 @@ func (a *App) chatComposer(cx *core.Scope, cs *composerState, currentRoom func()
 	})
 	suggest := core.NewSuggest(cx, core.SuggestOptions{
 		Triggers: []core.SuggestTrigger{
-			{Text: "/", AtStart: true},
+			{Text: "/", AtStart: true, AllowSpaces: true},
 			{Text: "@"},
 			{Text: "#"},
 		},
@@ -585,7 +585,7 @@ func (a *App) chatComposer(cx *core.Scope, cs *composerState, currentRoom func()
 			a.composerSuggestPopup(cx, suggest, func(trigger, query string) []composerSuggestItem {
 				switch trigger {
 				case "/":
-					return slashCommandSuggestItems(cx, query)
+					return a.slashSuggestItems(cx, a.selectedRoom.Get(), query)
 				case "@":
 					return a.mentionSuggestItems(a.selectedRoom.Get(), query)
 				case "#":
