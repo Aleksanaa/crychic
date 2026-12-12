@@ -24,6 +24,7 @@ import (
 func (s *Service) handleEvent(raw any) {
 	switch evt := raw.(type) {
 	case *jsoncmd.ClientState:
+		deviceVerification := s.deviceVerificationFromClientState(evt)
 		s.store.WithLock(func(st *state.Store) {
 			st.Account.Initialized = evt.Initialized
 			st.Account.LoggedIn = evt.IsLoggedIn
@@ -34,8 +35,9 @@ func (s *Service) handleEvent(raw any) {
 				verified = true
 			}
 			st.Account.Verified = verified
+			st.Account.DeviceVerification = deviceVerification
 			st.Account.VerificationChecked = evt.VerificationState.StateChecked
-			st.Account.HasCrossSigning = evt.VerificationState.HasCrossSigning
+			st.Account.HasCrossSigning = evt.VerificationState.HasCrossSigning || deviceVerification == state.DeviceVerified
 			st.Account.HasSSSS = evt.VerificationState.HasSSSS
 			st.Account.UserID = evt.UserID
 			st.Account.DeviceID = evt.DeviceID

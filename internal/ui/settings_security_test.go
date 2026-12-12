@@ -12,6 +12,7 @@ import (
 
 	"crychic/internal/config"
 	"crychic/internal/matrix"
+	"crychic/internal/state"
 )
 
 type testCredentialStore map[string]string
@@ -38,14 +39,14 @@ func TestPrivacySecurityLocalCredentials(t *testing.T) {
 		status   string
 		statusZH string
 	}{
-		{"system storage", make(testCredentialStore), "Protected by system secure storage", "由系统安全存储保护"},
-		{"no system storage", nil, "System secure storage is not in use", "未使用系统安全存储"},
+		{"system storage", make(testCredentialStore), "Protected by secure storage", "已启用安全存储"},
+		{"no system storage", nil, "Secure storage off", "未启用安全存储"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			a, app := newMutualRoomsUITestApp(t, "")
 			a.openSettingsTab("privacy")
 			app.Settle()
-			app.Find("text:Protection status unknown")
+			app.Find("text:Saved Sign-In")
 
 			service, err := matrix.NewService(config.Dirs{Data: t.TempDir()}, zerolog.Nop(), a.store, nil, a.NotifyStateChanged, tt.store)
 			if err != nil {
@@ -64,6 +65,37 @@ func TestPrivacySecurityLocalCredentials(t *testing.T) {
 			app.Find("text:" + tt.statusZH)
 		})
 	}
+}
+
+func TestPrivacySecurityMatrixSummary(t *testing.T) {
+	a, app := newMutualRoomsUITestApp(t, "")
+	a.store.WithLock(func(st *state.Store) {
+		st.Account.HomeserverURL = "https://matrix.example.org"
+	})
+	a.openSettingsTab("privacy")
+	app.Settle()
+	app.Find("text:matrix.example.org · Certificate not yet verified")
+	if views := app.Query("text:Verified"); len(views) > 0 {
+		t.Fatal("workspace restore was shown as device verification")
+	}
+
+	app.Post(func() {
+		a.store.WithLock(func(st *state.Store) {
+			st.Account.HomeserverURL = "http://matrix.example.org:8008"
+			st.Account.DeviceVerification = state.DeviceVerified
+			st.Account.HasCrossSigning = true
+		})
+		a.NotifyStateChanged()
+	})
+	app.Settle()
+	app.Find("text:matrix.example.org:8008 · Unencrypted (HTTP)")
+	app.Find("text:Verified")
+	app.Find("text:Set up")
+	app.SetEnvironment(core.Environment{Locale: "zh-Hans"})
+	app.Settle()
+	app.Find("text:matrix.example.org:8008 · 未加密（HTTP）")
+	app.Find("text:已验证")
+	app.Find("text:已设置")
 }
 
 func TestPrivacySecurityCompactNavigationAndScrolling(t *testing.T) {

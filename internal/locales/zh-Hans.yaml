@@ -1325,10 +1325,19 @@ lastExitToast: Crychic 上次意外退出
 lastExitSave: 保存报告…
 lastExitSaveFailed: "无法保存报告：{err}"
 settingsSecurityGroupStatus: 安全状态
-settingsSecurityLocalCredentials: 本机登录凭据
-settingsSecurityLocalCredentialsProtected: 由系统安全存储保护
-settingsSecurityLocalCredentialsDisabled: 未使用系统安全存储
-settingsSecurityLocalCredentialsUnknown: 保护状态未知
+settingsSecurityLocalCredentials: 本机登录信息
+settingsSecurityLocalCredentialsProtected: 已启用安全存储
+settingsSecurityLocalCredentialsDisabled: 未启用安全存储
+settingsSecurityPending: 待确认
+settingsSecurityHomeserverConnection: 主服务器连接
+settingsSecurityConnectionSummary: "{host} · {status}"
+settingsSecurityConnectionPlain: 未加密（HTTP）
+settingsSecurityConnectionEncrypted: 已加密（HTTPS）
+settingsSecurityCertificatePending: 证书待验证
+settingsSecurityCertificateError: 证书验证失败
+settingsSecurityCrossSigning: 交叉签名
+settingsSecurityCrossSigningSetUp: 已设置
+settingsSecurityCrossSigningNotSetUp: 未设置
 settingsSecurityGroupRoomKeys: 房间密钥
 settingsSecurityRoomKeysDesc: 密钥文件可让其他设备读取你的加密消息历史
 settingsSecurityExportKeys: 导出房间密钥

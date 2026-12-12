@@ -598,11 +598,20 @@ type Member struct {
 	ColorIndex  int
 }
 
+type DeviceVerificationStatus uint8
+
+const (
+	DeviceVerificationUnknown DeviceVerificationStatus = iota
+	DeviceUnverified
+	DeviceVerified
+)
+
 // AccountState summarizes the authenticated Matrix session.
 type AccountState struct {
 	Initialized         bool
 	LoggedIn            bool
-	Verified            bool
+	Verified            bool // Workspace is available, including while restoring a previous session.
+	DeviceVerification  DeviceVerificationStatus
 	VerificationChecked bool
 	HasCrossSigning     bool
 	HasSSSS             bool

@@ -38,6 +38,7 @@ type Service struct {
 	secrets SecretStore
 
 	localCredentialProtection atomic.Uint32
+	homeserverTLS             atomic.Pointer[homeserverTLSObserver]
 
 	media    *MediaManager
 	verifier *verifier
@@ -182,6 +183,7 @@ func NewLocalService(store *state.Store) *Service {
 
 func (s *Service) openClient(ctx context.Context, secrets SecretStore) error {
 	s.localCredentialProtection.Store(uint32(LocalCredentialProtectionUnknown))
+	s.homeserverTLS.Store(nil)
 	pickleKey, err := loadOrCreatePickleKey(filepath.Join(s.dirs.Data, "pickle.key"), secrets)
 	if err != nil {
 		return fmt.Errorf("pickle key: %w", err)
@@ -214,6 +216,7 @@ func (s *Service) openClient(ctx context.Context, secrets SecretStore) error {
 	s.client.Crypto.SendKeysMinTrust = sendKeysMinTrust
 	s.client.LogoutFunc = s.Logout
 	s.client.Client.UserAgent = userAgent()
+	s.observeHomeserverTLS(s.client.Client)
 	s.seedInitialPresence()
 	s.client.Client.Syncer = &presenceSyncer{
 		inner:      s.client.Client.Syncer,
