@@ -37,6 +37,8 @@ type Service struct {
 	client  *hicli.HiClient
 	secrets SecretStore
 
+	localCredentialProtection atomic.Uint32
+
 	media    *MediaManager
 	verifier *verifier
 
@@ -179,6 +181,7 @@ func NewLocalService(store *state.Store) *Service {
 }
 
 func (s *Service) openClient(ctx context.Context, secrets SecretStore) error {
+	s.localCredentialProtection.Store(uint32(LocalCredentialProtectionUnknown))
 	pickleKey, err := loadOrCreatePickleKey(filepath.Join(s.dirs.Data, "pickle.key"), secrets)
 	if err != nil {
 		return fmt.Errorf("pickle key: %w", err)
@@ -253,17 +256,20 @@ func (s *Service) openClient(ctx context.Context, secrets SecretStore) error {
 		s.sqlDB = nil
 		return fmt.Errorf("upgrade client db: %w", err)
 	}
+	protection := LocalCredentialProtectionDisabled
 	if secrets != nil {
 		if err := s.client.DB.Account.EncryptTokens(ctx, pickleKey); err != nil {
 			_ = sqlDB.Close()
 			s.sqlDB = nil
 			return fmt.Errorf("protect account tokens: %w", err)
 		}
+		protection = LocalCredentialProtectionSystemStorage
 	}
 	if err := ensureSearchIndex(ctx, sqlDB); err != nil {
 		_ = sqlDB.Close()
 		s.sqlDB = nil
 		return fmt.Errorf("init search index: %w", err)
 	}
+	s.localCredentialProtection.Store(uint32(protection))
 	return nil
 }

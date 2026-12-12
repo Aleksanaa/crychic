@@ -13,6 +13,18 @@ import (
 	"strings"
 )
 
+type LocalCredentialProtection uint32
+
+const (
+	LocalCredentialProtectionUnknown LocalCredentialProtection = iota
+	LocalCredentialProtectionDisabled
+	LocalCredentialProtectionSystemStorage
+)
+
+func (s *Service) LocalCredentialProtection() LocalCredentialProtection {
+	return LocalCredentialProtection(s.localCredentialProtection.Load())
+}
+
 type profileSecrets struct {
 	SecretStore
 	prefix string

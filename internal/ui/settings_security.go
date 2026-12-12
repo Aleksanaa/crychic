@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 
 	"crychic/internal/locales"
+	"crychic/internal/matrix"
 )
 
 // roomKeysAction is the open room key dialog: an export, or an import of
@@ -24,6 +25,23 @@ type roomKeysAction struct {
 }
 
 const roomKeysFileName = "crychic-keys.txt"
+
+func (s *settingsState) securityStatusGroup(cx *core.Scope) core.Node {
+	return s.app.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsSecurityGroupStatus(cx) }, nil,
+		s.app.adwActionRowFunc(cx, func() string { return locales.SettingsSecurityLocalCredentials(cx) }, func() string {
+			_ = s.app.rev.Get()
+			if service := s.app.matrix; service != nil {
+				switch service.LocalCredentialProtection() {
+				case matrix.LocalCredentialProtectionSystemStorage:
+					return locales.SettingsSecurityLocalCredentialsProtected(cx)
+				case matrix.LocalCredentialProtectionDisabled:
+					return locales.SettingsSecurityLocalCredentialsDisabled(cx)
+				}
+			}
+			return locales.SettingsSecurityLocalCredentialsUnknown(cx)
+		}, nil, nil),
+	)
+}
 
 func (s *settingsState) roomKeysGroup(cx *core.Scope) core.Node {
 	chevron := func() core.Node {

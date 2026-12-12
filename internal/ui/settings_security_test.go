@@ -8,9 +8,63 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/rs/zerolog"
 
 	"crychic/internal/config"
+	"crychic/internal/matrix"
 )
+
+type testCredentialStore map[string]string
+
+func (store testCredentialStore) Get(account string) (string, bool, error) {
+	value, found := store[account]
+	return value, found, nil
+}
+
+func (store testCredentialStore) Set(account, value string) error {
+	store[account] = value
+	return nil
+}
+
+func (store testCredentialStore) Delete(account string) error {
+	delete(store, account)
+	return nil
+}
+
+func TestPrivacySecurityLocalCredentials(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		store    matrix.SecretStore
+		status   string
+		statusZH string
+	}{
+		{"system storage", make(testCredentialStore), "Protected by system secure storage", "由系统安全存储保护"},
+		{"no system storage", nil, "System secure storage is not in use", "未使用系统安全存储"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a, app := newMutualRoomsUITestApp(t, "")
+			a.openSettingsTab("privacy")
+			app.Settle()
+			app.Find("text:Protection status unknown")
+
+			service, err := matrix.NewService(config.Dirs{Data: t.TempDir()}, zerolog.Nop(), a.store, nil, a.NotifyStateChanged, tt.store)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(service.Stop)
+			app.Post(func() {
+				a.BindMatrix(service)
+				a.NotifyStateChanged()
+			})
+			app.Settle()
+			app.Find("text:" + tt.status)
+
+			app.SetEnvironment(core.Environment{Locale: "zh-Hans"})
+			app.Settle()
+			app.Find("text:" + tt.statusZH)
+		})
+	}
+}
 
 func TestPrivacySecurityCompactNavigationAndScrolling(t *testing.T) {
 	a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), loggedInStoreForI18nTest())
