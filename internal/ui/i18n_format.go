@@ -808,6 +808,16 @@ func formatMatrixError(msgs locales.Messages, err error) string {
 			return msgs.ErrCmdRawMsgJSON()
 		}
 	}
+	var botErr *matrix.BotCommandError
+	if errors.As(err, &botErr) {
+		cmd := botErr.Command.Command
+		switch botErr.Kind {
+		case matrix.BotCmdErrArgs, matrix.BotCmdErrAmbiguousAliases:
+			return msgs.ErrCmdUsage(cmd+string(botErr.Command.Bot), botCommandUsage(botErr.Command))
+		case matrix.BotCmdErrAmbiguous:
+			return msgs.ErrBotCmdAmbiguous(cmd, string(botErr.Command.Bot))
+		}
+	}
 	var tooLarge *matrix.UploadTooLargeError
 	if errors.As(err, &tooLarge) {
 		return msgs.ErrUploadTooLarge(formatByteSize(tooLarge.Size), formatByteSize(tooLarge.Limit))

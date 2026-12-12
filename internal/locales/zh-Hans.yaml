@@ -722,6 +722,7 @@ cmdFeedbackOutboundSessionReset: 已重置发送加密会话
 # Common client-side errors
 errCmdUsage: "用法：/{cmd} {usage}"
 errCmdUnknown: "未知命令 /{cmd}（使用 // 发送普通斜杠）"
+errBotCmdAmbiguous: "多个机器人提供 /{cmd}，请指明其中一个，例如 /{cmd}{bot}"
 errCmdRawMsgJSON: "/rawmsg 需要一个 JSON 对象"
 errCmdRawMsgJSONDetail: "/rawmsg 需要一个 JSON 对象：{err}"
 errClientUnavailable: 客户端不可用

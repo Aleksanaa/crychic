@@ -203,6 +203,7 @@ var Parameters = map[string][]string{
 	"CmdFeedbackUnbanned":               {"target"},
 	"ErrCmdUsage":                       {"cmd", "usage"},
 	"ErrCmdUnknown":                     {"cmd"},
+	"ErrBotCmdAmbiguous":                {"cmd", "bot"},
 	"ErrCmdRawMsgJSONDetail":            {"err"},
 	"ErrAuthUnreachable":                {"server", "err"},
 	"ErrAuthNoLoginMethod":              {"server"},
@@ -491,6 +492,7 @@ type Translation struct {
 	CmdFeedbackUnbanned               func(target string) string
 	ErrCmdUsage                       func(cmd string, usage string) string
 	ErrCmdUnknown                     func(cmd string) string
+	ErrBotCmdAmbiguous                func(cmd string, bot string) string
 	ErrCmdRawMsgJSONDetail            func(err string) string
 	ErrAuthUnreachable                func(server string, err string) string
 	ErrAuthNoLoginMethod              func(server string) string
@@ -3352,6 +3354,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ErrCmdUnknown != nil {
 		s.ErrCmdUnknown = t.ErrCmdUnknown
+	}
+	if t.ErrBotCmdAmbiguous != nil {
+		s.ErrBotCmdAmbiguous = t.ErrBotCmdAmbiguous
 	}
 	if t.ErrCmdRawMsgJSONDetail != nil {
 		s.ErrCmdRawMsgJSONDetail = t.ErrCmdRawMsgJSONDetail
@@ -12225,6 +12230,33 @@ func (msgs Messages) ErrCmdUnknown(cmd string) string {
 			return "Unknown command /" + msgs.arg(cmd) + " (use // to send a literal slash)"
 		case "zh-Hans":
 			return "未知命令 /" + cmd + "（使用 // 发送普通斜杠）"
+		}
+	}
+}
+
+// ErrBotCmdAmbiguous says "Several bots offer /{cmd}. Name one, as in /{cmd}{bot}"
+// in the language the app shows under cx.
+func ErrBotCmdAmbiguous(cx *core.Scope, cmd string, bot string) string {
+	return For(cx).ErrBotCmdAmbiguous(cmd, bot)
+}
+
+// ErrBotCmdAmbiguous is the package's ErrBotCmdAmbiguous in the language of msgs.
+func (msgs Messages) ErrBotCmdAmbiguous(cmd string, bot string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ErrBotCmdAmbiguous(cmd, bot))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if s != nil {
+			if f := (*s)[lang].ErrBotCmdAmbiguous; f != nil {
+				return f(cmd, bot)
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Several bots offer /" + msgs.arg(cmd) + ". Name one, as in /" + msgs.arg(cmd) + msgs.arg(bot)
+		case "zh-Hans":
+			return "多个机器人提供 /" + cmd + "，请指明其中一个，例如 /" + cmd + bot
 		}
 	}
 }

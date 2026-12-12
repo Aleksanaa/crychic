@@ -802,6 +802,7 @@ cmdFeedbackOutboundSessionReset: Outbound encryption session reset
 # Common client-side errors
 errCmdUsage: "Usage: /{cmd} {usage}"
 errCmdUnknown: "Unknown command /{cmd} (use // to send a literal slash)"
+errBotCmdAmbiguous: "Several bots offer /{cmd}. Name one, as in /{cmd}{bot}"
 errCmdRawMsgJSON: "/rawmsg expects a JSON object"
 errCmdRawMsgJSONDetail: "/rawmsg expects a JSON object: {err}"
 errClientUnavailable: Client unavailable
