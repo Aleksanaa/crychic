@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -20,18 +21,49 @@ import (
 	"maunium.net/go/mautrix/id"
 )
 
-func loadOrCreatePickleKey(path string) ([]byte, error) {
-	if raw, err := os.ReadFile(path); err == nil && len(raw) >= 32 {
-		if decoded, err := hex.DecodeString(strings.TrimSpace(string(raw))); err == nil && len(decoded) >= 32 {
-			return decoded, nil
-		}
-		return raw[:32], nil
+func readPickleKey(path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
 	}
-	key := make([]byte, 32)
+	if len(raw) == 32 {
+		return raw, nil
+	}
+	decoded, err := hex.DecodeString(strings.TrimSpace(string(raw)))
+	if err != nil || len(decoded) != 32 {
+		return nil, errors.New("invalid pickle key: expected 32 raw bytes or 64 hexadecimal digits")
+	}
+	return decoded, nil
+}
+
+func loadOrCreatePickleKey(path string) ([]byte, error) {
+	key, err := readPickleKey(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		return key, err
+	}
+	key = make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, []byte(hex.EncodeToString(key)), 0o600); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".pickle-key-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if _, err := tmp.WriteString(hex.EncodeToString(key)); err != nil {
+		return nil, err
+	}
+	if err := tmp.Sync(); err != nil {
+		return nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+	// Publishing with a link preserves a key another process already created.
+	if err := os.Link(tmp.Name(), path); errors.Is(err, os.ErrExist) {
+		return readPickleKey(path)
+	} else if err != nil {
 		return nil, err
 	}
 	return key, nil
