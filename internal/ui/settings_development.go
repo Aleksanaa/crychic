@@ -18,6 +18,14 @@ func (s *settingsState) developmentPage(pageCx *core.Scope) core.Node {
 		Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
 		Children: []core.Node{
 			s.app.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsDevGroupTools(pageCx) }, nil,
+				s.app.adwSwitchRowFunc(
+					pageCx,
+					func() string { return locales.SettingsDevShowMessageProperties(pageCx) },
+					nil,
+					s.app.showMessageProperties.Get,
+					nil,
+					s.app.setShowMessageProperties,
+				),
 				s.app.adwActionRowFunc(
 					pageCx,
 					func() string {

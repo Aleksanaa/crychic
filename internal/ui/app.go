@@ -57,6 +57,7 @@ type App struct {
 	notifyPrefs                *core.Signal[config.NotificationPrefs]
 	recentReactions            *core.Signal[[]string]
 	developerMode              *core.Signal[bool]
+	showMessageProperties      *core.Signal[bool]
 	presenceMode               *core.Signal[config.PresenceMode]
 	autoAwayMinutes            *core.Signal[int]
 	privateReadReceipts        *core.Signal[bool]
@@ -533,6 +534,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.roomNotifyRev = core.NewSignal(cx, uint64(0))
 	a.recentReactions = core.NewSignalFunc(cx, prefs.RecentReactions, nil)
 	a.developerMode = core.NewSignal(cx, prefs.DeveloperMode)
+	a.showMessageProperties = core.NewSignal(cx, prefs.ShowMessageProperties)
 	a.presenceMode = core.NewSignal(cx, prefs.PresenceMode)
 	a.autoAwayMinutes = core.NewSignal(cx, prefs.AutoAwayMinutes)
 	a.privateReadReceipts = core.NewSignal(cx, prefs.PrivateReadReceipts)

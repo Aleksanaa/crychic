@@ -204,8 +204,7 @@ type Preferences struct {
 	LastDirectoryServer string            `json:"last_directory_server,omitempty"`
 	Notifications       NotificationPrefs `json:"notifications"`
 	// DeveloperMode is on by default; tapping Version in About five times toggles it.
-	DeveloperMode bool `json:"developer_mode"`
-	// ShowMessageProperties is the setting DeveloperMode replaced, read only to migrate it.
+	DeveloperMode              bool         `json:"developer_mode"`
 	ShowMessageProperties      bool         `json:"show_message_properties,omitempty"`
 	PresenceMode               PresenceMode `json:"presence_mode,omitempty"`
 	AutoAwayMinutes            int          `json:"auto_away_minutes"`
@@ -366,10 +365,6 @@ func LoadPreferences(configDir string) Preferences {
 	case AccentDefault, AccentBlue, AccentLavender, AccentMauve, AccentPink, AccentRed, AccentPeach, AccentYellow, AccentGreen, AccentTeal:
 	default:
 		prefs.Accent = AccentDefault
-	}
-	if prefs.ShowMessageProperties {
-		prefs.DeveloperMode = true
-		prefs.ShowMessageProperties = false
 	}
 	prefs.Language = strings.TrimSpace(prefs.Language)
 	if prefs.MediaCacheMB < 128 || prefs.MediaCacheMB > 8192 {

@@ -550,6 +550,7 @@ settingsAboutAckMatrix: "We also build on {gomuks} as the foundation of our Matr
 settingsAboutAckInspiration: "While designing Crychic, we drew inspiration from {telegram}, {sable}, {fractal}, and {element} for various user interactions that make the app friendlier to use."
 settingsAboutAckThanks: "Thank you all!"
 settingsDevGroupTools: Developer Tools
+settingsDevShowMessageProperties: Show message properties in right-click menu
 settingsDevModeOff: You have been evicted from developer mode!
 settingsDevModeOn: You are in developer mode again!
 settingsDevDiagnosticEnter: Restart in Diagnostic Mode

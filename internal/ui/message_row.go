@@ -285,7 +285,7 @@ func (a *App) messageRow(cx *core.Scope, slot *chatRowSlot, highlighter textview
 
 	propertiesMenuItem := core.Show{
 		When: func() bool {
-			if a.developerMode == nil || !a.developerMode.Get() {
+			if !a.canShowMessageProperties() {
 				return false
 			}
 			m := msgAt()

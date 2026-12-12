@@ -35,6 +35,21 @@ func (a *App) setDeveloperMode(on bool) {
 	})
 }
 
+func (a *App) setShowMessageProperties(on bool) {
+	if a.showMessageProperties == nil {
+		return
+	}
+	a.showMessageProperties.Set(on)
+	a.prefsStore.Save(func(p *config.Preferences) {
+		p.ShowMessageProperties = on
+	})
+}
+
+func (a *App) canShowMessageProperties() bool {
+	return a.developerMode != nil && a.developerMode.Get() &&
+		a.showMessageProperties != nil && a.showMessageProperties.Get()
+}
+
 func (a *App) setPrivateReadReceipts(on bool) {
 	if a.privateReadReceipts == nil {
 		return

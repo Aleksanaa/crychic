@@ -470,6 +470,7 @@ settingsAboutAckMatrix: "我们也以 {gomuks} 作为 Matrix 状态管理的基�
 settingsAboutAckInspiration: "在开发过程中，我们借鉴了 {telegram}、{sable}、{fractal} 和 {element} 的诸多交互设计，让应用对用户更加友好。"
 settingsAboutAckThanks: "感谢各位的支持与贡献！"
 settingsDevGroupTools: 开发者工具
+settingsDevShowMessageProperties: 在右键菜单中显示消息属性
 settingsDevModeOff: 你已被逐出开发者模式！
 settingsDevModeOn: 你重新进入开发者模式了！
 settingsDevDiagnosticEnter: 重启到诊断模式
