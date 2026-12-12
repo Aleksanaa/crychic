@@ -598,13 +598,44 @@ type Member struct {
 	ColorIndex  int
 }
 
-type DeviceVerificationStatus uint8
+type SignatureStatus uint8
 
 const (
-	DeviceVerificationUnknown DeviceVerificationStatus = iota
-	DeviceUnverified
-	DeviceVerified
+	SignatureUnknown SignatureStatus = iota
+	SignatureMissing
+	SignatureValid
 )
+
+// MatrixTrustChain contains public keys and locally checked signature relationships.
+type MatrixTrustChain struct {
+	Loaded                   bool
+	MasterKey                id.Ed25519
+	FirstMasterKey           id.Ed25519
+	SelfSigningKey           id.Ed25519
+	DeviceKey                id.Ed25519
+	SelfSigningSignature     SignatureStatus
+	DeviceSignature          SignatureStatus
+	MasterKeyDeviceSignature SignatureStatus
+}
+
+func (c MatrixTrustChain) MasterKeyChanged() bool {
+	return c.MasterKey != "" && c.FirstMasterKey != "" && c.MasterKey != c.FirstMasterKey
+}
+
+func (c MatrixTrustChain) DeviceTrust() id.TrustState {
+	switch {
+	case !c.Loaded || c.DeviceKey == "":
+		return id.TrustStateUnknownDevice
+	case c.SelfSigningSignature != SignatureValid || c.DeviceSignature != SignatureValid:
+		return id.TrustStateUnset
+	case c.MasterKeyDeviceSignature == SignatureValid:
+		return id.TrustStateCrossSignedVerified
+	case c.MasterKeyChanged():
+		return id.TrustStateCrossSignedUntrusted
+	default:
+		return id.TrustStateCrossSignedTOFU
+	}
+}
 
 // AccountState summarizes the authenticated Matrix session.
 type AccountState struct {
@@ -613,6 +644,7 @@ type AccountState struct {
 	Verified            bool // Workspace is available, including while restoring a previous session.
 	VerificationChecked bool
 	HasCrossSigning     bool
+	TrustChain          MatrixTrustChain
 	HasSSSS             bool
 	BlockInvites        bool
 	IgnoredUsers        []id.UserID

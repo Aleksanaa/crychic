@@ -5,54 +5,96 @@ package matrix
 
 import (
 	"context"
+	"crypto/ed25519"
+	"fmt"
 
-	"go.mau.fi/gomuks/pkg/hicli/jsoncmd"
+	"go.mau.fi/gomuks/pkg/hicli"
+	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/state"
 )
 
-func (s *Service) deviceVerificationFromClientState(evt *jsoncmd.ClientState) state.DeviceVerificationStatus {
-	if !evt.IsLoggedIn {
-		return state.DeviceVerificationUnknown
+func (s *Service) ownTrustChain(ctx context.Context, client *hicli.HiClient, userID id.UserID) state.MatrixTrustChain {
+	chain, err := readOwnTrustChain(ctx, client, userID)
+	if err != nil {
+		s.log.Warn().Err(err).Msg("Failed to read Matrix trust chain")
 	}
-	if evt.IsVerified {
-		return state.DeviceVerified
-	}
-	// A device signature can already be present while key backup or key transfer is pending.
-	cached := s.cachedDeviceVerification(context.Background(), evt.UserID)
-	if cached == state.DeviceVerified {
-		return cached
-	}
-	if evt.VerificationState.StateChecked {
-		if !evt.VerificationState.HasCrossSigning {
-			return state.DeviceUnverified
-		}
-		return cached
-	}
-	return state.DeviceVerificationUnknown
+	return chain
 }
 
-func (s *Service) cachedDeviceVerification(ctx context.Context, userID id.UserID) state.DeviceVerificationStatus {
-	if s.client == nil || s.client.Crypto.GetAccount() == nil {
-		return state.DeviceVerificationUnknown
+func readOwnTrustChain(ctx context.Context, client *hicli.HiClient, userID id.UserID) (state.MatrixTrustChain, error) {
+	if client == nil || userID == "" {
+		return state.MatrixTrustChain{}, nil
 	}
-	keys, err := s.client.CryptoStore.GetCrossSigningKeys(ctx, userID)
+	account := client.Crypto.GetAccount()
+	if account == nil {
+		return state.MatrixTrustChain{}, nil
+	}
+	chain := state.MatrixTrustChain{DeviceKey: publicSigningKey(account.SigningKey())}
+	store := client.CryptoStore
+	err := store.DB.DoTxn(ctx, &dbutil.TxnOptions{ReadOnly: true}, func(ctx context.Context) error {
+		keys, err := store.GetCrossSigningKeys(ctx, userID)
+		if err != nil {
+			return fmt.Errorf("read cross-signing keys: %w", err)
+		}
+		master := keys[id.XSUsageMaster]
+		chain.MasterKey, chain.FirstMasterKey = publicSigningKey(master.Key), publicSigningKey(master.First)
+		chain.SelfSigningKey = publicSigningKey(keys[id.XSUsageSelfSigning].Key)
+
+		readLink := func(signer, subject id.Ed25519) (state.SignatureStatus, error) {
+			if signer == "" || subject == "" {
+				return state.SignatureUnknown, nil
+			}
+			valid, err := store.IsKeySignedBy(ctx, userID, subject, userID, signer)
+			if err != nil {
+				return state.SignatureUnknown, err
+			}
+			if valid {
+				return state.SignatureValid, nil
+			}
+			return state.SignatureMissing, nil
+		}
+		if chain.SelfSigningSignature, err = readLink(chain.MasterKey, chain.SelfSigningKey); err != nil {
+			return fmt.Errorf("read signature on self-signing key: %w", err)
+		}
+		if chain.DeviceSignature, err = readLink(chain.SelfSigningKey, chain.DeviceKey); err != nil {
+			return fmt.Errorf("read signature on device key: %w", err)
+		}
+		if chain.MasterKeyDeviceSignature, err = readLink(chain.DeviceKey, chain.MasterKey); err != nil {
+			return fmt.Errorf("read signature on master key: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		s.log.Debug().Err(err).Msg("Failed to read local cross-signing keys")
-		return state.DeviceVerificationUnknown
+		return state.MatrixTrustChain{DeviceKey: chain.DeviceKey}, err
 	}
-	selfSigning := keys[id.XSUsageSelfSigning].Key
-	if selfSigning == "" {
-		return state.DeviceVerificationUnknown
+	chain.Loaded = true
+	return chain, nil
+}
+
+func publicSigningKey(key id.Ed25519) id.Ed25519 {
+	if len(key.Bytes()) == ed25519.PublicKeySize {
+		return key
 	}
-	verified, err := s.client.CryptoStore.IsKeySignedBy(ctx, userID, s.client.Crypto.GetAccount().SigningKey(), userID, selfSigning)
+	return ""
+}
+
+func (s *Service) refreshOwnTrustChain(ctx context.Context, client *hicli.HiClient, userID id.UserID) {
+	chain, err := readOwnTrustChain(ctx, client, userID)
 	if err != nil {
-		s.log.Debug().Err(err).Msg("Failed to read local device signature")
-		return state.DeviceVerificationUnknown
+		s.log.Warn().Err(err).Msg("Failed to refresh Matrix trust chain")
+		return
 	}
-	if verified {
-		return state.DeviceVerified
+	changed := false
+	s.store.WithLock(func(st *state.Store) {
+		if !s.loggingOut.Load() && st.Account.UserID == userID &&
+			st.Account.TrustChain.DeviceKey == chain.DeviceKey && st.Account.TrustChain != chain {
+			st.Account.TrustChain = chain
+			changed = true
+		}
+	})
+	if changed {
+		s.notify()
 	}
-	return state.DeviceUnverified
 }

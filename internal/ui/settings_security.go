@@ -15,6 +15,7 @@ import (
 
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
+	"crychic/internal/state"
 )
 
 // roomKeysAction is the open room key dialog: an export, or an import of
@@ -28,16 +29,23 @@ const roomKeysFileName = "crychic-keys.txt"
 
 func (s *settingsState) securityStatusGroup(cx *core.Scope) core.Node {
 	return s.app.adwPreferencesGroupFunc(cx, func() string { return locales.SettingsSecurityGroupStatus(cx) }, nil,
-		s.app.adwActionRowFunc(cx, func() string { return locales.SettingsSecurityCrossSigning(cx) }, func() string {
+		s.app.adwActionRowFunc(cx, func() string { return locales.SettingsSecurityMatrixEncryption(cx) }, func() string {
 			account := s.accountSnapshot()
-			if account.HasCrossSigning {
+			chain := account.TrustChain
+			switch {
+			case chain.MasterKeyChanged() && chain.MasterKeyDeviceSignature != state.SignatureValid:
+				return locales.SettingsSecurityMasterKeyChanged(cx)
+			case chain.MasterKey != "" || account.HasCrossSigning:
 				return locales.SettingsSecurityCrossSigningSetUp(cx)
-			}
-			if account.VerificationChecked {
+			case account.VerificationChecked:
 				return locales.SettingsSecurityCrossSigningNotSetUp(cx)
+			default:
+				return locales.SettingsSecurityPending(cx)
 			}
-			return locales.SettingsSecurityPending(cx)
-		}, nil, nil),
+		}, adwRowTrailingIcon(core.Icon{
+			SVG:       lucide.ChevronRight(),
+			StyleFunc: func() core.Style { return core.Style{FontSize: 15, Color: s.app.palette().Subtext1} },
+		}), func() { s.matrixEncryptionOpen.Set(true) }),
 		s.app.adwActionRowFunc(cx, func() string { return locales.SettingsSecurityLocalCredentials(cx) }, func() string {
 			_ = s.app.rev.Get()
 			if service := s.app.matrix; service != nil {

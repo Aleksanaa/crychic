@@ -13,6 +13,7 @@ import (
 
 	"crychic/internal/locales"
 	"crychic/internal/matrix"
+	"crychic/internal/state"
 )
 
 // deviceInactiveAfter matches the inactivity threshold of other Matrix clients.
@@ -63,6 +64,20 @@ func (a *App) getOwnDevices(ctx context.Context) ([]matrix.OwnDeviceInfo, error)
 		return nil, matrix.ErrClientUnavailable
 	}
 	return a.matrix.GetOwnDevices(ctx)
+}
+
+func (a *App) ownDeviceTrust(device matrix.OwnDeviceInfo) id.TrustState {
+	if !device.IsCurrent || a.matrix == nil {
+		return device.TrustState
+	}
+	_ = a.rev.Get()
+	trust := id.TrustStateUnknownDevice
+	a.store.WithRLock(func(st *state.Store) {
+		if st.Account.DeviceID == device.DeviceID {
+			trust = st.Account.TrustChain.DeviceTrust()
+		}
+	})
+	return trust
 }
 
 func (a *App) refreshOwnDevices(cx *core.Scope) {

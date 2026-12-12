@@ -179,9 +179,12 @@ func (s *Service) GetOwnDevices(ctx context.Context) ([]OwnDeviceInfo, error) {
 			}
 		}
 	}
-	if resp.CurrentDevice != nil {
-		encByID[resp.CurrentDevice.DeviceID] = resp.CurrentDevice
-	}
+	currentTrust := id.TrustStateUnknownDevice
+	s.store.WithRLock(func(st *state.Store) {
+		if st.Account.DeviceID == currentID {
+			currentTrust = st.Account.TrustChain.DeviceTrust()
+		}
+	})
 
 	out := make([]OwnDeviceInfo, 0, len(resp.Devices))
 	for _, d := range resp.Devices {
@@ -198,7 +201,13 @@ func (s *Service) GetOwnDevices(ctx context.Context) ([]OwnDeviceInfo, error) {
 		if info.DisplayName == "" {
 			info.DisplayName = string(d.DeviceID)
 		}
-		if enc, ok := encByID[d.DeviceID]; ok && enc != nil {
+		if info.IsCurrent {
+			info.TrustState = currentTrust
+			info.Verified = isTrustedState(currentTrust)
+			if resp.CurrentDevice != nil {
+				info.Fingerprint = resp.CurrentDevice.Fingerprint
+			}
+		} else if enc := encByID[d.DeviceID]; enc != nil {
 			info.Fingerprint = enc.Fingerprint
 			info.TrustState = enc.Trust
 			info.Verified = isTrustedState(enc.Trust)

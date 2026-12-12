@@ -1334,9 +1334,20 @@ settingsSecurityLocalCredentials: 本机登录信息
 settingsSecurityLocalCredentialsProtected: 已启用安全存储
 settingsSecurityLocalCredentialsDisabled: 未启用安全存储
 settingsSecurityPending: 待确认
-settingsSecurityCrossSigning: 交叉签名
-settingsSecurityCrossSigningSetUp: 已设置
-settingsSecurityCrossSigningNotSetUp: 未设置
+settingsSecurityMatrixEncryption: Matrix 加密
+settingsSecurityCrossSigningSetUp: 已设置交叉签名
+settingsSecurityCrossSigningNotSetUp: 尚未设置交叉签名
+settingsSecurityMasterKey: 账户主密钥
+settingsSecurityFirstMasterKey: 最初的账户主密钥
+settingsSecuritySelfSigningKey: 设备签名密钥
+settingsSecurityDeviceKey: 此设备的密钥
+settingsSecurityMasterKeyChanged: 账户主密钥已更换
+settingsSecurityNewMasterKeySigned: 此设备已签署新密钥
+settingsSecurityNewMasterKeyPending: 新密钥待此设备签署
+settingsSecuritySignatureValid: 签名有效
+settingsSecuritySignatureMissing: 缺少签名
+settingsSecurityCopyFingerprint: "复制指纹：{keyName}"
+settingsSecurityCopiedFingerprint: 已复制指纹
 settingsSecurityGroupRoomKeys: 房间密钥
 settingsSecurityRoomKeysDesc: 密钥文件可让其他设备读取你的加密消息历史
 settingsSecurityExportKeys: 导出房间密钥

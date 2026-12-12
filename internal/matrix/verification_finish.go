@@ -92,8 +92,10 @@ func (s *Service) recoverMissingSecrets(ctx context.Context) {
 		StateChecked:    true,
 	}
 	s.storeLocalAccount(s.client.Account)
+	chain := s.ownTrustChain(ctx, s.client, s.client.Account.UserID)
 	s.store.WithLock(func(st *state.Store) {
 		st.Account.Verified = false
+		st.Account.TrustChain = chain
 		st.Account.VerificationChecked = true
 		st.Account.HasCrossSigning = true
 		st.Account.HasSSSS = defaultKeyID != ""
@@ -127,6 +129,7 @@ func (s *Service) finishSelfVerification(ctx context.Context) error {
 	if err = mach.SignOwnDevice(ctx, mach.OwnIdentity()); err != nil {
 		return fmt.Errorf("sign own device: %w", err)
 	}
+	s.refreshOwnTrustChain(ctx, s.client, mach.Client.UserID)
 	return s.startVerifiedSession(ctx)
 }
 

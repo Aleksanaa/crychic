@@ -167,7 +167,7 @@ func (a *App) ownDeviceRow(cx *core.Scope, d matrix.OwnDeviceInfo) core.Node {
 					},
 				},
 			},
-			deviceShieldIcon(a, d.Verified),
+			a.deviceShieldIcon(d),
 			adwRowTrailingIcon(core.Icon{
 				SVG: lucide.ChevronRight(),
 				StyleFunc: func() core.Style {

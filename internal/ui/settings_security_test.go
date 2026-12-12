@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/rs/zerolog"
+	"maunium.net/go/mautrix/id"
 
 	"crychic/internal/config"
 	"crychic/internal/matrix"
@@ -87,10 +88,58 @@ func TestPrivacySecurityKeepsCrossSigningSummary(t *testing.T) {
 		a.NotifyStateChanged()
 	})
 	app.Settle()
-	app.Find("text:Set up")
+	app.Find("text:Cross-signing set up")
 	app.SetEnvironment(core.Environment{Locale: "zh-Hans"})
 	app.Settle()
-	app.Find("text:已设置")
+	app.Find("text:已设置交叉签名")
+}
+
+func TestMatrixEncryptionDetailsShowsTrustChain(t *testing.T) {
+	const master id.Ed25519 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	const selfSigning id.Ed25519 = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
+	const device id.Ed25519 = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA"
+	for _, test := range []struct {
+		name  string
+		width core.Points
+	}{
+		{"desktop", 1000}, {"compact", 390},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := loggedInStoreForI18nTest()
+			store.WithLock(func(st *state.Store) {
+				st.Account.TrustChain = state.MatrixTrustChain{
+					Loaded: true, MasterKey: master, FirstMasterKey: master, SelfSigningKey: selfSigning, DeviceKey: device,
+					SelfSigningSignature: state.SignatureValid, DeviceSignature: state.SignatureMissing,
+				}
+			})
+			a := NewApp(config.Dirs{}, config.NewPrefsStore("", config.DefaultPreferences()), store)
+			app := nsgotest.Start(t, a.Root, nsgotest.Size(test.width, 700))
+			a.openSettingsTab("privacy")
+			app.Settle()
+			if test.name == "compact" {
+				app.Press(`text:"Privacy & Security"`)
+			}
+			app.Press(`text:"Matrix Encryption"`)
+			app.Settle()
+			requireTexts(t, app, "Account Master Key", master.Fingerprint(), "Device Signing Key", "Signature verified", "Signature missing", "This Device’s Key")
+			app.Press("label:Copy fingerprint: Account Master Key")
+			if app.Clipboard != master.Fingerprint() {
+				t.Fatalf("clipboard = %q, want master key fingerprint", app.Clipboard)
+			}
+			app.Post(func() {
+				store.WithLock(func(st *state.Store) {
+					st.Account.TrustChain.FirstMasterKey = device
+				})
+				a.NotifyStateChanged()
+			})
+			app.SetEnvironment(core.Environment{Locale: "zh-Hans"})
+			app.Settle()
+			requireTexts(t, app, "Matrix 加密", "账户主密钥已更换", "最初的账户主密钥", "新密钥待此设备签署", "签名有效", "缺少签名")
+			app.Press("label:返回")
+			app.Settle()
+			app.Find("text:本机登录信息")
+		})
+	}
 }
 
 func TestPrivacySecurityCompactNavigationAndScrolling(t *testing.T) {

@@ -130,43 +130,45 @@ type settingsState struct {
 	versionTaps    int
 	lastVersionTap time.Time
 
-	cacheStats          *core.Signal[cacheStatsSnapshot]
-	editingName         *core.Signal[bool]
-	displayNameInput    *core.Signal[string]
-	savingName          *core.Signal[bool]
-	statusInput         *core.Signal[string]
-	savingStatus        *core.Signal[bool]
-	timeZoneInput       *core.Signal[string]
-	savingTimeZone      *core.Signal[bool]
-	timeZoneErr         *core.Signal[string]
-	timeZoneDirty       bool
-	uploadingAvatar     *core.Signal[bool]
-	savingBlockInvites  *core.Signal[bool]
-	pendingBlockInvites *core.Signal[*bool]
-	serverView          *serverInfoView
-	confirmLogout       *core.Signal[bool]
-	compactShowPage     *core.Signal[bool]
+	cacheStats           *core.Signal[cacheStatsSnapshot]
+	editingName          *core.Signal[bool]
+	displayNameInput     *core.Signal[string]
+	savingName           *core.Signal[bool]
+	statusInput          *core.Signal[string]
+	savingStatus         *core.Signal[bool]
+	timeZoneInput        *core.Signal[string]
+	savingTimeZone       *core.Signal[bool]
+	timeZoneErr          *core.Signal[string]
+	timeZoneDirty        bool
+	uploadingAvatar      *core.Signal[bool]
+	savingBlockInvites   *core.Signal[bool]
+	pendingBlockInvites  *core.Signal[*bool]
+	serverView           *serverInfoView
+	confirmLogout        *core.Signal[bool]
+	compactShowPage      *core.Signal[bool]
+	matrixEncryptionOpen *core.Signal[bool]
 }
 
 func newSettingsState(cx *core.Scope, a *App) *settingsState {
 	s := &settingsState{
-		app:                 a,
-		cx:                  cx,
-		cacheStats:          core.NewSignal(cx, cacheStatsSnapshot{}),
-		editingName:         core.NewSignal(cx, false),
-		displayNameInput:    core.NewSignal(cx, ""),
-		savingName:          core.NewSignal(cx, false),
-		statusInput:         core.NewSignal(cx, ""),
-		savingStatus:        core.NewSignal(cx, false),
-		timeZoneInput:       core.NewSignal(cx, ""),
-		savingTimeZone:      core.NewSignal(cx, false),
-		timeZoneErr:         core.NewSignal(cx, ""),
-		uploadingAvatar:     core.NewSignal(cx, false),
-		savingBlockInvites:  core.NewSignal(cx, false),
-		pendingBlockInvites: core.NewSignal[*bool](cx, nil),
-		serverView:          newServerInfoView(cx),
-		confirmLogout:       core.NewSignal(cx, false),
-		compactShowPage:     core.NewSignal(cx, false),
+		app:                  a,
+		cx:                   cx,
+		cacheStats:           core.NewSignal(cx, cacheStatsSnapshot{}),
+		editingName:          core.NewSignal(cx, false),
+		displayNameInput:     core.NewSignal(cx, ""),
+		savingName:           core.NewSignal(cx, false),
+		statusInput:          core.NewSignal(cx, ""),
+		savingStatus:         core.NewSignal(cx, false),
+		timeZoneInput:        core.NewSignal(cx, ""),
+		savingTimeZone:       core.NewSignal(cx, false),
+		timeZoneErr:          core.NewSignal(cx, ""),
+		uploadingAvatar:      core.NewSignal(cx, false),
+		savingBlockInvites:   core.NewSignal(cx, false),
+		pendingBlockInvites:  core.NewSignal[*bool](cx, nil),
+		serverView:           newServerInfoView(cx),
+		confirmLogout:        core.NewSignal(cx, false),
+		compactShowPage:      core.NewSignal(cx, false),
+		matrixEncryptionOpen: core.NewSignal(cx, false),
 	}
 	return s
 }
@@ -502,6 +504,7 @@ func (s *settingsState) installEffects() {
 			s.editingName.Set(false)
 			s.confirmLogout.Set(false)
 			s.compactShowPage.Set(false)
+			s.matrixEncryptionOpen.Set(false)
 			s.syncProfileInputs()
 			s.refreshOwnTimeZone()
 			s.refreshStats()
@@ -820,16 +823,25 @@ func (s *settingsState) buildContentPane(cx *core.Scope, compact bool) core.Node
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return compact },
+								When: func() bool { return compact || s.showMatrixEncryption() },
 								Then: func(cx *core.Scope) core.Node {
-									return s.app.adwIconButtonFunc(s.cx, lucide.ChevronLeft, func() string { return locales.CommonBack(s.cx) }, nil, func() {
-										s.compactShowPage.Set(false)
+									return s.app.adwIconButtonFunc(cx, lucide.ChevronLeft, func() string { return locales.CommonBack(cx) }, nil, func() {
+										if s.showMatrixEncryption() {
+											s.matrixEncryptionOpen.Set(false)
+										} else {
+											s.compactShowPage.Set(false)
+										}
 									})
 								},
 							},
 							core.Text{
-								ContentFunc: func() string { return s.sectionTitle(s.cx, s.activeSection()) },
-								MaxLines:    1,
+								ContentFunc: func() string {
+									if s.showMatrixEncryption() {
+										return locales.SettingsSecurityMatrixEncryption(cx)
+									}
+									return s.sectionTitle(cx, s.activeSection())
+								},
+								MaxLines: 1,
 								StyleFunc: func() core.Style {
 									return core.Style{
 										FlexGrow:   1,
@@ -849,7 +861,13 @@ func (s *settingsState) buildContentPane(cx *core.Scope, compact bool) core.Node
 				},
 			},
 			core.Scroll{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				StyleFunc: func() core.Style {
+					style := core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}
+					if s.showMatrixEncryption() {
+						style.Display = core.DisplayNone
+					}
+					return style
+				},
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						sec := s.activeSection()
@@ -862,6 +880,7 @@ func (s *settingsState) buildContentPane(cx *core.Scope, compact bool) core.Node
 					}),
 				},
 			},
+			core.Show{When: s.showMatrixEncryption, Then: s.matrixEncryptionPage},
 		},
 	}
 }
@@ -885,6 +904,7 @@ func (s *settingsState) closePopup() {
 }
 
 func (s *settingsState) selectSection(key string) {
+	s.matrixEncryptionOpen.Set(false)
 	s.app.settingsTab.Set(key)
 	s.compactShowPage.Set(true)
 	if key == "devices" && s.app.ownDevices.list.GetUntracked() == nil {

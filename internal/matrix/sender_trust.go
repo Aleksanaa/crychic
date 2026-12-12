@@ -5,6 +5,7 @@ package matrix
 
 import (
 	"context"
+	"slices"
 
 	"go.mau.fi/gomuks/pkg/hicli/database"
 	"maunium.net/go/mautrix/crypto"
@@ -75,11 +76,15 @@ func (c senderTrustCache) invalidate(users []id.UserID) {
 // their keys later, so the keys are fetched first; otherwise the stale trust
 // would be cached again.
 func (s *Service) refreshSenderTrust(ctx context.Context, users []id.UserID) {
-	if s.client == nil || s.client.DB == nil {
+	client := s.client
+	if client == nil || client.DB == nil {
 		return
 	}
-	if err := s.client.FetchKeysForOutdatedUsers(ctx); err != nil {
+	if err := client.FetchKeysForOutdatedUsers(ctx); err != nil {
 		s.log.Warn().Err(err).Msg("Failed to fetch changed device lists")
+	}
+	if ownUser := s.selfUserID(); ownUser != "" && slices.Contains(users, ownUser) {
+		s.refreshOwnTrustChain(ctx, client, ownUser)
 	}
 	s.mu.Lock()
 	s.senderInsecure.invalidate(users)

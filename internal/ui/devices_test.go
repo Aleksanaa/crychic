@@ -89,6 +89,31 @@ func TestDeviceDetailsDialogOpensFromRow(t *testing.T) {
 	requireTexts(t, app, "Session ID", "PHONE", "Verification", "Unverified", "IP Address", "192.0.2.1")
 }
 
+func TestCurrentDeviceDetailsFollowTrustChain(t *testing.T) {
+	a, app := newDevicesTestApp(t, func(a *App) {
+		a.matrix = matrix.NewLocalService(a.store)
+		a.store.WithLock(func(st *state.Store) {
+			st.Account.DeviceID = "CUR"
+			st.Account.TrustChain = state.MatrixTrustChain{
+				Loaded: true, MasterKey: "master", FirstMasterKey: "master", SelfSigningKey: "signer", DeviceKey: "device",
+				SelfSigningSignature: state.SignatureValid, DeviceSignature: state.SignatureMissing, MasterKeyDeviceSignature: state.SignatureValid,
+			}
+		})
+	})
+	app.Press("label:Laptop")
+	app.Settle()
+	app.Find(`role:dialog Laptop >> text:"Unverified"`)
+
+	app.Post(func() {
+		a.store.WithLock(func(st *state.Store) {
+			st.Account.TrustChain.DeviceSignature = state.SignatureValid
+		})
+		a.NotifyStateChanged()
+	})
+	app.Settle()
+	app.Find(`role:dialog Laptop >> text:"Verified"`)
+}
+
 func TestDeviceDetailsRename(t *testing.T) {
 	a, app := newDevicesTestApp(t)
 	var gotID id.DeviceID

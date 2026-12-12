@@ -116,8 +116,14 @@ func (a *App) deviceDetailsGroups(cx *core.Scope, dev matrix.OwnDeviceInfo) []co
 		),
 		a.adwActionRowFunc(cx,
 			func() string { return locales.DeviceVerification(cx) },
-			func() string { return formatTrustStateLabel(locales.For(cx), dev.TrustState) },
-			deviceShieldIcon(a, dev.Verified),
+			func() string {
+				trust := a.ownDeviceTrust(dev)
+				if dev.IsCurrent && trust == id.TrustStateUnknownDevice {
+					return locales.SettingsSecurityPending(cx)
+				}
+				return formatTrustStateLabel(locales.For(cx), trust)
+			},
+			a.deviceShieldIcon(dev),
 			nil,
 		),
 	}
@@ -170,20 +176,20 @@ func (a *App) deviceDetailsGroups(cx *core.Scope, dev matrix.OwnDeviceInfo) []co
 	return groups
 }
 
-func deviceShieldIcon(a *App, verified bool) core.Node {
-	svg := lucide.ShieldAlert()
-	if verified {
-		svg = lucide.ShieldCheck()
-	}
-	return adwRowTrailingIcon(core.Icon{
-		SVG: svg,
-		StyleFunc: func() core.Style {
-			p := a.palette()
-			c := p.Overlay1
-			if verified {
-				c = p.Green
-			}
-			return core.Style{FontSize: 16, Color: c}
-		},
-	})
+func (a *App) deviceShieldIcon(device matrix.OwnDeviceInfo) core.Node {
+	return adwRowTrailingIcon(core.Dynamic(func(*core.Scope) core.Node {
+		verified := device.Verified
+		if device.IsCurrent && a.matrix != nil {
+			trust := a.ownDeviceTrust(device)
+			verified = trust == id.TrustStateCrossSignedVerified || trust == id.TrustStateCrossSignedTOFU
+		}
+		svg := lucide.ShieldAlert()
+		if verified {
+			svg = lucide.ShieldCheck()
+		}
+		return core.Icon{
+			SVG:       svg,
+			StyleFunc: func() core.Style { return core.Style{FontSize: 16, Color: a.palette().Subtext1} },
+		}
+	}))
 }
