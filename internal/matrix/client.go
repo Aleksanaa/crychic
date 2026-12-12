@@ -222,8 +222,12 @@ func (s *Service) openClient(ctx context.Context, secrets SecretStore) error {
 	s.client.Client.UserAgent = userAgent()
 	s.observeHomeserverTLS(s.client.Client)
 	s.seedInitialPresence()
+	s.client.SetKeyBackupUploadEnabled(false)
 	s.client.Client.Syncer = &presenceSyncer{
-		inner:      s.client.Client.Syncer,
+		inner: &keyBackupUploadSyncer{
+			Syncer: s.client.Client.Syncer,
+			client: s.client,
+		},
 		client:     s.client.Client,
 		desired:    s.desiredPresence,
 		onPresence: s.ingestPresence,

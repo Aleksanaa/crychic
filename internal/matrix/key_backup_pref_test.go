@@ -144,9 +144,20 @@ func TestSetKeyBackupPrefWritesBothEvents(t *testing.T) {
 	if stored[keyBackupType] != `{"enabled":true}` {
 		t.Fatalf("stable = %s", stored[keyBackupType])
 	}
-	if stored[keyBackupDisabledType] != `{"disabled":false,"extra":"kept"}` {
-		t.Fatalf("unstable = %s", stored[keyBackupDisabledType])
+	assertLegacyChoice := func(disabled bool) {
+		t.Helper()
+		mu.Lock()
+		raw := stored[keyBackupDisabledType]
+		mu.Unlock()
+		var content struct {
+			Disabled *bool
+			Extra    string
+		}
+		if err := json.Unmarshal([]byte(raw), &content); err != nil || content.Disabled == nil || *content.Disabled != disabled || content.Extra != "kept" {
+			t.Fatalf("unstable = %s, want disabled=%v with extra preserved", raw, disabled)
+		}
 	}
+	assertLegacyChoice(false)
 	if pref() != state.KeyBackupOn || notified != 1 {
 		t.Fatalf("pref = %v notified = %d", pref(), notified)
 	}
@@ -154,9 +165,10 @@ func TestSetKeyBackupPrefWritesBothEvents(t *testing.T) {
 	if err := svc.SetKeyBackupPref(ctx, false); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
-	if stored[keyBackupType] != `{"enabled":false}` || stored[keyBackupDisabledType] != `{"disabled":true,"extra":"kept"}` {
-		t.Fatalf("after disable: %v", stored)
+	if stored[keyBackupType] != `{"enabled":false}` {
+		t.Fatalf("stable after disable = %s", stored[keyBackupType])
 	}
+	assertLegacyChoice(true)
 	if pref() != state.KeyBackupOff {
 		t.Fatalf("pref = %v", pref())
 	}
