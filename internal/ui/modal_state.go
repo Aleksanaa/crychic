@@ -24,6 +24,7 @@ type modalState struct {
 	blockInviteRoom   *core.Signal[id.RoomID]
 	msgPropsData      *core.Signal[*matrix.MessageSource]
 	sourceDoc         *core.Signal[*sourceDoc]
+	licenseOpen       *core.Signal[bool]
 	// serverDetailsName is the remote server whose details are open.
 	serverDetailsName *core.Signal[string]
 	roomSourceTarget  *core.Signal[*roomSourceTarget]

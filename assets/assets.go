@@ -24,6 +24,9 @@ var TrayIcon []byte
 //go:embed logo/tray/crychic-tray.png
 var TrayTemplateIcon []byte
 
+//go:embed logo/crychic.svg
+var appLogoSVG []byte
+
 //go:embed icons/house-solid.svg
 var houseSolidSVG []byte
 
@@ -43,9 +46,15 @@ func (l *lazySVG) get(raw []byte) *core.SVG {
 }
 
 var (
+	cacheAppLogo    lazySVG
 	cacheHouseSolid lazySVG
 	cacheUsersSolid lazySVG
 )
+
+// AppLogo returns the full-color Crychic application logo with its rounded background.
+func AppLogo() *core.SVG {
+	return cacheAppLogo.get(appLogoSVG)
+}
 
 // HouseSolid returns the filled variant of the Home rail icon.
 func HouseSolid() *core.SVG {

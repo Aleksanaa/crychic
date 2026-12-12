@@ -17,11 +17,20 @@ const (
 //go:embed VERSION
 var rawVersion string
 
+//go:embed LICENSE
+var rawLicense string
+
 //go:embed go.mod
 var GoMod string
 
 // Version is the application version loaded from VERSION.
 var Version = strings.TrimSpace(rawVersion)
+
+// License is the full AGPL-3.0-or-later license text loaded from LICENSE.
+var License = strings.TrimSpace(rawLicense)
+
+// LicenseSPDX is the SPDX identifier for Crychic's license.
+const LicenseSPDX = "AGPL-3.0-or-later"
 
 // buildCommit may be injected at link time via -ldflags -X crychic.buildCommit=...
 // when .git is absent from the build source (such as Nix sandbox builds).

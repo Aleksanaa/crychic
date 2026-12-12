@@ -463,6 +463,12 @@ settingsServerRoleSecurity: 安全联系人
 settingsServerSupportPage: 支持页面
 settingsAboutVersion: 版本
 settingsAboutCommit: 提交
+settingsAboutLicense: 许可证
+settingsAboutAckDevs: "主要开发者：{dev1}、{dev2}。"
+settingsAboutAckUI: "Crychic 使用 {nsgo} 作为界面框架。我们与上游紧密合作，力求提供出色的使用体验，衷心感谢维护者 {oneo} 和 {houko} 及时审查并合并了我们提交的大量拉取请求。"
+settingsAboutAckMatrix: "我们也以 {gomuks} 作为 Matrix 状态管理的基础，并借助 {mautrix} 补足其尚未实现的部分 Matrix 规范。"
+settingsAboutAckInspiration: "在开发过程中，我们借鉴了 {telegram}、{sable}、{fractal} 和 {element} 的诸多交互设计，让应用对用户更加友好。"
+settingsAboutAckThanks: "感谢各位的支持与贡献！"
 settingsDevGroupTools: 开发者工具
 settingsDevModeOff: 你已被逐出开发者模式！
 settingsDevModeOn: 你重新进入开发者模式了！

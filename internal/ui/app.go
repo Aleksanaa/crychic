@@ -598,6 +598,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	a.blockInviteRoom = core.NewSignal[id.RoomID](cx, "")
 	a.msgPropsData = core.NewSignal[*matrix.MessageSource](cx, nil)
 	a.sourceDoc = core.NewSignal[*sourceDoc](cx, nil)
+	a.licenseOpen = core.NewSignal(cx, false)
 	a.serverDetailsName = core.NewSignal(cx, "")
 	a.roomSourceTarget = core.NewSignal[*roomSourceTarget](cx, nil)
 	a.lightbox = core.NewSignal[*lightboxTarget](cx, nil)
@@ -749,6 +750,7 @@ func (a *App) Root(cx *core.Scope) core.Node {
 					a.forwardDialog(cx),
 					a.messagePropertiesDialog(cx),
 					a.sourceDialog(cx),
+					a.licenseDialog(cx),
 					a.saveCustomEmojiDialog(cx),
 					a.userDetailsDialog(cx),
 					a.serverDetailsDialog(cx),

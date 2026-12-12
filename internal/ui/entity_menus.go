@@ -529,6 +529,7 @@ func (a *App) adwEntityPill(opts adwEntityPillOptions) core.Node {
 						MinWidth:   core.Pt(0),
 						MaxWidth:   core.Pt(entityPillTextMaxWidth),
 						FontSize:   13,
+						LineHeight: 16,
 						FontWeight: core.FontWeightSemibold,
 						Color:      a.palette().Text,
 					}

@@ -23,6 +23,7 @@
     src = lib.fileset.toSource {
       root = ../.;
       fileset = lib.fileset.unions [
+        ../LICENSE
         ../VERSION
         ../version.go
         ../cmd
@@ -31,6 +32,7 @@
         ../go.sum
         ../assets/assets.go
         ../assets/icons
+        ../assets/logo/crychic.svg
         ../assets/logo/tray
       ];
     };

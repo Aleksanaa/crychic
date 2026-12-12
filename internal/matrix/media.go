@@ -84,8 +84,11 @@ type MediaManager struct {
 	// fileClient downloads files of any length, bounded by the caller's
 	// context rather than a total timeout.
 	fileClient *http.Client
-	sem        chan struct{}
-	decodeSem  chan struct{}
+	// publicClient fetches public non-Matrix assets (such as About page
+	// avatars) using public-IP checks and the configured proxy.
+	publicClient *http.Client
+	sem          chan struct{}
+	decodeSem    chan struct{}
 	// largeDecodeSem admits one decode of largeDecodePixels or more.
 	largeDecodeSem chan struct{}
 
@@ -100,10 +103,13 @@ type MediaManager struct {
 	// range requests (servesRanges).
 	rangeSupport sync.Map
 	failed       map[string]failedFetch
+	extAttempts  map[string]int
 }
 
 // NewMediaManager creates a MediaManager with bounded L1/L2 caches.
 func NewMediaManager(client mediaSession, cacheStore *cache.Store) *MediaManager {
+	pub := newPublicHTTPClient(http.ProxyFromEnvironment)
+	pub.Timeout = 10 * time.Second
 	return &MediaManager{
 		client: client,
 		cache:  cacheStore,
@@ -114,10 +120,12 @@ func NewMediaManager(client mediaSession, cacheStore *cache.Store) *MediaManager
 			Timeout: 20 * time.Second,
 		},
 		fileClient:     newFileClient(),
+		publicClient:   pub,
 		sem:            make(chan struct{}, maxConcurrentFetches),
 		decodeSem:      make(chan struct{}, 4),
 		largeDecodeSem: make(chan struct{}, 1),
 		mem:            newMemPool(maxMemoryItems, maxMemoryBytes),
 		failed:         make(map[string]failedFetch),
+		extAttempts:    make(map[string]int),
 	}
 }
