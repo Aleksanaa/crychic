@@ -23,7 +23,7 @@ const (
 	maxAttachmentDownloadBytes = 64 * 1024 * 1024  // 64 MiB safety cap per file attachment download
 	maxAttachmentCacheBytes    = 16 * 1024 * 1024  // Only cache attachments <= 16 MiB in cache.db
 	maxMemoryItems             = 2048              // L1 media entry cap, until preferences set it
-	maxMemoryBytes             = 100 * 1024 * 1024 // L1 media byte cap (100 MiB), until preferences set it
+	maxMemoryBytes             = 128 * 1024 * 1024 // L1 media byte cap (128 MiB), until preferences set it
 	maxFailedEntries           = 1024              // Bounded negative cache cap
 	maxConcurrentFetches       = 8
 	// maxDecodePixels bounds a picture's area before it decodes, as

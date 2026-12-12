@@ -240,7 +240,7 @@ func DefaultPreferences() Preferences {
 		ColorScheme:       SchemeCatppuccin,
 		Accent:            AccentDefault,
 		MediaCacheMB:      1024, // 1 GB global media cache limit
-		MemoryCacheMB:     100,
+		MemoryCacheMB:     128,
 		MemoryCacheItems:  2048,
 		ShowMembers:       true,
 		WindowWidth:       1180,
@@ -371,7 +371,7 @@ func LoadPreferences(configDir string) Preferences {
 		prefs.MediaCacheMB = 1024
 	}
 	if prefs.MemoryCacheMB < MinMemoryCacheMB || prefs.MemoryCacheMB > MaxMemoryCacheMB {
-		prefs.MemoryCacheMB = 100
+		prefs.MemoryCacheMB = 128
 	}
 	if prefs.MemoryCacheItems < MinMemoryCacheItems || prefs.MemoryCacheItems > MaxMemoryCacheItems {
 		prefs.MemoryCacheItems = 2048

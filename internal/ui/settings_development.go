@@ -158,7 +158,7 @@ func (s *settingsState) mediaMemoryGroup(cx *core.Scope) core.Node {
 		limit(
 			func() string { return locales.SettingsDevMediaMemorySize(cx) },
 			func() string { return s.formatCacheLimit(s.app.memoryCacheMB.Get()) },
-			[]int{64, 100, 256, 512},
+			[]int{64, 128, 256, 512},
 			s.app.memoryCacheMB.Get,
 			func(mb int) { s.app.setMediaMemory(mb, s.app.memoryCacheItems.Get()) },
 			s.formatCacheLimit,
