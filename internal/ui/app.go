@@ -635,6 +635,11 @@ func (a *App) Root(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		desktop.SetTitle(cx, windowTitle.Get())
 	})
+	// Decoded pictures share the media memory budget, so a pane of
+	// animated stickers keeps the ones scrolled past.
+	cx.Effect(func() {
+		cx.SetImageCacheLimit(int64(a.memoryCacheMB.Get()) << 20)
+	})
 	a.trackWindowFrame(cx)
 	a.subscribeNotificationPrefs(cx)
 	a.handleNotificationPresses(cx)
