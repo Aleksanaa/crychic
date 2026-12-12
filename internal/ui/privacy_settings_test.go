@@ -74,7 +74,7 @@ func TestPrivacySettingsBlockInvitesToggleAndSync(t *testing.T) {
 	app.Settle()
 
 	texts := app.Texts()
-	for _, want := range []string{"Privacy", "Invites", "Block all room invites"} {
+	for _, want := range []string{"Privacy & Security", "Room Keys", "Invites", "Block all room invites"} {
 		if !slices.Contains(texts, want) {
 			t.Fatalf("expected %q in Privacy settings texts %v", want, texts)
 		}
@@ -128,11 +128,11 @@ func TestPrivacySettingsBlockInvitesToggleAndSync(t *testing.T) {
 		return !app.Find(switchSel).Props.Checked
 	})
 
-	// Switch to zh-Hans to verify localized Privacy tab and row labels.
+	// Verify the merged page updates when the locale changes.
 	app.SetEnvironment(core.Environment{Locale: "zh-Hans"})
 	app.Advance(0)
 	zhTexts := app.Texts()
-	for _, want := range []string{"隐私", "邀请", "屏蔽所有房间邀请"} {
+	for _, want := range []string{"隐私与安全", "房间密钥", "邀请", "屏蔽所有房间邀请"} {
 		if !slices.Contains(zhTexts, want) {
 			t.Fatalf("expected %q in zh-Hans Privacy settings texts %v", want, zhTexts)
 		}

@@ -25,7 +25,7 @@ type roomKeysAction struct {
 
 const roomKeysFileName = "crychic-keys.txt"
 
-func (s *settingsState) securityPage(cx *core.Scope) core.Node {
+func (s *settingsState) roomKeysGroup(cx *core.Scope) core.Node {
 	chevron := func() core.Node {
 		return adwRowTrailingIcon(core.Icon{
 			SVG: lucide.ChevronRight(),
@@ -34,19 +34,14 @@ func (s *settingsState) securityPage(cx *core.Scope) core.Node {
 			},
 		})
 	}
-	return core.View{
-		Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
-		Children: []core.Node{
-			s.app.adwPreferencesGroupFunc(cx,
-				func() string { return locales.SettingsSecurityGroupRoomKeys(cx) },
-				func() string { return locales.SettingsSecurityRoomKeysDesc(cx) },
-				s.app.adwActionRowFunc(cx, func() string { return locales.SettingsSecurityExportKeys(cx) }, nil, chevron(), func() {
-					s.app.roomKeysAction.Set(&roomKeysAction{})
-				}),
-				s.app.adwActionRowFunc(cx, func() string { return locales.SettingsSecurityImportKeys(cx) }, nil, chevron(), s.pickRoomKeyFile),
-			),
-		},
-	}
+	return s.app.adwPreferencesGroupFunc(cx,
+		func() string { return locales.SettingsSecurityGroupRoomKeys(cx) },
+		func() string { return locales.SettingsSecurityRoomKeysDesc(cx) },
+		s.app.adwActionRowFunc(cx, func() string { return locales.SettingsSecurityExportKeys(cx) }, nil, chevron(), func() {
+			s.app.roomKeysAction.Set(&roomKeysAction{})
+		}),
+		s.app.adwActionRowFunc(cx, func() string { return locales.SettingsSecurityImportKeys(cx) }, nil, chevron(), s.pickRoomKeyFile),
+	)
 }
 
 func (s *settingsState) pickRoomKeyFile() {

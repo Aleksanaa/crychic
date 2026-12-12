@@ -14,6 +14,7 @@ func (s *settingsState) privacyPage(pageCx *core.Scope) core.Node {
 	return core.View{
 		Style: core.Style{Padding: core.Edges{Left: 20, Top: 4, Right: 20, Bottom: 20}, Gap: 18},
 		Children: []core.Node{
+			s.roomKeysGroup(pageCx),
 			s.app.adwPreferencesGroupFunc(pageCx, func() string { return locales.SettingsPrivacyGroupActivity(pageCx) }, nil,
 				s.app.adwSwitchRowFunc(
 					pageCx,
